@@ -35,6 +35,7 @@ jobs:
           submodules: recursive
 
       - name: GL test
+<<<<<<< Updated upstream
         uses: TinyTapeout/tt-gds-action/gl_test@ihp-cmos5l
 
   viewer:
@@ -45,3 +46,6 @@ jobs:
       id-token: write # to verify the deployment originates from an appropriate source
     steps:
       - uses: TinyTapeout/tt-gds-action/viewer@ihp-cmos5l
+=======
+        uses: TinyTapeout/tt-gds-action/gl_test@ttihp26b
+>>>>>>> Stashed changes
