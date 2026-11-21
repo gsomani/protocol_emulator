@@ -3,6 +3,11 @@
 
 # defaults
 SIM ?= icarus
+ifeq ($(SIM),verilator)
+  EXTRA_ARGS += --timing --trace
+#  EXTRA_ARGS += --timing --trace-fst
+#  EXTRA_ARGS += --timing --trace-fst -LDFLAGS -llz4
+endif
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
