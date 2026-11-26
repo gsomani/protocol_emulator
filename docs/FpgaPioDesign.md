@@ -402,6 +402,20 @@ uartTx <- HostUartTx <- HostResponder <- acknowledgements, engine RX FIFO
 * `HostResponder` sends the replies and the engine's RX words.
 * `PioConfigRegs` holds the settings; reset values are the RP2040 defaults.
 
+**Which pins carry what.** The host link uses both UART pins of the BL702
+USB-serial bridge. They are independent lines (UART is full duplex):
+
+| Pin | Direction | Carries |
+|---|---|---|
+| `uartRx` (T13) | host to FPGA | load frames (`01`) and data frames (`02`), decoded by `HostUartRx` |
+| `uartTx` (M11) | FPGA to host | acknowledgements (`81`) and RX data frames (`82`), sent by `HostUartTx` |
+
+Loading alone would work over `uartRx` only. `uartTx` is needed for the load
+status, the error codes, and the words the program receives (for SPI, the bytes
+read on MISO). The SPI signals themselves (MOSI, SCK, MISO) are on the PMOD J5
+pins, not on the UART. In the T7 loopback the bytes go in over `uartRx`, out on
+MOSI, back in on MISO, and return to the laptop over `uartTx`.
+
 **Frames.** Every frame starts `A5 5A`; the checksum byte makes the sum of every
 byte from the type through the checksum 0 modulo 256. Noise before a magic, a
 stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
