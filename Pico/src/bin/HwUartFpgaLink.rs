@@ -10,8 +10,10 @@
 //! receiver accepting real UART frames, is the evidence that the PIO UART is a
 //! normal 8N1 UART.
 //!
-//! Result: onboard LED steady = all rounds pass, blinking = a round failed
-//! (see `StatusLed`); defmt logs the details when a probe is attached.
+//! Result: a summary line once a second over USB serial (`/dev/ttyACM0`, works on
+//! a Pico 2 W), plus the onboard LED on a Pico 2 (steady = all rounds pass,
+//! blinking = a round failed, see `StatusLed`); defmt logs the details when a
+//! probe is attached.
 
 #![no_std]
 #![no_main]
@@ -23,11 +25,15 @@ use {defmt_rtt as _, panic_probe as _};
 
 use PicoPio::Board::{testFrame, BYTE_TIMEOUT_MS, SEND_INTERVAL_MS};
 use PicoPio::HwUart::newHwUart;
+use PicoPio::RoundStats::{RoundOutcome, RoundStats};
 use PicoPio::StatusLed::StatusLed;
+use PicoPio::UsbLog::startUsbLog;
 
 #[embassy_executor::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
     let peripherals = embassy_rp::init(Default::default());
+    startUsbLog(&spawner, peripherals.USB);
+    let mut stats = RoundStats::new("HwUartFpgaLink");
     let mut led = StatusLed::new(peripherals.PIN_25);
     let mut uart = newHwUart(peripherals.UART0, peripherals.PIN_0, peripherals.PIN_1);
 
@@ -43,7 +49,7 @@ async fn main(_spawner: Spawner) {
         uart.blocking_write(&frame).unwrap();
         uart.blocking_flush().unwrap();
 
-        let mut ok = true;
+        let mut outcome = RoundOutcome::Ok;
         for &expected in &frame {
             // Poll for one byte, giving up after BYTE_TIMEOUT_MS.
             let deadline = Instant::now() + Duration::from_millis(BYTE_TIMEOUT_MS);
@@ -52,7 +58,7 @@ async fn main(_spawner: Spawner) {
             }
             if !uart.read_ready() {
                 defmt::error!("round {}: timeout waiting for {:#04x} (link wired?)", round, expected);
-                ok = false;
+                outcome = RoundOutcome::Timeout { expected };
                 break;
             }
             let mut received = [0u8; 1];
@@ -60,14 +66,16 @@ async fn main(_spawner: Spawner) {
                 Ok(()) if received[0] == expected => {}
                 Ok(()) => {
                     defmt::error!("round {}: got {:#04x}, expected {:#04x}", round, received[0], expected);
-                    ok = false;
+                    outcome = RoundOutcome::Mismatch { got: received[0], expected };
                 }
                 Err(_) => {
                     defmt::error!("round {}: UART error (framing/overrun) reading {:#04x}", round, expected);
-                    ok = false;
+                    outcome = RoundOutcome::UartError { expected };
                 }
             }
         }
+        let ok = matches!(outcome, RoundOutcome::Ok);
+        stats.record(outcome);
         led.update(ok);
         if ok && round % 100 == 0 {
             defmt::info!("round {}: hardware UART link ok", round);

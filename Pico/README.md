@@ -25,8 +25,8 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PicoUart`       | Baseline: sends `AU` every 10 ms on hardware UART0 (GP0). |
 | `UartCompare`    | Sends `AU` on UART0 (GP0) and on embassy's stock `PioUartTx` (GP2). |
 | `PioUartCustom`  | Sends `AU` on UART0 (GP0) and on our own PIO program (GP2). |
-| `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3) through a jumper, the FPGA, or a laptop adapter. Onboard LED: steady = pass, blinking = fail. |
-| `HwUartFpgaLink` | Hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same LED indication. |
+| `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3) through a jumper, the FPGA, or a laptop adapter. Reports over USB serial once a second; onboard LED (Pico 2): steady = pass, blinking = fail. |
+| `HwUartFpgaLink` | Hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same USB and LED reporting. |
 
 ## Layout
 
@@ -35,6 +35,8 @@ src/
   lib.rs                  crate root, declares the modules below
   Board.rs                baud rate, payload, interval, PIO0 interrupt binding
   HwUart.rs               newHwUart(): UART0 setup on GP0/GP1
+  UsbLog.rs               USB serial (CDC) text output: startUsbLog() + usbPrintln!
+  RoundStats.rs           pass/fail counters and the once-a-second summary line
   CustomPioUartTx.rs      CustomPioUartTx: PIO state machine setup + write()
   CustomPioUartRx.rs      CustomPioUartRx: PIO state machine setup + read()
   PioPrograms/*.pio       the PIO assembly programs (UartTx, UartRx), also run on the FPGA
@@ -97,3 +99,19 @@ instead, change the runner to `probe-rs run --chip RP235x`.
 
 For the cycle-by-cycle walkthrough and the clock divider maths, see
 [Docs/PioUartExplained.md](Docs/PioUartExplained.md).
+
+## Reading results over USB
+
+`PioUartLoopback` and `HwUartFpgaLink` print their results to a USB serial port,
+which works on a Pico 2 W (whose LED is not on GP25) and needs no debug probe.
+After flashing, the Pico enumerates as a serial port, normally `/dev/ttyACM0`:
+
+```sh
+python3 -m serial.tools.miniterm /dev/ttyACM0 115200
+```
+
+A summary line appears once a second, for example
+`PioUartLoopback: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)`.
+The first 20 failures are also printed individually. Text produced while no
+terminal is connected is dropped. Because the same USB port is used for flashing,
+re-enter BOOTSEL (hold the button while plugging in) to flash again.

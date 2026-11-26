@@ -458,6 +458,10 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
 * **Find ports:** `python3 Tools/SerialTest.py list`. With the Dock plugged in the
   BL702 shows two USB serial ports; the first is normally JTAG (used by
   `openFPGALoader`), the second the UART (for example `/dev/ttyUSB1`).
+* **Pico results over USB:** `PioUartLoopback` and `HwUartFpgaLink` also print a
+  summary line once a second on a USB serial port (`/dev/ttyACM0`):
+  `python3 -m serial.tools.miniterm /dev/ttyACM0 115200`. This works on a Pico 2 W,
+  whose LED is not on GP25. `PASS` means every round so far passed.
 * **Pico status LED:** the Pico test binaries drive the onboard LED (GP25 of a
   Pico 2; a Pico 2 W has no such LED). **Off** = no round finished yet, **steady
   on** = every round so far passed, **blinking 2 Hz** = at least one round

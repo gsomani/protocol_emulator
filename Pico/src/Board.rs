@@ -11,7 +11,7 @@
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;
-use embassy_rp::peripherals::PIO0;
+use embassy_rp::peripherals::{PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
 
 /// Baud rate used by every UART in this project.
@@ -39,8 +39,9 @@ pub const BYTE_TIMEOUT_MS: u64 = 5;
 pub const SEND_INTERVAL_MS: u64 = 10;
 
 bind_interrupts!(
-    /// Interrupt bindings required by the PIO0 driver.
+    /// Interrupt bindings required by the PIO0 and USB drivers.
     pub struct Irqs {
         PIO0_IRQ_0 => InterruptHandler<PIO0>;
+        USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<USB>;
     }
 );
