@@ -21,14 +21,26 @@ pub const BAUD_RATE: u32 = 115_200;
 /// alternating waveform on a scope or logic analyser.
 pub const TEST_MESSAGE: &[u8] = b"AU";
 
-/// Bytes per test round: `A`, `U`, then a rotating byte and its complement, so
-/// over 256 rounds every byte value (and its inverse) crosses the link.
+/// Bytes per test round: `A`, `U`, then a rotating printable character and its
+/// mirror image in the printable range (0x20 is paired with 0x7E, and so on).
 pub const TEST_FRAME_LEN: usize = 4;
 
-/// Builds the test payload for `round`.
+/// First and last printable ASCII characters (space and `~`).
+const PRINTABLE_FIRST: u8 = 0x20;
+const PRINTABLE_LAST: u8 = 0x7E;
+const PRINTABLE_COUNT: u32 = (PRINTABLE_LAST - PRINTABLE_FIRST) as u32 + 1;
+
+/// Builds the test payload for `round`. Every byte is printable ASCII, so the
+/// traffic reads cleanly on the FPGA's HDMI text terminal; over 95 rounds every
+/// printable character crosses the link as both the rotating and the mirrored byte.
 pub fn testFrame(round: u32) -> [u8; TEST_FRAME_LEN] {
-    let rotating = round as u8;
-    [TEST_MESSAGE[0], TEST_MESSAGE[1], rotating, !rotating]
+    let offset = (round % PRINTABLE_COUNT) as u8;
+    [
+        TEST_MESSAGE[0],
+        TEST_MESSAGE[1],
+        PRINTABLE_FIRST + offset,
+        PRINTABLE_LAST - offset,
+    ]
 }
 
 /// How long a receiver waits for one byte before the round counts as failed.
@@ -39,8 +51,8 @@ pub const BYTE_TIMEOUT_MS: u64 = 5;
 pub const SEND_INTERVAL_MS: u64 = 10;
 
 /// Pause between two rounds of the link tests (`PioUartLoopback`, `HwUartFpgaLink`),
-/// in milliseconds: 100 gives 10 rounds per second, so all 256 rotating byte values
-/// take about 26 seconds.
+/// in milliseconds: 100 gives 10 rounds per second, so all 95 rotating characters
+/// take about 10 seconds.
 pub const ROUND_INTERVAL_MS: u64 = 100;
 
 bind_interrupts!(

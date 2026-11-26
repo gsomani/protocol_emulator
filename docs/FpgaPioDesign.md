@@ -468,9 +468,13 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
   failed (sticky until reset). No debug probe is needed to read the result. With
   a probe, change the runner in `Pico/.cargo/config.toml` to
   `probe-rs run --chip RP235x` to also see the defmt log.
-* **Pico test frames:** each round sends `A`, `U`, a rotating byte and its
-  complement (`Board::testFrame`), so over 256 rounds every byte value and its
-  inverse crosses the link.
+* **Pico test frames:** each round sends `A`, `U`, a rotating printable character
+  and its mirror in the printable range (`Board::testFrame`: 0x20 with 0x7E, 0x21
+  with 0x7D, ...), so over 95 rounds every printable ASCII character crosses the
+  link in both roles. All bytes are printable so the traffic reads cleanly on the
+  HDMI text terminal. Non-printable byte values (and bit patterns such as 0x00 or
+  0xFF) are covered by the laptop tests T1 and T6 (`--pattern all`), not by the
+  Pico tests.
 * **Flash a Pico binary:** hold BOOTSEL while plugging in USB, then
   `make picoFlash BIN=<name>`.
 * **Wiring conventions:** share ground between boards; power each board from its
@@ -555,7 +559,8 @@ GND                      -----  pin 3 or 4
 Flash `make picoFlash BIN=HwUartFpgaLink`. Pass: LED steady on. This is the
 strongest equivalence check: real UART silicon sends frames that the FPGA's PIO
 receiver decodes correctly, and decodes the FPGA's PIO-transmitted frames
-correctly, in both directions, for all byte values (rotating test byte). A UART
+correctly, in both directions, for all printable characters (rotating test
+character). A UART
 error (framing or overrun) on the Pico is counted as a failure.
 
 ### 10.4 T4: Pico PIO to laptop
@@ -626,7 +631,7 @@ failed this way.
 | T1 silent | opened the JTAG port, bitstream not loaded, or another program holds the port |
 | T2/T3 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
 | T2/T3 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
-| Only some byte values fail | check wiring noise first; the rotating test byte makes failures periodic every 256 rounds |
+| Only some byte values fail | check wiring noise first; the rotating test character makes failures periodic every 95 rounds |
 | T4 `serve` shows no bytes | adapter TX/RX swapped, or adapter is 5 V (do not use) |
 | LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
 
