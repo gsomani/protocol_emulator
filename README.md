@@ -4,12 +4,6 @@
 
 - [Read the documentation for project](docs/info.md)
 
-## What is Tiny Tapeout?
-
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
-
-To learn more and get started, visit https://tinytapeout.com.
-
 ## Set up your Verilog project
 
 1. Add your Verilog files to the `src` folder.
@@ -25,18 +19,27 @@ The GitHub action will automatically build the ASIC files using [LibreLane](http
 
 ## Resources
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
 - [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
 
-## What next?
+## FPGA build (Tang Primer 20K Dock) and Pico
 
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+One PIO source runs on both targets: the Pico executes it natively, and the
+FPGA design loads the same assembled instructions into `PioProgramRom`.
+
+```
+Pico/src/PioPrograms/*.pio  --Tools/PioToHex-->  Build/Program.hex + .vh  --> Fpga/PioProgramRom.v
+        |                                                                      (yosys / nextpnr / gowin_pack)
+        +--> Pico firmware (embassy pio_file!)
+```
+
+| Command | Action |
+|---|---|
+| `make` | synth + place&route + bitstream: `Build/FpgaTop.fs` |
+| `make prog` / `make flash` | load to SRAM / write to flash (openFPGALoader) |
+| `make pioHex` | assemble the `.pio` program only |
+| `make picoBuild` / `make picoFlash` | build / flash the Pico firmware (`Pico/`) |
+
+Tune on the command line: `pioProgram=`, `pioName=`, `src=` (list of Verilog
+files), `top=`, `FREQ_MHZ=`, `DEVICE=`/`FAMILY=`/`BOARD=` (see `Fpga.mk`).
+Pins live in `Fpga/FpgaTop.cst`; the full board pin list is `TangPrimer20KDock.cst`.
+Needs yosys, nextpnr-himbaechel (gowin), gowin_pack, openFPGALoader and Rust.

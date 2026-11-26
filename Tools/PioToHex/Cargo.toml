@@ -1,0 +1,12 @@
+# Host-side tool: assembles a .pio program into files the FPGA build can read.
+# Uses the same assembler (pio-parser) as embassy's pio_file! macro, so the
+# Pico and the FPGA are loaded from identical machine code.
+[package]
+name = "PioToHex"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+pio-parser = "0.4"
