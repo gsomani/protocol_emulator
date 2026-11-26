@@ -7,6 +7,10 @@
 //!   <outPrefix>.hex  one 16-bit instruction per line (for `$readmemh`)
 //!   <outPrefix>.v    Verilog module `<Name>Rom`: asynchronous instruction ROM
 //!                    plus the program's wrap points and side-set settings
+//!   <outPrefix>.json the same settings as data (Tools/PioLoad.py reads it):
+//!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
+//!                    sideSetCount (includes the enable bit when optional),
+//!                    sideSetOpt, sideSetPindirs
 
 use pio_parser::Parser;
 use std::{env, fs, path::Path, process::exit};
@@ -84,8 +88,20 @@ fn main() {
         v += &format!("            5'd{i}: instr = 16'h{w:04x};\n");
     }
     v += "            default: instr = 16'h0000; // jmp 0\n        endcase\n    end\nendmodule\n";
-    let _ = len;
 
+    let json = format!(
+        "{{\n  \"name\": \"{programName}\",\n  \"words\": {len},\n  \"origin\": {},\n  \
+         \"wrapBottom\": {},\n  \"wrapTop\": {},\n  \"sideSetCount\": {},\n  \
+         \"sideSetOpt\": {},\n  \"sideSetPindirs\": {}\n}}\n",
+        program.origin.map_or(-1, |o| o as i32),
+        program.wrap.target,
+        program.wrap.source,
+        sideSet.bits(),
+        sideSet.optional(),
+        sideSet.pindirs(),
+    );
+
+    fs::write(format!("{outPrefix}.json"), json).expect("write .json");
     fs::write(format!("{outPrefix}.hex"), hex).expect("write .hex");
     fs::write(format!("{outPrefix}.v"), v).expect("write .v");
 }

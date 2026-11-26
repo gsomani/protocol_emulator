@@ -4,8 +4,11 @@
 #   make prog             load to SRAM        make flash   write to flash
 #   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,v})
 #   make sv2v             convert every Fpga/**/*.sv to Verilog under Build/Sv/
-#   make sim              run the Verilog PIO engine testbench (iverilog)
+#   make sim              run every simulation: tool tests, UART loader, PIO engine (iverilog)
+#   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
+#   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
+#   make loadTop          build Build/PioLoadTop.fs (PIO engine programmed over UART)  loadTopProg / loadTopFlash to load
 #   make hdmiSim          simulate the HDMI video timing and TMDS encoder
 #   make hdmiBar          build Build/HdmiBarTop.fs (colour bars)  hdmiProg / hdmiFlash to load
 #   make hdmiTextSim      render one text frame to Build/TextFrame.ppm
@@ -60,13 +63,82 @@ $(synthOut): $(pioRoms)
 # Simulation: engine testbench (ISA sweep, autopush/pull, UART loopback) and
 # the FpgaTop echo at real 115200-baud timing.
 .PHONY: sim
-sim: $(simTimescale) $(simRoms) $(pioRoms) $(pioTestSrc) $(uartSrc) $(pioEngineSrc) $(call svOut,Fpga/Sim/FpgaTopTb.sv)
+sim: toolsTest loaderSim $(simTimescale) $(simRoms) $(pioRoms) $(pioTestSrc) $(uartSrc) $(pioEngineSrc) $(call svOut,Fpga/Sim/FpgaTopTb.sv)
 	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/FpgaTopTb.vvp \
 		$(simTimescale) $(call svOut,Fpga/Sim/FpgaTopTb.sv) $(uartSrc) $(pioEngineSrc) $(pioRoms)
 	$(fpgaEnv) vvp -n $(buildDir)/FpgaTopTb.vvp
 	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/PioEngineTb.vvp \
 		$(simTimescale) $(pioTestSrc) $(pioEngineSrc) $(simRoms) $(pioRoms)
 	$(fpgaEnv) vvp -n $(buildDir)/PioEngineTb.vvp
+
+# ---- Program loading over UART: tests ----
+# The end-to-end test uses frames made by the same tools that talk to the board.
+frameDir     := $(buildDir)/Frames
+spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+                --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+loaderTools  := Tools/PioLoad.py Tools/PioFrame.py Tools/PioSpi.py Tools/PioLink.py
+
+# Keep generated files that make would otherwise delete as intermediates.
+.SECONDARY:
+
+$(frameDir)/SpiSlow.hex: $(buildDir)/SpiCpha0.hex $(buildDir)/SpiCpha0.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/SpiCpha0 --dry-run $@ $(subst --clkDiv 4,--clkDiv 3000,$(spiLoadArgs))
+
+$(frameDir)/Spi%.hex: $(buildDir)/Spi%.hex $(buildDir)/Spi%.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/Spi$* --dry-run $@ $(spiLoadArgs)
+
+# data frames: SPI bytes sent as left-justified words
+define dataFrame
+$(frameDir)/$(1).hex: $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioSpi.py xfer $(2) --dry-run $$@
+endef
+$(eval $(call dataFrame,DataA,A53CFF00))
+$(eval $(call dataFrame,DataB,12345678))
+$(eval $(call dataFrame,DataC,DEADBEEF))
+$(eval $(call dataFrame,DataEight,0102030405060708))
+$(eval $(call dataFrame,DataFour,11223344))
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex)
+
+.PHONY: toolsTest loaderSim
+toolsTest:
+	python3 Tools/PioFrameTest.py
+	python3 Tools/PioLinkTest.py
+
+# one entry per testbench: <top> = its sources; each is compiled and run in turn
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioLoadTopTb
+src_HostUartRxTb     := $(call svOut,Fpga/Sim/HostUartRxTb.sv Fpga/Pio/HostUartRx.sv)
+src_HostUartTxTb     := $(call svOut,Fpga/Sim/HostUartTxTb.sv Fpga/Pio/HostUartTx.sv Fpga/Pio/HostUartRx.sv)
+src_ProgramLoaderTb  := $(call svOut,Fpga/Sim/ProgramLoaderTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv)
+src_DataPushTb       := $(call svOut,Fpga/Sim/DataPushTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/DataPush.sv)
+src_HostResponderTb  := $(call svOut,Fpga/Sim/HostResponderTb.sv Fpga/Pio/HostResponder.sv)
+src_PioLoadTb        := $(call svOut,Fpga/Sim/PioLoadTb.sv Fpga/Sim/SpiSlaveModel.sv) $(pioEngineSrc)
+src_PioLoadTopTb     := $(call svOut,Fpga/Sim/PioLoadTopTb.sv Fpga/PioLoadTop.sv) $(pioEngineSrc)
+loaderSimSrc := $(sort $(foreach t,$(tbName),$(src_$(t))))
+
+# compile and run one testbench: $(1) = top name, $(2) = its generated sources
+define runTb
+	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/$(1).vvp $(simTimescale) $(2)
+	$(fpgaEnv) vvp -n $(buildDir)/$(1).vvp
+
+endef
+
+loaderSim: $(simTimescale) $(loaderSimSrc) $(loaderFrames)
+	$(foreach t,$(tbName),$(call runTb,$(t),$(src_$(t))))
+
+# ---- PIO engine programmed over the USB-serial port (the board top level for the loader) ----
+loadTopSrc  := $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
+loadTopVars := top=PioLoadTop src="$(loadTopSrc)" cst=Fpga/PioLoadTop.cst FREQ_MHZ=27
+
+.PHONY: loadTop loadTopProg loadTopFlash
+loadTop:
+	$(MAKE) $(loadTopVars) all
+loadTopProg:
+	$(MAKE) $(loadTopVars) prog
+loadTopFlash:
+	$(MAKE) $(loadTopVars) flash
 
 # ---- HDMI colour bar demo (separate top level, own constraints) ----
 hdmiTxSrc := $(call svOut,Fpga/Hdmi/HdmiClocks.sv Fpga/Hdmi/HdmiTmdsTx.sv Fpga/Hdmi/Tmds10.sv Fpga/Hdmi/TmdsEncoder.sv Fpga/Hdmi/VideoTiming.sv)

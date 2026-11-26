@@ -4,6 +4,7 @@
 # Each name in pioNames is assembled from $(pioDir)/<Name>.pio into
 #   Build/<Name>.hex   instruction words
 #   Build/<Name>.v     Verilog module <Name>Rom (instruction ROM + wrap/side-set)
+#   Build/<Name>.json  wrap/side-set/origin as data, for Tools/PioLoad.py
 #
 #   make pioHex     /  make picoBuild  /  make picoFlash
 
@@ -26,14 +27,14 @@ pioHex: $(pioHexes) $(pioRoms)
 $(pioTool): $(wildcard Tools/PioToHex/src/*.rs) Tools/PioToHex/Cargo.toml
 	cargo build --release --manifest-path Tools/PioToHex/Cargo.toml
 
-# One assembler run writes both files of a program.
-$(buildDir)/%.hex $(buildDir)/%.v &: $(pioDir)/%.pio $(pioTool) | $(buildDir)
+# One assembler run writes all three files of a program.
+$(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &: $(pioDir)/%.pio $(pioTool) | $(buildDir)
 	$(pioTool) $< $(buildDir)/$*
-	@touch $(buildDir)/$*.hex $(buildDir)/$*.v
+	@touch $(buildDir)/$*.hex $(buildDir)/$*.v $(buildDir)/$*.json
 
-$(buildDir)/%.hex $(buildDir)/%.v &: $(simPioDir)/%.pio $(pioTool) | $(buildDir)
+$(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &: $(simPioDir)/%.pio $(pioTool) | $(buildDir)
 	$(pioTool) $< $(buildDir)/$*
-	@touch $(buildDir)/$*.hex $(buildDir)/$*.v
+	@touch $(buildDir)/$*.hex $(buildDir)/$*.v $(buildDir)/$*.json
 
 picoBuild:
 	$(MAKE) -C $(picoDir) build

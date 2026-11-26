@@ -31,8 +31,18 @@ module PioOperands (
     output logic [31:0] outData, outOsr,
     output logic [5:0]  outCount
 );
+    // rotate right by n as five mux stages (log depth)
     function automatic logic [31:0] rotr32(input logic [31:0] v, input logic [4:0] n);
-        rotr32 = (v >> n) | (v << (6'd32 - {1'b0, n}));
+        logic [31:0] t;
+        begin
+            t = v;
+            if (n[0]) t = {t[0],     t[31:1]};
+            if (n[1]) t = {t[1:0],   t[31:2]};
+            if (n[2]) t = {t[3:0],   t[31:4]};
+            if (n[3]) t = {t[7:0],   t[31:8]};
+            if (n[4]) t = {t[15:0],  t[31:16]};
+            rotr32 = t;
+        end
     endfunction
 
     function automatic logic [31:0] bitReverse(input logic [31:0] v);

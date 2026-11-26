@@ -40,6 +40,10 @@ To link a Pico to the FPGA: GP2 -> PMOD J5 pin 5, J5 pin 6 -> GP3, GND to J5 pin
 then flash `PioUartLoopback` (PIO on both) or `HwUartFpgaLink` (Pico hardware UART
 against the FPGA's PIO UART); the result is printed once a second on the Pico's USB
 serial port (`/dev/ttyACM0`).
+`Tools/PioLoad.py` loads an assembled `.pio` program into the FPGA over the USB serial
+port, and `Tools/PioSpi.py` sends data through it (sections 6.6-6.7 of
+`docs/FpgaPioDesign.md`; `make loadTop` builds the bitstream; verified in simulation,
+the board test T7 is written but not yet run).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
 (six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
 

@@ -1,0 +1,189 @@
+"""Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
+
+Host to FPGA, one byte per field unless noted:
+  A5 5A  01  len  <25 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
+  A5 5A  02  n    <n x 4 bytes, little endian>                              checksum   push n words to the TX FIFO
+FPGA to host:
+  A5 5A  81  01   status                                                   checksum   acknowledgement
+  A5 5A  82  n    <n x 4 bytes, little endian>                              checksum   words from the RX FIFO
+The checksum makes the sum of every byte from the type through the checksum
+equal 0 modulo 256. The configuration byte order is documented in
+Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
+"""
+
+import json
+from dataclasses import dataclass
+
+MAGIC = bytes([0xA5, 0x5A])
+TYPE_LOAD = 0x01
+TYPE_DATA = 0x02
+RESP_ACK = 0x81
+RESP_DATA = 0x82
+MAX_WORDS = 32          # instruction words in a load frame
+MAX_DATA_WORDS = 8      # words in a data frame (the FPGA's FIFO depth)
+HEADER_BYTES = 25
+
+STATUS_NAMES = {0: "ok", 1: "bad checksum", 2: "bad frame type", 3: "bad length",
+                4: "timeout", 5: "engine not running", 6: "TX FIFO full"}
+
+
+@dataclass
+class ProgramMeta:
+    """What the assembler reports about a program (Build/<Name>.hex and .json)."""
+    words: list
+    wrapBottom: int = 0
+    wrapTop: int = 31
+    sideSetCount: int = 0       # includes the enable bit when optional
+    sideSetOpt: bool = False
+    sideSetPindirs: bool = False
+    origin: int = -1            # -1 when the program has no .origin
+
+
+@dataclass
+class LoadConfig:
+    """Runtime settings of the state machine (what the Pico SDK sets in C)."""
+    clkDiv: float = 1.0
+    inBase: int = 0
+    outBase: int = 0
+    outCount: int = 0
+    setBase: int = 0
+    setCount: int = 0
+    sideBase: int = 0
+    jmpPin: int = 0
+    inShiftRight: bool = True
+    outShiftRight: bool = True
+    autoPush: int = 0           # threshold in bits (1..32); 0 = autopush off
+    autoPull: int = 0           # threshold in bits (1..32); 0 = autopull off
+    statusSel: int = 0
+    statusN: int = 0
+    pinsOutInit: int = 0
+    pinsDirInit: int = 0
+
+
+def loadMeta(prefix):
+    """Reads <prefix>.hex and <prefix>.json written by PioToHex."""
+    with open(prefix + ".hex") as hexFile:
+        words = [int(line, 16) for line in hexFile.read().split()]
+    with open(prefix + ".json") as jsonFile:
+        info = json.load(jsonFile)
+    if info["words"] != len(words):
+        raise ValueError(f"{prefix}: .json says {info['words']} words, .hex has {len(words)}")
+    return ProgramMeta(words, info["wrapBottom"], info["wrapTop"], info["sideSetCount"],
+                       info["sideSetOpt"], info["sideSetPindirs"], info["origin"])
+
+
+def encodeClkDiv(divide):
+    """Splits a divider into the 16-bit integer and 8-bit fraction fields."""
+    if not 1 <= divide < 65536:
+        raise ValueError(f"clkDiv {divide} must be at least 1 and below 65536")
+    whole = int(divide)
+    frac = round((divide - whole) * 256)
+    if frac == 256:
+        whole, frac = whole + 1, 0
+    return whole, frac
+
+
+def checkRange(name, value, low, high):
+    if not low <= value <= high:
+        raise ValueError(f"{name} {value} must be in {low}..{high}")
+    return value
+
+
+def thresholdField(name, bits):
+    """(enabled, 5-bit field) for an autopush/autopull threshold; 32 is encoded as 0."""
+    checkRange(name, bits, 0, 32)
+    return bits != 0, bits % 32
+
+
+def configBytes(meta, cfg):
+    """The 25 configuration bytes, in the order of PioConfigRegs."""
+    divInt, divFrac = encodeClkDiv(cfg.clkDiv)
+    pushOn, pushField = thresholdField("autoPush", cfg.autoPush)
+    pullOn, pullField = thresholdField("autoPull", cfg.autoPull)
+    sideSet = (checkRange("sideSetCount", meta.sideSetCount, 0, 5)
+               | (int(meta.sideSetOpt) << 3) | (int(meta.sideSetPindirs) << 4))
+    shiftFlags = (int(cfg.inShiftRight) | (int(cfg.outShiftRight) << 1)
+                  | (int(pushOn) << 2) | (int(pullOn) << 3))
+    status = checkRange("statusSel", cfg.statusSel, 0, 1) | (checkRange("statusN", cfg.statusN, 0, 15) << 1)
+    out = [
+        checkRange("wrapBottom", meta.wrapBottom, 0, 31),
+        checkRange("wrapTop", meta.wrapTop, 0, 31),
+        sideSet,
+        divInt & 0xFF, divInt >> 8, divFrac,
+        checkRange("inBase", cfg.inBase, 0, 31),
+        checkRange("outBase", cfg.outBase, 0, 31),
+        checkRange("outCount", cfg.outCount, 0, 32),
+        checkRange("setBase", cfg.setBase, 0, 31),
+        checkRange("setCount", cfg.setCount, 0, 5),
+        checkRange("sideBase", cfg.sideBase, 0, 31),
+        checkRange("jmpPin", cfg.jmpPin, 0, 31),
+        shiftFlags, pushField, pullField,
+    ]
+    for name, value in (("pinsOutInit", cfg.pinsOutInit), ("pinsDirInit", cfg.pinsDirInit)):
+        out += list(checkRange(name, value, 0, 0xFFFFFFFF).to_bytes(4, "little"))
+    out.append(status)
+    assert len(out) == HEADER_BYTES
+    return bytes(out)
+
+
+def buildFrame(meta, cfg):
+    """Returns the complete frame for loading `meta` with settings `cfg`."""
+    if not 1 <= len(meta.words) <= MAX_WORDS:
+        raise ValueError(f"program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}")
+    if meta.origin not in (-1, 0):
+        raise ValueError(f"program is assembled for origin {meta.origin}; the loader writes at address 0")
+    body = bytes([TYPE_LOAD, len(meta.words)]) + configBytes(meta, cfg)
+    for word in meta.words:
+        body += checkRange("instruction word", word, 0, 0xFFFF).to_bytes(2, "little")
+    checksum = (-sum(body)) & 0xFF
+    return MAGIC + body + bytes([checksum])
+
+
+def frameToHex(frame):
+    """One byte per line, for $readmemh."""
+    return "".join(f"{b:02x}\n" for b in frame)
+
+
+def buildDataFrame(words):
+    """Frame that pushes 32-bit `words` into the engine's TX FIFO."""
+    if not 1 <= len(words) <= MAX_DATA_WORDS:
+        raise ValueError(f"a data frame takes 1..{MAX_DATA_WORDS} words, got {len(words)}")
+    body = bytes([TYPE_DATA, len(words)])
+    for word in words:
+        body += checkRange("data word", word, 0, 0xFFFFFFFF).to_bytes(4, "little")
+    return MAGIC + body + bytes([(-sum(body)) & 0xFF])
+
+
+def parseResponses(data):
+    """Splits bytes from the FPGA into frames.
+
+    Returns (frames, rest): frames is a list of (type, payload) with payload =
+    [status] for an acknowledgement or the list of 32-bit words for RX data;
+    rest is the unparsed tail (a frame still arriving). Bytes that do not start
+    a valid frame (noise, a bad checksum) are skipped one at a time to resync.
+    """
+    frames, i = [], 0
+    while True:
+        i = data.find(MAGIC, i)
+        if i < 0:
+            return frames, (data[-1:] if data[-1:] == MAGIC[:1] else b"")
+        if len(data) - i < 4:
+            return frames, data[i:]
+        kind, count = data[i + 2], data[i + 3]
+        if kind == RESP_ACK and count == 1:
+            size = 6
+        elif kind == RESP_DATA and 1 <= count <= MAX_DATA_WORDS:
+            size = 5 + 4 * count
+        else:
+            i += 1
+            continue
+        if len(data) - i < size:
+            return frames, data[i:]
+        if sum(data[i + 2:i + size]) % 256 != 0:
+            i += 1
+            continue
+        body = data[i + 4:i + size - 1]
+        payload = [body[0]] if kind == RESP_ACK else [
+            int.from_bytes(body[4 * k:4 * k + 4], "little") for k in range(count)]
+        frames.append((kind, payload))
+        i += size
