@@ -490,6 +490,23 @@ FPGA pull-up enabled and are 3.3 V only.
 Key 2 resets everything. The synthesised design uses about 4,100 LUT4 (19 %) and
 reaches about 40 MHz against the 27 MHz clock.
 
+**Utilisation.** From the final nextpnr builds on the GW2A-18 (20,736 LUT4,
+15,552 FF, 46 BSRAM, 648 RAM16SDP4). The multipliers are unused in every design,
+and the HDMI designs use 1 of the 4 PLLs.
+
+| Design | LUT4 | ALU | FF | BSRAM | RAM16SDP4 | Max freq (target) |
+|---|---|---|---|---|---|---|
+| `PioLoadTop` | 4,078 (19 %) | 530 | 933 (5 %) | 0 | 40 (6 %) | ~40 MHz (27) |
+| `FpgaTop` | 4,138 (19 %) | 390 | 505 (3 %) | 0 | 10 | ~73-75 MHz (27) |
+| `HdmiTextTop` | 4,508 (21 %) | 696 | 762 | 3 (6 %) | 10 | ~76-86 MHz (25) |
+| `HdmiBarTop` | 324 (1 %) | 174 | 63 | 0 | 0 | ~140-166 MHz (25) |
+
+In `PioLoadTop` the program RAM, both FIFOs and the data buffer sit in
+distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run
+gives a rough ranking only (the per-module sum exceeds the flattened total):
+`PioPinMerge` is the largest block, then `PioExecute`, then `PioShiftIn`,
+`PioShiftOut` and `PioSourceMux`. The UART link modules are small by comparison.
+
 **Timing note.** The first version of the generic engine missed 27 MHz (25.5 MHz
 achieved) because `PioPinMerge` wrote pin bits through a 32-iteration loop with
 variable indices; with the program in RAM (not a constant ROM) nothing folds
