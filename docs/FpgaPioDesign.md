@@ -584,6 +584,21 @@ make picoFlash BIN=PioUartLoopback
 Pass: Pico LED steady on, and `serve` reports a growing `echoed N byte(s)`. This
 shows the Pico's PIO UART talks to an ordinary USB-serial UART in both directions.
 
+**T4 without an adapter.** Run the Pico's PIO UART against its own hardware UART0
+instead of a USB-serial adapter. Wire two jumpers on the Pico (no FPGA needed):
+
+```
+GP2 (pin 4)  PIO UART TX  ---->  GP1 (pin 2)  UART0 RX
+GP0 (pin 1)  UART0 TX     ---->  GP3 (pin 5)  PIO UART RX
+```
+
+Flash `make picoFlash BIN=PioUartVsHwUart` and read `/dev/ttyACM0`. Each round the
+PIO transmitter sends a frame, UART0 checks every byte and sends it back, and the
+PIO receiver checks the echo. Pass: `PioUartVsHwUart: PASS ... fail=0`. This shows
+the PIO UART's frames are decoded by real UART silicon and vice versa, but both
+ends share one chip and clock, so it does not test tolerance to a different baud
+clock (T3 does, against the FPGA's 27 MHz clock).
+
 ### 10.5 T5: waveform comparison
 
 Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's `pmodTx`
