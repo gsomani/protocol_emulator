@@ -4,7 +4,7 @@ This project runs the **same PIO programs** on two targets:
 
 * a Raspberry Pi **Pico 2** (RP2350), which executes them on its hardware PIO block;
 * a **Tang Primer 20K Dock** FPGA (Gowin GW2A-18), which executes them on
-  `Fpga/PioEngine.v`, a Verilog implementation of the PIO state machine.
+  `Fpga/Pio/PioEngine.sv`, a SystemVerilog implementation of the PIO state machine.
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
@@ -32,7 +32,7 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
                   +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
                              |
                              v
-                     Fpga/FpgaTop.v = PioEngine + <Name>Rom (+ FIFO glue)
+                     Fpga/UartEcho.v = PioEngine + <Name>Rom (+ FIFO glue)
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
                      Build/FpgaTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
@@ -90,26 +90,50 @@ Pio.mk                   .pio -> Build/<Name>.{hex,v}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
 Fpga/
-  PioEngine.v            the PIO state machine
-  PioFifo.v              32-bit FIFO used for the TX and RX FIFOs
-  FpgaTop.v              board top level: UART echo from two engines
+  Pio/                   the PIO state machine, one module per file (see 6.1)
+  UartEcho.sv            UART echo from two engines (the core of FpgaTop)
+  FpgaTop.sv             board top level: UartEcho with the board pins only
   FpgaTop.cst            pins used by FpgaTop
+  PioLoadTop.sv/.cst     board top level for the UART-programmed engine (6.6, 6.7)
+  Hdmi/                  HDMI colour bar and UART text terminal demos
   Sim/
-    PioEngineTb.v        engine testbench
-    FpgaTopTb.v          FpgaTop echo testbench at real timing
+    PioEngineTb.sv       runs the engine test modules below side by side
+    Pio{Isa,Auto,UartLoop,FrameErr,Spi}Test.sv   the engine test modules
+    SpiSlaveModel.sv     behavioural SPI slave (CPHA 0 or 1)
+    HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
+    PioLoadTb, PioLoadTopTb    UART link testbenches, from one module up to the board top level
+    FrameBuild.svh       frame helpers for the byte-level testbenches
+    TbCheck.svh          shared `check` task for the test modules
+    FpgaTopTb.sv         FpgaTop echo testbench at real timing
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio  <- shared with the FPGA
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
-Tools/PioToHex/          host-side assembler front end (Rust)
+Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
+Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
+Tools/PioSpi.py          SPI transfers and the T7 loopback test through the loaded program
+Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.py = unit tests
+Tools/PioLink.py         serial link: send frames, read acknowledgements and data;  PioLinkTest.py
 Tools/SerialTest.py      laptop-side serial tester: loop / serve / list (pyserial)
+Tools/StreamCompare.py   byte-stream comparison used by SerialTest.py
 src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
 Build/                   generated, git-ignored
 ```
 
 File and folder names are UpperCamelCase, variables and functions camelCase,
-constants UPPER_CASE (organisation convention).
+constants UPPER_CASE (organisation convention). Each hardware file holds one
+module and stays under 250 lines; split a module rather than grow a file past that.
+
+All hand-written hardware, including the testbenches, is SystemVerilog
+(`Fpga/**/*.sv`). `make sv2v` converts each file with `sv2v` to plain
+Verilog-2005 in `Build/Sv/` (same sub-path, `.v` extension). Only that generated
+Verilog is simulated with iverilog and synthesised with yosys; it is git-ignored
+and must not be edited. The generated ROM modules from `PioToHex` (`Build/*.v`)
+are the other generated Verilog. `sv2v` drops `` `timescale ``, so the simulation
+targets compile a generated `Build/Sv/Timescale.v` (1 ns / 1 ps) first. To lint
+the SystemVerilog itself (stricter than `sv2v`): `slang --ignore-unknown-modules
+--timescale 1ns/1ps -I Fpga/Sim <files>`, or `verilator --lint-only`.
 
 ## 4. Build flow
 
@@ -213,12 +237,31 @@ the word in the RX FIFO (read it and shift right by 24). Sampling happens
    top level, wiring the engine's configuration ports the way the Rust `Config`
    does (table in 6.3).
 
-## 6. PioEngine (`Fpga/PioEngine.v`)
+## 6. PioEngine (`Fpga/Pio/PioEngine.sv`)
 
 One PIO state machine, single clock domain, parameters `SM_ID` (used by
 relative IRQ indices) and `FIFO_DEPTH` (power of two, default 4).
 
 ### 6.1 Structure
+
+`PioEngine` holds the registers and wires the pieces together; everything
+else is combinational or a small helper, one module per file in `Fpga/Pio/`:
+
+| Module | Role |
+|---|---|
+| `PioEngine` | registers (pc, X, Y, OSR, ISR, counts, delay, EXEC, pins, IRQ flags) and wiring |
+| `PioExecute` | next-state logic for one tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET |
+| `PioOperands` | field decode, IN/MOV source, MOV transform, IN/OUT shift results and autopull decision |
+| `PioDecode`, `PioSourceMux`, `PioShiftIn`, `PioShiftOut` | pieces of `PioOperands` |
+| `PioPinUpdate`, `PioPinMerge` | apply OUT/MOV, SET and side-set writes to the pin level and direction vectors |
+| `PioClockDivider` | 16.8 fractional divider producing `tick` |
+| `PioInputSync` | two-flop input synchroniser |
+| `PioFifo` | TX and RX FIFOs |
+| `PioProgramRam` | 32 x 16-bit program memory with a host write port |
+| `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
+| `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
+| `PioPads`, `PulseStretch` | pad cells for the low PIO pins; LED pulse stretcher |
+
 
 ```
  pinsIn -> 2-flop sync -> pinsSync
@@ -307,9 +350,207 @@ None of these affect the UART programs; they matter if you port other programs.
 * IRQ index bit 3 (previous/next state machine) is not supported; there is one
   state machine per `PioEngine` instance and flags are not shared between
   instances.
-* No instruction memory write port: the program is fixed at build time.
+* `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
+  program memory. The UART demo top levels still use generated ROMs.
+* The input synchroniser (two flops, always on) has no bypass, so a program that
+  samples a pin in the same cycle the slave reacts to its own clock sees the
+  data one bit late at divider 1. Silicon has the same latency unless input sync
+  bypass is set; use a divider of 2 or more for SPI (see 9.4).
 
-## 7. FPGA top level (`Fpga/FpgaTop.v`)
+### 6.5 PioBlock: the generic module
+
+`PioBlock` is `PioEngine` plus `PioProgramRam`. It has no protocol in it:
+
+1. With `enable` low, write the 32-word program through `progWrEn` /
+   `progWrAddr` / `progWrData`.
+2. Set the program-dependent inputs (`wrapBottom`, `wrapTop`, `sideSetCount`,
+   `sideSetOpt`, `sideSetPindirs`), which a generated ROM module would otherwise
+   supply, plus the clock divider, pin mapping, shift and threshold settings, and
+   the initial pin levels and directions (`pinsOutInit` / `pinsDirInit`).
+3. Raise `enable`, push TX words, read RX words.
+
+Dropping `enable` resets the state machine and clears both FIFOs, after which a
+different program can be loaded. There is one state machine; the ports match
+`PioEngine`, so more can be added behind the same interface. The host interface
+that fills it from a laptop is the UART loader (6.6).
+
+### 6.6 The UART host link: load a program, feed it data, read results
+
+`PioLoadCore` is `PioBlock` with a UART front end, so a laptop controls the whole
+engine over one serial line. No protocol is built in.
+
+```
+uartRx -> HostUartRx -> FrameParser -+-> ProgramLoader -> program memory + PioConfigRegs + run
+                                     +-> DataPush      -> engine TX FIFO
+uartTx <- HostUartTx <- HostResponder <- acknowledgements, engine RX FIFO
+```
+
+* `HostUartRx` / `HostUartTx` are plain RTL UARTs (8N1, 115200 baud at 27 MHz =
+  234 clocks per bit, 0.16 % off), not PIO programs, so they work before
+  anything is loaded. The receiver rejects start-bit glitches shorter than half a
+  bit, samples mid-bit, and after a bad stop bit waits for the line to go high, so
+  a break reports one error rather than a stream of bytes.
+* `FrameParser` splits the byte stream into frames and checks them; the two
+  frame handlers below consume the pieces.
+* `ProgramLoader` handles load frames: the engine stops as soon as a load frame's
+  type arrives, the settings and instruction words are written as they come, and
+  it restarts only when the checksum is good. A bad or truncated frame leaves it
+  stopped. Words after the program keep their old contents.
+* `DataPush` handles data frames: the words are held until the checksum is good,
+  then pushed into the TX FIFO one per clock. A frame is refused whole when the
+  engine is not running or the FIFO cannot take all of it.
+* `HostResponder` sends the replies and the engine's RX words.
+* `PioConfigRegs` holds the settings; reset values are the RP2040 defaults.
+
+**Which pins carry what.** The host link uses both UART pins of the BL702
+USB-serial bridge. They are independent lines (UART is full duplex):
+
+| Pin | Direction | Carries |
+|---|---|---|
+| `uartRx` (T13) | host to FPGA | load frames (`01`) and data frames (`02`), decoded by `HostUartRx` |
+| `uartTx` (M11) | FPGA to host | acknowledgements (`81`) and RX data frames (`82`), sent by `HostUartTx` |
+
+Loading alone would work over `uartRx` only. `uartTx` is needed for the load
+status, the error codes, and the words the program receives (for SPI, the bytes
+read on MISO). The SPI signals themselves (MOSI, SCK, MISO) are on the PMOD J5
+pins, not on the UART. In the T7 loopback the bytes go in over `uartRx`, out on
+MOSI, back in on MISO, and return to the laptop over `uartTx`.
+
+**Frames.** Every frame starts `A5 5A`; the checksum byte makes the sum of every
+byte from the type through the checksum 0 modulo 256. Noise before a magic, a
+stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
+
+| Direction | Type | Layout after `A5 5A type` | Meaning |
+|---|---|---|---|
+| host to FPGA | `01` | `len`, 25 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
+| host to FPGA | `02` | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..8 words into the TX FIFO |
+| FPGA to host | `81` | `01`, `status`, checksum | acknowledgement, one per host frame |
+| FPGA to host | `82` | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
+
+**Acknowledgement status:** 0 ok, 1 bad checksum, 2 unknown frame type, 3 bad
+length, 4 timeout, 5 engine not running (data frame), 6 TX FIFO full (data frame,
+nothing pushed). The protocol is stop-and-wait: send a frame, read its
+acknowledgement, then send the next. `HostResponder` can hold one extra
+acknowledgement, so a host that does this never loses one. RX data frames carry
+whatever is in the RX FIFO when they start (at most 8 words), so one engine
+output can arrive split over several frames; the host counts words.
+
+**How the status reaches the host.** Each acknowledgement is the 6-byte frame
+`A5 5A 81 01 status checksum`, sent on `uartTx`.
+
+1. `FrameParser` checks the checksum, the type and the length of every host
+   frame. `ProgramLoader` checks that a load frame fits the program RAM.
+   `DataPush` reports 5 (engine not running) and 6 (TX FIFO full). A stalled
+   frame gives 4.
+2. When a frame ends, good or bad, the module that handled it raises `ackValid`
+   with the 3-bit `ackStatus`.
+3. `HostResponder` builds the frame and hands the bytes to `HostUartTx`. An
+   acknowledgement always goes out before any RX data frame, so data never
+   overtakes it.
+4. On the laptop `Tools/PioLink.py` reads the frame, checks its checksum and
+   returns the status. It raises an error if no acknowledgement arrives or if
+   another frame type comes first.
+
+**Knowing that a load is complete.** Status 0 in the acknowledgement of the load
+frame means the checksum was good, the program and settings are in place, and
+the engine has been restarted (led2 lit). Any other status means the load was
+rejected: the engine stays stopped and led3 lights until the next good load.
+`Tools/PioLoad.py` waits for the acknowledgement and prints the status.
+
+**Settings bytes** (offset from the start of the 25; `PioConfigRegs` is the
+reference):
+
+| Index | Field | Index | Field |
+|---|---|---|---|
+| 0 | wrapBottom | 13 | shift flags: bit 0 inShiftRight, 1 outShiftRight, 2 autoPush, 3 autoPull |
+| 1 | wrapTop | 14 | pushThresh (0 = 32) |
+| 2 | side-set: bits 2:0 count (includes the enable bit when optional), bit 3 optional, bit 4 pindirs | 15 | pullThresh (0 = 32) |
+| 3-4 | clkDivInt, little endian | 16-19 | pinsOutInit, little endian |
+| 5 | clkDivFrac | 20-23 | pinsDirInit, little endian |
+| 6 | inBase | 24 | status: bit 0 statusSel, bits 4:1 statusN |
+| 7 | outBase | | |
+| 8 | outCount | | |
+| 9 | setBase | | |
+| 10 | setCount | | |
+| 11 | sideBase | | |
+| 12 | jmpPin | | |
+
+**Host tools** (Python, pyserial for the serial port):
+
+* `Tools/PioToHex` also writes `Build/<Name>.json` (wrap points, side-set, origin).
+* `Tools/PioLoad.py` assembles a `.pio` file (or takes a prebuilt `Build/<Name>`),
+  builds the load frame and sends it, then waits for the acknowledgement. It takes
+  the settings the Pico SDK would set in C:
+
+  ```
+  python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \
+          --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+          --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+  ```
+
+  Out-of-range values (pin numbers, thresholds, divider below 1, more than 32
+  words, a non-zero `.origin`) are rejected before anything is sent. `--dry-run
+  FILE` writes the frame as hex text instead of sending it.
+* `Tools/PioSpi.py` sends bytes through a loaded SPI master program and prints
+  what comes back (`xfer`), or checks a MOSI-to-MISO loopback (`loopback`). Bytes
+  are sent left-justified (`byte << 24`) in groups of at most 8, each group
+  acknowledged.
+* `Tools/PioFrame.py` builds and parses the frames and `Tools/PioLink.py` wraps
+  the serial port; both are unit-tested without hardware.
+
+### 6.7 Board top level: `PioLoadTop`
+
+`Fpga/PioLoadTop.sv` (constraints `Fpga/PioLoadTop.cst`, `make loadTop`) is
+`PioLoadCore` on the Dock: the BL702 USB-serial pins as the host link, five pad
+cells (`PioPads`) on PMOD J5, and four status LEDs.
+
+| PIO pin | J5 pin | FPGA ball | With the SPI programs |
+|---|---|---|---|
+| 0 | 5 | L9 | MOSI |
+| 1 | 6 | N8 | SCK |
+| 2 | 7 | N9 | MISO |
+| 3, 4 | 8, 9 | N7, N6 | free |
+
+J5 pins 10-12 are in bank 7, whose VCCIO the pin reference does not confirm, so
+they are not used. J5 pins 1-2 are +3V3 (do not connect), 3-4 are GND. J5 is
+shared with the RGB LCD connector: leave the LCD unplugged. The pads have the
+FPGA pull-up enabled and are 3.3 V only.
+
+| LED (lit) | Meaning |
+|---|---|
+| led2 | a program is running |
+| led3 | the last frame was rejected (cleared by the next good load) |
+| led4 | a UART framing error was seen (until reset) |
+| led5 | serial activity (about 155 ms hold) |
+
+Key 2 resets everything. The synthesised design uses about 4,100 LUT4 (19 %) and
+reaches about 40 MHz against the 27 MHz clock.
+
+**Utilisation.** From the final nextpnr builds on the GW2A-18 (20,736 LUT4,
+15,552 FF, 46 BSRAM, 648 RAM16SDP4). The multipliers are unused in every design,
+and the HDMI designs use 1 of the 4 PLLs.
+
+| Design | LUT4 | ALU | FF | BSRAM | RAM16SDP4 | Max freq (target) |
+|---|---|---|---|---|---|---|
+| `PioLoadTop` | 4,078 (19 %) | 530 | 933 (5 %) | 0 | 40 (6 %) | ~40 MHz (27) |
+| `FpgaTop` | 4,138 (19 %) | 390 | 505 (3 %) | 0 | 10 | ~73-75 MHz (27) |
+| `HdmiTextTop` | 4,508 (21 %) | 696 | 762 | 3 (6 %) | 10 | ~76-86 MHz (25) |
+| `HdmiBarTop` | 324 (1 %) | 174 | 63 | 0 | 0 | ~140-166 MHz (25) |
+
+In `PioLoadTop` the program RAM, both FIFOs and the data buffer sit in
+distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run
+gives a rough ranking only (the per-module sum exceeds the flattened total):
+`PioPinMerge` is the largest block, then `PioExecute`, then `PioShiftIn`,
+`PioShiftOut` and `PioSourceMux`. The UART link modules are small by comparison.
+
+**Timing note.** The first version of the generic engine missed 27 MHz (25.5 MHz
+achieved) because `PioPinMerge` wrote pin bits through a 32-iteration loop with
+variable indices; with the program in RAM (not a constant ROM) nothing folds
+away. Writing it as a rotate plus a mask, and the input rotate as five mux
+stages, took it to about 40 MHz and saved about 1,000 LUTs, with no change in
+cycle behaviour (every simulation finishes at the same time).
+
+## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
 
 A UART echo built from two engines running the Pico's programs. It serves two
 serial ports with the same engines: the Dock's USB-UART bridge (for a PC) and
@@ -392,10 +633,14 @@ PASS: PioEngine testbench
 Any failure prints `FAIL <check>: got <x> want <y>` and a `FAILED: n error(s)`
 summary line.
 
-### 9.1 `Fpga/Sim/PioEngineTb.v`
+### 9.1 `Fpga/Sim/PioEngineTb.sv`
 
-Several engines run side by side against generated ROMs; a monitor drains each
-RX FIFO into an array.
+`PioEngineTb` releases reset and runs five independent test modules in
+parallel, each with its own engines, generated ROMs and result checks:
+`PioIsaTest` (the `isaSet` rows), `PioAutoTest` (`au`), `PioUartLoopTest`
+(`pair`, TX monitor), `PioFrameErrTest` (`fe`) and `PioSpiTest` (9.4). It prints one PASS line only
+if all five finish without errors. A monitor in each module drains the RX FIFOs
+into an array.
 
 | Block | Program | What it checks |
 |---|---|---|
@@ -405,12 +650,13 @@ RX FIFO into an array.
 | `pair[0]` | `UartTx` + `UartRx` | loopback `Hello\x55` at divider 1.0; no IRQ flags |
 | `pair[1]` | `UartTx` + `UartRx` | same at the real divider 29 + 76/256 |
 | TX monitor | `UartTx` | independent of the RX engine: start bit low, byte `0x48` (`H`) LSB first with 8 clocks per bit, stop bit high |
+| `PioSpiTest` | `SpiCpha0.pio`, `SpiCpha1.pio` | see 9.4 |
 | `fe` (`SM_ID=1`) | `UartRx` | good byte, byte with low stop bit (dropped, RX level unchanged, IRQ flag 5 = 4 + `SM_ID`), good byte |
 
 The test programs are ordinary `.pio` files assembled by the same tool, so the
 tests also exercise the assembler and the generated ROM modules.
 
-### 9.2 `Fpga/Sim/FpgaTopTb.v`
+### 9.2 `Fpga/Sim/FpgaTopTb.sv`
 
 Instantiates the real `FpgaTop` with a 27 MHz clock and sends eight bytes at
 115200 baud (8680.56 ns per bit): `41 55 0F C3` into `uartRx` (the USB bridge
@@ -433,6 +679,45 @@ MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
 exercised. These are simulation tests only; the hardware results are in
 section 10.8.
 
+### 9.4 SPI on the generic block (`Fpga/Sim/PioSpiTest.sv`)
+
+SPI master programs from `Pico/src/PioPrograms/` (`SpiCpha0.pio`, mode 0;
+`SpiCpha1.pio`, mode 1; 4 PIO cycles per bit, SCK on the side-set pin) are
+written into a `PioBlock` through its program write port and run against
+`SpiSlaveModel` (`Fpga/Sim/SpiSlaveModel.sv`, 32-bit message, selectable CPHA).
+Pins: MOSI 0 (OUT), SCK 1 (side-set), MISO 2 (IN); chip select is a testbench
+signal. Frames are 8 bits, MSB first (shift left, autopush/autopull threshold 8).
+
+Four runs reuse the same block, reloading the program and configuration between
+them: mode 0 and mode 1 at divider 4, then at divider 2, sending four bytes each
+time. Each run checks that the four RX words equal the bytes the slave sent, that
+the slave received the four bytes the master sent, and that SCK is idle low
+afterwards. Loading the wrong program makes the test fail.
+
+At divider 1 the MISO bytes come back shifted by one bit (the input synchroniser
+delay, see 6.4), so the test uses dividers 2 and 4. The SPI programs are
+simulation-only for now: no Pico binary uses them yet.
+
+### 9.5 The UART host link (`make loaderSim`, `make toolsTest`)
+
+Tests build up from one module to the board top level:
+
+| Test | Level | What it checks |
+|---|---|---|
+| `HostUartRxTb` | receiver, 27 MHz / 115200 | back-to-back bytes; transmitters 3 % slow and 3 % fast; a bad stop bit (one error, no byte, next byte fine); a 20-bit break (one error); a quarter-bit glitch (ignored) |
+| `HostUartTxTb` | transmitter | start/data/stop levels at 234 clocks per bit, `ready` low while a byte is on the wire, back-to-back bytes decoded by an independent receiver |
+| `ProgramLoaderTb` | `FrameParser` + `ProgramLoader` + `PioConfigRegs` + `PioProgramRam`, bytes fed directly, frames built by hand (`FrameBuild.svh`) | a good load frame (all 25 settings and the words); reload while running (run drops when the load type arrives); status 1 bad checksum, 2 bad type, 3 bad length, 4 timeout; noise and a stray magic byte before a frame; a 32-word program |
+| `DataPushTb` | `FrameParser` + `ProgramLoader` + `DataPush` | refused with status 5 while stopped; pushed words and order; a data frame leaves the running program alone; status 6 when the FIFO is too full (and the exact-fit case); nothing pushed for a bad checksum, length or timeout; the largest frame (8 words) |
+| `HostResponderTb` | `HostResponder` with a stub FIFO | exact acknowledgement and data frame bytes and checksums; the cap on words per frame; acknowledgement before waiting data; a slow transmitter loses nothing |
+| `PioLoadTb` | `PioLoadCore` end to end, real UART timing, nothing but the two serial lines | frames made by `PioLoad.py` and `PioSpi.py` go in bit by bit; data before any program (status 5); `SpiCpha0` loads and a 4-byte transfer matches the slave both ways; `SpiCpha1` loads over it; a corrupted load frame (status 1, engine stopped, data refused); bad type and bad length; a slow program makes a second data frame fail with status 6; reload and transfer again |
+| `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T7 loopback); a released pad floats high; the status LEDs |
+| `PioFrameTest.py`, `PioLinkTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port |
+
+The hand-built frames (`ProgramLoaderTb`, `DataPushTb`) and the tool-built frames
+(`PioLoadTb`) are independent, so a layout or byte-order mismatch between the
+Python tools and the Verilog fails the end-to-end test. `PioLoadTb` and
+`PioLoadTopTb` read the frames written by the Makefile into `Build/Frames/`.
+
 ## 10. Hardware test plan
 
 Goals: (1) the same PIO programs run on the Pico and on the FPGA, (2) the Pico
@@ -449,6 +734,7 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
 | T4 | Pico PIO <-> laptop | Pico PIO is a normal UART too | 3.3 V USB-serial adapter |
 | T5 | waveform comparison | PIO frames look like hardware UART frames | scope or logic analyser |
 | T6 | block streaming | no drops or framing errors under load | pyserial |
+| T7 | UART-programmed SPI loopback | a program loaded over USB runs on the pins and SPI data comes back | one jumper wire, `make loadTop` |
 
 ### 10.0 Setup
 
@@ -663,6 +949,7 @@ Run on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, and a Saleae Logic
 | T4 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
 | T5 | waveform comparison | PASS, see below |
 | T6 | block streaming | PASS for 65,536 bytes with 5 ms gaps; the flat-out run fails as expected (10.6) |
+| T7 | UART-programmed SPI loopback | PASS, see 10.9 (run 2026-11-26, Dock only, one jumper wire) |
 
 T5 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
 
@@ -685,15 +972,74 @@ share one chip and clock, so it does not test a different baud clock (T3 does).
 The Pico tests send printable ASCII only; full byte-value coverage comes from T1
 and T6 (`--pattern all`).
 
+### 10.9 T7: SPI loopback through a program loaded over USB
+
+Shows that a `.pio` program loaded from the laptop runs on real pins and that SPI
+data goes out through MOSI and comes back through MISO, using only the USB serial
+port and one wire. The simulation of the same flow (`PioLoadTopTb`) passes, and
+the test **passed on the board on 2026-11-26** (bitstream from `make loadTopProg`,
+UART on `/dev/ttyUSB1`, J5 pin 5 wired to J5 pin 7):
+
+| Step | Result |
+|---|---|
+| load `SpiCpha0` | acknowledged with status 0, program started |
+| `loopback --bytes 256` and `--bytes 512 --seed 7` | PASS, every byte unchanged |
+| load `SpiCpha1` (mode 1), `loopback --bytes 256` | PASS |
+| `xfer` of the bytes 00..07 and `a55a0ff0ff00` | returned unchanged |
+| MOSI moved to the unwired pin 3 (`--outBase 3 --pinsDirInit 0xA`) | FAIL as expected: `sent 44, got ff` (pull-up), so the test really depends on the pins |
+| corrupted load frame | status 1 (bad checksum), engine stopped |
+| data frame while stopped / bad type / bad length | status 5 / 2 / 3 |
+| reload `SpiCpha0`, `loopback --bytes 512` | PASS, recovered |
+
+Steps 6 and 7 below were done from software (moving MOSI to an unwired pin and
+sending bad frames) instead of removing the wire. The SPI clock was 1.7 MHz
+(`--clkDiv 4`); it was not measured with a logic analyser.
+
+1. `make loadTop`, then load the bitstream: `make loadTopProg` (SRAM; use
+   `loadTopFlash` to keep it).
+2. Wire **PMOD J5 pin 5 (MOSI) to J5 pin 7 (MISO)**. Leave the LCD unplugged.
+3. Find the UART port (10.0), then load the SPI program:
+
+   ```
+   python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \
+           --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+           --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+   ```
+
+   Expect `loaded: the FPGA accepted the program and started it`, led2 lit.
+4. Send data through the loop: `python3 Tools/PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256`.
+   Expect `PASS: 256 byte(s) came back unchanged through SPI`.
+5. Mode 1: load `SpiCpha1.pio` the same way and repeat step 4.
+6. Take the wire off MISO: `loopback` should now FAIL (the pad is pulled up, so
+   the bytes read back as `ff`), which shows the test really goes through the pins.
+7. Error paths: `PioSpi.py xfer 00 --port ...` before loading anything reports
+   `engine not running`; loading a corrupted frame lights led3.
+
+SCK is about 1.7 MHz at `--clkDiv 4` (27 MHz / (4 x 4)). A divider of 1 is not
+used: the input synchroniser delays MISO by two clocks, so SPI reads one bit late
+(see 6.4).
+
 ## 11. Limitations and future work
 
-* One state machine per engine, no FIFO joining, no CPU-visible register file
-  (configuration is wired in the top level).
+* One state machine per engine, no FIFO joining. The UART host link (6.6) loads
+  one program and its settings; there is no run-time register read-back.
+* **I2C is not done.** The stock I2C program needs two engine fixes (EXEC'd
+  instructions must keep their delay and side-set, `PioEngine.sv`); the pad cells
+  already support open-drain (hold the output at 0 and toggle the direction).
+* **SPI chip select** is not driven by the SPI programs. The T7 loopback needs
+  none; a real device needs CS from a program variant (for example a second
+  side-set bit) or another PIO pin.
+* **SPI at divider 1** reads MISO one bit late: the always-on two-flop input
+  synchroniser has no bypass (6.4). Use a divider of 2 or more.
+* The data path moves whole 32-bit words (an SPI byte costs 4 bytes each way) and
+  the loader link is 115200 baud; a faster rate needs a fractional bit clock in
+  `HostUartRx`/`HostUartTx` (921600 baud is about 3 % off with an integer divide).
+* T7 passed on the board with a loopback jumper only; no real SPI device and no
+  logic-analyser capture of SCK yet.
 * Wrap the engine in a Tiny Tapeout `tt_um_*` module so it also targets the ASIC
   flow; `src/project.v` is still the template stub and is not part of the FPGA
   build.
-* Reduce area: 32-bit barrel shifters and the pin-mapping loops dominate.
-* Match silicon more closely: eager autopull, shift-then-stall on autopush,
-  joined FIFOs, multiple state machines sharing IRQ flags and instruction
-  memory.
-* More protocols (SPI, I2C, WS2812) as `.pio` programs run on both targets.
+* Match silicon more closely: eager autopull, shift-then-stall on autopush (the
+  current engine shifts the ISR and then stalls, so a retry shifts twice), a
+  saturating 6-bit shift count (32 + 32 wraps to 0), joined FIFOs, multiple
+  state machines sharing IRQ flags and instruction memory.

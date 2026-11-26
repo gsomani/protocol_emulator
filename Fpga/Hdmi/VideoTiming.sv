@@ -5,21 +5,21 @@
 `default_nettype none
 
 module VideoTiming (
-    input  wire        clk,     // pixel clock
-    input  wire        rstN,
-    output reg         de,      // data enable (inside the active area)
-    output reg         hSync,   // active low
-    output reg         vSync,   // active low
-    output reg  [9:0]  x,       // pixel column, 0..639 when de
-    output reg  [9:0]  y        // pixel row, 0..479 when de
+    input  logic       clk,     // pixel clock
+    input  logic       rstN,
+    output logic       de,      // data enable (inside the active area)
+    output logic       hSync,   // active low
+    output logic       vSync,   // active low
+    output logic [9:0] x,       // pixel column, 0..639 when de
+    output logic [9:0] y        // pixel row, 0..479 when de
 );
     localparam [9:0] H_ACTIVE = 10'd640, H_FRONT = 10'd16, H_SYNC = 10'd96, H_TOTAL = 10'd800;
     localparam [9:0] V_ACTIVE = 10'd480, V_FRONT = 10'd10, V_SYNC = 10'd2,  V_TOTAL = 10'd525;
 
-    reg [9:0] hCount;
-    reg [9:0] vCount;
+    logic [9:0] hCount;
+    logic [9:0] vCount;
 
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rstN) begin
             hCount <= 10'd0;
             vCount <= 10'd0;
@@ -32,7 +32,7 @@ module VideoTiming (
     end
 
     // Registered outputs, aligned with each other (one clock after the counters).
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         de    <= (hCount < H_ACTIVE) && (vCount < V_ACTIVE);
         hSync <= ~((hCount >= H_ACTIVE + H_FRONT) && (hCount < H_ACTIVE + H_FRONT + H_SYNC));
         vSync <= ~((vCount >= V_ACTIVE + V_FRONT) && (vCount < V_ACTIVE + V_FRONT + V_SYNC));

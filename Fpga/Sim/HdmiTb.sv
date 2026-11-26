@@ -2,23 +2,23 @@
 // every data byte survives encode -> TMDS decode, with bounded DC disparity.
 `timescale 1ns/1ps
 module HdmiTb;
-    reg clk = 0;
+    logic clk = 0;
     always #20 clk = ~clk;
-    reg rstN = 0;
+    logic       rstN = 0;
 
-    wire de, hSync, vSync;
-    wire [9:0] x, y;
+    logic       de, hSync, vSync;
+    logic [9:0] x, y;
     VideoTiming timing (.clk(clk), .rstN(rstN), .de(de), .hSync(hSync), .vSync(vSync), .x(x), .y(y));
 
     // Encoder under test, fed a byte sequence covering all values several times.
-    reg  [7:0] data = 8'd0;
-    reg        encDe = 1'b0;
-    wire [9:0] q;
+    logic [7:0] data = 8'd0;
+    logic       encDe = 1'b0;
+    logic [9:0] q;
     TmdsEncoder enc (.clk(clk), .rstN(rstN), .data(data), .ctrl(2'b01), .de(encDe), .q(q));
 
     // Reference TMDS decoder
-    function [7:0] decode(input [9:0] s);
-        reg [7:0] d;
+    function automatic logic [7:0] decode(input logic [9:0] s);
+        logic [7:0] d;
         begin
             d = s[9] ? ~s[7:0] : s[7:0];
             decode[0] = d[0];
@@ -34,12 +34,12 @@ module HdmiTb;
 
     integer errors = 0;
     integer i, j, ones, runDisp, maxDisp = 0;
-    reg       expValid = 0;
-    reg [7:0] expByte  = 0;
+    logic       expValid = 0;
+    logic [7:0] expByte  = 0;
 
     // Frame geometry measurement
     integer hCnt = 0, vLines = 0, lastHFall = -1, hPeriod = 0, vPeriod = 0, lastVFall = -1, clkCount = 0;
-    reg hPrev = 1, vPrev = 1;
+    logic hPrev = 1, vPrev = 1;
     integer deCount = 0;
 
     always @(posedge clk) begin

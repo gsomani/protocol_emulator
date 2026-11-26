@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Unit tests for PioFrame.py (run: python3 Tools/PioFrameTest.py)."""
+
+import random
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from PioFrame import (LoadConfig, ProgramMeta, buildDataFrame, buildFrame, encodeClkDiv, frameToHex,
+                      parseResponses)
+
+
+def spiCfg():
+    return LoadConfig(clkDiv=4, inBase=2, outBase=0, outCount=1, sideBase=1, inShiftRight=False,
+                      outShiftRight=False, autoPush=8, autoPull=8, pinsDirInit=3)
+
+
+def spiMeta():
+    return ProgramMeta(words=[0x6101, 0x5101], wrapBottom=0, wrapTop=1, sideSetCount=1)
+
+
+class FrameTest(unittest.TestCase):
+    def testExactBytes(self):
+        expected = bytes([
+            0xA5, 0x5A, 0x01, 0x02,                  # magic, type, length
+            0x00, 0x01, 0x01,                        # wrap 0..1, side-set 1 bit
+            0x04, 0x00, 0x00,                        # divider 4.0
+            0x02, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00,  # in/out/outCount/set/setCount/side/jmp
+            0x0C, 0x08, 0x08,                        # autopush+autopull (bits 2,3), thresholds 8
+            0x00, 0x00, 0x00, 0x00,                  # pinsOutInit
+            0x03, 0x00, 0x00, 0x00,                  # pinsDirInit
+            0x00,                                    # status
+            0x01, 0x61, 0x01, 0x51,                  # words 0x6101, 0x5101, little endian
+        ])
+        frame = buildFrame(spiMeta(), spiCfg())
+        self.assertEqual(frame[:-1], expected)
+        self.assertEqual(sum(frame[2:]) % 256, 0)
+
+    def testChecksumAlwaysBalances(self):
+        rng = random.Random(7)
+        for _ in range(200):
+            words = [rng.randrange(65536) for _ in range(rng.randint(1, 32))]
+            meta = ProgramMeta(words, rng.randrange(32), rng.randrange(32), rng.randint(0, 5),
+                               bool(rng.getrandbits(1)), bool(rng.getrandbits(1)))
+            cfg = LoadConfig(clkDiv=rng.uniform(1, 5000), inBase=rng.randrange(32),
+                             pinsOutInit=rng.getrandbits(32), pinsDirInit=rng.getrandbits(32),
+                             autoPush=rng.randint(0, 32), autoPull=rng.randint(0, 32),
+                             statusN=rng.randrange(16))
+            frame = buildFrame(meta, cfg)
+            self.assertEqual(sum(frame[2:]) % 256, 0)
+            self.assertEqual(len(frame), 2 + 2 + 25 + 2 * len(words) + 1)
+
+    def testClkDiv(self):
+        self.assertEqual(encodeClkDiv(4), (4, 0))
+        self.assertEqual(encodeClkDiv(29 + 76 / 256), (29, 76))
+        self.assertEqual(encodeClkDiv(2.9999), (3, 0))      # fraction rounds up into the integer part
+        self.assertEqual(encodeClkDiv(65535.5), (65535, 128))
+
+    def testThreshold32IsZero(self):
+        cfg = LoadConfig(autoPush=32, autoPull=32)
+        frame = buildFrame(ProgramMeta([0]), cfg)
+        self.assertEqual(frame[4 + 13], 0x0F)                 # shift flags: right, right, push, pull
+        self.assertEqual(frame[4 + 14], 0)
+        self.assertEqual(frame[4 + 15], 0)
+
+    def testRejectsBadInput(self):
+        good = LoadConfig()
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([]), good)
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0] * 33), good)
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0], origin=4), good)
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0x10000]), good)
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0]), LoadConfig(clkDiv=0.5))
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0]), LoadConfig(inBase=32))
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0]), LoadConfig(autoPull=33))
+        with self.assertRaises(ValueError): buildFrame(ProgramMeta([0], sideSetCount=6), good)
+
+    def testHexText(self):
+        self.assertEqual(frameToHex(bytes([0xA5, 0x05])), "a5\n05\n")
+
+
+def ack(status):
+    body = bytes([0x81, 0x01, status])
+    return bytes([0xA5, 0x5A]) + body + bytes([(-sum(body)) & 0xFF])
+
+
+def rxData(words):
+    body = bytes([0x82, len(words)]) + b"".join(w.to_bytes(4, "little") for w in words)
+    return bytes([0xA5, 0x5A]) + body + bytes([(-sum(body)) & 0xFF])
+
+
+class DataFrameTest(unittest.TestCase):
+    def testExactBytes(self):
+        frame = buildDataFrame([0xA5000000, 0x3C000000])
+        self.assertEqual(frame, bytes([0xA5, 0x5A, 0x02, 0x02, 0, 0, 0, 0xA5, 0, 0, 0, 0x3C, 0x1B]))
+        self.assertEqual(sum(frame[2:]) % 256, 0)
+
+    def testLimits(self):
+        buildDataFrame([0] * 8)
+        with self.assertRaises(ValueError): buildDataFrame([])
+        with self.assertRaises(ValueError): buildDataFrame([0] * 9)
+        with self.assertRaises(ValueError): buildDataFrame([1 << 32])
+
+
+class ParseTest(unittest.TestCase):
+    def testAckAndData(self):
+        frames, rest = parseResponses(ack(0) + rxData([0x11223344, 5]) + ack(6))
+        self.assertEqual(frames, [(0x81, [0]), (0x82, [0x11223344, 5]), (0x81, [6])])
+        self.assertEqual(rest, b"")
+
+    def testSplitAcrossReads(self):
+        data = rxData([1, 2, 3])
+        frames, rest = parseResponses(data[:7])
+        self.assertEqual((frames, rest), ([], data[:7]))
+        frames, rest = parseResponses(rest + data[7:])
+        self.assertEqual(frames, [(0x82, [1, 2, 3])])
+
+    def testNoiseAndBadChecksumAreSkipped(self):
+        bad = bytearray(ack(0));  bad[-1] ^= 1
+        frames, rest = parseResponses(b"\x00\xA5\xFF" + bytes(bad) + ack(3))
+        self.assertEqual(frames, [(0x81, [3])])
+
+    def testMagicHalfAtEndIsKept(self):
+        frames, rest = parseResponses(ack(0) + b"\xA5")
+        self.assertEqual((frames, rest), ([(0x81, [0])], b"\xA5"))
+
+    def testBadLengthIsNotAFrame(self):
+        body = bytes([0x82, 9]) + bytes(36)
+        raw = bytes([0xA5, 0x5A]) + body + bytes([(-sum(body)) & 0xFF])
+        self.assertEqual(parseResponses(raw + ack(1))[0], [(0x81, [1])])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,61 @@
+// Tang Primer 20K Dock top level: a PIO engine that is programmed over the
+// BL702 USB-serial port (115200 8N1). Nothing protocol-specific is built in:
+// load a program and settings with Tools/PioLoad.py, feed it data and read
+// results with Tools/PioSpi.py (or any frame sender, see docs/FpgaPioDesign.md).
+//
+// Pins: PIO pins 0..4 are PMOD J5 pins 5..9 (3.3 V). With the SPI programs:
+// pin 0 = MOSI, pin 1 = SCK, pin 2 = MISO (J5 pins 5, 6, 7). Wire pin 0 to pin 2
+// for a loopback test.
+// LEDs (lit = on): led2 = a program is running, led3 = last load/frame was
+// rejected (until the next good load), led4 = UART framing error seen,
+// led5 = serial activity. Key 2 restarts everything.
+`default_nettype none
+
+module PioLoadTop #(
+    parameter int LED_STRETCH_BITS = 22      // activity LED hold time, 2^22 clocks = 155 ms
+) (
+    input  logic       clk,        // 27 MHz
+    input  logic       keyRstN,    // key2, idle high, low = reset
+    input  logic       uartRx,     // from BL702 USB-UART bridge
+    output logic       uartTx,     // to BL702 USB-UART bridge
+    inout  wire  [4:0] pad,        // PMOD J5 pins 5..9
+    output logic [3:0] ledN        // led2..led5, active low
+);
+    // reset: a few clocks after configuration, and while the key is down
+    logic [3:0] porCnt = 4'd0;
+    logic       keySync0 = 1'b1, keySync = 1'b1;
+    always_ff @(posedge clk) begin
+        if (porCnt != 4'hF) porCnt <= porCnt + 4'd1;
+        keySync0 <= keyRstN;
+        keySync  <= keySync0;
+    end
+    logic rstN;
+    assign rstN = (porCnt == 4'hF) && keySync;
+
+    logic [31:0] pinsIn, pinsOut, pinsDir;
+    logic        run, byteValid, frameOk, frameError, uartFrameError;
+    PioLoadCore core (
+        .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
+        .pinsIn(pinsIn), .pinsOut(pinsOut), .pinsDir(pinsDir),
+        .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
+        .uartFrameError(uartFrameError));
+
+    PioPads #(.N_PADS(5)) pads (.pad(pad), .pinsOut(pinsOut), .pinsDir(pinsDir), .pinsIn(pinsIn));
+
+    // status LEDs
+    logic rejected = 1'b0, uartError = 1'b0, activity;
+    always_ff @(posedge clk) begin
+        if (!rstN) begin
+            rejected  <= 1'b0;
+            uartError <= 1'b0;
+        end else begin
+            if (frameOk)         rejected  <= 1'b0;
+            else if (frameError) rejected  <= 1'b1;
+            if (uartFrameError)  uartError <= 1'b1;
+        end
+    end
+    PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
+        .clk(clk), .rstN(rstN), .pulse(byteValid || !uartTx), .stretched(activity));
+
+    assign ledN = ~{activity, uartError, rejected, run};
+endmodule

@@ -10,7 +10,7 @@ You can also include images in this folder and reference them in the markdown. E
 ## How it works
 
 This project runs PIO (the Raspberry Pi RP2040/RP2350 programmable I/O) programs
-on an FPGA. `Fpga/PioEngine.v` is a Verilog implementation of the PIO state
+on an FPGA. `Fpga/Pio/PioEngine.sv` is a SystemVerilog implementation of the PIO state
 machine (all nine instructions, side-set, delay, wrap, fractional clock divider,
 TX/RX FIFOs, autopush/autopull). The programs are ordinary `.pio` files that also
 run unmodified on a Pico; both builds assemble the same source.
