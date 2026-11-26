@@ -156,7 +156,10 @@ def runLoop(args):
         port.write(sent[offset:offset + args.block])
         port.flush()
         if args.gapMs:
-            time.sleep(args.gapMs / 1000.0)
+            # port.flush() returns once the USB transfer is done, not when the UART line has
+            # finished, so wait out the block's own line time first; gapMs is then a real idle gap.
+            lineTime = len(sent[offset:offset + args.block]) * 10 / args.baud
+            time.sleep(lineTime + args.gapMs / 1000.0)
 
     # Wait for the echo, giving up when nothing new arrives for `timeout` seconds.
     lastCount, lastChange = -1, time.monotonic()
@@ -229,7 +232,7 @@ def buildParser():
     loopParser.add_argument("--pattern", choices=["all", "random", "counter", "aa55"], default="all")
     loopParser.add_argument("--bytes", type=int, default=1024, help="total bytes to send")
     loopParser.add_argument("--block", type=int, default=64, help="bytes per write")
-    loopParser.add_argument("--gapMs", type=float, default=5.0, help="pause between blocks")
+    loopParser.add_argument("--gapMs", type=float, default=5.0, help="idle time on the line between blocks (0 = back-to-back)")
     loopParser.add_argument("--timeout", type=float, default=2.0, help="seconds without new data before giving up")
     loopParser.add_argument("--seed", type=int, default=1, help="seed for the random pattern")
     loopParser.set_defaults(handler=runLoop)

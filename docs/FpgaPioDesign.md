@@ -596,11 +596,23 @@ python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65
 python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 0
 ```
 
-The first must pass. The second sends flat out and is informational: the echo
-path has only about 8 bytes of FIFO slack (4 RX plus 4 TX), so if the sender's
-clock is even slightly faster than the FPGA's transmit rate, a long unbroken
-stream eventually overflows it and the script reports lost bytes. A hardware UART
-without flow control behaves the same way.
+The first must pass. `--gapMs` is a real idle gap on the line: the script first
+waits out each block's own transmit time (64 bytes = 5.56 ms at 115200), then
+the gap. The second run sends flat out and is informational: the echo path has
+only about 8 bytes of FIFO slack (4 RX plus 4 TX), so if the sender's clock is
+even slightly faster than the FPGA's transmit rate, a long unbroken stream
+eventually overflows it and the script reports lost and corrupted bytes. A
+hardware UART without flow control behaves the same way.
+
+Measured on the Dock: the BL702 bridge sends at about 115,430 baud (+0.2 %)
+while the FPGA echo transmits at 115,220 (PC clock, within 0.02 % of nominal; the
+FPGA divider is exact). The 0.18 % difference adds one byte of backlog per ~560
+bytes, so a continuous stream first fails near byte 4,800 and again every few
+hundred bytes. A bare `uartTx = uartRx` wire design passes the same stream, which
+shows the bridge and host are fine and the PIO engines are not at fault. An
+earlier version of the script slept only `gapMs` between blocks, which at 5 ms is
+less than a block's line time, so the "gapped" test was in fact continuous and
+failed this way.
 
 ### 10.7 Troubleshooting
 
