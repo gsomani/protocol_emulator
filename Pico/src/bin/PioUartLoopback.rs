@@ -25,7 +25,7 @@ use embassy_rp::pio::Pio;
 use embassy_time::{with_timeout, Duration, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::{testFrame, Irqs, BAUD_RATE, BYTE_TIMEOUT_MS, SEND_INTERVAL_MS};
+use PicoPio::Board::{testFrame, Irqs, BAUD_RATE, BYTE_TIMEOUT_MS, ROUND_INTERVAL_MS};
 use PicoPio::CustomPioUartRx::CustomPioUartRx;
 use PicoPio::CustomPioUartTx::CustomPioUartTx;
 use PicoPio::RoundStats::{RoundOutcome, RoundStats};
@@ -70,6 +70,6 @@ async fn main(spawner: Spawner) {
             defmt::info!("round {}: link ok", round);
         }
         round = round.wrapping_add(1);
-        Timer::after_millis(SEND_INTERVAL_MS).await;
+        Timer::after_millis(ROUND_INTERVAL_MS).await;
     }
 }

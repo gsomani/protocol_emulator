@@ -23,7 +23,7 @@ use embassy_executor::Spawner;
 use embassy_time::{Duration, Instant, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::{testFrame, BYTE_TIMEOUT_MS, SEND_INTERVAL_MS};
+use PicoPio::Board::{testFrame, BYTE_TIMEOUT_MS, ROUND_INTERVAL_MS};
 use PicoPio::HwUart::newHwUart;
 use PicoPio::RoundStats::{RoundOutcome, RoundStats};
 use PicoPio::StatusLed::StatusLed;
@@ -81,6 +81,6 @@ async fn main(spawner: Spawner) {
             defmt::info!("round {}: hardware UART link ok", round);
         }
         round = round.wrapping_add(1);
-        Timer::after_millis(SEND_INTERVAL_MS).await;
+        Timer::after_millis(ROUND_INTERVAL_MS).await;
     }
 }

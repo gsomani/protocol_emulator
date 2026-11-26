@@ -38,6 +38,11 @@ pub const BYTE_TIMEOUT_MS: u64 = 5;
 /// Pause between two transmissions, in milliseconds.
 pub const SEND_INTERVAL_MS: u64 = 10;
 
+/// Pause between two rounds of the link tests (`PioUartLoopback`, `HwUartFpgaLink`),
+/// in milliseconds: 100 gives 10 rounds per second, so all 256 rotating byte values
+/// take about 26 seconds.
+pub const ROUND_INTERVAL_MS: u64 = 100;
+
 bind_interrupts!(
     /// Interrupt bindings required by the PIO0 and USB drivers.
     pub struct Irqs {
