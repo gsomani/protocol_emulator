@@ -1,12 +1,12 @@
 // Tang Primer 20K Dock: UART text on an HDMI screen.
 //
-//   USB-UART (or PMOD J5) --> FpgaTop (PIO UART RX/TX engines, 27 MHz, echoes bytes back)
+//   USB-UART (or PMOD J5) --> UartEcho (PIO UART RX/TX engines, 27 MHz, echoes bytes back)
 //                                 |  rxData/rxValid
 //                                 +--> toggle/hold clock crossing --> TextDisplay (25.2 MHz)
 //                                                                       --> HdmiTmdsTx --> HDMI
 //
 // Open the board's USB-UART port at 115200 8N1; typed characters echo to the
-// terminal and appear on the screen. Key 2 restarts the PIO engines (FpgaTop) and
+// terminal and appear on the screen. Key 2 restarts the PIO engines (UartEcho) and
 // the video side (the screen is cleared and the banner is redrawn).
 `default_nettype none
 
@@ -26,7 +26,7 @@ module HdmiTextTop (
     // ---------------------------------------------------------------- UART engines
     wire [7:0] rxData;
     wire       rxValid;
-    FpgaTop uart (
+    UartEcho uart (
         .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx),
         .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN), .rxData(rxData), .rxValid(rxValid)
     );

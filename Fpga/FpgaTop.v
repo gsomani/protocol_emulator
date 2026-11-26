@@ -12,7 +12,9 @@
 // byte shows on the LEDs.
 `default_nettype none
 
-module FpgaTop (
+// UART echo core. rxData/rxValid expose the received bytes to other top levels
+// (HdmiTextTop); FpgaTop below is the plain board top level without them.
+module UartEcho (
     input  wire       clk,      // 27 MHz
     input  wire       keyRstN,  // key2, idle high, low = restart both engines
     input  wire       uartRx,   // from BL702 USB-UART bridge
@@ -107,4 +109,19 @@ module FpgaTop (
     assign ledN = ~lastByte;
 
     wire _unused = &{rxPinsOut, rxPinsDir, rxIrq, txPinsOut[31:1], txPinsDir[31:1], 1'b0};
+endmodule
+
+module FpgaTop (
+    input  wire       clk,      // 27 MHz
+    input  wire       keyRstN,  // key2, idle high, low = restart both engines
+    input  wire       uartRx,   // from BL702 USB-UART bridge
+    output wire       uartTx,   // to BL702 USB-UART bridge
+    input  wire       pmodRx,   // PMOD J5 pin 5 (L9), 3.3 V, pull-up
+    output wire       pmodTx,   // PMOD J5 pin 6 (N8), 3.3 V
+    output wire [3:0] ledN      // led2..led5, active low
+);
+    UartEcho core (
+        .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx),
+        .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN), .rxData(), .rxValid()
+    );
 endmodule
