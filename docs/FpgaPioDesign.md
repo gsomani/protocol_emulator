@@ -1,0 +1,641 @@
+# PIO on Pico and on FPGA: design, implementation, tests
+
+This project runs the **same PIO programs** on two targets:
+
+* a Raspberry Pi **Pico 2** (RP2350), which executes them on its hardware PIO block;
+* a **Tang Primer 20K Dock** FPGA (Gowin GW2A-18), which executes them on
+  `Fpga/PioEngine.v`, a Verilog implementation of the PIO state machine.
+
+You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
+build both start from that one source file, so the two cannot drift apart.
+Two programs exist today: an 8N1 UART transmitter and receiver.
+
+Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
+[3 Repository layout](#3-repository-layout) | [4 Build flow](#4-build-flow) |
+[5 PIO programs](#5-pio-programs) | [6 PioEngine](#6-pioengine-fpgapioenginev) |
+[7 FPGA top level](#7-fpga-top-level-fpgafpgatopv) | [8 Pico side](#8-pico-side) |
+[9 Tests](#9-tests) | [10 Running on hardware](#10-running-on-hardware) |
+[11 Limitations and future work](#11-limitations-and-future-work)
+
+---
+
+## 1. Overview
+
+```
+ Pico/src/PioPrograms/<Name>.pio            one source of truth
+        |
+        +--> embassy pio_file! (compile time) --> Pico firmware (RP2350 PIO block)
+        |
+        +--> Tools/PioToHex (pio-parser, the same assembler embassy uses)
+                  |
+                  +--> Build/<Name>.hex     instruction words, one per line
+                  +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
+                             |
+                             v
+                     Fpga/FpgaTop.v = PioEngine + <Name>Rom (+ FIFO glue)
+                             |  yosys -> nextpnr-himbaechel -> gowin_pack
+                             v
+                     Build/FpgaTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
+```
+
+Design decisions:
+
+* **One assembler.** `Tools/PioToHex` uses `pio-parser`, the crate behind
+  embassy's `pio_file!` macro. The machine code on the FPGA is therefore
+  bit-identical to what the Pico loads.
+* **Program metadata comes from the program.** Wrap points and side-set
+  settings (`.wrap_target`, `.wrap`, `.side_set`) are read from the `.pio` file
+  and emitted into the generated ROM module. Settings that the Pico sets in
+  Rust (`Config`) are ports of the engine, set by the FPGA top level.
+* **Plain Verilog-2005.** The engine has no vendor primitives, so it simulates in
+  iverilog and synthesises with yosys unchanged.
+
+## 2. Quick start
+
+Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build)
+(yosys, nextpnr-himbaechel, gowin_pack, openFPGALoader, iverilog), Rust, and for
+the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset
+the build uses `~/oss-cad-suite`.
+
+```sh
+make sim            # simulate everything (no hardware needed)
+make                # synth + place&route + bitstream -> Build/FpgaTop.fs
+make prog           # load the bitstream into FPGA SRAM (lost at power-off)
+make flash          # write it to the board's flash (persistent)
+
+make picoBuild BIN=PioUartLoopback     # build Pico firmware
+make picoFlash BIN=PioUartLoopback     # flash (hold BOOTSEL while plugging in USB)
+
+make pioHex         # assemble the .pio programs only
+make clean
+```
+
+Useful overrides, all on the command line:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `pioNames` | `UartTx UartRx` | programs to assemble; each is `Pico/src/PioPrograms/<Name>.pio` |
+| `src` | top, engine, FIFO, generated ROMs | Verilog files given to yosys |
+| `top` | `FpgaTop` | top module (also names `Build/<top>.fs` and `Fpga/<top>.cst`) |
+| `cst` | `Fpga/$(top).cst` | pin constraints |
+| `FREQ_MHZ` | `27` | timing target for nextpnr |
+| `DEVICE` `FAMILY` `PACK_DEV` `BOARD` | Tang Primer 20K values | see `Fpga.mk` |
+| `OSS_CAD_SUITE` | `~/oss-cad-suite` | tool suite sourced before every tool command |
+
+## 3. Repository layout
+
+```
+Makefile                 settings; includes Pio.mk and Fpga.mk; the `sim` target
+Pio.mk                   .pio -> Build/<Name>.{hex,v}; Pico build/flash targets
+Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
+TangPrimer20KDock.cst    full pin reference for the board (all commented out)
+Fpga/
+  PioEngine.v            the PIO state machine
+  PioFifo.v              32-bit FIFO used for the TX and RX FIFOs
+  FpgaTop.v              board top level: UART echo from two engines
+  FpgaTop.cst            pins used by FpgaTop
+  Sim/
+    PioEngineTb.v        engine testbench
+    FpgaTopTb.v          FpgaTop echo testbench at real timing
+    Programs/*.pio       test programs (simulation only)
+Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
+  src/PioPrograms/       UartTx.pio, UartRx.pio  <- shared with the FPGA
+  src/*.rs, src/bin/     drivers and example binaries
+  Docs/                  cycle-by-cycle explanations of the UART programs
+Tools/PioToHex/          host-side assembler front end (Rust)
+Tools/SerialTest.py      laptop-side serial tester: loop / serve / list (pyserial)
+src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
+Build/                   generated, git-ignored
+```
+
+File and folder names are UpperCamelCase, variables and functions camelCase,
+constants UPPER_CASE (organisation convention).
+
+## 4. Build flow
+
+### 4.1 `Tools/PioToHex`
+
+```
+PioToHex <file.pio> <outPrefix> [programName]
+```
+
+`programName` may be omitted when the file holds one program. For
+`outPrefix = Build/UartTx` it writes:
+
+* `Build/UartTx.hex`: one 16-bit instruction per line, usable with `$readmemh`.
+* `Build/UartTx.v`: module `UartTxRom`:
+
+```verilog
+module UartTxRom (
+    input  wire [4:0]  addr,
+    output reg  [15:0] instr,        // asynchronous read
+    output wire [4:0]  wrapBottom,   // .wrap_target
+    output wire [4:0]  wrapTop,      // .wrap
+    output wire [2:0]  sideSetCount, // includes the enable bit when optional
+    output wire        sideSetOpt,
+    output wire        sideSetPindirs
+);
+```
+
+The ROM is an inline `case` (no file path baked into the Verilog) and returns
+`jmp 0` for unused addresses. A program is limited to 32 instructions, the size
+of PIO instruction memory. Errors (parse failures, unknown program name) exit
+non-zero with a message.
+
+### 4.2 Makefiles
+
+* **`Pio.mk`** builds the tool (`cargo build`, only when its sources change) and
+  assembles each name in `pioNames` with a pattern rule. The `.hex` and `.v` of
+  a program come from one assembler run (a grouped target, GNU make 4.3+).
+  The same rule assembles the test programs in `Fpga/Sim/Programs` into
+  `Build/` (`simPioNames`). It also has `picoBuild` and `picoFlash`, which call
+  `make -C Pico`.
+* **`Fpga.mk`** is the generic flow: yosys `synth_gowin` -> `nextpnr-himbaechel`
+  -> `gowin_pack` -> `openFPGALoader`. If `OSS_CAD_SUITE` is set (or
+  `~/oss-cad-suite` exists) every tool command first sources
+  `$OSS_CAD_SUITE/environment`; otherwise tools come from `PATH`.
+* **`Makefile`** sets `top`, `pioNames`, `src`, `cst`, makes synthesis depend on
+  the generated ROMs, and defines `sim`.
+
+Editing a `.pio` file re-assembles it and re-runs synthesis automatically.
+
+## 5. PIO programs
+
+Both programs use **8 PIO cycles per bit**. Set the state machine clock divider
+to `sysclk / (8 * baud)`. Each instruction costs 1 cycle plus its `[delay]`.
+
+### 5.1 `UartTx.pio`
+
+```
+.wrap_target
+    pull block          ; idle high; wait for a byte
+    set pins, 0 [6]     ; start bit, 7 cycles low
+    set x, 7            ; +1 cycle = 8; load bit counter
+bitLoop:
+    out pins, 1 [6]     ; one data bit, LSB first, 7 cycles
+    jmp x-- bitLoop     ; +1 cycle = 8 per bit, 8 iterations
+    set pins, 1 [6]     ; stop bit, 7 cycles (the next pull adds the 8th)
+.wrap
+```
+
+Pins: `set pins` and `out pins` both map to the TX pin; shift direction right,
+autopull off. Walkthrough: `Pico/Docs/PioUartExplained.md`.
+
+### 5.2 `UartRx.pio`
+
+```
+start:
+    wait 0 pin 0        ; stall until the start bit pulls the line low
+    set x, 7 [10]       ; 8 bits to read; 11 cycles lands mid-bit 0
+bitLoop:
+    in pins, 1          ; sample one bit (shift right into ISR)
+    jmp x-- bitLoop [6] ; 8 cycles per bit, 8 iterations
+    jmp pin goodStop    ; stop bit must be high
+    irq 4 rel           ; framing error: set flag 4 + SM number
+    wait 1 pin 0        ; wait for the line to go idle
+    jmp start           ; drop the byte
+goodStop:
+    push                ; no delay: slack in case the sender's clock is fast
+```
+
+Pins: `in pins`, `wait ... pin` and `jmp pin` all map to the RX pin. Shift
+direction right, autopush off, so the received byte sits in bits **31:24** of
+the word in the RX FIFO (read it and shift right by 24). Sampling happens
+1.5 bit times after the start edge, then every 8 cycles; the stop bit is checked
+9.5 bit times after the edge. Walkthrough: `Pico/Docs/PioUartRxExplained.md`.
+
+### 5.3 Adding a program
+
+1. Create `Pico/src/PioPrograms/Foo.pio` (at most 32 instructions, labels on
+   their own line).
+2. Use it from Rust with `pio_file!` (see `CustomPioUartTx.rs`).
+3. Add `Foo` to `pioNames` and instantiate `FooRom` + a `PioEngine` in the FPGA
+   top level, wiring the engine's configuration ports the way the Rust `Config`
+   does (table in 6.3).
+
+## 6. PioEngine (`Fpga/PioEngine.v`)
+
+One PIO state machine, single clock domain, parameters `SM_ID` (used by
+relative IRQ indices) and `FIFO_DEPTH` (power of two, default 4).
+
+### 6.1 Structure
+
+```
+ pinsIn -> 2-flop sync -> pinsSync
+ clk -> clock divider ---- tick --------------------------+
+                                                           v
+ instrAddr = pc -> ROM (async) -> instr      +-------------------------------+
+                  (or execInstr if EXEC)  -> | always @*  next-state logic   | -> n* values
+ TX FIFO <- CPU     TX FIFO -> OSR  ------>  | decode, execute, stall, side- |
+ RX FIFO -> CPU     ISR -> RX FIFO  <------  | set, pc/wrap, FIFO push/pop   |
+                                             +-------------------------------+
+                                                           | registered on clk
+                                                           v
+                              pc x y osr isr osrCount isrCount delayCnt execValid
+                              irqFlags pinsOut pinsDir ...
+```
+
+* **Fetch** is combinational: `instrAddr = pc`, and the ROM answers in the same
+  cycle, so one instruction completes per tick.
+* **Tick.** A fractional divider generates `tick`; the state machine advances
+  only on ticks. With `clkDivInt`/`clkDivFrac` the divide ratio is
+  `clkDivInt + clkDivFrac/256`; the period alternates between `int` and `int+1`
+  using an 8-bit phase accumulator. Between ticks nothing changes except the
+  input synchroniser and FIFOs.
+* **Next-state logic** is one `always @*` block that computes every `n*` value
+  and the FIFO push/pop strobes from the current state; one clocked block
+  registers them. Keeping all state updates in one place makes stalls and
+  autopush/pull easy to reason about.
+* **Stall.** A stalled instruction changes nothing (PC, delay and registers stay)
+  and is retried on the next tick. Side-set is still applied every cycle the
+  instruction is active, as on silicon.
+* **Delay.** When an instruction completes, `delayCnt` is loaded from the delay
+  field and the following ticks are spent counting it down. Delay bits are
+  `5 - sideSetCount` wide.
+* **PC.** After a completed instruction: taken jump -> target; otherwise
+  `wrapTop` -> `wrapBottom`, else `pc + 1`.
+* **Disabled / reset.** While `enable` is low the engine holds `pc = 0`, clears
+  X, Y, OSR, ISR and both FIFOs, marks the OSR empty (`osrCount = 32`) and drives
+  `pinsOut`/`pinsDir` from `pinsOutInit`/`pinsDirInit`. This stands in for the
+  Pico's `set_pins`/`set_pin_dirs` calls before `set_enable(true)`.
+
+### 6.2 Instruction set
+
+Encoding is the RP2040/RP2350 one: `[15:13]` opcode, `[12:8]` delay/side-set,
+`[7:0]` operands.
+
+| Opcode | Instruction | Behaviour in the engine |
+|---|---|---|
+| `000` | `JMP` | conditions: always, `!x`, `x--` (decrements even when not taken), `!y`, `y--`, `x!=y`, `pin` (via `jmpPin`), `!osre` |
+| `001` | `WAIT` | polarity + source: GPIO (absolute), PIN (`inBase`-relative), IRQ (waiting for 1 clears the flag), JMPPIN. Stalls until satisfied |
+| `010` | `IN` | sources pins (rotated by `inBase`), X, Y, NULL, ISR, OSR; shifts into ISR left or right; autopush at `pushThresh` |
+| `011` | `OUT` | destinations pins, X, Y, NULL, PINDIRS, PC, ISR, EXEC; shifts from OSR; autopull at `pullThresh` |
+| `100` | `PUSH` / `PULL` | `IfFull` / `IfEmpty`, block / noblock. Non-blocking PULL on an empty FIFO copies X into OSR; non-blocking PUSH on a full FIFO discards and clears ISR |
+| `101` | `MOV` | destinations pins, X, Y, PINDIRS, EXEC, PC, ISR, OSR; sources pins, X, Y, NULL, STATUS, ISR, OSR; operations none, invert, bit-reverse |
+| `110` | `IRQ` | set / clear / wait, index 0-7, bit 4 = relative (adds `SM_ID` to the low 2 bits) |
+| `111` | `SET` | destinations pins, X, Y, PINDIRS (5-bit immediate) |
+
+Bit counts of 0 mean 32. `MOV STATUS` compares the TX or RX FIFO level
+(`statusSel`) against `statusN`.
+
+### 6.3 Ports and the matching Pico `Config`
+
+| Group | Ports | Pico (embassy) equivalent |
+|---|---|---|
+| Run | `clk`, `rstN`, `enable` | `set_enable` |
+| Divider | `clkDivInt[15:0]`, `clkDivFrac[7:0]` | `clock_divider_x256` = `int << 8 \| frac` |
+| ROM | `instrAddr`, `instr`, `wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs` | `use_program` (from the generated ROM) |
+| Pin mapping | `inBase`, `outBase`+`outCount`, `setBase`+`setCount`, `sideBase`, `jmpPin` | `set_in_pins`, `set_out_pins`, `set_set_pins`, side-set pins, `set_jmp_pin` |
+| Shifting | `inShiftRight`, `outShiftRight`, `autoPush`, `autoPull`, `pushThresh`, `pullThresh` | `shift_in` / `shift_out` (direction, auto_fill, threshold); thresholds of 0 mean 32 |
+| Status | `statusSel`, `statusN` | `status_sel`, `status_n` |
+| Pads | `pinsIn[31:0]`, `pinsOut`, `pinsDir`, `pinsOutInit`, `pinsDirInit` | GPIO function select, `set_pins`, `set_pin_dirs` |
+| CPU FIFOs | `txWrEn/txWrData/txFull/txLevel`, `rxRdEn/rxRdData/rxEmpty/rxLevel` | `sm.tx().push`, `sm.rx().pull` |
+| IRQ | `irqFlags[7:0]`, `irqClear[7:0]` | PIO IRQ flags, `irq_clear` |
+
+### 6.4 Differences from silicon
+
+None of these affect the UART programs; they matter if you port other programs.
+
+* TX/RX FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4, the Pico's
+  `FifoJoin::TxOnly` gives 8).
+* Autopull refills **lazily**, when an `OUT` needs data, rather than right after
+  the `OUT` that emptied the OSR. `jmp !osre` can therefore read "empty" one
+  instruction earlier than on silicon.
+* An `IN` that would autopush into a full RX FIFO stalls **before** shifting;
+  silicon shifts and then stalls.
+* The delay of an EXEC'd instruction is ignored.
+* IRQ index bit 3 (previous/next state machine) is not supported; there is one
+  state machine per `PioEngine` instance and flags are not shared between
+  instances.
+* No instruction memory write port: the program is fixed at build time.
+
+## 7. FPGA top level (`Fpga/FpgaTop.v`)
+
+A UART echo built from two engines running the Pico's programs. It serves two
+serial ports with the same engines: the Dock's USB-UART bridge (for a PC) and
+PMOD J5 (for a Pico).
+
+```
+BL702 USB-UART --uartRx--> [PioEngine + UartRxRom] --RX FIFO--+
+                                                               | one byte per cycle
+ PC <--uartTx-- [PioEngine + UartTxRom] <--TX FIFO-------------+  (when RX non-empty and TX not full)
+```
+
+* Divider: `27 MHz / (8 * 115200) = 29.296875 = 29 + 76/256`, exact in the 16.8
+  format (`CLK_DIV_INT = 29`, `CLK_DIV_FRAC = 76`).
+* RX engine: in/jmp pin = bit 0 of `pinsIn` (the `uartRx` pad); autopush off.
+* TX engine: set/out pin = bit 0 of `pinsOut`; `pinsOutInit = pinsDirInit = 1`
+  so the line idles high; `uartTx = pinsDir[0] ? pinsOut[0] : 1`.
+* Two ports: the engine's RX line is `uartRx & pmodRx` (both idle high, both
+  pulled up) and the echo is driven onto `uartTx` and `pmodTx`. Use one port at
+  a time; if both receive pins carry traffic at once the frames are merged.
+* Echo glue: `echo = !rxEmpty && !txFull` pops one RX word and pushes `word[31:24]`
+  to the TX FIFO in the same cycle.
+* A power-on counter holds both engines in reset for 15 cycles; the reset key is
+  synchronised and also holds them in reset while pressed.
+* LEDs show the low nibble of the last echoed byte (active low).
+
+Pins (`Fpga/FpgaTop.cst`):
+
+| Port | Ball | Notes |
+|---|---|---|
+| `clk` | H11 | 27 MHz oscillator |
+| `keyRstN` | T3 | key 2, idle high, low = restart engines (LVCMOS15, pull-up) |
+| `ledN[3:0]` | N16 N14 L14 L16 | LEDs 2-5, active low |
+| `uartTx` | M11 | to BL702 UART bridge |
+| `uartRx` | T13 | from BL702 UART bridge (pull-up) |
+| `pmodRx` | L9 | PMOD J5 pin 5 (net `RGB_LCD_R0`), 3.3 V, pull-up |
+| `pmodTx` | N8 | PMOD J5 pin 6 (net `RGB_LCD_R1`), 3.3 V |
+
+The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5
+and J6 are 2x6 sockets with **pins 1-2 = +3V3 (an output, never connect it),
+pins 3-4 = GND**, and pins 5-12 carrying the signals listed in
+`TangPrimer20KDock.cst`. Those nets are shared with the 40-pin LCD connector J7,
+so leave an LCD unplugged. The schematic does not state bank voltages: bank 3
+(where `L9` and `N8` live) also carries other 3.3 V peripherals and the pins are
+constrained `LVCMOS33`, but measure or confirm the VCCIO of your board revision
+before connecting a 3.3 V Pico. The key pin `T3` is in a 1.5 V bank, hence
+`LVCMOS15`.
+
+**Last build** (Gowin GW2A-18, yosys + nextpnr-himbaechel): 3239 / 20736 LUT4
+(15%), 505 flip-flops, no block RAM, max frequency 76-82 MHz against a 27 MHz
+target. About 1600 LUTs per engine: the shifters and pin loops are not
+optimised.
+
+## 8. Pico side
+
+Everything lives in `Pico/` (see `Pico/README.md`).
+
+| File | Role |
+|---|---|
+| `src/PioPrograms/UartTx.pio`, `UartRx.pio` | the shared programs |
+| `src/CustomPioUartTx.rs` | loads `UartTx.pio`, configures the state machine, `write()` queues bytes |
+| `src/CustomPioUartRx.rs` | loads `UartRx.pio`, pin pull-up, in/jmp pin, shift right, RX FIFO joined, `read()` returns `word >> 24` |
+| `src/bin/PioUartLoopback.rs` | PIO TX on GP2 -> PIO RX on GP3 (jumper, FPGA, or laptop adapter); each round sends a 4-byte frame and checks the echo; LED shows pass/fail (T2, T4) |
+| `src/bin/HwUartFpgaLink.rs` | hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same frames and LED indication (T3) |
+| `src/StatusLed.rs` | onboard LED (GP25): off = idle, steady = all pass, blinking = failure seen |
+| `src/bin/PioUartCustom.rs`, `UartCompare.rs`, `PicoUart.rs` | earlier comparison binaries (hardware UART vs PIO UART) |
+
+Pin map (Pico 2): GP0/GP1 hardware UART0 TX/RX, GP2 PIO UART TX, GP3 PIO UART RX.
+Baud rate 115200, payload `AU`, 10 ms interval (`src/Board.rs`).
+
+## 9. Tests
+
+All tests are simulation, run with **`make sim`** (iverilog, `-g2005`). They
+need no hardware. Expected final output:
+
+```
+PASS: FpgaTop echo (8 bytes)
+PASS: PioEngine testbench
+```
+
+Any failure prints `FAIL <check>: got <x> want <y>` and a `FAILED: n error(s)`
+summary line.
+
+### 9.1 `Fpga/Sim/PioEngineTb.v`
+
+Several engines run side by side against generated ROMs; a monitor drains each
+RX FIFO into an array.
+
+| Block | Program | What it checks |
+|---|---|---|
+| `isaSet[0]` | `TestIsaA.pio` | `mov` (plain, invert `~`, bit-reverse `::`), `in` with right shift, `jmp x--` loop, `jmp pin`, `jmp !x`, `jmp x!=y`, `set`, `push`. Expects 7 words: `00000015`, `FFFFFFEA`, `A8000000`, `01230000`, `FFFFFFFF`, `A5000000`, `00000007` |
+| `isaSet[1]` | `TestIsaB.pio` | `pull` block / `ifempty` / noblock, `out` to X/Y/pins, `out exec` (runs `set x, 9`), `push iffull` no-op, `irq set/clear/wait`, `wait gpio`, side-set, `set pins`, `set pindirs`. Expects words `0000BEEF`, `0000DEAD`, `00123456`, `00000009`, `00000011`; `pinsOut = 0000017F`, `pinsDir = 00000003`, IRQ flags `0x40` |
+| `au` | `TestAuto.pio` | autopush at threshold 16 (`1A1A0000`) and autopull across two TX words (`BE`, `BA`, `44`) |
+| `pair[0]` | `UartTx` + `UartRx` | loopback `Hello\x55` at divider 1.0; no IRQ flags |
+| `pair[1]` | `UartTx` + `UartRx` | same at the real divider 29 + 76/256 |
+| TX monitor | `UartTx` | independent of the RX engine: start bit low, byte `0x48` (`H`) LSB first with 8 clocks per bit, stop bit high |
+| `fe` (`SM_ID=1`) | `UartRx` | good byte, byte with low stop bit (dropped, RX level unchanged, IRQ flag 5 = 4 + `SM_ID`), good byte |
+
+The test programs are ordinary `.pio` files assembled by the same tool, so the
+tests also exercise the assembler and the generated ROM modules.
+
+### 9.2 `Fpga/Sim/FpgaTopTb.v`
+
+Instantiates the real `FpgaTop` with a 27 MHz clock and sends eight bytes at
+115200 baud (8680.56 ns per bit): `41 55 0F C3` into `uartRx` (the USB bridge
+port), then `5A 00 FF 96` into `pmodRx` (the PMOD port). It decodes the frames on
+`uartTx` and checks: the line idles high after reset, all eight bytes come back
+in order with a valid stop bit, `uartTx` and `pmodTx` are identical at every
+instant, and the LEDs show the low nibble of the last byte.
+
+### 9.3 Confidence
+
+The engine testbench was validated by **mutation**: deliberately breaking the
+engine (ignoring delays, bit-reverse, IN shift direction, `jmp x--` decrement,
+relative-IRQ numbering) made it fail every time. One gap was found and closed:
+a delay bug that affects TX and RX equally was invisible to the loopback, so the
+independent TX waveform monitor was added.
+
+Not covered: expected values were derived from the PIO instruction set
+documentation, not compared against silicon; WAIT with JMPPIN source, MOV STATUS,
+MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
+exercised; neither the bitstream nor the Pico firmware has been run on hardware
+by these tests (see section 10).
+
+## 10. Hardware test plan
+
+Goals: (1) the same PIO programs run on the Pico and on the FPGA, (2) the Pico
+and the FPGA talk to each other, (3) the PIO UART behaves like a real hardware
+UART, (4) the FPGA talks to a laptop. The tests use **real UARTs as the far
+end** (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a
+pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
+
+| # | Test | Shows | Equipment |
+|---|---|---|---|
+| T1 | laptop <-> FPGA PIO | FPGA PIO UART works against a real UART | `make prog`, pyserial |
+| T2 | Pico PIO <-> FPGA PIO | the same programs on both targets interoperate | 3 wires |
+| T3 | Pico **hardware** UART0 <-> FPGA PIO | FPGA PIO is a normal UART as seen by UART silicon | 3 wires |
+| T4 | Pico PIO <-> laptop | Pico PIO is a normal UART too | 3.3 V USB-serial adapter |
+| T5 | waveform comparison | PIO frames look like hardware UART frames | scope or logic analyser |
+| T6 | block streaming | no drops or framing errors under load | pyserial |
+
+### 10.0 Setup
+
+* **Build everything first:** `make sim` (must print both PASS lines), `make`,
+  then `make picoBuild BIN=<name>` per test.
+* **Serial permission:** `sudo usermod -aG dialout $USER`, then log in again.
+* **Find ports:** `python3 Tools/SerialTest.py list`. With the Dock plugged in the
+  BL702 shows two USB serial ports; the first is normally JTAG (used by
+  `openFPGALoader`), the second the UART (for example `/dev/ttyUSB1`).
+* **Pico status LED:** the Pico test binaries drive the onboard LED (GP25 of a
+  Pico 2; a Pico 2 W has no such LED). **Off** = no round finished yet, **steady
+  on** = every round so far passed, **blinking 2 Hz** = at least one round
+  failed (sticky until reset). No debug probe is needed to read the result. With
+  a probe, change the runner in `Pico/.cargo/config.toml` to
+  `probe-rs run --chip RP235x` to also see the defmt log.
+* **Pico test frames:** each round sends `A`, `U`, a rotating byte and its
+  complement (`Board::testFrame`), so over 256 rounds every byte value and its
+  inverse crosses the link.
+* **Flash a Pico binary:** hold BOOTSEL while plugging in USB, then
+  `make picoFlash BIN=<name>`.
+* **Wiring conventions:** share ground between boards; power each board from its
+  own USB port; everything is 3.3 V logic.
+
+`Tools/SerialTest.py` has three commands: `list`, `loop` (send bytes, expect the
+same bytes back) and `serve` (echo everything). It exits 0 on pass, 1 on a
+failed test, 2 on a usage or port error, and reports lost, extra and corrupted
+bytes with their positions. `--port loop://` runs it against itself with no
+hardware (used to validate the script).
+
+### 10.1 T1: laptop to FPGA (PC to PIO UART)
+
+1. `make` then `make prog` (SRAM) or `make flash` (persistent).
+2. Interactive check: `python3 -m serial.tools.miniterm /dev/ttyUSB1 115200`,
+   type characters; each one is echoed back by PIO code on the FPGA and its low
+   4 bits light LEDs 2-5 (a lit LED is a 1). Key 2 restarts both engines.
+3. Automated check:
+
+```sh
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern all    --bytes 1024
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 8192 --block 64 --gapMs 5
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern aa55   --bytes 2048
+```
+
+Pass: `PASS: every byte came back unchanged` and exit status 0.
+
+If nothing comes back: confirm `make prog` loaded `Build/FpgaTop.fs`, that you
+opened the UART port and not the JTAG one, and that nothing else (for example
+ModemManager) holds the port. Remember that `pmodRx` is ANDed with `uartRx`, so
+leave the PMOD receive pin unconnected or idle high for this test.
+
+### 10.2 T2: Pico PIO to FPGA PIO
+
+Wiring (PMOD J5; pin 1 is marked on the board, check the silkscreen):
+
+```
+Pico 2                         Tang Primer 20K Dock (PMOD J5)
+GP2 (pin 4)  PIO UART TX  ---> pin 5  pmodRx   (FPGA L9)
+GP3 (pin 5)  PIO UART RX  <--- pin 6  pmodTx   (FPGA N8)
+GND (e.g. pin 3)          ---  pin 3 or 4  GND
+                               pins 1-2 are +3V3 outputs: leave unconnected
+```
+
+```
+J5 (pin 1 is marked on the board)
+ col A   col B
+  1 3V3   2 3V3      <- do not connect
+  3 GND   4 GND
+  5 RX    6 TX       <- pmodRx (from Pico GP2), pmodTx (to Pico GP3)
+  7 R2    8 R3
+  9 R4   10 G0
+ 11 G1   12 G2
+```
+
+Unplug any LCD from J7 (its nets are shared). Flash the FPGA (`make flash`),
+then the Pico: `make picoBuild BIN=PioUartLoopback` and
+`make picoFlash BIN=PioUartLoopback`.
+
+Pass: the Pico LED goes **steady on** and stays on. A scope shows a frame on GP2
+and the same frame on GP3 about one frame time (87 microseconds) later. If the
+FPGA is missing or not echoing the rounds time out and the LED blinks. Without
+the FPGA, a jumper from GP2 to GP3 runs the same binary Pico-only (a useful
+baseline that isolates the Pico side).
+
+Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
+`sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver
+samples mid-bit, so a small baud mismatch is tolerated.
+
+### 10.3 T3: Pico hardware UART to FPGA PIO
+
+Same FPGA bitstream as T2 and the same PMOD J5, but the Pico side uses the
+**hardware UART0** (no PIO on the Pico):
+
+```
+Pico 2                          Tang Primer 20K Dock (PMOD J5)
+GP0 (pin 1)  UART0 TX  -------> pin 5  pmodRx
+GP1 (pin 2)  UART0 RX  <------- pin 6  pmodTx
+GND                      -----  pin 3 or 4
+```
+
+Flash `make picoFlash BIN=HwUartFpgaLink`. Pass: LED steady on. This is the
+strongest equivalence check: real UART silicon sends frames that the FPGA's PIO
+receiver decodes correctly, and decodes the FPGA's PIO-transmitted frames
+correctly, in both directions, for all byte values (rotating test byte). A UART
+error (framing or overrun) on the Pico is counted as a failure.
+
+### 10.4 T4: Pico PIO to laptop
+
+Use a 3.3 V USB-serial adapter (FTDI, CP2102, CH340 at 3.3 V):
+
+```
+Pico 2                          USB-serial adapter
+GP2 (pin 4)  PIO UART TX  ----> RX
+GP3 (pin 5)  PIO UART RX  <---- TX
+GND                       ----- GND      (do not connect the adapter's 5 V or 3V3 pin)
+```
+
+Run the echo server on the laptop, then flash the Pico with the same binary as T2:
+
+```sh
+python3 Tools/SerialTest.py serve --port /dev/ttyUSB2        # the adapter's port
+make picoFlash BIN=PioUartLoopback
+```
+
+Pass: Pico LED steady on, and `serve` reports a growing `echoed N byte(s)`. This
+shows the Pico's PIO UART talks to an ordinary USB-serial UART in both directions.
+
+### 10.5 T5: waveform comparison
+
+Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's `pmodTx`
+(J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends
+`AU` on GP0 and GP2 together; for the FPGA, send bytes from the laptop (T1) or
+the Pico (T2) while probing `pmodTx`.
+
+Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` =
+`0x41` = `1000 0010` as seen on the wire after the start bit, `U` = `0x55`
+alternating); a high stop bit; **bit time 8.68 microseconds** (115200 baud) and
+frame time 86.8 microseconds. The FPGA divider gives exactly 8.6806 microseconds
+per bit. A logic analyser with sigrok or PulseView can decode the UART directly:
+choose UART, 115200, 8N1, LSB first, and compare the decoded bytes.
+
+### 10.6 T6: block streaming
+
+```sh
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 5
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 0
+```
+
+The first must pass. `--gapMs` is a real idle gap on the line: the script first
+waits out each block's own transmit time (64 bytes = 5.56 ms at 115200), then
+the gap. The second run sends flat out and is informational: the echo path has
+only about 8 bytes of FIFO slack (4 RX plus 4 TX), so if the sender's clock is
+even slightly faster than the FPGA's transmit rate, a long unbroken stream
+eventually overflows it and the script reports lost and corrupted bytes. A
+hardware UART without flow control behaves the same way.
+
+Measured on the Dock: the BL702 bridge sends at about 115,430 baud (+0.2 %)
+while the FPGA echo transmits at 115,220 (PC clock, within 0.02 % of nominal; the
+FPGA divider is exact). The 0.18 % difference adds one byte of backlog per ~560
+bytes, so a continuous stream first fails near byte 4,800 and again every few
+hundred bytes. A bare `uartTx = uartRx` wire design passes the same stream, which
+shows the bridge and host are fine and the PIO engines are not at fault. An
+earlier version of the script slept only `gapMs` between blocks, which at 5 ms is
+less than a block's line time, so the "gapped" test was in fact continuous and
+failed this way.
+
+### 10.7 Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| `permission denied` opening the port | not in the `dialout` group (10.0) |
+| T1 silent | opened the JTAG port, bitstream not loaded, or another program holds the port |
+| T2/T3 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
+| T2/T3 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
+| Only some byte values fail | check wiring noise first; the rotating test byte makes failures periodic every 256 rounds |
+| T4 `serve` shows no bytes | adapter TX/RX swapped, or adapter is 5 V (do not use) |
+| LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
+
+## 11. Limitations and future work
+
+* One state machine per engine, no FIFO joining, no CPU-visible register file
+  (configuration is wired in the top level).
+* Wrap the engine in a Tiny Tapeout `tt_um_*` module so it also targets the ASIC
+  flow; `src/project.v` is still the template stub and is not part of the FPGA
+  build.
+* Reduce area: 32-bit barrel shifters and the pin-mapping loops dominate.
+* Match silicon more closely: eager autopull, shift-then-stall on autopush,
+  joined FIFOs, multiple state machines sharing IRQ flags and instruction
+  memory.
+* Hardware verification of the bitstream and of the Pico loopback, and more
+  protocols (SPI, I2C, WS2812) as `.pio` programs run on both targets.

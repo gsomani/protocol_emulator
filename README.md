@@ -4,12 +4,6 @@
 
 - [Read the documentation for project](docs/info.md)
 
-## What is Tiny Tapeout?
-
-Tiny Tapeout is an educational project that aims to make it easier and cheaper than ever to get your digital and analog designs manufactured on a real chip.
-
-To learn more and get started, visit https://tinytapeout.com.
-
 ## Set up your Verilog project
 
 1. Add your Verilog files to the `src` folder.
@@ -25,18 +19,37 @@ The GitHub action will automatically build the ASIC files using [LibreLane](http
 
 ## Resources
 
-- [FAQ](https://tinytapeout.com/faq/)
-- [Digital design lessons](https://tinytapeout.com/digital_design/)
-- [Learn how semiconductors work](https://tinytapeout.com/siliwiz/)
-- [Join the community](https://tinytapeout.com/discord)
 - [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
 
-## What next?
+## PIO on FPGA and Pico
 
-- [Submit your design to the next shuttle](https://app.tinytapeout.com/).
-- Edit [this README](README.md) and explain your design, how it works, and how to test it.
-- Share your project on your social network of choice:
-  - LinkedIn [#tinytapeout](https://www.linkedin.com/search/results/content/?keywords=%23tinytapeout) [@TinyTapeout](https://www.linkedin.com/company/100708654/)
-  - Mastodon [#tinytapeout](https://chaos.social/tags/tinytapeout) [@matthewvenn](https://chaos.social/@matthewvenn)
-  - X (formerly Twitter) [#tinytapeout](https://twitter.com/hashtag/tinytapeout) [@tinytapeout](https://twitter.com/tinytapeout)
-  - Bluesky [@tinytapeout.com](https://bsky.app/profile/tinytapeout.com)
+One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Pico 2 and on a Tang
+Primer 20K Dock FPGA, where `Fpga/PioEngine.v` implements the PIO state machine
+in Verilog. The FPGA demo is a UART echo built from two engines running
+`UartRx.pio` and `UartTx.pio`.
+
+```sh
+make sim                               # simulate: ISA tests, UART loopback, FPGA echo
+make                                   # bitstream -> Build/FpgaTop.fs
+make prog                              # load to FPGA SRAM   (make flash: persistent)
+make picoBuild BIN=PioUartLoopback     # Pico firmware       (make picoFlash to flash)
+make pioHex                            # assemble the .pio programs only
+```
+
+To link a Pico to the FPGA: GP2 -> PMOD J5 pin 5, J5 pin 6 -> GP3, GND to J5 pin 3,
+then flash `PioUartLoopback` (PIO on both) or `HwUartFpgaLink` (Pico hardware UART
+against the FPGA's PIO UART); the Pico LED is steady on when every round passes.
+`Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
+(six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
+
+Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and,
+for the Pico, picotool.
+
+Documentation:
+
+* [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation,
+  tests and how to run on hardware
+* [Pico/README.md](Pico/README.md): the Pico firmware
+* [Pico/Docs/PioUartExplained.md](Pico/Docs/PioUartExplained.md),
+  [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md):
+  cycle-by-cycle walkthroughs of the UART programs

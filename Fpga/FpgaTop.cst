@@ -1,0 +1,24 @@
+// Pins for FpgaTop on the Tang Primer 20K Dock. Full pin reference: ../TangPrimer20KDock.cst
+IO_LOC "clk" H11;
+IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "keyRstN" T3;
+IO_PORT "keyRstN" IO_TYPE=LVCMOS15 PULL_MODE=UP;
+IO_LOC "ledN[0]" N16;
+IO_LOC "ledN[1]" N14;
+IO_LOC "ledN[2]" L14;
+IO_LOC "ledN[3]" L16;
+IO_PORT "ledN[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "ledN[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "ledN[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "ledN[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+// BL702 USB-UART bridge (names are from the BL702 side)
+IO_LOC "uartTx" M11;
+IO_PORT "uartTx" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "uartRx" T13;
+IO_PORT "uartRx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// PMOD J5 (shared with the RGB LCD connector J7: leave the LCD unplugged).
+// Pins 1-2 = +3V3 (power out, do not connect), pins 3-4 = GND, pins 5-12 = signals.
+IO_LOC "pmodRx" L9;     // J5 pin 5  (RGB_LCD_R0, IOR40B, bank 3)
+IO_PORT "pmodRx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "pmodTx" N8;     // J5 pin 6  (RGB_LCD_R1, IOR40A, bank 3)
+IO_PORT "pmodTx" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
