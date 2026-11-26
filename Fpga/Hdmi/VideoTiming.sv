@@ -13,21 +13,21 @@ module VideoTiming (
     output logic [9:0] x,       // pixel column, 0..639 when de
     output logic [9:0] y        // pixel row, 0..479 when de
 );
-    localparam [9:0] H_ACTIVE = 10'd640, H_FRONT = 10'd16, H_SYNC = 10'd96, H_TOTAL = 10'd800;
-    localparam [9:0] V_ACTIVE = 10'd480, V_FRONT = 10'd10, V_SYNC = 10'd2,  V_TOTAL = 10'd525;
+    localparam [9:0] H_ACTIVE = 640, H_FRONT = 16, H_SYNC = 96, H_TOTAL = 800;
+    localparam [9:0] V_ACTIVE = 480, V_FRONT = 10, V_SYNC = 2,  V_TOTAL = 525;
 
     logic [9:0] hCount;
     logic [9:0] vCount;
 
     always_ff @(posedge clk) begin
         if (!rstN) begin
-            hCount <= 10'd0;
-            vCount <= 10'd0;
+            hCount <= 0;
+            vCount <= 0;
         end else if (hCount == H_TOTAL - 10'd1) begin
-            hCount <= 10'd0;
+            hCount <= 0;
             vCount <= (vCount == V_TOTAL - 10'd1) ? 10'd0 : vCount + 10'd1;
         end else begin
-            hCount <= hCount + 10'd1;
+            hCount <= hCount + 1;
         end
     end
 

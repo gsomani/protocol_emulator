@@ -27,8 +27,8 @@ module DataPush #(
     output logic [2:0]  status
 );
     localparam logic [7:0] TYPE_DATA          = 8'h02;
-    localparam logic [2:0] STATUS_NOT_RUNNING = 3'd5;
-    localparam logic [2:0] STATUS_TX_FULL     = 3'd6;
+    localparam logic [2:0] STATUS_NOT_RUNNING = 5;
+    localparam logic [2:0] STATUS_TX_FULL     = 6;
 
     logic [7:0] dataBuf [0:4*DEPTH-1];
     logic       pushing;
@@ -47,15 +47,15 @@ module DataPush #(
                 txWrEn   <= 1'b1;
                 txWrData <= {dataBuf[idx * 6'd4 + 6'd3], dataBuf[idx * 6'd4 + 6'd2],
                              dataBuf[idx * 6'd4 + 6'd1], dataBuf[idx * 6'd4]};
-                idx      <= idx + 6'd1;
-                if (idx + 6'd1 == count) begin
+                idx      <= idx + 1;
+                if (idx + 1 == count) begin
                     pushing <= 1'b0;
                     done    <= 1'b1;
-                    status  <= 3'd0;
+                    status  <= 0;
                 end
             end else if (endOk && frameType == TYPE_DATA) begin
                 count <= frameLen;
-                idx   <= 6'd0;
+                idx   <= 0;
                 if (!run) begin
                     done   <= 1'b1;
                     status <= STATUS_NOT_RUNNING;

@@ -22,10 +22,10 @@ module PioLoadTop #(
     output logic [3:0] ledN        // led2..led5, active low
 );
     // reset: a few clocks after configuration, and while the key is down
-    logic [3:0] porCnt = 4'd0;
+    logic [3:0] porCnt = 0;
     logic       keySync0 = 1'b1, keySync = 1'b1;
     always_ff @(posedge clk) begin
-        if (porCnt != 4'hF) porCnt <= porCnt + 4'd1;
+        if (porCnt != 4'hF) porCnt <= porCnt + 1;
         keySync0 <= keyRstN;
         keySync  <= keySync0;
     end

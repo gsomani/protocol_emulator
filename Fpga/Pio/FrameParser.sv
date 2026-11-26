@@ -38,10 +38,10 @@ module FrameParser #(
     localparam logic [7:0] TYPE_DATA    = 8'h02;
     localparam int         HEADER_BYTES = 25;     // configuration bytes of a load frame
 
-    localparam logic [2:0] STATUS_BAD_CHECKSUM = 3'd1;
-    localparam logic [2:0] STATUS_BAD_TYPE     = 3'd2;
-    localparam logic [2:0] STATUS_BAD_LENGTH   = 3'd3;
-    localparam logic [2:0] STATUS_TIMEOUT      = 3'd4;
+    localparam logic [2:0] STATUS_BAD_CHECKSUM = 1;
+    localparam logic [2:0] STATUS_BAD_TYPE     = 2;
+    localparam logic [2:0] STATUS_BAD_LENGTH   = 3;
+    localparam logic [2:0] STATUS_TIMEOUT      = 4;
 
     typedef enum logic [2:0] {ST_MAGIC0, ST_MAGIC1, ST_TYPE, ST_LEN, ST_PAYLOAD, ST_SUM} state_t;
 
@@ -52,7 +52,7 @@ module FrameParser #(
     logic        lenOk;
 
     assign sumNext = sum + byteData;
-    assign lenOk   = (byteData >= 8'd1) &&
+    assign lenOk   = (byteData >= 1) &&
                      (byteData <= ((frameType == TYPE_LOAD) ? 8'(MAX_LOAD_WORDS) : 8'(MAX_DATA_WORDS)));
 
     always_ff @(posedge clk) begin
@@ -71,7 +71,7 @@ module FrameParser #(
                     if (byteData == MAGIC0) state <= ST_MAGIC1;
                 ST_MAGIC1:
                     if (byteData == MAGIC1) begin
-                        sum   <= 8'd0;
+                        sum   <= 0;
                         state <= ST_TYPE;
                     end else if (byteData != MAGIC0) begin
                         state <= ST_MAGIC0;
@@ -92,7 +92,7 @@ module FrameParser #(
                         frameLen     <= byteData[5:0];
                         payloadTotal <= (frameType == TYPE_LOAD) ? 7'(HEADER_BYTES) + {byteData[5:0], 1'b0}
                                                                  : {byteData[4:0], 2'b00};
-                        idx   <= 7'd0;
+                        idx   <= 0;
                         sum   <= sumNext;
                         state <= ST_PAYLOAD;
                     end else begin
@@ -105,11 +105,11 @@ module FrameParser #(
                     payloadIdx   <= idx;
                     payloadByte  <= byteData;
                     sum          <= sumNext;
-                    idx          <= idx + 7'd1;
-                    if (idx + 7'd1 == payloadTotal) state <= ST_SUM;
+                    idx          <= idx + 1;
+                    if (idx + 1 == payloadTotal) state <= ST_SUM;
                 end
                 ST_SUM: begin
-                    if (sumNext == 8'd0) begin
+                    if (sumNext == 0) begin
                         endOk <= 1'b1;
                     end else begin
                         endBad <= 1'b1;

@@ -17,9 +17,9 @@ module HdmiBarTop (
     HdmiClocks clocks (.clk(clk), .serialClk(serialClk), .pixelClk(pixelClk), .locked(pllLock));
 
     // Reset released once the PLL is locked and key 2 is not pressed.
-    logic [3:0] rstSync = 4'd0;
+    logic [3:0] rstSync = 0;
     always_ff @(posedge pixelClk or negedge pllLock)
-        if (!pllLock) rstSync <= 4'd0;
+        if (!pllLock) rstSync <= 0;
         else          rstSync <= {rstSync[2:0], keyRstN};
     logic rstN;
     assign rstN = rstSync[3];
@@ -30,15 +30,15 @@ module HdmiBarTop (
 
     // Eight vertical bars of 80 pixels: white yellow cyan green magenta red blue black.
     logic [2:0] bar;
-    assign bar = (x < 10'd80)  ? 3'd0 : (x < 10'd160) ? 3'd1 : (x < 10'd240) ? 3'd2 :
-                     (x < 10'd320) ? 3'd3 : (x < 10'd400) ? 3'd4 : (x < 10'd480) ? 3'd5 :
-                     (x < 10'd560) ? 3'd6 : 3'd7;
+    assign bar = (x < 80)  ? 0 : (x < 160) ? 1 : (x < 240) ? 2 :
+                     (x < 320) ? 3 : (x < 400) ? 4 : (x < 480) ? 5 :
+                     (x < 560) ? 6 : 7;
     logic [7:0] red;
-    assign red = (bar == 3'd0 || bar == 3'd1 || bar == 3'd4 || bar == 3'd5) ? 8'hFF : 8'h00;
+    assign red = (bar == 0 || bar == 1 || bar == 4 || bar == 5) ? 8'hFF : 8'h00;
     logic [7:0] green;
-    assign green = (bar == 3'd0 || bar == 3'd1 || bar == 3'd2 || bar == 3'd3) ? 8'hFF : 8'h00;
+    assign green = (bar == 0 || bar == 1 || bar == 2 || bar == 3) ? 8'hFF : 8'h00;
     logic [7:0] blue;
-    assign blue = (bar == 3'd0 || bar == 3'd2 || bar == 3'd4 || bar == 3'd6) ? 8'hFF : 8'h00;
+    assign blue = (bar == 0 || bar == 2 || bar == 4 || bar == 6) ? 8'hFF : 8'h00;
 
     HdmiTmdsTx tx (
         .pixelClk(pixelClk), .serialClk(serialClk), .rstN(rstN),

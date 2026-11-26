@@ -15,7 +15,7 @@ module TmdsEncoder (
     logic [3:0] ones;
     assign ones = data[0] + data[1] + data[2] + data[3] + data[4] + data[5] + data[6] + data[7];
     logic useXnor;
-    assign useXnor = (ones > 4'd4) || (ones == 4'd4 && !data[0]);
+    assign useXnor = (ones > 4) || (ones == 4 && !data[0]);
 
     logic [8:0] qm;
     assign qm[0] = data[0];

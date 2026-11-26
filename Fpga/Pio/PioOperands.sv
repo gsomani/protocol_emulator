@@ -68,7 +68,7 @@ module PioOperands (
     assign statusLow = statusSel ? ({28'd0, rxLevel} < {28'd0, statusN})
                                       : ({28'd0, txLevel} < {28'd0, statusN});
     logic [31:0] statusVal;
-    assign statusVal = statusLow ? 32'hFFFF_FFFF : 32'd0;
+    assign statusVal = statusLow ? 32'hFFFF_FFFF : 0;
 
     logic [31:0] srcVal;
     PioSourceMux srcMux (

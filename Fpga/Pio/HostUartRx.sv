@@ -53,7 +53,7 @@ module HostUartRx #(
                     if (cnt == '0) begin
                         if (!rxSync) begin
                             cnt    <= CNT_BITS'(CLKS_PER_BIT - 1);
-                            bitIdx <= 3'd0;
+                            bitIdx <= 0;
                             state  <= ST_DATA;
                         end else begin
                             state <= ST_IDLE;               // glitch, not a start bit
@@ -65,8 +65,8 @@ module HostUartRx #(
                     if (cnt == '0) begin
                         shift <= {rxSync, shift[7:1]};
                         cnt   <= CNT_BITS'(CLKS_PER_BIT - 1);
-                        if (bitIdx == 3'd7) state <= ST_STOP;
-                        bitIdx <= bitIdx + 3'd1;
+                        if (bitIdx == 7) state <= ST_STOP;
+                        bitIdx <= bitIdx + 1;
                     end else begin
                         cnt <= cnt - 1'b1;
                     end

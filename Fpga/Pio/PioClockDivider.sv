@@ -19,15 +19,15 @@ module PioClockDivider (
 
     always_ff @(posedge clk) begin
         if (!rstN || !enable) begin
-            divCnt    <= 16'd0;
-            fracAcc   <= 8'd0;
+            divCnt    <= 0;
+            fracAcc   <= 0;
             divPeriod <= clkDivInt;
         end else if (tick) begin
-            divCnt    <= 16'd0;
+            divCnt    <= 0;
             fracAcc   <= fracSum[7:0];
             divPeriod <= clkDivInt + {15'd0, fracSum[8]};
         end else begin
-            divCnt <= divCnt + 16'd1;
+            divCnt <= divCnt + 1;
         end
     end
 endmodule

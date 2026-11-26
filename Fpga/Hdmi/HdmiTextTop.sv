@@ -35,9 +35,9 @@ module HdmiTextTop (
     logic serialClk, pixelClk, pllLock;
     HdmiClocks clocks (.clk(clk), .serialClk(serialClk), .pixelClk(pixelClk), .locked(pllLock));
 
-    logic [3:0] rstSync = 4'd0;
+    logic [3:0] rstSync = 0;
     always_ff @(posedge pixelClk or negedge pllLock)
-        if (!pllLock) rstSync <= 4'd0;
+        if (!pllLock) rstSync <= 0;
         else          rstSync <= {rstSync[2:0], keyRstN};
     logic rstN;
     assign rstN = rstSync[3];
@@ -45,7 +45,7 @@ module HdmiTextTop (
     // ---------------------------------------------------------------- clock crossing
     // Bytes are at least one UART frame (87 us) apart, so a held byte plus a toggle
     // that is synchronised into the pixel domain is safe.
-    logic [7:0] rxHold   = 8'd0;
+    logic [7:0] rxHold   = 0;
     logic       rxToggle = 1'b0;
     always_ff @(posedge clk) if (rxValid) begin
         rxHold   <= rxData;

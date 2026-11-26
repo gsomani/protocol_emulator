@@ -89,7 +89,7 @@ module PioExecute #(
     assign setData  = cur[4:0];
     assign sideData = sideRaw;
     // side-set applies on the first cycle of an instruction, even while it stalls
-    assign sideWr   = tick && (delayCnt == 5'd0) && sideEn && !execValid;
+    assign sideWr   = tick && (delayCnt == 0) && sideEn && !execValid;
 
     // ---------------------------------------------------------------- next state
     logic       stall, jumpTaken, cond;
@@ -104,12 +104,12 @@ module PioExecute #(
         nIrq = irqFlags & ~irqClear;
         txPop = 1'b0;  rxPush = 1'b0;  rxPushData = isr;
         pinWr = 1'b0;  dirWr = 1'b0;  setPinWr = 1'b0;  setDirWr = 1'b0;
-        pinData = 32'd0;  dirData = 32'd0;
-        stall = 1'b0;  jumpTaken = 1'b0;  jumpTarget = 5'd0;
-        cond = 1'b0;  flag = 3'd0;
+        pinData = 0;  dirData = 0;
+        stall = 1'b0;  jumpTaken = 1'b0;  jumpTarget = 0;
+        cond = 1'b0;  flag = 0;
 
         if (tick) begin
-            if (delayCnt != 5'd0) begin
+            if (delayCnt != 0) begin
                 nDelay = delayCnt - 5'd1;
             end else begin
                 case (opcode)
@@ -117,9 +117,9 @@ module PioExecute #(
                 3'b000: begin
                     case (cur[7:5])
                         3'b000: cond = 1'b1;
-                        3'b001: cond = (x == 32'd0);
+                        3'b001: cond = (x == 0);
                         3'b010: begin cond = (x != 32'd0); nX = x - 32'd1; end
-                        3'b011: cond = (y == 32'd0);
+                        3'b011: cond = (y == 0);
                         3'b100: begin cond = (y != 32'd0); nY = y - 32'd1; end
                         3'b101: cond = (x != y);
                         3'b110: cond = pinsSync[jmpPin];
@@ -148,7 +148,7 @@ module PioExecute #(
                         if (rxFull) stall = 1'b1;
                         else begin
                             rxPush = 1'b1;  rxPushData = inIsr;
-                            nIsr = 32'd0;   nIsrCount = 6'd0;
+                            nIsr = 0;   nIsrCount = 0;
                         end
                     end
                 end
@@ -180,7 +180,7 @@ module PioExecute #(
                             stall = 1'b1;
                         end else begin
                             if (!rxFull) begin rxPush = 1'b1; rxPushData = isr; end
-                            nIsr = 32'd0;  nIsrCount = 6'd0;
+                            nIsr = 0;  nIsrCount = 0;
                         end
                     end else begin     // PULL
                         if (cur[6] && osrCount < pullThr) begin
@@ -190,7 +190,7 @@ module PioExecute #(
                         end else begin
                             nOsr = txEmpty ? x : txRdData;   // non-blocking pull on empty copies X
                             txPop = !txEmpty;
-                            nOsrCount = 6'd0;
+                            nOsrCount = 0;
                         end
                     end
                 end
@@ -203,8 +203,8 @@ module PioExecute #(
                         3'b011: begin dirWr = 1'b1; dirData = movData; end
                         3'b100: begin nExecValid = 1'b1; nExecInstr = movData[15:0]; end
                         3'b101: begin jumpTaken = 1'b1; jumpTarget = movData[4:0]; end
-                        3'b110: begin nIsr = movData; nIsrCount = 6'd0; end
-                        3'b111: begin nOsr = movData; nOsrCount = 6'd0; end
+                        3'b110: begin nIsr = movData; nIsrCount = 0; end
+                        3'b111: begin nOsr = movData; nOsrCount = 0; end
                     endcase
                 end
                 // ---------------------------------------------------- IRQ
@@ -233,10 +233,10 @@ module PioExecute #(
                 endcase
 
                 if (!stall) begin
-                    nDelay = execValid ? 5'd0 : delayVal;
+                    nDelay = execValid ? 0 : delayVal;
                     if (execValid) nExecValid = 1'b0;
                     if (jumpTaken)        nPc = jumpTarget;
-                    else if (!execValid)  nPc = (pc == wrapTop) ? wrapBottom : pc + 5'd1;
+                    else if (!execValid)  nPc = (pc == wrapTop) ? wrapBottom : pc + 1;
                 end
             end
         end

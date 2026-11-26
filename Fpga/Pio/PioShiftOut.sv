@@ -18,5 +18,5 @@ module PioShiftOut (
     assign data = shiftRight ? (osr & mask)
                              : ((bitCnt == 6'd32) ? osr : (osr >> (6'd32 - bitCnt)));
     assign nOsr = (bitCnt == 6'd32) ? 32'd0 : (shiftRight ? (osr >> bitCnt) : (osr << bitCnt));
-    assign nOsrCount = (sum > 6'd32) ? 6'd32 : sum;
+    assign nOsrCount = (sum > 32) ? 32 : sum;
 endmodule

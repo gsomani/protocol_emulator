@@ -22,23 +22,23 @@ module HostUartTx #(
     logic [3:0]          periodsLeft; // bit times left, including the current one
     logic [CNT_BITS-1:0] cnt;
 
-    assign ready = (periodsLeft == 4'd0);
+    assign ready = (periodsLeft == 0);
 
     always_ff @(posedge clk) begin
         if (!rstN) begin
             tx          <= 1'b1;
-            periodsLeft <= 4'd0;
+            periodsLeft <= 0;
         end else if (ready) begin
             if (valid) begin
                 tx          <= 1'b0;                 // start bit
                 shift       <= {1'b1, data};
-                periodsLeft <= 4'd10;
+                periodsLeft <= 10;
                 cnt         <= CNT_BITS'(CLKS_PER_BIT - 1);
             end
         end else if (cnt == '0) begin
             cnt         <= CNT_BITS'(CLKS_PER_BIT - 1);
             periodsLeft <= periodsLeft - 4'd1;
-            if (periodsLeft != 4'd1) begin           // next bit: data LSB first, then stop
+            if (periodsLeft != 1) begin           // next bit: data LSB first, then stop
                 tx    <= shift[0];
                 shift <= {1'b1, shift[8:1]};
             end

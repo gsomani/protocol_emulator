@@ -20,7 +20,7 @@ module PioSourceMux (
             3'b101:  value = status;
             3'b110:  value = isr;
             3'b111:  value = osr;
-            default: value = 32'd0;   // NULL and reserved
+            default: value = 0;   // NULL and reserved
         endcase
     end
 endmodule

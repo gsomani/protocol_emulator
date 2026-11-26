@@ -57,18 +57,18 @@ module HostResponder #(
         case (state)
             ST_ACK:
                 case (idx)
-                    3'd0:    txByte = MAGIC0;
-                    3'd1:    txByte = MAGIC1;
-                    3'd2:    txByte = TYPE_ACK;
-                    3'd3:    txByte = 8'h01;
+                    0:    txByte = MAGIC0;
+                    1:    txByte = MAGIC1;
+                    2:    txByte = TYPE_ACK;
+                    3:    txByte = 8'h01;
                     3'd4:    txByte = {5'd0, curStatus};
                     default: txByte = 8'd0 - (TYPE_ACK + 8'h01 + {5'd0, curStatus});
                 endcase
             ST_HDR:
                 case (idx[1:0])
-                    2'd0:    txByte = MAGIC0;
-                    2'd1:    txByte = MAGIC1;
-                    2'd2:    txByte = TYPE_RX;
+                    0:    txByte = MAGIC0;
+                    1:    txByte = MAGIC1;
+                    2:    txByte = TYPE_RX;
                     default: txByte = {4'd0, n};
                 endcase
             ST_WORD: txByte = wordReg[8 * idx[1:0] +: 8];
@@ -92,41 +92,41 @@ module HostResponder #(
                     if (ackPending || ackValid) begin    // an acknowledgement requested now wins over data
                         curStatus  <= ackPending ? pendingStatus : ackStatus;
                         ackPending <= ackPending && ackValid;   // a second request stays pending
-                        idx        <= 3'd0;
+                        idx        <= 0;
                         state      <= ST_ACK;
                     end else if (!rxEmpty) begin
                         n     <= levelCapped;
                         sum   <= TYPE_RX + {4'd0, levelCapped};
-                        idx   <= 3'd0;
+                        idx   <= 0;
                         state <= ST_HDR;
                     end
                 ST_ACK:
                     if (accepted) begin
-                        if (idx == 3'd5) state <= ST_IDLE;
-                        else idx <= idx + 3'd1;
+                        if (idx == 5) state <= ST_IDLE;
+                        else idx <= idx + 1;
                     end
                 ST_HDR:
                     if (accepted) begin
-                        if (idx == 3'd3) begin
+                        if (idx == 3) begin
                             wordsLeft <= n;
                             state     <= ST_LOAD;
                         end else begin
-                            idx <= idx + 3'd1;
+                            idx <= idx + 1;
                         end
                     end
                 ST_LOAD: begin                           // rxRdEn pops this word now
                     wordReg <= rxRdData;
-                    idx     <= 3'd0;
+                    idx     <= 0;
                     state   <= ST_WORD;
                 end
                 ST_WORD:
                     if (accepted) begin
                         sum <= sum + txByte;
-                        if (idx == 3'd3) begin
+                        if (idx == 3) begin
                             wordsLeft <= wordsLeft - 4'd1;
-                            state     <= (wordsLeft == 4'd1) ? ST_SUM : ST_LOAD;
+                            state     <= (wordsLeft == 1) ? ST_SUM : ST_LOAD;
                         end else begin
-                            idx <= idx + 3'd1;
+                            idx <= idx + 1;
                         end
                     end
                 ST_SUM:

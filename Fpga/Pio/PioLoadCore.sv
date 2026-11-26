@@ -117,7 +117,7 @@ module PioLoadCore #(
     logic       ackValid;
     logic [2:0] ackStatus;
     assign ackValid  = endBad || frameOk || dataDone;
-    assign ackStatus = endBad ? parseStatus : (dataDone ? dataStatus : 3'd0);
+    assign ackStatus = endBad ? parseStatus : (dataDone ? dataStatus : 0);
 
     logic [7:0] txByte;
     logic       txValid, txReady;

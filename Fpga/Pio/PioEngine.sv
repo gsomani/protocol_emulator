@@ -172,11 +172,11 @@ module PioEngine #(
     // -------------------------------------------------------- state update
     always_ff @(posedge clk) begin
         if (!rstN || !enable) begin
-            pc <= 5'd0;  x <= 32'd0;  y <= 32'd0;  osr <= 32'd0;  isr <= 32'd0;
-            osrCount <= 6'd32;  isrCount <= 6'd0;
-            delayCnt <= 5'd0;  execValid <= 1'b0;  execInstr <= 16'd0;  irqWaitActive <= 1'b0;
+            pc <= 0;  x <= 0;  y <= 0;  osr <= 0;  isr <= 0;
+            osrCount <= 32;  isrCount <= 0;
+            delayCnt <= 0;  execValid <= 1'b0;  execInstr <= 0;  irqWaitActive <= 1'b0;
             pinsOut <= pinsOutInit;  pinsDir <= pinsDirInit;
-            if (!rstN) irqFlags <= 8'd0; else irqFlags <= irqFlags & ~irqClear;
+            if (!rstN) irqFlags <= 0; else irqFlags <= irqFlags & ~irqClear;
         end else begin
             pc <= nPc;  x <= nX;  y <= nY;  osr <= nOsr;  isr <= nIsr;
             osrCount <= nOsrCount;  isrCount <= nIsrCount;

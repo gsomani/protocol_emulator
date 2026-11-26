@@ -17,8 +17,8 @@ module PioShiftIn (
     logic [5:0] sum;
     assign sum = isrCount + bitCnt;
 
-    assign nIsr = (bitCnt == 6'd32) ? data :
+    assign nIsr = (bitCnt == 32) ? data :
                   shiftRight ? ((isr >> bitCnt) | (data << (6'd32 - bitCnt)))
                              : ((isr << bitCnt) | data);
-    assign nIsrCount = (sum > 6'd32) ? 6'd32 : sum;
+    assign nIsrCount = (sum > 32) ? 32 : sum;
 endmodule

@@ -19,9 +19,9 @@ module TextDisplay (
     output logic [7:0] green,
     output logic [7:0] blue
 );
-    localparam [6:0] COLS = 7'd80;
-    localparam [4:0] ROWS = 5'd30;
-    localparam [7:0] BANNER_LEN = 8'd135;
+    localparam [6:0] COLS = 80;
+    localparam [4:0] ROWS = 30;
+    localparam [7:0] BANNER_LEN = 135;
     localparam [8*BANNER_LEN-1:0] BANNER = {"PIO UART -> HDMI text terminal", 8'h0A, "Tang Primer 20K Dock, 115200 8N1 on the USB-UART port", 8'h0A, "Type in your terminal and the text appears here.", 8'h0A, 8'h0A};
 
     // ---------------------------------------------------------------- timing
@@ -40,7 +40,7 @@ module TextDisplay (
     always_ff @(posedge clk) if (wrEn) charRam[wrAddr] <= wrData;
 
     // ---------------------------------------------------------------- terminal
-    localparam [1:0] ST_INIT = 2'd0, ST_BANNER = 2'd1, ST_RUN = 2'd2, ST_CLEAR = 2'd3;
+    localparam [1:0] ST_INIT = 0, ST_BANNER = 1, ST_RUN = 2, ST_CLEAR = 3;
 
     logic [1:0]  state;
     logic [11:0] initCnt;
@@ -78,14 +78,14 @@ module TextDisplay (
 
     task newline;
         begin
-            col    <= 7'd0;
+            col    <= 0;
             if (row == ROWS - 5'd1) begin
                 topRow   <= (topRow == ROWS - 5'd1) ? 5'd0 : topRow + 5'd1;
                 clearRow <= topRow;          // the row scrolled off becomes the new bottom row
-                clearCnt <= 7'd0;
+                clearCnt <= 0;
                 state    <= ST_CLEAR;
             end else begin
-                row <= row + 5'd1;
+                row <= row + 1;
             end
         end
     endtask
@@ -94,11 +94,11 @@ module TextDisplay (
         wrEn <= 1'b0;
         if (!rstN) begin
             state     <= ST_INIT;
-            initCnt   <= 12'd0;
-            bannerIdx <= 8'd0;
-            col       <= 7'd0;
-            row       <= 5'd0;
-            topRow    <= 5'd0;
+            initCnt   <= 0;
+            bannerIdx <= 0;
+            col       <= 0;
+            row       <= 0;
+            topRow    <= 0;
             prevCr    <= 1'b0;
         end else begin
             case (state)
@@ -106,14 +106,14 @@ module TextDisplay (
                     wrEn   <= 1'b1;
                     wrAddr <= initCnt;
                     wrData <= 8'h20;
-                    initCnt <= initCnt + 12'd1;
-                    if (initCnt == 12'd4095) state <= ST_BANNER;
+                    initCnt <= initCnt + 1;
+                    if (initCnt == 4095) state <= ST_BANNER;
                 end
                 ST_CLEAR: begin                      // blank the row that just scrolled in
                     wrEn   <= 1'b1;
                     wrAddr <= cellOf(clearRow, clearCnt);
                     wrData <= 8'h20;
-                    clearCnt <= clearCnt + 7'd1;
+                    clearCnt <= clearCnt + 1;
                     if (clearCnt == COLS - 7'd1) state <= bannerIdx == BANNER_LEN ? ST_RUN : ST_BANNER;
                 end
                 default: ;
@@ -121,7 +121,7 @@ module TextDisplay (
 
             if ((state == ST_RUN || state == ST_BANNER) && reqValid) begin
                 if (state == ST_BANNER) begin
-                    bannerIdx <= bannerIdx + 8'd1;
+                    bannerIdx <= bannerIdx + 1;
                     if (bannerIdx == BANNER_LEN - 8'd1) state <= ST_RUN;
                 end
                 case (reqCode)
@@ -129,7 +129,7 @@ module TextDisplay (
                     8'h0A: begin if (!prevCr) newline; prevCr <= 1'b0; end
                     8'h08, 8'h7F: begin
                         prevCr <= 1'b0;
-                        if (col != 7'd0) begin
+                        if (col != 0) begin
                             col    <= col - 7'd1;
                             wrEn   <= 1'b1;
                             wrAddr <= cellOf(cursorPhys, col - 7'd1);
@@ -143,7 +143,7 @@ module TextDisplay (
                             wrAddr <= cellOf(cursorPhys, col);
                             wrData <= reqCode;
                             if (col == COLS - 7'd1) newline;
-                            else                    col <= col + 7'd1;
+                            else                    col <= col + 1;
                         end
                     end
                 endcase
@@ -152,8 +152,8 @@ module TextDisplay (
     end
 
     // ---------------------------------------------------------------- renderer
-    logic [5:0] frameCnt = 6'd0;
-    always_ff @(posedge clk) if (x0 == 10'd0 && y0 == 10'd0) frameCnt <= frameCnt + 6'd1;
+    logic [5:0] frameCnt = 0;
+    always_ff @(posedge clk) if (x0 == 0 && y0 == 0) frameCnt <= frameCnt + 1;
 
     logic [4:0] logicalRow;
     assign logicalRow = y0[8:4];

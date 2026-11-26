@@ -26,12 +26,12 @@ module UartEcho (
     output logic       rxValid   // one-clock strobe per received byte
 );
     // 8 PIO cycles per bit: divide = 27 MHz / (8 * 115200) = 29 + 76/256
-    localparam [15:0] CLK_DIV_INT  = 16'd29;
-    localparam [7:0]  CLK_DIV_FRAC = 8'd76;
+    localparam [15:0] CLK_DIV_INT  = 29;
+    localparam [7:0]  CLK_DIV_FRAC = 76;
 
     // Hold the engines in reset for a few cycles after configuration, and while the key is down.
-    logic [3:0] porCnt = 4'd0;
-    always_ff @(posedge clk) if (porCnt != 4'hF) porCnt <= porCnt + 4'd1;
+    logic [3:0] porCnt = 0;
+    always_ff @(posedge clk) if (porCnt != 4'hF) porCnt <= porCnt + 1;
     logic keySync0 = 1'b1, keySync = 1'b1;
     always_ff @(posedge clk) begin keySync0 <= keyRstN; keySync <= keySync0; end
     logic run;
@@ -108,7 +108,7 @@ module UartEcho (
     assign rxValid = echo;
 
     // ---------------------------------------------------------------- LEDs
-    logic [3:0] lastByte = 4'd0;
+    logic [3:0] lastByte = 0;
     always_ff @(posedge clk) if (echo) lastByte <= rxFifoData[27:24];
     assign ledN = ~lastByte;
 
