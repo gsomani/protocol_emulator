@@ -11,57 +11,59 @@
 `default_nettype none
 
 module HdmiTextTop (
-    input  wire       clk,       // 27 MHz
-    input  wire       keyRstN,
-    input  wire       uartRx,
-    output wire       uartTx,
-    input  wire       pmodRx,
-    output wire       pmodTx,
-    output wire [3:0] ledN,
-    output wire       hdmiTx0P, hdmiTx0N,
-    output wire       hdmiTx1P, hdmiTx1N,
-    output wire       hdmiTx2P, hdmiTx2N,
-    output wire       hdmiTxcP, hdmiTxcN
+    input  logic       clk,       // 27 MHz
+    input  logic       keyRstN,
+    input  logic       uartRx,
+    output logic       uartTx,
+    input  logic       pmodRx,
+    output logic       pmodTx,
+    output logic [3:0] ledN,
+    output logic       hdmiTx0P, hdmiTx0N,
+    output logic       hdmiTx1P, hdmiTx1N,
+    output logic       hdmiTx2P, hdmiTx2N,
+    output logic       hdmiTxcP, hdmiTxcN
 );
     // ---------------------------------------------------------------- UART engines
-    wire [7:0] rxData;
-    wire       rxValid;
+    logic [7:0] rxData;
+    logic       rxValid;
     UartEcho uart (
         .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx),
         .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN), .rxData(rxData), .rxValid(rxValid)
     );
 
     // ---------------------------------------------------------------- clocks and reset
-    wire serialClk, pixelClk, pllLock;
+    logic serialClk, pixelClk, pllLock;
     HdmiClocks clocks (.clk(clk), .serialClk(serialClk), .pixelClk(pixelClk), .locked(pllLock));
 
-    reg [3:0] rstSync = 4'd0;
-    always @(posedge pixelClk or negedge pllLock)
+    logic [3:0] rstSync = 4'd0;
+    always_ff @(posedge pixelClk or negedge pllLock)
         if (!pllLock) rstSync <= 4'd0;
         else          rstSync <= {rstSync[2:0], keyRstN};
-    wire rstN = rstSync[3];
+    logic rstN;
+    assign rstN = rstSync[3];
 
     // ---------------------------------------------------------------- clock crossing
     // Bytes are at least one UART frame (87 us) apart, so a held byte plus a toggle
     // that is synchronised into the pixel domain is safe.
-    reg [7:0] rxHold   = 8'd0;
-    reg       rxToggle = 1'b0;
-    always @(posedge clk) if (rxValid) begin
+    logic [7:0] rxHold   = 8'd0;
+    logic       rxToggle = 1'b0;
+    always_ff @(posedge clk) if (rxValid) begin
         rxHold   <= rxData;
         rxToggle <= ~rxToggle;
     end
 
-    reg toggleSync0 = 1'b0, toggleSync1 = 1'b0, togglePrev = 1'b0;
-    always @(posedge pixelClk) begin
+    logic toggleSync0 = 1'b0, toggleSync1 = 1'b0, togglePrev = 1'b0;
+    always_ff @(posedge pixelClk) begin
         toggleSync0 <= rxToggle;
         toggleSync1 <= toggleSync0;
         togglePrev  <= toggleSync1;
     end
-    wire newByte = toggleSync1 ^ togglePrev;
+    logic newByte;
+    assign newByte = toggleSync1 ^ togglePrev;
 
     // ---------------------------------------------------------------- video
-    wire        de, hSync, vSync;
-    wire [7:0]  red, green, blue;
+    logic       de, hSync, vSync;
+    logic [7:0] red, green, blue;
     TextDisplay display (
         .clk(pixelClk), .rstN(rstN), .newByte(newByte), .byteIn(rxHold),
         .de(de), .hSync(hSync), .vSync(vSync), .red(red), .green(green), .blue(blue)

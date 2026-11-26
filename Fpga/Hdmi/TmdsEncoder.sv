@@ -4,18 +4,20 @@
 `default_nettype none
 
 module TmdsEncoder (
-    input  wire       clk,      // pixel clock
-    input  wire       rstN,
-    input  wire [7:0] data,
-    input  wire [1:0] ctrl,
-    input  wire       de,
-    output reg  [9:0] q         // bit 0 is sent first
+    input  logic       clk,      // pixel clock
+    input  logic       rstN,
+    input  logic [7:0] data,
+    input  logic [1:0] ctrl,
+    input  logic       de,
+    output logic [9:0] q         // bit 0 is sent first
 );
     // Stage 1: transition minimisation to 9 bits.
-    wire [3:0] ones = data[0] + data[1] + data[2] + data[3] + data[4] + data[5] + data[6] + data[7];
-    wire useXnor = (ones > 4'd4) || (ones == 4'd4 && !data[0]);
+    logic [3:0] ones;
+    assign ones = data[0] + data[1] + data[2] + data[3] + data[4] + data[5] + data[6] + data[7];
+    logic useXnor;
+    assign useXnor = (ones > 4'd4) || (ones == 4'd4 && !data[0]);
 
-    wire [8:0] qm;
+    logic [8:0] qm;
     assign qm[0] = data[0];
     assign qm[1] = useXnor ? ~(qm[0] ^ data[1]) : (qm[0] ^ data[1]);
     assign qm[2] = useXnor ? ~(qm[1] ^ data[2]) : (qm[1] ^ data[2]);
@@ -27,13 +29,16 @@ module TmdsEncoder (
     assign qm[8] = ~useXnor;
 
     // Stage 2: DC balancing with a running disparity counter.
-    wire [3:0] qmOnes = qm[0] + qm[1] + qm[2] + qm[3] + qm[4] + qm[5] + qm[6] + qm[7];
-    wire signed [4:0] diff = $signed({1'b0, qmOnes}) - 5'sd4;     // ones - zeros = 2*(ones-4)
-    wire signed [5:0] balance = {diff, 1'b0};                      // ones - zeros
+    logic [3:0] qmOnes;
+    assign qmOnes = qm[0] + qm[1] + qm[2] + qm[3] + qm[4] + qm[5] + qm[6] + qm[7];
+    logic signed [4:0] diff;
+    assign diff = $signed({1'b0, qmOnes}) - 5'sd4;     // ones - zeros = 2*(ones-4)
+    logic signed [5:0] balance;
+    assign balance = {diff, 1'b0};                      // ones - zeros
 
-    reg signed [5:0] disparity;   // running disparity of the stream so far
+    logic signed [5:0] disparity;   // running disparity of the stream so far
 
-    always @(posedge clk) begin
+    always_ff @(posedge clk) begin
         if (!rstN) begin
             disparity <= 6'sd0;
             q         <= 10'b1101010100;

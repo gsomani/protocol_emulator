@@ -1,0 +1,14 @@
+; SPI master, mode 1 (CPOL 0, CPHA 1): data changes on the rising edge of SCK,
+; the slave samples on the falling edge. Every bit takes 4 PIO cycles, so set the
+; clock divider to sysclk / (4 * sckHz).
+;
+; Pins: SCK is the side-set pin, MOSI the OUT pin (written with `mov pins`, which
+; uses the OUT mapping), MISO the IN pin. Chip select is left to the caller.
+; Enable autopush and autopull with the frame size as the threshold.
+
+.program spiCpha1
+.side_set 1
+
+    out x, 1    side 0        ; stall here on an empty TX FIFO with SCK low
+    mov pins, x side 1 [1]    ; raise SCK and present the MOSI bit
+    in  pins, 1 side 0        ; lower SCK, sample MISO

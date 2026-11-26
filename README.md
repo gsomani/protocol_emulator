@@ -24,8 +24,8 @@ The GitHub action will automatically build the ASIC files using [LibreLane](http
 ## PIO on FPGA and Pico
 
 One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Pico 2 and on a Tang
-Primer 20K Dock FPGA, where `Fpga/PioEngine.v` implements the PIO state machine
-in Verilog. The FPGA demo is a UART echo built from two engines running
+Primer 20K Dock FPGA, where `Fpga/Pio/PioEngine.sv` implements the PIO state machine
+in SystemVerilog. The FPGA demo is a UART echo built from two engines running
 `UartRx.pio` and `UartTx.pio`.
 
 ```sh

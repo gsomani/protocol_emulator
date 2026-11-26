@@ -7,14 +7,14 @@ module FpgaTopTb;
     localparam real CLK_HALF_NS = 18.5185;      // 27 MHz
     localparam real BIT_NS      = 8680.5556;    // 115200 baud
 
-    reg clk = 0;
+    logic clk = 0;
     always #(CLK_HALF_NS) clk = ~clk;
-    reg  uartRx = 1;
-    wire uartTx;
-    wire [3:0] ledN;
+    logic       uartRx = 1;
+    logic       uartTx;
+    logic [3:0] ledN;
     integer errors = 0;
-    reg  pmodRx = 1;
-    wire pmodTx;
+    logic pmodRx = 1;
+    logic pmodTx;
     FpgaTop dut (.clk(clk), .keyRstN(1'b1), .uartRx(uartRx), .uartTx(uartTx),
                  .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN));
 
@@ -22,11 +22,11 @@ module FpgaTopTb;
     always @(uartTx or pmodTx)
         if (uartTx !== pmodTx) begin errors = errors + 1; $display("FAIL: uartTx != pmodTx"); end
 
-    reg [7:0] sent [0:7];
-    reg [7:0] got  [0:7];
+    logic [7:0] sent [0:7];
+    logic [7:0] got  [0:7];
     integer gotCount = 0;
 
-    task sendByte(input [7:0] b);
+    task sendByte(input logic [7:0] b);
         integer k;
         begin
             uartRx = 0; #(BIT_NS);
@@ -36,7 +36,7 @@ module FpgaTopTb;
     endtask
 
     // same frame, on the PMOD receive pin
-    task sendByteOnPmod(input [7:0] b);
+    task sendByteOnPmod(input logic [7:0] b);
         integer k;
         begin
             pmodRx = 0; #(BIT_NS);
@@ -47,7 +47,7 @@ module FpgaTopTb;
 
     // Decode frames on uartTx: falling edge, then sample mid-bit.
     integer dk;
-    reg [7:0] cur;
+    logic [7:0] cur;
     initial begin
         forever begin
             @(negedge uartTx);

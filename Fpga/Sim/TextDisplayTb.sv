@@ -2,17 +2,17 @@
 // (Build/TextFrame.ppm) and checks a few pixels. Run from the repository root.
 `timescale 1ns/1ps
 module TextDisplayTb;
-    reg clk = 0;
+    logic clk = 0;
     always #20 clk = ~clk;
-    reg rstN = 0;
-    reg newByte = 0;
-    reg [7:0] byteIn = 0;
-    wire de, hSync, vSync;
-    wire [7:0] red, green, blue;
+    logic       rstN = 0;
+    logic       newByte = 0;
+    logic [7:0] byteIn = 0;
+    logic       de, hSync, vSync;
+    logic [7:0] red, green, blue;
     TextDisplay dut (.clk(clk), .rstN(rstN), .newByte(newByte), .byteIn(byteIn),
                      .de(de), .hSync(hSync), .vSync(vSync), .red(red), .green(green), .blue(blue));
 
-    task sendByte(input [7:0] b);
+    task sendByte(input logic [7:0] b);
         begin
             @(posedge clk); byteIn <= b; newByte <= 1;
             @(posedge clk); newByte <= 0;
@@ -20,7 +20,7 @@ module TextDisplayTb;
         end
     endtask
 
-    task sendString(input [8*32-1:0] str, input integer len);
+    task sendString(input logic [8*32-1:0] str, input integer len);
         integer k;
         begin
             for (k = len - 1; k >= 0; k = k - 1) sendByte(str[8*k +: 8]);
@@ -28,8 +28,8 @@ module TextDisplayTb;
     endtask
 
     integer fd, px, line, errors = 0, i, scrollLines = 30;
-    reg [7:0] frame [0:640*480-1];
-    reg vPrev = 1;
+    logic [7:0] frame [0:640*480-1];
+    logic       vPrev = 1;
     integer pixelIdx = 0, frames = 0, capturing = 0;
 
     always @(posedge clk) begin

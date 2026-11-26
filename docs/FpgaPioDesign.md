@@ -4,7 +4,7 @@ This project runs the **same PIO programs** on two targets:
 
 * a Raspberry Pi **Pico 2** (RP2350), which executes them on its hardware PIO block;
 * a **Tang Primer 20K Dock** FPGA (Gowin GW2A-18), which executes them on
-  `Fpga/PioEngine.v`, a Verilog implementation of the PIO state machine.
+  `Fpga/Pio/PioEngine.sv`, a SystemVerilog implementation of the PIO state machine.
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
@@ -32,7 +32,7 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
                   +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
                              |
                              v
-                     Fpga/FpgaTop.v = PioEngine + <Name>Rom (+ FIFO glue)
+                     Fpga/UartEcho.v = PioEngine + <Name>Rom (+ FIFO glue)
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
                      Build/FpgaTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
@@ -90,26 +90,42 @@ Pio.mk                   .pio -> Build/<Name>.{hex,v}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
 Fpga/
-  PioEngine.v            the PIO state machine
-  PioFifo.v              32-bit FIFO used for the TX and RX FIFOs
-  FpgaTop.v              board top level: UART echo from two engines
+  Pio/                   the PIO state machine, one module per file (see 6.1)
+  UartEcho.sv            UART echo from two engines (the core of FpgaTop)
+  FpgaTop.sv             board top level: UartEcho with the board pins only
   FpgaTop.cst            pins used by FpgaTop
+  Hdmi/                  HDMI colour bar and UART text terminal demos
   Sim/
-    PioEngineTb.v        engine testbench
-    FpgaTopTb.v          FpgaTop echo testbench at real timing
+    PioEngineTb.sv       runs the engine test modules below side by side
+    Pio{Isa,Auto,UartLoop,FrameErr,Spi}Test.sv   the engine test modules
+    SpiSlaveModel.sv     behavioural SPI slave (CPHA 0 or 1)
+    TbCheck.svh          shared `check` task for the test modules
+    FpgaTopTb.sv         FpgaTop echo testbench at real timing
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio  <- shared with the FPGA
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust)
 Tools/SerialTest.py      laptop-side serial tester: loop / serve / list (pyserial)
+Tools/StreamCompare.py   byte-stream comparison used by SerialTest.py
 src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
 Build/                   generated, git-ignored
 ```
 
 File and folder names are UpperCamelCase, variables and functions camelCase,
-constants UPPER_CASE (organisation convention).
+constants UPPER_CASE (organisation convention). Each hardware file holds one
+module and stays under 250 lines; split a module rather than grow a file past that.
+
+All hand-written hardware, including the testbenches, is SystemVerilog
+(`Fpga/**/*.sv`). `make sv2v` converts each file with `sv2v` to plain
+Verilog-2005 in `Build/Sv/` (same sub-path, `.v` extension). Only that generated
+Verilog is simulated with iverilog and synthesised with yosys; it is git-ignored
+and must not be edited. The generated ROM modules from `PioToHex` (`Build/*.v`)
+are the other generated Verilog. `sv2v` drops `` `timescale ``, so the simulation
+targets compile a generated `Build/Sv/Timescale.v` (1 ns / 1 ps) first. To lint
+the SystemVerilog itself (stricter than `sv2v`): `slang --ignore-unknown-modules
+--timescale 1ns/1ps -I Fpga/Sim <files>`, or `verilator --lint-only`.
 
 ## 4. Build flow
 
@@ -213,12 +229,29 @@ the word in the RX FIFO (read it and shift right by 24). Sampling happens
    top level, wiring the engine's configuration ports the way the Rust `Config`
    does (table in 6.3).
 
-## 6. PioEngine (`Fpga/PioEngine.v`)
+## 6. PioEngine (`Fpga/Pio/PioEngine.sv`)
 
 One PIO state machine, single clock domain, parameters `SM_ID` (used by
 relative IRQ indices) and `FIFO_DEPTH` (power of two, default 4).
 
 ### 6.1 Structure
+
+`PioEngine` holds the registers and wires the pieces together; everything
+else is combinational or a small helper, one module per file in `Fpga/Pio/`:
+
+| Module | Role |
+|---|---|
+| `PioEngine` | registers (pc, X, Y, OSR, ISR, counts, delay, EXEC, pins, IRQ flags) and wiring |
+| `PioExecute` | next-state logic for one tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET |
+| `PioOperands` | field decode, IN/MOV source, MOV transform, IN/OUT shift results and autopull decision |
+| `PioDecode`, `PioSourceMux`, `PioShiftIn`, `PioShiftOut` | pieces of `PioOperands` |
+| `PioPinUpdate`, `PioPinMerge` | apply OUT/MOV, SET and side-set writes to the pin level and direction vectors |
+| `PioClockDivider` | 16.8 fractional divider producing `tick` |
+| `PioInputSync` | two-flop input synchroniser |
+| `PioFifo` | TX and RX FIFOs |
+| `PioProgramRam` | 32 x 16-bit program memory with a host write port |
+| `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
+
 
 ```
  pinsIn -> 2-flop sync -> pinsSync
@@ -307,9 +340,31 @@ None of these affect the UART programs; they matter if you port other programs.
 * IRQ index bit 3 (previous/next state machine) is not supported; there is one
   state machine per `PioEngine` instance and flags are not shared between
   instances.
-* No instruction memory write port: the program is fixed at build time.
+* `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
+  program memory. The UART demo top levels still use generated ROMs.
+* The input synchroniser (two flops, always on) has no bypass, so a program that
+  samples a pin in the same cycle the slave reacts to its own clock sees the
+  data one bit late at divider 1. Silicon has the same latency unless input sync
+  bypass is set; use a divider of 2 or more for SPI (see 9.4).
 
-## 7. FPGA top level (`Fpga/FpgaTop.v`)
+### 6.5 PioBlock: the generic module
+
+`PioBlock` is `PioEngine` plus `PioProgramRam`. It has no protocol in it:
+
+1. With `enable` low, write the 32-word program through `progWrEn` /
+   `progWrAddr` / `progWrData`.
+2. Set the program-dependent inputs (`wrapBottom`, `wrapTop`, `sideSetCount`,
+   `sideSetOpt`, `sideSetPindirs`), which a generated ROM module would otherwise
+   supply, plus the clock divider, pin mapping, shift and threshold settings, and
+   the initial pin levels and directions (`pinsOutInit` / `pinsDirInit`).
+3. Raise `enable`, push TX words, read RX words.
+
+Dropping `enable` resets the state machine and clears both FIFOs, after which a
+different program can be loaded. There is one state machine; the ports match
+`PioEngine`, so more can be added behind the same interface. There is no host
+register interface yet, so only a testbench drives it.
+
+## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
 
 A UART echo built from two engines running the Pico's programs. It serves two
 serial ports with the same engines: the Dock's USB-UART bridge (for a PC) and
@@ -392,10 +447,14 @@ PASS: PioEngine testbench
 Any failure prints `FAIL <check>: got <x> want <y>` and a `FAILED: n error(s)`
 summary line.
 
-### 9.1 `Fpga/Sim/PioEngineTb.v`
+### 9.1 `Fpga/Sim/PioEngineTb.sv`
 
-Several engines run side by side against generated ROMs; a monitor drains each
-RX FIFO into an array.
+`PioEngineTb` releases reset and runs five independent test modules in
+parallel, each with its own engines, generated ROMs and result checks:
+`PioIsaTest` (the `isaSet` rows), `PioAutoTest` (`au`), `PioUartLoopTest`
+(`pair`, TX monitor), `PioFrameErrTest` (`fe`) and `PioSpiTest` (9.4). It prints one PASS line only
+if all five finish without errors. A monitor in each module drains the RX FIFOs
+into an array.
 
 | Block | Program | What it checks |
 |---|---|---|
@@ -405,12 +464,13 @@ RX FIFO into an array.
 | `pair[0]` | `UartTx` + `UartRx` | loopback `Hello\x55` at divider 1.0; no IRQ flags |
 | `pair[1]` | `UartTx` + `UartRx` | same at the real divider 29 + 76/256 |
 | TX monitor | `UartTx` | independent of the RX engine: start bit low, byte `0x48` (`H`) LSB first with 8 clocks per bit, stop bit high |
+| `PioSpiTest` | `SpiCpha0.pio`, `SpiCpha1.pio` | see 9.4 |
 | `fe` (`SM_ID=1`) | `UartRx` | good byte, byte with low stop bit (dropped, RX level unchanged, IRQ flag 5 = 4 + `SM_ID`), good byte |
 
 The test programs are ordinary `.pio` files assembled by the same tool, so the
 tests also exercise the assembler and the generated ROM modules.
 
-### 9.2 `Fpga/Sim/FpgaTopTb.v`
+### 9.2 `Fpga/Sim/FpgaTopTb.sv`
 
 Instantiates the real `FpgaTop` with a 27 MHz clock and sends eight bytes at
 115200 baud (8680.56 ns per bit): `41 55 0F C3` into `uartRx` (the USB bridge
@@ -432,6 +492,25 @@ documentation, not compared against silicon; WAIT with JMPPIN source, MOV STATUS
 MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
 exercised. These are simulation tests only; the hardware results are in
 section 10.8.
+
+### 9.4 SPI on the generic block (`Fpga/Sim/PioSpiTest.sv`)
+
+SPI master programs from `Pico/src/PioPrograms/` (`SpiCpha0.pio`, mode 0;
+`SpiCpha1.pio`, mode 1; 4 PIO cycles per bit, SCK on the side-set pin) are
+written into a `PioBlock` through its program write port and run against
+`SpiSlaveModel` (`Fpga/Sim/SpiSlaveModel.sv`, 32-bit message, selectable CPHA).
+Pins: MOSI 0 (OUT), SCK 1 (side-set), MISO 2 (IN); chip select is a testbench
+signal. Frames are 8 bits, MSB first (shift left, autopush/autopull threshold 8).
+
+Four runs reuse the same block, reloading the program and configuration between
+them: mode 0 and mode 1 at divider 4, then at divider 2, sending four bytes each
+time. Each run checks that the four RX words equal the bytes the slave sent, that
+the slave received the four bytes the master sent, and that SCK is idle low
+afterwards. Loading the wrong program makes the test fail.
+
+At divider 1 the MISO bytes come back shifted by one bit (the input synchroniser
+delay, see 6.4), so the test uses dividers 2 and 4. The SPI programs are
+simulation-only for now: no Pico binary uses them yet.
 
 ## 10. Hardware test plan
 
