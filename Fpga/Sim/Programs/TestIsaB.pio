@@ -1,0 +1,41 @@
+; ISA sweep part B (pull, out, exec, irq, wait, side-set, set). Config: shift
+; right, no autopush/pull, out/set base 0 (out count 8, set count 5), side-set
+; base 8. TX FIFO preloaded with 0xDEADBEEF, 0x12345678, 0x0000E029 (set x, 9).
+; pinsIn = 0x000000A5.
+
+.program testIsaB
+.side_set 1 opt
+
+    pull block              ; OSR = 0xDEADBEEF
+    out x, 16               ; x = 0xBEEF (LSB first)
+    out y, 16               ; y = 0xDEAD
+    mov isr, x
+    push                    ; R0 = 0x0000BEEF
+    mov isr, y
+    push                    ; R1 = 0x0000DEAD
+    pull ifempty            ; OSR is empty: pulls 0x12345678
+    out pins, 8             ; pinsOut[7:0] = 0x78
+    pull ifempty            ; OSR not empty: no-op
+    mov isr, osr
+    push                    ; R2 = 0x00123456
+    pull block              ; OSR = 0x0000E029
+    out exec, 16            ; executes "set x, 9" in place of the next fetch
+    mov isr, x
+    push                    ; R3 = 9
+    set x, 17
+    pull noblock            ; TX FIFO empty: OSR gets x
+    mov isr, osr
+    push                    ; R4 = 17
+    push iffull             ; ISR below threshold: no-op (no word pushed)
+    irq set 2
+    irq set 3
+    wait 1 irq 3            ; satisfied; clears flag 3
+    irq clear 2
+    irq set 6               ; flags end as 0x40
+    wait 1 gpio 5           ; pinsIn[5] = 1
+    wait 0 gpio 1           ; pinsIn[1] = 0
+    nop side 1              ; pinsOut[8] = 1
+    set pins, 31            ; pinsOut[4:0] = 0x1F  -> pinsOut = 0x0000017F
+    set pindirs, 3          ; pinsDir = 0x00000003
+done:
+    jmp done

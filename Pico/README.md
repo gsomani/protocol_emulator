@@ -12,6 +12,7 @@ waveforms side by side on a logic analyser or scope.
 | Hardware UART0 TX | GP0  | 1            |
 | Hardware UART0 RX | GP1  | 2 (unused)   |
 | PIO UART TX       | GP2  | 4            |
+| PIO UART RX       | GP3  | 5            |
 
 Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 (0x41, 0x55); 0x55 = `01010101` gives an easy-to-read alternating pattern.
@@ -23,7 +24,7 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PicoUart`       | Baseline: sends `AU` every 10 ms on hardware UART0 (GP0). |
 | `UartCompare`    | Sends `AU` on UART0 (GP0) and on embassy's stock `PioUartTx` (GP2). |
 | `PioUartCustom`  | Sends `AU` on UART0 (GP0) and on our own PIO program (GP2). |
-| `GpioClock`      | Toggles GP2 as a 1 kHz square wave (500 us half period); a timing reference. |
+| `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3); jumper GP2 to GP3. Logs the result over defmt. |
 
 ## Layout
 
@@ -33,8 +34,9 @@ src/
   Board.rs                baud rate, payload, interval, PIO0 interrupt binding
   HwUart.rs               newHwUart(): UART0 setup on GP0/GP1
   CustomPioUartTx.rs      CustomPioUartTx: PIO state machine setup + write()
-  PioPrograms/UartTx.pio  the PIO assembly program
-  bin/                    the four example binaries (see above)
+  CustomPioUartRx.rs      CustomPioUartRx: PIO state machine setup + read()
+  PioPrograms/*.pio       the PIO assembly programs (UartTx, UartRx), also run on the FPGA
+  bin/                    the example binaries (see above)
 Makefile                  `make build` / `make flash`
 memory.x                  RP2350 flash/RAM layout + boot-block sections
 build.rs                  makes memory.x visible to the linker

@@ -6,7 +6,7 @@
 #   make build-all                build every binary
 #   make clean
 #
-# Binaries: PicoUart, UartCompare, PioUartCustom, GpioClock
+# Binaries: PicoUart, UartCompare, PioUartCustom, PioUartLoopback
 
 BIN     ?= PioUartCustom
 TARGET  := thumbv8m.main-none-eabihf

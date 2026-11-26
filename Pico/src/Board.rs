@@ -7,6 +7,7 @@
 //! | Hardware UART0 TX   | GP0  | 1            |
 //! | Hardware UART0 RX   | GP1  | 2            |
 //! | PIO UART / clock TX | GP2  | 4            |
+//! | PIO UART RX         | GP3  | 5            |
 
 use embassy_rp::bind_interrupts;
 use embassy_rp::peripherals::PIO0;

@@ -1,0 +1,18 @@
+; Autopush / autopull. Config: shift right, autopush threshold 16, autopull
+; threshold 16. TX FIFO preloaded with 0xCAFEBABE, 0x11223344.
+
+.program testAuto
+    set x, 26
+    in x, 8
+    in x, 8                 ; 16 bits in: autopush -> R0 = 0x1A1A0000
+    out x, 8                ; autopull 0xCAFEBABE; x = 0xBE
+    mov isr, x
+    push                    ; R1 = 0x000000BE
+    out y, 8                ; y = 0xBA
+    mov isr, y
+    push                    ; R2 = 0x000000BA
+    out x, 8                ; 16 bits used: autopull 0x11223344; x = 0x44
+    mov isr, x
+    push                    ; R3 = 0x00000044
+done:
+    jmp done

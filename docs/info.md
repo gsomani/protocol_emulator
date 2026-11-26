@@ -9,12 +9,32 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-Explain how your project works
+This project runs PIO (the Raspberry Pi RP2040/RP2350 programmable I/O) programs
+on an FPGA. `Fpga/PioEngine.v` is a Verilog implementation of the PIO state
+machine (all nine instructions, side-set, delay, wrap, fractional clock divider,
+TX/RX FIFOs, autopush/autopull). The programs are ordinary `.pio` files that also
+run unmodified on a Pico; both builds assemble the same source.
+
+The included programs are an 8N1 UART transmitter and receiver. The FPGA top
+level wires two engines into a UART echo: bytes received on the serial line are
+sent straight back.
+
+The Tiny Tapeout ASIC top level (`src/project.v`) is still the template stub;
+the engine is not yet wrapped for the ASIC flow.
+
+Full design, implementation and test description: [FpgaPioDesign.md](FpgaPioDesign.md).
 
 ## How to test
 
-Explain how to use your project
+Simulation (no hardware): `make sim`. It runs an instruction-set testbench, an
+autopush/autopull test, UART TX/RX loopback at two clock dividers, a framing
+error test, and the full FPGA echo at 115200 baud.
+
+On a Tang Primer 20K Dock: `make prog`, open the board's USB serial port at
+115200 8N1 and type; each character is echoed back by PIO code running on the
+FPGA.
 
 ## External hardware
 
-List external hardware used in your project (e.g. PMOD, LED display, etc), if any
+None for the FPGA echo beyond the Tang Primer 20K Dock's built-in USB-UART
+bridge. The Pico loopback test needs a jumper wire from GP2 to GP3.

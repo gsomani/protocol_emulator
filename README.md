@@ -21,25 +21,29 @@ The GitHub action will automatically build the ASIC files using [LibreLane](http
 
 - [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
 
-## FPGA build (Tang Primer 20K Dock) and Pico
+## PIO on FPGA and Pico
 
-One PIO source runs on both targets: the Pico executes it natively, and the
-FPGA design loads the same assembled instructions into `PioProgramRom`.
+One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Pico 2 and on a Tang
+Primer 20K Dock FPGA, where `Fpga/PioEngine.v` implements the PIO state machine
+in Verilog. The FPGA demo is a UART echo built from two engines running
+`UartRx.pio` and `UartTx.pio`.
 
+```sh
+make sim                               # simulate: ISA tests, UART loopback, FPGA echo
+make                                   # bitstream -> Build/FpgaTop.fs
+make prog                              # load to FPGA SRAM   (make flash: persistent)
+make picoBuild BIN=PioUartLoopback     # Pico firmware       (make picoFlash to flash)
+make pioHex                            # assemble the .pio programs only
 ```
-Pico/src/PioPrograms/*.pio  --Tools/PioToHex-->  Build/Program.hex + .vh  --> Fpga/PioProgramRom.v
-        |                                                                      (yosys / nextpnr / gowin_pack)
-        +--> Pico firmware (embassy pio_file!)
-```
 
-| Command | Action |
-|---|---|
-| `make` | synth + place&route + bitstream: `Build/FpgaTop.fs` |
-| `make prog` / `make flash` | load to SRAM / write to flash (openFPGALoader) |
-| `make pioHex` | assemble the `.pio` program only |
-| `make picoBuild` / `make picoFlash` | build / flash the Pico firmware (`Pico/`) |
+Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and,
+for the Pico, picotool.
 
-Tune on the command line: `pioProgram=`, `pioName=`, `src=` (list of Verilog
-files), `top=`, `FREQ_MHZ=`, `DEVICE=`/`FAMILY=`/`BOARD=` (see `Fpga.mk`).
-Pins live in `Fpga/FpgaTop.cst`; the full board pin list is `TangPrimer20KDock.cst`.
-Needs yosys, nextpnr-himbaechel (gowin), gowin_pack, openFPGALoader and Rust.
+Documentation:
+
+* [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation,
+  tests and how to run on hardware
+* [Pico/README.md](Pico/README.md): the Pico firmware
+* [Pico/Docs/PioUartExplained.md](Pico/Docs/PioUartExplained.md),
+  [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md):
+  cycle-by-cycle walkthroughs of the UART programs

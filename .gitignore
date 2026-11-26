@@ -15,3 +15,4 @@ test/gate_level_netlist.v
 Build/
 Tools/*/target/
 abc.history
+*.swp

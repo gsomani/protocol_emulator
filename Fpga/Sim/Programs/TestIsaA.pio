@@ -1,0 +1,39 @@
+; ISA sweep part A for the Verilog PIO engine (mov, in, jmp, push). Results go
+; to the RX FIFO and are compared by PioEngineTb. Config: shift right, no
+; autopush/pull, in base 0, jmp pin 0. pinsIn = 0x000000A5.
+
+.program testIsaA
+    set x, 21
+    mov isr, x
+    push                    ; R0 = 0x00000015
+    mov isr, ~x
+    push                    ; R1 = 0xFFFFFFEA
+    mov isr, ::x
+    push                    ; R2 = 0xA8000000
+    set x, 3
+l1:
+    in x, 4
+    jmp x-- l1              ; shifts in 3,2,1,0 (right shift: first value ends lowest)
+    push                    ; R3 = 0x01230000
+    mov isr, x
+    push                    ; R4 = 0xFFFFFFFF (x wrapped after the final x--)
+    in pins, 8
+    push                    ; R5 = 0xA5000000
+    jmp pin ok1
+    set y, 31
+ok1:
+    jmp !x bad              ; x is non-zero: not taken
+    set x, 0
+    jmp !x ok2              ; x is zero: taken
+    set y, 31
+ok2:
+    set y, 7
+    jmp x!=y ok3            ; 0 != 7: taken
+    set y, 31
+ok3:
+    mov isr, y
+    push                    ; R6 = 7
+done:
+    jmp done
+bad:
+    jmp bad

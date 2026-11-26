@@ -1,39 +1,94 @@
-// Tang Primer 20K Dock top level. Wraps the project design (src/project.v,
-// the Tiny Tapeout top) so it can be built for FPGA, plus the PIO program ROM.
+// Tang Primer 20K Dock top level: a UART echo built from two PIO engines
+// running the same programs as the Pico (UartRx.pio, UartTx.pio).
 //
-// Placeholder harness: no PIO engine exists yet, so a slow counter walks the
-// ROM and the instruction word is fed into the project inputs. Replace
-// `tt_um_example` with the real design once it executes the program itself.
+//   BL702 USB-UART  --uartRx-->  [PioEngine: UartRx]  --FIFO-->  [PioEngine: UartTx]  --uartTx-->  PC
+//
+// Open the board's USB serial port at 115200 8N1: every byte typed is echoed
+// back by PIO code running on the FPGA. The last received byte shows on the LEDs.
 `default_nettype none
 
 module FpgaTop (
     input  wire       clk,      // 27 MHz
-    input  wire       keyRstN,  // key2, idle high, low = reset
-    output wire [3:0] ledN,     // led2..led5, active low
-    output wire       uartTx    // to BL702 USB-UART bridge
+    input  wire       keyRstN,  // key2, idle high, low = restart both engines
+    input  wire       uartRx,   // from BL702 USB-UART bridge
+    output wire       uartTx,   // to BL702 USB-UART bridge
+    output wire [3:0] ledN      // led2..led5, active low
 );
-    wire rstN = keyRstN;
+    // 8 PIO cycles per bit: divide = 27 MHz / (8 * 115200) = 29 + 76/256
+    localparam [15:0] CLK_DIV_INT  = 16'd29;
+    localparam [7:0]  CLK_DIV_FRAC = 8'd76;
 
-    reg [28:0] divider;
-    always @(posedge clk) divider <= rstN ? divider + 1'b1 : 29'd0;
-    wire [4:0] romAddr = divider[28:24];
+    // Hold the engines in reset for a few cycles after configuration, and while the key is down.
+    reg [3:0] porCnt = 4'd0;
+    always @(posedge clk) if (porCnt != 4'hF) porCnt <= porCnt + 4'd1;
+    reg keySync0 = 1'b1, keySync = 1'b1;
+    always @(posedge clk) begin keySync0 <= keyRstN; keySync <= keySync0; end
+    wire run = (porCnt == 4'hF) && keySync;
 
-    wire [15:0] romInstr;
-    wire [4:0]  wrapTarget, wrapSource;
-    PioProgramRom rom (
-        .clk(clk), .addr(romAddr), .instr(romInstr),
-        .wrapTarget(wrapTarget), .wrapSource(wrapSource)
+    // ---------------------------------------------------------------- receiver
+    wire [4:0]  rxAddr;   wire [15:0] rxInstr;
+    wire [4:0]  rxWrapBottom, rxWrapTop;
+    wire [2:0]  rxSideCount; wire rxSideOpt, rxSidePindirs;
+    UartRxRom rxRom (
+        .addr(rxAddr), .instr(rxInstr), .wrapBottom(rxWrapBottom), .wrapTop(rxWrapTop),
+        .sideSetCount(rxSideCount), .sideSetOpt(rxSideOpt), .sideSetPindirs(rxSidePindirs)
     );
 
-    wire [7:0] uoOut, uioOut, uioOe;
-    tt_um_example project (
-        .ui_in(romInstr[7:0]), .uo_out(uoOut),
-        .uio_in(romInstr[15:8]), .uio_out(uioOut), .uio_oe(uioOe),
-        .ena(1'b1), .clk(clk), .rst_n(rstN)
+    wire [31:0] rxFifoData;
+    wire        rxFifoEmpty;
+    wire        txFifoFull;
+    wire [31:0] rxPinsOut, rxPinsDir;
+    wire [7:0]  rxIrq;
+    wire        echo = !rxFifoEmpty && !txFifoFull;   // move one byte per cycle when possible
+
+    PioEngine #(.SM_ID(0)) rxEngine (
+        .clk(clk), .rstN(1'b1), .enable(run),
+        .clkDivInt(CLK_DIV_INT), .clkDivFrac(CLK_DIV_FRAC),
+        .instrAddr(rxAddr), .instr(rxInstr), .wrapBottom(rxWrapBottom), .wrapTop(rxWrapTop),
+        .sideSetCount(rxSideCount), .sideSetOpt(rxSideOpt), .sideSetPindirs(rxSidePindirs),
+        .inBase(5'd0), .outBase(5'd0), .outCount(6'd0), .setBase(5'd0), .setCount(3'd0),
+        .sideBase(5'd0), .jmpPin(5'd0),
+        .inShiftRight(1'b1), .outShiftRight(1'b1), .autoPush(1'b0), .autoPull(1'b0),
+        .pushThresh(5'd0), .pullThresh(5'd0), .statusSel(1'b0), .statusN(4'd0),
+        .pinsIn({31'd0, uartRx}), .pinsOutInit(32'd0), .pinsDirInit(32'd0),
+        .pinsOut(rxPinsOut), .pinsDir(rxPinsDir),
+        .txWrEn(1'b0), .txWrData(32'd0), .txFull(), .txLevel(),
+        .rxRdEn(echo), .rxRdData(rxFifoData), .rxEmpty(rxFifoEmpty), .rxLevel(),
+        .irqFlags(rxIrq), .irqClear(8'd0)
     );
 
-    assign ledN   = ~uoOut[3:0];
-    assign uartTx = 1'b1;  // line idles high until the engine drives it
+    // ---------------------------------------------------------------- transmitter
+    wire [4:0]  txAddr;   wire [15:0] txInstr;
+    wire [4:0]  txWrapBottom, txWrapTop;
+    wire [2:0]  txSideCount; wire txSideOpt, txSidePindirs;
+    UartTxRom txRom (
+        .addr(txAddr), .instr(txInstr), .wrapBottom(txWrapBottom), .wrapTop(txWrapTop),
+        .sideSetCount(txSideCount), .sideSetOpt(txSideOpt), .sideSetPindirs(txSidePindirs)
+    );
 
-    wire _unused = &{uoOut[7:4], uioOut, uioOe, wrapTarget, wrapSource, 1'b0};
+    wire [31:0] txPinsOut, txPinsDir;
+    PioEngine #(.SM_ID(0)) txEngine (
+        .clk(clk), .rstN(1'b1), .enable(run),
+        .clkDivInt(CLK_DIV_INT), .clkDivFrac(CLK_DIV_FRAC),
+        .instrAddr(txAddr), .instr(txInstr), .wrapBottom(txWrapBottom), .wrapTop(txWrapTop),
+        .sideSetCount(txSideCount), .sideSetOpt(txSideOpt), .sideSetPindirs(txSidePindirs),
+        .inBase(5'd0), .outBase(5'd0), .outCount(6'd1), .setBase(5'd0), .setCount(3'd1),
+        .sideBase(5'd0), .jmpPin(5'd0),
+        .inShiftRight(1'b1), .outShiftRight(1'b1), .autoPush(1'b0), .autoPull(1'b0),
+        .pushThresh(5'd0), .pullThresh(5'd0), .statusSel(1'b0), .statusN(4'd0),
+        .pinsIn(32'd0), .pinsOutInit(32'd1), .pinsDirInit(32'd1),   // line idles high
+        .pinsOut(txPinsOut), .pinsDir(txPinsDir),
+        .txWrEn(echo), .txWrData({24'd0, rxFifoData[31:24]}), .txFull(txFifoFull), .txLevel(),
+        .rxRdEn(1'b0), .rxRdData(), .rxEmpty(), .rxLevel(),
+        .irqFlags(), .irqClear(8'd0)
+    );
+
+    assign uartTx = txPinsDir[0] ? txPinsOut[0] : 1'b1;
+
+    // ---------------------------------------------------------------- LEDs
+    reg [3:0] lastByte = 4'd0;
+    always @(posedge clk) if (echo) lastByte <= rxFifoData[27:24];
+    assign ledN = ~lastByte;
+
+    wire _unused = &{rxPinsOut, rxPinsDir, rxIrq, txPinsOut[31:1], txPinsDir[31:1], 1'b0};
 endmodule

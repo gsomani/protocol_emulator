@@ -4,6 +4,7 @@
 # sources its environment (bash, since the script uses BASH_SOURCE); otherwise
 # the tools are taken from PATH.
 # Falls back to ~/oss-cad-suite when the variable is not exported.
+OSS_CAD_SUITE ?= $(wildcard $(HOME)/oss-cad-suite)
 SHELL    := /bin/bash
 fpgaEnv  := $(if $(OSS_CAD_SUITE),. $(OSS_CAD_SUITE)/environment &&,)
 
