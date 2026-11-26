@@ -421,6 +421,28 @@ acknowledgement, so a host that does this never loses one. RX data frames carry
 whatever is in the RX FIFO when they start (at most 8 words), so one engine
 output can arrive split over several frames; the host counts words.
 
+**How the status reaches the host.** Each acknowledgement is the 6-byte frame
+`A5 5A 81 01 status checksum`, sent on `uartTx`.
+
+1. `FrameParser` checks the checksum, the type and the length of every host
+   frame. `ProgramLoader` checks that a load frame fits the program RAM.
+   `DataPush` reports 5 (engine not running) and 6 (TX FIFO full). A stalled
+   frame gives 4.
+2. When a frame ends, good or bad, the module that handled it raises `ackValid`
+   with the 3-bit `ackStatus`.
+3. `HostResponder` builds the frame and hands the bytes to `HostUartTx`. An
+   acknowledgement always goes out before any RX data frame, so data never
+   overtakes it.
+4. On the laptop `Tools/PioLink.py` reads the frame, checks its checksum and
+   returns the status. It raises an error if no acknowledgement arrives or if
+   another frame type comes first.
+
+**Knowing that a load is complete.** Status 0 in the acknowledgement of the load
+frame means the checksum was good, the program and settings are in place, and
+the engine has been restarted (led2 lit). Any other status means the load was
+rejected: the engine stays stopped and led3 lights until the next good load.
+`Tools/PioLoad.py` waits for the acknowledgement and prints the status.
+
 **Settings bytes** (offset from the start of the 25; `PioConfigRegs` is the
 reference):
 
