@@ -11,8 +11,10 @@
 //!   * a laptop: GP2 -> USB-serial adapter RX, adapter TX -> GP3, with
 //!     `Tools/SerialTest.py serve` echoing on the laptop (T4).
 //!
-//! Result: onboard LED steady = all rounds pass, blinking = a round failed
-//! (see `StatusLed`); defmt logs the details when a probe is attached.
+//! Result: a summary line once a second over USB serial (`/dev/ttyACM0`, works on
+//! a Pico 2 W), plus the onboard LED on a Pico 2 (steady = all rounds pass,
+//! blinking = a round failed, see `StatusLed`); defmt logs the details when a
+//! probe is attached.
 
 #![no_std]
 #![no_main]
@@ -23,14 +25,18 @@ use embassy_rp::pio::Pio;
 use embassy_time::{with_timeout, Duration, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::{testFrame, Irqs, BAUD_RATE, BYTE_TIMEOUT_MS, SEND_INTERVAL_MS};
+use PicoPio::Board::{testFrame, Irqs, BAUD_RATE, BYTE_TIMEOUT_MS, ROUND_INTERVAL_MS};
 use PicoPio::CustomPioUartRx::CustomPioUartRx;
 use PicoPio::CustomPioUartTx::CustomPioUartTx;
+use PicoPio::RoundStats::{RoundOutcome, RoundStats};
 use PicoPio::StatusLed::StatusLed;
+use PicoPio::UsbLog::startUsbLog;
 
 #[embassy_executor::main]
-async fn main(_spawner: Spawner) {
+async fn main(spawner: Spawner) {
     let peripherals = embassy_rp::init(Default::default());
+    startUsbLog(&spawner, peripherals.USB);
+    let mut stats = RoundStats::new("PioUartLoopback");
     let mut led = StatusLed::new(peripherals.PIN_25);
 
     let Pio { mut common, sm0, sm1, .. } = Pio::new(peripherals.PIO0, Irqs);
@@ -42,26 +48,28 @@ async fn main(_spawner: Spawner) {
         let frame = testFrame(round);
         pioTx.write(&frame).await;
 
-        let mut ok = true;
+        let mut outcome = RoundOutcome::Ok;
         for &expected in &frame {
             match with_timeout(Duration::from_millis(BYTE_TIMEOUT_MS), pioRx.read()).await {
                 Ok(received) if received == expected => {}
                 Ok(received) => {
                     defmt::error!("round {}: got {:#04x}, expected {:#04x}", round, received, expected);
-                    ok = false;
+                    outcome = RoundOutcome::Mismatch { got: received, expected };
                 }
                 Err(_) => {
                     defmt::error!("round {}: timeout waiting for {:#04x} (link wired?)", round, expected);
-                    ok = false;
+                    outcome = RoundOutcome::Timeout { expected };
                     break;
                 }
             }
         }
+        let ok = matches!(outcome, RoundOutcome::Ok);
+        stats.record(outcome);
         led.update(ok);
         if ok && round % 100 == 0 {
             defmt::info!("round {}: link ok", round);
         }
         round = round.wrapping_add(1);
-        Timer::after_millis(SEND_INTERVAL_MS).await;
+        Timer::after_millis(ROUND_INTERVAL_MS).await;
     }
 }

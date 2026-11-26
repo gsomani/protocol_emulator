@@ -5,6 +5,8 @@
 //! * [`CustomPioUartTx`]: a UART transmitter built from our own PIO program.
 //! * [`CustomPioUartRx`]: a UART receiver built from our own PIO program.
 //! * [`StatusLed`]: pass/fail indication on the onboard LED.
+//! * [`UsbLog`]: text output to the laptop over a USB serial port (works on a Pico 2 W).
+//! * [`RoundStats`]: counts test rounds and prints a summary line once a second.
 //!
 //! See `README.md` for wiring and a walkthrough of each binary.
 
@@ -15,4 +17,6 @@ pub mod Board;
 pub mod CustomPioUartRx;
 pub mod CustomPioUartTx;
 pub mod HwUart;
+pub mod RoundStats;
 pub mod StatusLed;
+pub mod UsbLog;

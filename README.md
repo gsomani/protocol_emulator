@@ -38,9 +38,45 @@ make pioHex                            # assemble the .pio programs only
 
 To link a Pico to the FPGA: GP2 -> PMOD J5 pin 5, J5 pin 6 -> GP3, GND to J5 pin 3,
 then flash `PioUartLoopback` (PIO on both) or `HwUartFpgaLink` (Pico hardware UART
-against the FPGA's PIO UART); the Pico LED is steady on when every round passes.
+against the FPGA's PIO UART); the result is printed once a second on the Pico's USB
+serial port (`/dev/ttyACM0`).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
 (six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
+
+### HDMI demos
+
+The Dock's HDMI connector is driven straight from the FPGA (DVI-style, 640x480
+at 60 Hz, no audio). The 27 MHz clock goes through a PLL to a 126 MHz serial clock
+and a 25.2 MHz pixel clock; `Fpga/Hdmi/` holds the video timing, the TMDS encoder
+and the HDMI transmitter shared by both demos.
+
+```sh
+make hdmiSim                           # simulate the video timing and TMDS encoder
+make hdmiProg                          # colour bars, load to SRAM (hdmiFlash: persistent)
+make hdmiTextSim                       # render one text frame to Build/TextFrame.ppm
+make hdmiTextProg                      # UART text terminal, load to SRAM (hdmiTextFlash)
+```
+
+(`make hdmiBar` and `make hdmiText` only build `Build/HdmiBarTop.fs` and
+`Build/HdmiTextTop.fs`.) Connect a monitor to the Dock's HDMI port first.
+
+* **Colour bars** (`HdmiBarTop`): eight vertical bars (white, yellow, cyan, green,
+  magenta, red, blue, black) to check that the monitor syncs. LED2 lights when the
+  PLL is locked; key 2 restarts the video timing.
+* **UART text terminal** (`HdmiTextTop`): an 80x30 text screen with an 8x16 font,
+  green on black and a blinking block cursor. It runs the same PIO UART engines as
+  the echo demo and shows every received byte as text, while still echoing it back.
+  Open the board's USB-UART port at 115200 8N1 (the second `/dev/ttyUSB*` port),
+  for example `python3 -m serial.tools.miniterm /dev/ttyUSB1 115200`, and what you
+  type appears on the screen. Printable ASCII is drawn, CR and LF start a new line,
+  backspace deletes, and the screen scrolls. A banner is drawn at start-up, and
+  key 2 clears and restarts the screen. Bytes arriving on PMOD J5 are shown too, so
+  with a Pico running `PioUartLoopback` the screen shows its test frames.
+
+Only one FPGA design runs at a time: loading a demo replaces the UART echo
+design, and `make prog` loads it back. The font table `Fpga/Hdmi/Font8x16.hex` was
+generated from a Linux console font with `Tools/FontToHex.py`; check the font's
+license before redistributing it.
 
 Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and,
 for the Pico, picotool.
