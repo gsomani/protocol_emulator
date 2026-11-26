@@ -42,8 +42,8 @@ against the FPGA's PIO UART); the result is printed once a second on the Pico's 
 serial port (`/dev/ttyACM0`).
 `Tools/PioLoad.py` loads an assembled `.pio` program into the FPGA over the USB serial
 port, and `Tools/PioSpi.py` sends data through it (sections 6.6-6.7 of
-`docs/FpgaPioDesign.md`; `make loadTop` builds the bitstream; verified in simulation,
-the board test T7 is written but not yet run).
+`docs/FpgaPioDesign.md`; `make loadTop` builds the bitstream; verified in simulation
+and on the board with the T7 SPI loopback).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
 (six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
 

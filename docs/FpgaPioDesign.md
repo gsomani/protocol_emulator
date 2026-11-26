@@ -896,6 +896,7 @@ Run on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, and a Saleae Logic
 | T4 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
 | T5 | waveform comparison | PASS, see below |
 | T6 | block streaming | PASS for 65,536 bytes with 5 ms gaps; the flat-out run fails as expected (10.6) |
+| T7 | UART-programmed SPI loopback | PASS, see 10.9 (run 2026-11-26, Dock only, one jumper wire) |
 
 T5 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
 
@@ -918,12 +919,28 @@ share one chip and clock, so it does not test a different baud clock (T3 does).
 The Pico tests send printable ASCII only; full byte-value coverage comes from T1
 and T6 (`--pattern all`).
 
-### 10.9 T7: SPI loopback through a program loaded over USB (not yet run on hardware)
+### 10.9 T7: SPI loopback through a program loaded over USB
 
 Shows that a `.pio` program loaded from the laptop runs on real pins and that SPI
 data goes out through MOSI and comes back through MISO, using only the USB serial
-port and one wire. **This test has been written but not yet run on the board;
-the simulation of the same flow (`PioLoadTopTb`) passes.**
+port and one wire. The simulation of the same flow (`PioLoadTopTb`) passes, and
+the test **passed on the board on 2026-11-26** (bitstream from `make loadTopProg`,
+UART on `/dev/ttyUSB1`, J5 pin 5 wired to J5 pin 7):
+
+| Step | Result |
+|---|---|
+| load `SpiCpha0` | acknowledged with status 0, program started |
+| `loopback --bytes 256` and `--bytes 512 --seed 7` | PASS, every byte unchanged |
+| load `SpiCpha1` (mode 1), `loopback --bytes 256` | PASS |
+| `xfer` of the bytes 00..07 and `a55a0ff0ff00` | returned unchanged |
+| MOSI moved to the unwired pin 3 (`--outBase 3 --pinsDirInit 0xA`) | FAIL as expected: `sent 44, got ff` (pull-up), so the test really depends on the pins |
+| corrupted load frame | status 1 (bad checksum), engine stopped |
+| data frame while stopped / bad type / bad length | status 5 / 2 / 3 |
+| reload `SpiCpha0`, `loopback --bytes 512` | PASS, recovered |
+
+Steps 6 and 7 below were done from software (moving MOSI to an unwired pin and
+sending bad frames) instead of removing the wire. The SPI clock was 1.7 MHz
+(`--clkDiv 4`); it was not measured with a logic analyser.
 
 1. `make loadTop`, then load the bitstream: `make loadTopProg` (SRAM; use
    `loadTopFlash` to keep it).
@@ -964,7 +981,8 @@ used: the input synchroniser delays MISO by two clocks, so SPI reads one bit lat
 * The data path moves whole 32-bit words (an SPI byte costs 4 bytes each way) and
   the loader link is 115200 baud; a faster rate needs a fractional bit clock in
   `HostUartRx`/`HostUartTx` (921600 baud is about 3 % off with an integer divide).
-* **T7 has not been run on the board**, only simulated (`PioLoadTopTb`).
+* T7 passed on the board with a loopback jumper only; no real SPI device and no
+  logic-analyser capture of SCK yet.
 * Wrap the engine in a Tiny Tapeout `tt_um_*` module so it also targets the ASIC
   flow; `src/project.v` is still the template stub and is not part of the FPGA
   build.
