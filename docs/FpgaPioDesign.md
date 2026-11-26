@@ -430,8 +430,8 @@ independent TX waveform monitor was added.
 Not covered: expected values were derived from the PIO instruction set
 documentation, not compared against silicon; WAIT with JMPPIN source, MOV STATUS,
 MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
-exercised; neither the bitstream nor the Pico firmware has been run on hardware
-by these tests (see section 10).
+exercised. These are simulation tests only; the hardware results are in
+section 10.8.
 
 ## 10. Hardware test plan
 
@@ -650,6 +650,41 @@ failed this way.
 | T4 `serve` shows no bytes | adapter TX/RX swapped, or adapter is 5 V (do not use) |
 | LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
 
+### 10.8 Results (measured on hardware)
+
+Run on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, and a Saleae Logic
+(8 channel) read with sigrok. All six tests passed.
+
+| # | Test | Result |
+|---|---|---|
+| T1 | laptop to FPGA | PASS: `all`, `random` (8192 bytes) and `aa55` loops return every byte |
+| T2 | Pico PIO to FPGA PIO | PASS: `PioUartLoopback`, 0 failures over more than 1,000 rounds |
+| T3 | Pico hardware UART to FPGA PIO | PASS: `HwUartFpgaLink`, 0 timeouts, mismatches or UART errors |
+| T4 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
+| T5 | waveform comparison | PASS, see below |
+| T6 | block streaming | PASS for 65,536 bytes with 5 ms gaps; the flat-out run fails as expected (10.6) |
+
+T5 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
+
+| Transmitter | Bit time | `A` start to `U` start |
+|---|---|---|
+| Pico hardware UART | 8.681 us | 86.81 us |
+| Pico PIO UART | 8.681 us | 86.83 us |
+| FPGA PIO UART (`pmodTx`) | 8.684 us | 86.82 us |
+| ideal at 115200 baud | 8.681 us | 86.81 us |
+
+All three agree within 0.04 %, about the resolution of a 24 MS/s capture, so
+differences smaller than roughly 0.05 % cannot be excluded. The Pico and FPGA
+traces were captured separately, not in one trace, and the bytes were decoded by
+a script sampling mid-bit rather than by the sigrok UART decoder.
+
+Notes: T4 as originally specified (a USB-serial adapter) was not run; its
+adapter-free variant tests the same claim, that real UART silicon decodes the PIO
+transmitter's frames and the PIO receiver decodes real UART frames, but both ends
+share one chip and clock, so it does not test a different baud clock (T3 does).
+The Pico tests send printable ASCII only; full byte-value coverage comes from T1
+and T6 (`--pattern all`).
+
 ## 11. Limitations and future work
 
 * One state machine per engine, no FIFO joining, no CPU-visible register file
@@ -661,5 +696,4 @@ failed this way.
 * Match silicon more closely: eager autopull, shift-then-stall on autopush,
   joined FIFOs, multiple state machines sharing IRQ flags and instruction
   memory.
-* Hardware verification of the bitstream and of the Pico loopback, and more
-  protocols (SPI, I2C, WS2812) as `.pio` programs run on both targets.
+* More protocols (SPI, I2C, WS2812) as `.pio` programs run on both targets.
