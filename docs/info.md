@@ -30,11 +30,14 @@ Simulation (no hardware): `make sim`. It runs an instruction-set testbench, an
 autopush/autopull test, UART TX/RX loopback at two clock dividers, a framing
 error test, and the full FPGA echo at 115200 baud.
 
-On a Tang Primer 20K Dock: `make prog`, open the board's USB serial port at
-115200 8N1 and type; each character is echoed back by PIO code running on the
-FPGA.
+On a Tang Primer 20K Dock: `make prog`, then `python3 Tools/SerialTest.py loop --port /dev/ttyUSB1`
+(or open the board's USB serial port at 115200 8N1 and type); each character is
+echoed back by PIO code running on the FPGA. A Pico can be wired to PMOD J5 for
+Pico-to-FPGA tests; see the hardware test plan in FpgaPioDesign.md.
 
 ## External hardware
 
 None for the FPGA echo beyond the Tang Primer 20K Dock's built-in USB-UART
-bridge. The Pico loopback test needs a jumper wire from GP2 to GP3.
+bridge. To link a Pico: Pico GP2 to PMOD J5 pin 5, J5 pin 6 to Pico GP3, and
+ground to J5 pin 3 (3.3 V logic; J5 pins 1-2 are +3V3 outputs, leave them
+unconnected). The Pico-only loopback test needs a jumper wire from GP2 to GP3.

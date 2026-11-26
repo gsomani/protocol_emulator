@@ -13,6 +13,7 @@ waveforms side by side on a logic analyser or scope.
 | Hardware UART0 RX | GP1  | 2 (unused)   |
 | PIO UART TX       | GP2  | 4            |
 | PIO UART RX       | GP3  | 5            |
+| Status LED        | GP25 | onboard (Pico 2, not 2 W) |
 
 Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 (0x41, 0x55); 0x55 = `01010101` gives an easy-to-read alternating pattern.
@@ -24,7 +25,8 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PicoUart`       | Baseline: sends `AU` every 10 ms on hardware UART0 (GP0). |
 | `UartCompare`    | Sends `AU` on UART0 (GP0) and on embassy's stock `PioUartTx` (GP2). |
 | `PioUartCustom`  | Sends `AU` on UART0 (GP0) and on our own PIO program (GP2). |
-| `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3); jumper GP2 to GP3. Logs the result over defmt. |
+| `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3) through a jumper, the FPGA, or a laptop adapter. Onboard LED: steady = pass, blinking = fail. |
+| `HwUartFpgaLink` | Hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same LED indication. |
 
 ## Layout
 

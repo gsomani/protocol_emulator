@@ -36,6 +36,12 @@ make picoBuild BIN=PioUartLoopback     # Pico firmware       (make picoFlash to 
 make pioHex                            # assemble the .pio programs only
 ```
 
+To link a Pico to the FPGA: GP2 -> PMOD J5 pin 5, J5 pin 6 -> GP3, GND to J5 pin 3,
+then flash `PioUartLoopback` (PIO on both) or `HwUartFpgaLink` (Pico hardware UART
+against the FPGA's PIO UART); the Pico LED is steady on when every round passes.
+`Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
+(six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
+
 Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and,
 for the Pico, picotool.
 

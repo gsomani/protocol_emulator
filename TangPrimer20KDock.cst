@@ -121,6 +121,11 @@
 // IO_LOC "tpInt" C11;      // TP_INT, IOL15B, bank 7
 // IO_LOC "tpRst" A12;      // TP_RST, IOL13B, bank 7
 
+// ---- PMOD sockets J5 and J6 (2x6, shared with the RGB LCD nets above; verified on schematic sheet 6) ----
+// Pins 1,2 = +3V3 (output), pins 3,4 = GND, pins 5-12 below. Odd pins are the left column.
+//   J5:  5 lcdR0 L9    6 lcdR1 N8    7 lcdR2 N9    8 lcdR3 N7    9 lcdR4 N6    10 lcdG0 D11   11 lcdG1 A11   12 lcdG2 B11
+//   J6:  5 lcdB0 B12   6 lcdB1 C12   7 lcdB2 B13   8 lcdB3 A14   9 lcdB4 B14   10 lcdHsync A15  11 lcdVsync D14  12 lcdDe E15
+
 // ---- DVP camera (DOVDD = bank voltage, 2.8 V rail on this dock rev; check before driving) ----
 // IO_LOC "dvpD0" T12;      // DVP_D0, IOR17B, bank 2
 // IO_LOC "dvpD1" T11;      // DVP_D1, IOR24A, bank 2

@@ -4,6 +4,7 @@
 //! * [`HwUart`]: helper to bring up the RP2350 hardware UART0.
 //! * [`CustomPioUartTx`]: a UART transmitter built from our own PIO program.
 //! * [`CustomPioUartRx`]: a UART receiver built from our own PIO program.
+//! * [`StatusLed`]: pass/fail indication on the onboard LED.
 //!
 //! See `README.md` for wiring and a walkthrough of each binary.
 
@@ -14,3 +15,4 @@ pub mod Board;
 pub mod CustomPioUartRx;
 pub mod CustomPioUartTx;
 pub mod HwUart;
+pub mod StatusLed;

@@ -12,11 +12,18 @@ module FpgaTopTb;
     reg  uartRx = 1;
     wire uartTx;
     wire [3:0] ledN;
-    FpgaTop dut (.clk(clk), .keyRstN(1'b1), .uartRx(uartRx), .uartTx(uartTx), .ledN(ledN));
-
     integer errors = 0;
-    reg [7:0] sent [0:3];
-    reg [7:0] got  [0:3];
+    reg  pmodRx = 1;
+    wire pmodTx;
+    FpgaTop dut (.clk(clk), .keyRstN(1'b1), .uartRx(uartRx), .uartTx(uartTx),
+                 .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN));
+
+    // the echo drives both transmit pins identically
+    always @(uartTx or pmodTx)
+        if (uartTx !== pmodTx) begin errors = errors + 1; $display("FAIL: uartTx != pmodTx"); end
+
+    reg [7:0] sent [0:7];
+    reg [7:0] got  [0:7];
     integer gotCount = 0;
 
     task sendByte(input [7:0] b);
@@ -25,6 +32,16 @@ module FpgaTopTb;
             uartRx = 0; #(BIT_NS);
             for (k = 0; k < 8; k = k + 1) begin uartRx = b[k]; #(BIT_NS); end
             uartRx = 1; #(BIT_NS);
+        end
+    endtask
+
+    // same frame, on the PMOD receive pin
+    task sendByteOnPmod(input [7:0] b);
+        integer k;
+        begin
+            pmodRx = 0; #(BIT_NS);
+            for (k = 0; k < 8; k = k + 1) begin pmodRx = b[k]; #(BIT_NS); end
+            pmodRx = 1; #(BIT_NS);
         end
     endtask
 
@@ -45,14 +62,18 @@ module FpgaTopTb;
         sent[0] = 8'h41; sent[1] = 8'h55; sent[2] = 8'h0F; sent[3] = 8'hC3;
         #(20 * BIT_NS);                       // let the power-on reset finish
         if (uartTx !== 1'b1) begin errors = errors + 1; $display("FAIL: uartTx not idle high"); end
+        sent[4] = 8'h5A; sent[5] = 8'h00; sent[6] = 8'hFF; sent[7] = 8'h96;
         sendByte(sent[0]); sendByte(sent[1]); sendByte(sent[2]); sendByte(sent[3]);
         #(15 * BIT_NS);
-        if (gotCount != 4) begin errors = errors + 1; $display("FAIL: echoed %0d bytes, want 4", gotCount); end
-        for (dk = 0; dk < gotCount && dk < 4; dk = dk + 1)
+        // then the same through the PMOD pins (as a Pico would drive them)
+        sendByteOnPmod(sent[4]); sendByteOnPmod(sent[5]); sendByteOnPmod(sent[6]); sendByteOnPmod(sent[7]);
+        #(15 * BIT_NS);
+        if (gotCount != 8) begin errors = errors + 1; $display("FAIL: echoed %0d bytes, want 8", gotCount); end
+        for (dk = 0; dk < gotCount && dk < 8; dk = dk + 1)
             if (got[dk] !== sent[dk]) begin
                 errors = errors + 1; $display("FAIL: byte %0d got %h want %h", dk, got[dk], sent[dk]);
             end
-        if (ledN !== ~sent[3][3:0]) begin errors = errors + 1; $display("FAIL: leds %b", ledN); end
+        if (ledN !== ~sent[7][3:0]) begin errors = errors + 1; $display("FAIL: leds %b", ledN); end
         if (errors == 0) $display("PASS: FpgaTop echo (%0d bytes)", gotCount);
         else $display("FAILED: %0d error(s)", errors);
         $finish;

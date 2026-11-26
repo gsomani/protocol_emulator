@@ -3,8 +3,13 @@
 //
 //   BL702 USB-UART  --uartRx-->  [PioEngine: UartRx]  --FIFO-->  [PioEngine: UartTx]  --uartTx-->  PC
 //
-// Open the board's USB serial port at 115200 8N1: every byte typed is echoed
-// back by PIO code running on the FPGA. The last received byte shows on the LEDs.
+// Two serial ports are served by the same engines:
+//   * the BL702 USB-UART bridge (uartRx / uartTx): open the board's USB serial
+//     port at 115200 8N1 and every byte typed is echoed back;
+//   * PMOD J5 (pmodRx / pmodTx): wire a Pico's PIO UART to it (see docs).
+// Both receive pins idle high, so the engine's RX line is their AND; the echo is
+// driven onto both transmit pins. Use one port at a time. The last received
+// byte shows on the LEDs.
 `default_nettype none
 
 module FpgaTop (
@@ -12,6 +17,8 @@ module FpgaTop (
     input  wire       keyRstN,  // key2, idle high, low = restart both engines
     input  wire       uartRx,   // from BL702 USB-UART bridge
     output wire       uartTx,   // to BL702 USB-UART bridge
+    input  wire       pmodRx,   // PMOD J5 pin 5 (L9), 3.3 V, pull-up
+    output wire       pmodTx,   // PMOD J5 pin 6 (N8), 3.3 V
     output wire [3:0] ledN      // led2..led5, active low
 );
     // 8 PIO cycles per bit: divide = 27 MHz / (8 * 115200) = 29 + 76/256
@@ -24,6 +31,8 @@ module FpgaTop (
     reg keySync0 = 1'b1, keySync = 1'b1;
     always @(posedge clk) begin keySync0 <= keyRstN; keySync <= keySync0; end
     wire run = (porCnt == 4'hF) && keySync;
+
+    wire rxLine = uartRx & pmodRx;   // both idle high
 
     // ---------------------------------------------------------------- receiver
     wire [4:0]  rxAddr;   wire [15:0] rxInstr;
@@ -50,7 +59,7 @@ module FpgaTop (
         .sideBase(5'd0), .jmpPin(5'd0),
         .inShiftRight(1'b1), .outShiftRight(1'b1), .autoPush(1'b0), .autoPull(1'b0),
         .pushThresh(5'd0), .pullThresh(5'd0), .statusSel(1'b0), .statusN(4'd0),
-        .pinsIn({31'd0, uartRx}), .pinsOutInit(32'd0), .pinsDirInit(32'd0),
+        .pinsIn({31'd0, rxLine}), .pinsOutInit(32'd0), .pinsDirInit(32'd0),
         .pinsOut(rxPinsOut), .pinsDir(rxPinsDir),
         .txWrEn(1'b0), .txWrData(32'd0), .txFull(), .txLevel(),
         .rxRdEn(echo), .rxRdData(rxFifoData), .rxEmpty(rxFifoEmpty), .rxLevel(),
@@ -83,7 +92,9 @@ module FpgaTop (
         .irqFlags(), .irqClear(8'd0)
     );
 
-    assign uartTx = txPinsDir[0] ? txPinsOut[0] : 1'b1;
+    wire txLine = txPinsDir[0] ? txPinsOut[0] : 1'b1;
+    assign uartTx = txLine;
+    assign pmodTx = txLine;
 
     // ---------------------------------------------------------------- LEDs
     reg [3:0] lastByte = 4'd0;
