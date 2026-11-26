@@ -16,7 +16,7 @@ module FpgaTopTb;
     reg  pmodRx = 1;
     wire pmodTx;
     FpgaTop dut (.clk(clk), .keyRstN(1'b1), .uartRx(uartRx), .uartTx(uartTx),
-                 .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN));
+                 .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN), .rxData(), .rxValid());
 
     // the echo drives both transmit pins identically
     always @(uartTx or pmodTx)

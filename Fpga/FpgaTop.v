@@ -19,7 +19,9 @@ module FpgaTop (
     output wire       uartTx,   // to BL702 USB-UART bridge
     input  wire       pmodRx,   // PMOD J5 pin 5 (L9), 3.3 V, pull-up
     output wire       pmodTx,   // PMOD J5 pin 6 (N8), 3.3 V
-    output wire [3:0] ledN      // led2..led5, active low
+    output wire [3:0] ledN,     // led2..led5, active low
+    output wire [7:0] rxData,   // last received byte, valid while rxValid
+    output wire       rxValid   // one-clock strobe per received byte
 );
     // 8 PIO cycles per bit: divide = 27 MHz / (8 * 115200) = 29 + 76/256
     localparam [15:0] CLK_DIV_INT  = 16'd29;
@@ -95,6 +97,9 @@ module FpgaTop (
     wire txLine = txPinsDir[0] ? txPinsOut[0] : 1'b1;
     assign uartTx = txLine;
     assign pmodTx = txLine;
+
+    assign rxData  = rxFifoData[31:24];
+    assign rxValid = echo;
 
     // ---------------------------------------------------------------- LEDs
     reg [3:0] lastByte = 4'd0;
