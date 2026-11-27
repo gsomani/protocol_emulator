@@ -36,7 +36,7 @@ module PioLoadTb;
 
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pinsIn({29'd0, miso, sck, mosi}), .pinsOut(pinsOut), .pinsDir(pinsDir),
+        .pinsIn({29'd0, miso, sck, mosi}), .pinsOut(pinsOut), .pinsDir(pinsDir), .padOeInvert(),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 

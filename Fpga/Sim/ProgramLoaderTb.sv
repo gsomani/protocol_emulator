@@ -47,6 +47,7 @@ module ProgramLoaderTb;
     logic [5:0]  outCount;
     logic [3:0]  statusN;
     logic [31:0] pinsOutInit, pinsDirInit;
+    logic [7:0]  padOeInvert;
     PioConfigRegs regs (
         .clk(clk), .rstN(rstN), .cfgWrEn(cfgWrEn), .cfgAddr(cfgAddr), .cfgData(cfgData),
         .wrapBottom(wrapBottom), .wrapTop(wrapTop), .sideSetCount(sideSetCount),
@@ -55,7 +56,8 @@ module ProgramLoaderTb;
         .outCount(outCount), .setBase(setBase), .setCount(setCount), .sideBase(sideBase),
         .jmpPin(jmpPin), .inShiftRight(inShiftRight), .outShiftRight(outShiftRight),
         .autoPush(autoPush), .autoPull(autoPull), .pushThresh(pushThresh), .pullThresh(pullThresh),
-        .statusSel(statusSel), .statusN(statusN), .pinsOutInit(pinsOutInit), .pinsDirInit(pinsDirInit));
+        .statusSel(statusSel), .statusN(statusN), .pinsOutInit(pinsOutInit), .pinsDirInit(pinsDirInit),
+        .padOeInvert(padOeInvert));
 
     logic [4:0]  rdAddr = 0;
     logic [15:0] rdData;
@@ -87,6 +89,7 @@ module ProgramLoaderTb;
             check({name, " pinsOutInit"}, pinsOutInit, 32'h44332211);
             check({name, " pinsDirInit"}, pinsDirInit, 32'h88776655);
             check({name, " statusSel"}, statusSel, 1);     check({name, " statusN"}, statusN, 10);
+            check({name, " padOeInvert"}, padOeInvert, 8'h13);
             for (i = 0; i < nWords; i = i + 1) begin
                 rdAddr = i;  #1;
                 check({name, " word"}, rdData, wordOf(i));

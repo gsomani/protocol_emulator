@@ -100,21 +100,44 @@ $(eval $(call dataFrame,DataB,12345678))
 $(eval $(call dataFrame,DataC,DEADBEEF))
 $(eval $(call dataFrame,DataEight,0102030405060708))
 $(eval $(call dataFrame,DataFour,11223344))
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex)
+
+# I2C: the load frame and the data frames of the transactions the testbench runs
+# (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...)
+i2cLoadArgs  := --clkDiv 2 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
+                --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
+$(frameDir)/I2cLoad.hex: $(buildDir)/I2c.hex $(buildDir)/I2c.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/I2c --dry-run $@ $(i2cLoadArgs)
+# one command per transaction writes all its chunks (grouped targets)
+define i2cFrames
+$(foreach c,$(3),$(frameDir)/I2c$(1)_$(c).hex) &: $(loaderTools) Tools/PioI2c.py Tools/I2cTransaction.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioI2c.py $(2) --dry-run $(frameDir)/I2c$(1)_
+endef
+$(eval $(call i2cFrames,W50,write 50 10ABCD,0 1))
+$(eval $(call i2cFrames,R50,writeread 50 10 3,0 1 2))
+$(eval $(call i2cFrames,P52,probe 52,0))
+$(eval $(call i2cFrames,W51,write 51 2077,0 1))
+$(eval $(call i2cFrames,R51,writeread 51 20 2,0 1 2))
+i2cFrameFiles := I2cLoad.hex I2cW50_0.hex I2cW50_1.hex I2cR50_0.hex I2cR50_1.hex I2cR50_2.hex I2cP52_0.hex \
+                 I2cW51_0.hex I2cW51_1.hex I2cR51_0.hex I2cR51_1.hex I2cR51_2.hex
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles))
 
 .PHONY: toolsTest loaderSim
 toolsTest:
 	python3 Tools/PioFrameTest.py
 	python3 Tools/PioLinkTest.py
+	python3 Tools/PioI2cTest.py
 
 # one entry per testbench: <top> = its sources; each is compiled and run in turn
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioLoadTopTb
 src_HostUartRxTb     := $(call svOut,Fpga/Sim/HostUartRxTb.sv Fpga/Pio/HostUartRx.sv)
 src_HostUartTxTb     := $(call svOut,Fpga/Sim/HostUartTxTb.sv Fpga/Pio/HostUartTx.sv Fpga/Pio/HostUartRx.sv)
 src_ProgramLoaderTb  := $(call svOut,Fpga/Sim/ProgramLoaderTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv)
 src_DataPushTb       := $(call svOut,Fpga/Sim/DataPushTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/DataPush.sv)
 src_HostResponderTb  := $(call svOut,Fpga/Sim/HostResponderTb.sv Fpga/Pio/HostResponder.sv)
 src_PioLoadTb        := $(call svOut,Fpga/Sim/PioLoadTb.sv Fpga/Sim/SpiSlaveModel.sv) $(pioEngineSrc)
+src_PioI2cTb         := $(call svOut,Fpga/Sim/PioI2cTb.sv Fpga/Sim/I2cSlaveModel.sv) $(pioEngineSrc)
 src_PioLoadTopTb     := $(call svOut,Fpga/Sim/PioLoadTopTb.sv Fpga/PioLoadTop.sv) $(pioEngineSrc)
 loaderSimSrc := $(sort $(foreach t,$(tbName),$(src_$(t))))
 

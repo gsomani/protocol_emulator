@@ -57,6 +57,16 @@ class LinkTest(unittest.TestCase):
         self.assertEqual(link.expectAck(1.0), 0)
         self.assertEqual(link.readWords(1, 1.0), [9])
 
+    def testDataBeforeAckIsKept(self):
+        link = Link(FakePort(rxData([7, 8]) + ack(0) + rxData([9])))
+        self.assertEqual(link.expectAck(1.0), 0)
+        self.assertEqual(link.readWords(3, 1.0), [7, 8, 9])
+
+    def testExtraWordsStayForTheNextRead(self):
+        link = Link(FakePort(rxData([1, 2, 3, 4])))
+        self.assertEqual(link.readWords(2, 1.0), [1, 2])
+        self.assertEqual(link.readWords(2, 1.0), [3, 4])
+
     def testSendWritesTheFrame(self):
         port = FakePort()
         Link(port).send(b"\xA5\x5A")

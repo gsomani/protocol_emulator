@@ -9,7 +9,7 @@
 //   5 clkDivFrac          13 shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull
 //   6 inBase              14 pushThresh (0 = 32)
 //   7 outBase             15 pullThresh (0 = 32)
-//   8 outCount
+//   8 outCount            25 padOeInvert: bit n inverts the output enable of pad n (open drain)
 // Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).
 `default_nettype none
 
@@ -43,7 +43,8 @@ module PioConfigRegs (
     output logic        statusSel,
     output logic [3:0]  statusN,
     output logic [31:0] pinsOutInit,
-    output logic [31:0] pinsDirInit
+    output logic [31:0] pinsDirInit,
+    output logic [7:0]  padOeInvert
 );
     always_ff @(posedge clk) begin
         if (!rstN) begin
@@ -56,7 +57,7 @@ module PioConfigRegs (
             autoPush <= 1'b0;     autoPull <= 1'b0;
             pushThresh <= 0;   pullThresh <= 0;
             statusSel <= 1'b0;    statusN <= 0;
-            pinsOutInit <= 0; pinsDirInit <= 0;
+            pinsOutInit <= 0; pinsDirInit <= 0;  padOeInvert <= 0;
         end else if (cfgWrEn) begin
             case (cfgAddr)
                 0:  wrapBottom <= cfgData[4:0];
@@ -96,6 +97,7 @@ module PioConfigRegs (
                     statusSel <= cfgData[0];
                     statusN   <= cfgData[4:1];
                 end
+                25: padOeInvert <= cfgData;
                 default: ;
             endcase
         end

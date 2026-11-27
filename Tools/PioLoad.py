@@ -56,6 +56,8 @@ def buildParser():
     parser.add_argument("--autoPush", type=int, default=0, help="threshold in bits; 0 = off")
     parser.add_argument("--autoPull", type=int, default=0, help="threshold in bits; 0 = off")
     parser.add_argument("--pinsOutInit", type=intArg, default=0, help="initial pin levels")
+    parser.add_argument("--oeInvert", type=intArg, default=0,
+                        help="pads that drive when their direction bit is 0 (open drain, I2C); bit n = pad n")
     parser.add_argument("--pinsDirInit", type=intArg, default=0, help="initial pin directions (1 = output)")
     return parser
 
@@ -66,7 +68,8 @@ def configFromArgs(args):
         setBase=args.setBase, setCount=args.setCount, sideBase=args.sideBase, jmpPin=args.jmpPin,
         inShiftRight=args.inShift == "right", outShiftRight=args.outShift == "right",
         autoPush=args.autoPush, autoPull=args.autoPull, statusSel=args.statusSel,
-        statusN=args.statusN, pinsOutInit=args.pinsOutInit, pinsDirInit=args.pinsDirInit)
+        statusN=args.statusN, pinsOutInit=args.pinsOutInit, pinsDirInit=args.pinsDirInit,
+        padOeInvert=args.oeInvert)
 
 
 def sendFrame(frame, portName, baud):

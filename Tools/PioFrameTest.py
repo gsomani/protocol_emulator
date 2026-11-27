@@ -31,6 +31,7 @@ class FrameTest(unittest.TestCase):
             0x00, 0x00, 0x00, 0x00,                  # pinsOutInit
             0x03, 0x00, 0x00, 0x00,                  # pinsDirInit
             0x00,                                    # status
+            0x00,                                    # padOeInvert
             0x01, 0x61, 0x01, 0x51,                  # words 0x6101, 0x5101, little endian
         ])
         frame = buildFrame(spiMeta(), spiCfg())
@@ -46,10 +47,10 @@ class FrameTest(unittest.TestCase):
             cfg = LoadConfig(clkDiv=rng.uniform(1, 5000), inBase=rng.randrange(32),
                              pinsOutInit=rng.getrandbits(32), pinsDirInit=rng.getrandbits(32),
                              autoPush=rng.randint(0, 32), autoPull=rng.randint(0, 32),
-                             statusN=rng.randrange(16))
+                             statusN=rng.randrange(16), padOeInvert=rng.randrange(256))
             frame = buildFrame(meta, cfg)
             self.assertEqual(sum(frame[2:]) % 256, 0)
-            self.assertEqual(len(frame), 2 + 2 + 25 + 2 * len(words) + 1)
+            self.assertEqual(len(frame), 2 + 2 + 26 + 2 * len(words) + 1)
 
     def testClkDiv(self):
         self.assertEqual(encodeClkDiv(4), (4, 0))

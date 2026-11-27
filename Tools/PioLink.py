@@ -16,6 +16,7 @@ class Link:
         self.port = port
         self.buffer = b""
         self.frames = []
+        self.words = []             # RX words that arrived while waiting for an acknowledgement
 
     @classmethod
     def open(cls, portName, baud=115200):
@@ -49,13 +50,20 @@ class Link:
         return self.frames.pop(0)
 
     def expectAck(self, timeout=1.0):
-        """Waits for an acknowledgement and returns its status code."""
-        frame = self.nextFrame(timeout)
-        if frame is None:
-            raise LinkError("no acknowledgement (is the bitstream loaded and the right port open?)")
-        if frame[0] != RESP_ACK:
-            raise LinkError(f"expected an acknowledgement, got frame type {frame[0]:02x}")
-        return frame[1][0]
+        """Waits for an acknowledgement and returns its status code.
+
+        RX data frames that arrive first (words the engine produced for an earlier
+        frame) are kept for readWords."""
+        while True:
+            frame = self.nextFrame(timeout)
+            if frame is None:
+                raise LinkError("no acknowledgement (is the bitstream loaded and the right port open?)")
+            if frame[0] == RESP_DATA:
+                self.words += frame[1]
+            elif frame[0] == RESP_ACK:
+                return frame[1][0]
+            else:
+                raise LinkError(f"expected an acknowledgement, got frame type {frame[0]:02x}")
 
     def expectOk(self, what, timeout=1.0):
         status = self.expectAck(timeout)
@@ -64,11 +72,13 @@ class Link:
 
     def readWords(self, count, timeout=1.0):
         """Reads RX data frames until `count` words have arrived."""
-        words = []
+        words, self.words = self.words[:count], self.words[count:]
         while len(words) < count:
             frame = self.nextFrame(timeout)
             if frame is None:
                 raise LinkError(f"timeout: got {len(words)} of {count} word(s) from the engine")
             if frame[0] == RESP_DATA:
                 words += frame[1]
+        if len(words) > count:                       # a frame carried more than asked for
+            words, self.words = words[:count], words[count:] + self.words
         return words

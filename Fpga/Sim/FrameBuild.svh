@@ -1,7 +1,7 @@
 // Frame helpers for the byte-level loader testbenches. Include inside a module
 // that declares clk, byteValid and byteData. Frames are built by hand here,
 // independent of Tools/PioFrame.py.
-//   buildFrame(type, lenField, nWords)  load-frame layout (25 config bytes + words)
+//   buildFrame(type, lenField, nWords)  load-frame layout (26 config bytes + words)
 //   buildData(lenField, nWords)         data frame, word i = dataWord(i)
 logic [7:0] frame [0:127];
 integer frameBytes;
@@ -15,7 +15,8 @@ function logic [7:0] hdrByte(input integer i);
         13: hdrByte = 8'h0A; 14: hdrByte = 8'h11; 15: hdrByte = 8'h12;  // shift flags, thresholds
         16: hdrByte = 8'h11; 17: hdrByte = 8'h22; 18: hdrByte = 8'h33; 19: hdrByte = 8'h44;
         20: hdrByte = 8'h55; 21: hdrByte = 8'h66; 22: hdrByte = 8'h77; 23: hdrByte = 8'h88;
-        default: hdrByte = 8'h15;                                       // status: sel 1, n 10
+        24: hdrByte = 8'h15;                                            // status: sel 1, n 10
+        default: hdrByte = 8'h13;                                       // padOeInvert
     endcase
 endfunction
 
@@ -43,13 +44,13 @@ task buildFrame(input logic [7:0] frameType, input integer lenField, input integ
     logic [15:0] w;
     begin
         frame[0] = 8'hA5;  frame[1] = 8'h5A;  frame[2] = frameType;  frame[3] = lenField[7:0];
-        for (i = 0; i < 25; i = i + 1) frame[4 + i] = hdrByte(i);
+        for (i = 0; i < 26; i = i + 1) frame[4 + i] = hdrByte(i);
         for (k = 0; k < nWords; k = k + 1) begin
             w = wordOf(k);
-            frame[29 + 2 * k]     = w[7:0];
-            frame[29 + 2 * k + 1] = w[15:8];
+            frame[30 + 2 * k]     = w[7:0];
+            frame[30 + 2 * k + 1] = w[15:8];
         end
-        frameBytes = 29 + 2 * nWords + 1;
+        frameBytes = 30 + 2 * nWords + 1;
         sealFrame;
     end
 endtask
