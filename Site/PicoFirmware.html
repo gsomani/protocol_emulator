@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pico firmware - PIO on FPGA and Pico</title>
+<link rel="stylesheet" href="Assets/Style.css">
+<script>window.siteTheme = localStorage.getItem("siteTheme") || "";
+if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;</script>
+</head>
+<body>
+<header class="topBar">
+  <button id="navToggle" class="iconButton" type="button" aria-label="Toggle navigation">&#9776;</button>
+  <a class="brand" href="Index.html">PIO on <span>FPGA</span> + Pico</a>
+  <div class="searchBox"><input id="searchInput" type="search" placeholder="Search the docs ( / )" autocomplete="off"><div id="searchResults" hidden></div></div>
+  <div class="levelControl" role="group" aria-label="Level of detail">
+    <span class="levelLabel">Detail</span>
+    <button type="button" data-level="0">Concepts</button>
+    <button type="button" data-level="1">Walkthroughs</button>
+    <button type="button" data-level="2">Source</button>
+  </div>
+  <button id="themeToggle" class="iconButton" type="button" aria-label="Toggle dark mode">&#9680;</button>
+</header>
+<div class="layout">
+  <nav class="sideNav" id="sideNav">
+<div class="navGroup">Start</div><ul>
+<li><a href="Index.html">Overview</a></li>
+<li><a href="BuildFlow.html">Build flow</a></li>
+</ul>
+<div class="navGroup">Protocols</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
+</ul>
+<div class="navGroup">Hardware</div><ul>
+<li><a href="Engine.html">The PIO engine</a></li>
+<li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
+<li><a href="Demos.html">Echo and HDMI demos</a></li>
+</ul>
+<div class="navGroup">Software</div><ul>
+<li><a href="HostTools.html">Host tools (Python)</a></li>
+<li><a href="PicoFirmware.html" class="current">Pico firmware</a></li>
+</ul>
+<div class="navGroup">Verification</div><ul>
+<li><a href="Testing.html">Tests</a></li>
+</ul>
+  </nav>
+  <main class="content">
+    <h1>Pico firmware</h1>
+<p class="lead">Rust firmware (embassy, bare metal) for the Raspberry Pi Pico 2. It runs the same <code>.pio</code> programs on the Pico's hardware PIO and acts as the test partner for the FPGA.</p>
+
+<h2 id="wiring">Wiring</h2>
+<table>
+<tr><th>Signal</th><th>GPIO</th><th>Pin</th></tr>
+<tr><td>Hardware UART0 TX</td><td>GP0</td><td>1</td></tr>
+<tr><td>Hardware UART0 RX</td><td>GP1</td><td>2</td></tr>
+<tr><td>PIO UART TX</td><td>GP2</td><td>4</td></tr>
+<tr><td>PIO UART RX</td><td>GP3</td><td>5</td></tr>
+<tr><td>Status LED</td><td>GP25</td><td>onboard (Pico 2, not 2 W)</td></tr>
+</table>
+<div class="callout warn"><p>To link the Pico to the FPGA: GP2 &rarr; PMOD J5 pin 5, J5 pin 6 &rarr; GP3, GND to J5 pin 3. J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p></div>
+
+<h2 id="layout">Crate layout</h2>
+<div class="cards">
+  <div class="card"><h4>Board.rs</h4><p>Baud rate (115200), test payload, timing constants and the PIO0 interrupt binding shared by every binary.</p></div>
+  <div class="card"><h4>HwUart.rs</h4><p><code>newHwUart()</code>: blocking UART0 on GP0/GP1 at the shared baud rate.</p></div>
+  <div class="card"><h4>CustomPioUartTx.rs</h4><p>Loads <code>UartTx.pio</code>, configures the state machine, <code>write()</code> queues bytes.</p></div>
+  <div class="card"><h4>CustomPioUartRx.rs</h4><p>Loads <code>UartRx.pio</code>, pin pull-up, <code>read()</code> returns <code>word &gt;&gt; 24</code>.</p></div>
+  <div class="card"><h4>UsbLog.rs</h4><p>USB CDC serial output with <code>usbPrintln!</code>. Non-blocking: dropped when no terminal is open.</p></div>
+  <div class="card"><h4>RoundStats.rs, StatusLed.rs</h4><p>Pass/fail counters with a once-a-second summary, and the LED indicator (steady = pass, blinking = a failure).</p></div>
+</div>
+
+<h2 id="pioSetup">How a PIO program is set up in Rust</h2>
+<p>The key line is <code>pio_file!</code>, which assembles the <code>.pio</code> file at compile time with the same parser as the FPGA flow. The rest mirrors exactly the settings that the FPGA receives in a load frame (<a href="HostLink.html#configRegs">the 26 configuration bytes</a>).</p>
+<details class="detail" data-level="1"><summary>Mapping from embassy <code>Config</code> to FPGA settings</summary><div class="detailBody">
+<table>
+<tr><th>Pico (embassy)</th><th>FPGA (<code>PioEngine</code> / config byte)</th></tr>
+<tr><td><code>clock_divider_x256</code></td><td><code>clkDivInt</code> and <code>clkDivFrac</code> (<code>int &lt;&lt; 8 | frac</code>)</td></tr>
+<tr><td><code>use_program</code>, wrap, side-set</td><td><code>wrapBottom</code>, <code>wrapTop</code>, <code>sideSet*</code> from <code>.json</code></td></tr>
+<tr><td><code>set_in_pins</code>, <code>set_out_pins</code>, <code>set_set_pins</code>, <code>set_jmp_pin</code></td><td><code>inBase</code>, <code>outBase/outCount</code>, <code>setBase/setCount</code>, <code>jmpPin</code></td></tr>
+<tr><td><code>shift_in</code>, <code>shift_out</code> (direction, auto_fill, threshold)</td><td><code>inShiftRight</code>, <code>outShiftRight</code>, <code>autoPush</code>, <code>autoPull</code>, thresholds</td></tr>
+<tr><td><code>fifo_join</code></td><td>Not supported: each FIFO has its own depth</td></tr>
+<tr><td><code>set_pins</code>, <code>set_pin_dirs</code></td><td><code>pinsOutInit</code>, <code>pinsDirInit</code></td></tr>
+<tr><td><code>set_enable</code></td><td><code>enable</code> (<code>run</code>)</td></tr>
+</table></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">CustomPioUartTx: constants and setup</span><span class="snipMeta">Pico/src/CustomPioUartTx.rs &middot; lines 16-56 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="16">const CYCLES_PER_BIT: u32 = 8;
+
+/// UART transmitter on one PIO state machine.
+pub struct CustomPioUartTx&lt;&#x27;d, PIO: Instance, const SM: usize&gt; {
+    sm: StateMachine&lt;&#x27;d, PIO, SM&gt;,
+}
+
+impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, PIO, SM&gt; {
+    /// Loads the program, configures the state machine and starts it.
+    ///
+    /// The line idles high until the first byte is written.
+    pub fn new(
+        common: &amp;mut Common&lt;&#x27;d, PIO&gt;,
+        mut sm: StateMachine&lt;&#x27;d, PIO, SM&gt;,
+        pin: Peri&lt;&#x27;d, impl PioPin&gt;,
+        baudRate: u32,
+    ) -&gt; Self {
+        let program = pio_file!(&quot;src/PioPrograms/UartTx.pio&quot;, select_program(&quot;uartTx&quot;));
+        let loadedProgram = common.load_program(&amp;program.program);
+        let txPin = common.make_pio_pin(pin);
+
+        let mut config = Config::default();
+        config.use_program(&amp;loadedProgram, &amp;[]); // no side-set pins
+        config.set_set_pins(&amp;[&amp;txPin]); // used by `set pins` (start/stop bits)
+        config.set_out_pins(&amp;[&amp;txPin]); // used by `out pins` (data bits)
+        config.shift_out.direction = ShiftDirection::Right; // LSB first, like UART
+        config.shift_out.auto_fill = false; // the program uses an explicit `pull`
+        config.fifo_join = FifoJoin::TxOnly; // 8-deep TX FIFO
+
+        // The divider is a 16.8 fixed-point number, hence the * 256.
+        let sysClockHz = clk_sys_freq() as u64;
+        config.clock_divider_x256 = ((sysClockHz * 256) / (CYCLES_PER_BIT * baudRate) as u64) as u32;
+
+        sm.set_config(&amp;config);
+        sm.set_pins(Level::High, &amp;[&amp;txPin]); // idle high before the program starts
+        sm.set_pin_dirs(Direction::Out, &amp;[&amp;txPin]);
+        sm.set_enable(true);
+
+        Self { sm }
+    }
+</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">CustomPioUartRx::new</span><span class="snipMeta">Pico/src/CustomPioUartRx.rs &middot; lines 32-61 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="32">    pub fn new(
+        common: &amp;mut Common&lt;&#x27;d, PIO&gt;,
+        mut sm: StateMachine&lt;&#x27;d, PIO, SM&gt;,
+        pin: Peri&lt;&#x27;d, impl PioPin&gt;,
+        baudRate: u32,
+    ) -&gt; Self {
+        let program = pio_file!(&quot;src/PioPrograms/UartRx.pio&quot;, select_program(&quot;uartRx&quot;));
+        let loadedProgram = common.load_program(&amp;program.program);
+        let mut rxPin = common.make_pio_pin(pin);
+        rxPin.set_pull(Pull::Up);
+
+        let mut config = Config::default();
+        config.use_program(&amp;loadedProgram, &amp;[]); // no side-set pins
+        config.set_in_pins(&amp;[&amp;rxPin]); // used by `in pins` and `wait ... pin`
+        config.set_jmp_pin(&amp;rxPin); // used by `jmp pin` (stop bit check)
+        config.shift_in.direction = ShiftDirection::Right; // LSB first, like UART
+        config.shift_in.auto_fill = false; // the program uses an explicit `push`
+        config.shift_in.threshold = 32;
+        config.fifo_join = FifoJoin::RxOnly; // 8-deep RX FIFO
+
+        // The divider is a 16.8 fixed-point number, hence the * 256.
+        let sysClockHz = clk_sys_freq() as u64;
+        config.clock_divider_x256 = ((sysClockHz * 256) / (CYCLES_PER_BIT * baudRate) as u64) as u32;
+
+        sm.set_config(&amp;config);
+        sm.set_pin_dirs(Direction::In, &amp;[&amp;rxPin]);
+        sm.set_enable(true);
+
+        Self { sm }
+    }</code></pre></div></details>
+<details class="detail" data-level="1"><summary>Why a divider of <code>sysclk * 256 / (8 * baud)</code>?</summary><div class="detailBody">
+<p>Each UART bit takes 8 PIO cycles, so the PIO clock must run at <code>8 &times; baud</code>. The divider is a 16.8 fixed-point number, hence the &times; 256. The FPGA computes the same value for its 27 MHz clock: 29 + 76/256.</p></div></details>
+
+<h2 id="binaries">The example binaries</h2>
+<table>
+<tr><th>Binary</th><th>What it does</th></tr>
+<tr><td><code>PicoUart</code></td><td>Baseline: sends <code>AU</code> every 10 ms on hardware UART0 (GP0).</td></tr>
+<tr><td><code>UartCompare</code></td><td>Sends <code>AU</code> on UART0 and on embassy's stock <code>PioUartTx</code> (GP2) for waveform comparison.</td></tr>
+<tr><td><code>PioUartCustom</code></td><td>Sends <code>AU</code> on UART0 and on our own PIO program (GP2).</td></tr>
+<tr><td><code>PioUartLoopback</code></td><td>Our PIO TX (GP2) feeds our PIO RX (GP3) through a jumper, the FPGA or a laptop adapter. Reports over USB serial once a second.</td></tr>
+<tr><td><code>PioUartVsHwUart</code></td><td>Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed.</td></tr>
+<tr><td><code>HwUartFpgaLink</code></td><td>Hardware UART0 against the FPGA's PIO UART (test T3).</td></tr>
+<tr><td><code>SpiSlaveCounter</code></td><td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T9).</td></tr>
+<tr><td><code>I2cSlaveRegisters</code></td><td>I2C0 slave at 0x50 with a 256-byte register file (test T8).</td></tr>
+</table>
+<details class="detail" data-level="1"><summary>SpiSlaveCounter and the missing chip select</summary><div class="detailBody">
+<p>The FPGA's SPI programs do not drive a chip select, and the Pico's PL022 in mode 0 needs CSn to go high between words, so the test uses <b>mode 1</b> with CSn held low (its internal pull-down). Without a chip select the slave knows byte boundaries only by counting clock edges, so a stray edge would misalign everything after it. An idle gap stands in for CS: when SCK has not moved for 2 ms the peripheral is reset and the counter restarts at <code>0x80</code>. A burst therefore must not pause longer than 2 ms between clock edges.</p></div></details>
+<details class="detail" data-level="1"><summary>I2cSlaveRegisters</summary><div class="detailBody">
+<p>The Pico answers at address 0x50 like a small register EEPROM. <code>write [reg, data...]</code> stores data from <code>reg</code> with the pointer advancing. <code>write [reg], restart, read n</code> returns n registers. Register <i>i</i> starts as <code>(7 i + 3) mod 256</code>, the same file <code>I2cSlaveModel</code> has in simulation. Internal pull-ups are weak; for a bus faster than about 20 kHz fit 4.7 k&Omega; pull-ups to 3.3 V on both lines.</p></div></details>
+
+<h2 id="shared">Shared helpers</h2>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-68 (68)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
+//!
+//! Pin map (Pico 2):
+//!
+//! | Signal              | GPIO | Physical pin |
+//! |---------------------|------|--------------|
+//! | Hardware UART0 TX   | GP0  | 1            |
+//! | Hardware UART0 RX   | GP1  | 2            |
+//! | PIO UART / clock TX | GP2  | 4            |
+//! | PIO UART RX         | GP3  | 5            |
+//! | I2C0 SDA (slave)    | GP4  | 6            |
+//! | I2C0 SCL (slave)    | GP5  | 7            |
+//! | Status LED          | GP25 | (onboard)    |
+
+use embassy_rp::bind_interrupts;
+use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
+use embassy_rp::peripherals::{I2C0, PIO0, USB};
+use embassy_rp::pio::InterruptHandler;
+
+/// Baud rate used by every UART in this project.
+pub const BAUD_RATE: u32 = 115_200;
+
+/// Test payload: 0x41 then 0x55. 0x55 is `01010101`, so it shows up as a clean
+/// alternating waveform on a scope or logic analyser.
+pub const TEST_MESSAGE: &amp;[u8] = b&quot;AU&quot;;
+
+/// Bytes per test round: `A`, `U`, then a rotating printable character and its
+/// mirror image in the printable range (0x20 is paired with 0x7E, and so on).
+pub const TEST_FRAME_LEN: usize = 4;
+
+/// First and last printable ASCII characters (space and `~`).
+const PRINTABLE_FIRST: u8 = 0x20;
+const PRINTABLE_LAST: u8 = 0x7E;
+const PRINTABLE_COUNT: u32 = (PRINTABLE_LAST - PRINTABLE_FIRST) as u32 + 1;
+
+/// Builds the test payload for `round`. Every byte is printable ASCII, so the
+/// traffic reads cleanly on the FPGA&#x27;s HDMI text terminal; over 95 rounds every
+/// printable character crosses the link as both the rotating and the mirrored byte.
+pub fn testFrame(round: u32) -&gt; [u8; TEST_FRAME_LEN] {
+    let offset = (round % PRINTABLE_COUNT) as u8;
+    [
+        TEST_MESSAGE[0],
+        TEST_MESSAGE[1],
+        PRINTABLE_FIRST + offset,
+        PRINTABLE_LAST - offset,
+    ]
+}
+
+/// How long a receiver waits for one byte before the round counts as failed.
+/// A byte takes about 87 us at 115200 baud; this leaves a wide margin.
+pub const BYTE_TIMEOUT_MS: u64 = 5;
+
+/// Pause between two transmissions, in milliseconds.
+pub const SEND_INTERVAL_MS: u64 = 10;
+
+/// Pause between two rounds of the link tests (`PioUartLoopback`, `HwUartFpgaLink`),
+/// in milliseconds: 100 gives 10 rounds per second, so all 95 rotating characters
+/// take about 10 seconds.
+pub const ROUND_INTERVAL_MS: u64 = 100;
+
+bind_interrupts!(
+    /// Interrupt bindings required by the PIO0, I2C0 and USB drivers.
+    pub struct Irqs {
+        PIO0_IRQ_0 =&gt; InterruptHandler&lt;PIO0&gt;;
+        I2C0_IRQ =&gt; I2cInterruptHandler&lt;I2C0&gt;;
+        USBCTRL_IRQ =&gt; embassy_rp::usb::InterruptHandler&lt;USB&gt;;
+    }
+);</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">RoundStats.rs</span><span class="snipMeta">Pico/src/RoundStats.rs &middot; lines 1-108 (108)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Counts the outcome of test rounds, prints failures as they happen and a
+//! one-line summary once a second over the USB serial port (see `UsbLog`).
+
+use embassy_time::{Duration, Instant};
+
+use crate::usbPrintln;
+
+/// How often the summary line is printed.
+const REPORT_INTERVAL: Duration = Duration::from_secs(1);
+
+/// Failure details are printed individually for the first few failures only.
+const MAX_DETAILED_FAILURES: u32 = 20;
+
+/// Outcome of one round.
+#[derive(Clone, Copy)]
+pub enum RoundOutcome {
+    Ok,
+    /// A byte did not arrive in time (link not wired, or the far end is silent).
+    Timeout { expected: u8 },
+    /// A byte arrived with the wrong value.
+    Mismatch { got: u8, expected: u8 },
+    /// The UART reported a framing or overrun error.
+    UartError { expected: u8 },
+}
+
+/// Running totals for one test binary.
+pub struct RoundStats {
+    name: &amp;&#x27;static str,
+    rounds: u32,
+    passed: u32,
+    timeouts: u32,
+    mismatches: u32,
+    uartErrors: u32,
+    nextReport: Instant,
+}
+
+impl RoundStats {
+    pub fn new(name: &amp;&#x27;static str) -&gt; Self {
+        Self {
+            name,
+            rounds: 0,
+            passed: 0,
+            timeouts: 0,
+            mismatches: 0,
+            uartErrors: 0,
+            nextReport: Instant::now() + REPORT_INTERVAL,
+        }
+    }
+
+    /// True while every round so far has passed.
+    pub fn allPassed(&amp;self) -&gt; bool {
+        self.rounds == self.passed
+    }
+
+    /// Records one round and prints the summary when it is due.
+    pub fn record(&amp;mut self, outcome: RoundOutcome) {
+        let round = self.rounds;
+        self.rounds += 1;
+        let failures = self.rounds - self.passed - 1; // failures before this round
+        let detailed = failures &lt; MAX_DETAILED_FAILURES;
+        match outcome {
+            RoundOutcome::Ok =&gt; self.passed += 1,
+            RoundOutcome::Timeout { expected } =&gt; {
+                self.timeouts += 1;
+                if detailed {
+                    usbPrintln!(&quot;round {}: timeout waiting for {:#04x} (check wiring and the far end)&quot;, round, expected);
+                }
+            }
+            RoundOutcome::Mismatch { got, expected } =&gt; {
+                self.mismatches += 1;
+                if detailed {
+                    usbPrintln!(&quot;round {}: got {:#04x}, expected {:#04x}&quot;, round, got, expected);
+                }
+            }
+            RoundOutcome::UartError { expected } =&gt; {
+                self.uartErrors += 1;
+                if detailed {
+                    usbPrintln!(&quot;round {}: UART framing/overrun error reading {:#04x}&quot;, round, expected);
+                }
+            }
+        }
+        if Instant::now() &gt;= self.nextReport {
+            self.nextReport = Instant::now() + REPORT_INTERVAL;
+            self.report();
+        }
+    }
+
+    fn report(&amp;self) {
+        let verdict = if self.rounds == 0 {
+            &quot;NO ROUNDS&quot;
+        } else if self.allPassed() {
+            &quot;PASS&quot;
+        } else {
+            &quot;FAIL&quot;
+        };
+        usbPrintln!(
+            &quot;{}: {} rounds={} pass={} fail={} (timeout={} mismatch={} uartError={})&quot;,
+            self.name,
+            verdict,
+            self.rounds,
+            self.passed,
+            self.rounds - self.passed,
+            self.timeouts,
+            self.mismatches,
+            self.uartErrors
+        );
+    }
+}</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">StatusLed.rs</span><span class="snipMeta">Pico/src/StatusLed.rs &middot; lines 1-47 (47)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Pass/fail indicator on the onboard LED (GP25 on a Pico 2).
+//!
+//! * off: no round has finished yet
+//! * steady on: every round so far passed
+//! * blinking (2 Hz): at least one round failed (sticky until reset)
+//!
+//! A Pico 2 W has no LED on GP25 (its LED sits behind the wireless chip), so
+//! on that board this indicator does nothing visible; use defmt output instead.
+
+use embassy_rp::Peri;
+use embassy_rp::gpio::{Level, Output};
+use embassy_rp::peripherals::PIN_25;
+use embassy_time::Instant;
+
+/// Half period of the failure blink, in milliseconds.
+const BLINK_HALF_PERIOD_MS: u64 = 250;
+
+/// Onboard LED showing the outcome of the test rounds.
+pub struct StatusLed&lt;&#x27;d&gt; {
+    led: Output&lt;&#x27;d&gt;,
+    failed: bool,
+}
+
+impl&lt;&#x27;d&gt; StatusLed&lt;&#x27;d&gt; {
+    /// Takes GP25 and starts with the LED off.
+    pub fn new(pin: Peri&lt;&#x27;d, PIN_25&gt;) -&gt; Self {
+        Self { led: Output::new(pin, Level::Low), failed: false }
+    }
+
+    /// Records the outcome of one round and updates the LED.
+    pub fn update(&amp;mut self, roundOk: bool) {
+        if !roundOk {
+            self.failed = true;
+        }
+        let on = if self.failed {
+            (Instant::now().as_millis() / BLINK_HALF_PERIOD_MS) % 2 == 0
+        } else {
+            true
+        };
+        self.led.set_level(if on { Level::High } else { Level::Low });
+    }
+
+    /// True once any round has failed.
+    pub fn hasFailed(&amp;self) -&gt; bool {
+        self.failed
+    }
+}</code></pre></div></details>
+
+<h2 id="build">Build and flash</h2>
+<pre class="plain">make picoBuild BIN=PioUartLoopback     # from the repository root
+make picoFlash BIN=PioUartLoopback     # hold BOOTSEL while plugging in USB
+python3 -m serial.tools.miniterm /dev/ttyACM0 115200</pre>
+<p>A summary line appears once a second, for example <code>PioUartLoopback: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)</code>. Requirements: Rust with the <code>thumbv8m.main-none-eabihf</code> target and picotool.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Pico/Makefile</span><span class="snipMeta">Pico/Makefile &middot; lines 11-34 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="11">BIN     ?= PioUartCustom
+TARGET  := thumbv8m.main-none-eabihf
+ELF     := target/$(TARGET)/release/$(BIN)
+PICOTOOL ?= picotool
+
+.PHONY: build build-all flash clean help
+
+help:
+	@sed -n &#x27;2,9p&#x27; Makefile
+
+build:
+	cargo build --release --bin $(BIN)
+
+build-all:
+	cargo build --release --bins
+
+# Depends on build, so a missing or stale ELF is rebuilt first (cargo does
+# nothing if it is up to date). Put the board in BOOTSEL mode (hold BOOTSEL
+# while plugging in USB) before flashing.
+flash: build
+	$(PICOTOOL) load -u -v -x -t elf $(ELF)
+
+clean:
+	cargo clean</code></pre></div></details>
+<p>Two longer cycle-by-cycle explanations of the UART programs live in <code>Pico/Docs/PioUartExplained.md</code> and <code>PioUartRxExplained.md</code>.</p>
+
+    <div class="pager"><a class="pagerPrev" href="HostTools.html"><small>Previous</small>Host tools (Python)</a><a class="pagerNext" href="Testing.html"><small>Next</small>Tests</a></div>
+  </main>
+  <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#wiring">Wiring</a>
+<a class="toc2" href="#layout">Crate layout</a>
+<a class="toc2" href="#pioSetup">How a PIO program is set up in Rust</a>
+<a class="toc2" href="#binaries">The example binaries</a>
+<a class="toc2" href="#shared">Shared helpers</a>
+<a class="toc2" href="#build">Build and flash</a>
+  </aside>
+</div>
+<script src="Assets/SearchIndex.js"></script>
+<script src="Assets/App.js"></script>
+</body>
+</html>

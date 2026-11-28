@@ -1,0 +1,138 @@
+<p class="lead"><code>PioEngine</code> is a SystemVerilog implementation of one PIO state machine. It runs the unmodified RP2040/RP2350 instruction set from a single clock.</p>
+
+<h2 id="engineOverview">Overview</h2>
+<p>The engine splits into <b>registers</b> (in <code>PioEngine</code>), <b>next-state logic</b> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <b>tick</b>. Only on a tick does the machine advance one instruction.</p>
+<div class="flow">
+  <div class="node hw"><b>PioClockDivider</b><small>tick every N clocks</small></div>
+  <div class="node hw"><b>PioInputSync</b><small>2-flop pin sync</small></div>
+  <div class="node hw"><b>PioFifo &times; 2</b><small>TX and RX</small></div>
+  <div class="node hw"><b>PioExecute</b><small>next state, combinational</small><small>PioOperands &middot; PioDecode &middot; PioSourceMux &middot; PioShiftIn &middot; PioShiftOut</small></div>
+  <div class="node hw"><b>PioPinUpdate &times; 2</b><small>levels and directions</small><small>PioPinMerge &times; 3 each</small></div>
+</div>
+<div class="callout"><p><b>Mental model.</b> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes <code>nPc</code>, <code>nX</code>, ..., and on the clock edge copies every <code>n*</code> value into its register.</p></div>
+
+<h2 id="pioEngine">PioEngine <span class="tag">Fpga/Pio/PioEngine.sv</span></h2>
+<p>Holds the architectural state and wires everything together.</p>
+<details class="detail" data-level="1"><summary>State registers</summary><div class="detailBody">
+<table>
+<tr><th>Register</th><th>Meaning</th></tr>
+<tr><td><code>pc</code></td><td>5-bit program counter (32 instruction slots)</td></tr>
+<tr><td><code>x</code>, <code>y</code></td><td>Scratch registers</td></tr>
+<tr><td><code>osr</code>, <code>osrCount</code></td><td>Output shift register; count of bits already shifted out (32 = empty)</td></tr>
+<tr><td><code>isr</code>, <code>isrCount</code></td><td>Input shift register; count of bits shifted in</td></tr>
+<tr><td><code>delayCnt</code></td><td>Remaining delay cycles of the current instruction</td></tr>
+<tr><td><code>execValid</code>, <code>execInstr</code></td><td>An instruction injected by <code>OUT EXEC</code> / <code>MOV EXEC</code> that runs instead of the one at <code>pc</code></td></tr>
+<tr><td><code>irqWaitActive</code></td><td>An <code>irq wait</code> has set its flag and is waiting for it to clear</td></tr>
+<tr><td><code>pinsOut</code>, <code>pinsDir</code></td><td>Pin output levels and directions, initialised from <code>pinsOutInit</code> / <code>pinsDirInit</code></td></tr>
+<tr><td><code>irqFlags</code></td><td>Eight IRQ flags</td></tr>
+</table></div></details>
+<details class="detail" data-level="1"><summary>Reset and enable</summary><div class="detailBody">
+<p>When <code>enable</code> is low the engine is held in its reset state: <code>pc = 0</code>, registers cleared, <code>osrCount = 32</code> (OSR empty), pins at their init values, FIFOs cleared. The host-link loader exploits this: it drops <code>enable</code> while it rewrites program RAM and raises it only after a good frame. IRQ flags survive an <code>enable</code> drop but the CPU's <code>irqClear</code> still works.</p></div></details>
+<snip src="Fpga/Pio/PioEngine.sv" from="^module" to="^\);" title="Ports"></snip>
+<snip src="Fpga/Pio/PioEngine.sv" from="state update" to="^endmodule" title="The register update"></snip>
+<snip src="Fpga/Pio/PioEngine.sv" title="Full source"></snip>
+
+<h2 id="clockDivider">PioClockDivider <span class="tag">16.8 fractional divider</span></h2>
+<p>Produces <code>tick</code> once every <code>clkDivInt + clkDivFrac/256</code> clocks. The period alternates between N and N + 1 so the average matches the fraction (like the silicon).</p>
+<details class="detail" data-level="1"><summary>How the fraction works</summary><div class="detailBody">
+<p><code>fracAcc</code> accumulates <code>clkDivFrac</code> on every tick. When the 8-bit sum overflows (<code>fracSum[8]</code>), the next period is one clock longer. With <code>clkDivFrac = 76</code> the carry occurs 76 times in every 256 ticks. For UART at 27 MHz this yields 29 + 76/256 = 29.296875 clocks per PIO cycle, exact for 115200 baud.</p>
+<p><code>tick</code> itself is combinational: <code>enable && divCnt + 1 &gt;= divPeriod</code>, so a divider of 1 ticks every clock.</p></div></details>
+<snip src="Fpga/Pio/PioClockDivider.sv" from="^module" title="Source"></snip>
+
+<h2 id="inputSync">PioInputSync <span class="tag">two flops</span></h2>
+<p>Every input pin passes through two flip-flops, as on silicon, protecting the engine from metastability. The price is a latency of two clocks, which is why SPI at divider 1 reads MISO one bit late.</p>
+<snip src="Fpga/Pio/PioInputSync.sv" from="^module" title="Source"></snip>
+
+<h2 id="fifo">PioFifo</h2>
+<p>A synchronous FIFO of 32-bit words. The read is <em>asynchronous</em>: <code>rdData</code> always shows the oldest word, so the engine can use it in the same cycle it pops. <code>level</code> is a counter, so <code>full</code> and <code>empty</code> are simple compares. <code>DEPTH</code> must be a power of two. The engine has one FIFO per direction and neither can be joined with the other.</p>
+<snip src="Fpga/Pio/PioFifo.sv" from="^module" title="Source"></snip>
+
+<h2 id="execute">PioExecute: the instruction core</h2>
+<p>A big <code>always_comb</code> that, given the current state and the instruction, computes every <code>n*</code> value, FIFO strobe and pin write request. It contains no registers.</p>
+<details class="detail" data-level="1"><summary>The shape of one tick</summary><div class="detailBody">
+<ol>
+<li><b>Choose the instruction:</b> <code>cur = execValid ? execInstr : instr</code>.</li>
+<li><b>Delay:</b> if <code>delayCnt != 0</code>, count it down and do nothing else.</li>
+<li><b>Execute</b> by opcode (<code>cur[15:13]</code>). Instructions set <code>stall</code> when they cannot finish (empty FIFO, unmet WAIT).</li>
+<li><b>If not stalled:</b> load the new delay, clear <code>execValid</code> if it was an exec'd instruction, and set <code>nPc</code> to the jump target, or wrap/increment.</li>
+</ol>
+<p><b>Side-set</b> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; delayCnt == 0 &amp;&amp; sideEn</code>. <b>Exec'd instructions</b> keep their own delay and side-set field and do not advance <code>pc</code>.</p></div></details>
+<snip src="Fpga/Pio/PioExecute.sv" from="function automatic" to="^    endfunction" title="Relative IRQ index"></snip>
+<snip src="Fpga/Pio/PioExecute.sv" from="if \(tick\) begin" until="---- JMP" title="Tick, delay and the opcode dispatch"></snip>
+
+<h3 id="opcodes">The instructions, one by one</h3>
+<details class="detail" data-level="1"><summary>JMP: eight conditions</summary><div class="detailBody">
+<p>Conditions are always, <code>!x</code>, <code>x--</code>, <code>!y</code>, <code>y--</code>, <code>x!=y</code>, jmp-pin and <code>!osre</code> (OSR not empty). <code>x--</code> and <code>y--</code> decrement even when the jump is not taken, matching hardware. <code>!osre</code> compares <code>osrCount &lt; pullThr</code>.</p></div></details>
+<snip src="Fpga/Pio/PioExecute.sv" from="---- JMP" until="---- WAIT" title="JMP"></snip>
+<details class="detail" data-level="1"><summary>WAIT: pin, input pin, IRQ, jmp pin</summary><div class="detailBody">
+<p>WAIT stalls until its condition holds. Sources: absolute GPIO, an <code>inBase</code>-relative pin, an IRQ flag (waiting for 1 clears the flag), or <code>jmpPin + n</code>. Pin reads use the synchronised pins.</p></div></details>
+<snip src="Fpga/Pio/PioExecute.sv" from="---- WAIT" until="---- IN$" title="WAIT"></snip>
+<details class="detail" data-level="1"><summary>IN and OUT: shifting, autopush, autopull</summary><div class="detailBody">
+<p><code>IN</code> shifts <code>bitCnt</code> bits from the source mux into the ISR (<a href="#shifters">PioShiftIn</a>). With autopush, once the count reaches the threshold the ISR is pushed to the RX FIFO and cleared. If the RX FIFO is full the instruction stalls <em>before</em> shifting.</p>
+<p><code>OUT</code> first autopulls when the OSR is exhausted (<code>pullNow</code>) and stalls if the TX FIFO is empty, then shifts bits out to a destination: pins, X, Y, PINDIRS, PC, ISR or EXEC (which stores the low 16 bits as the next instruction).</p></div></details>
+<snip src="Fpga/Pio/PioExecute.sv" from="---- IN$" until="---- PUSH" title="IN and OUT"></snip>
+<details class="detail" data-level="1"><summary>PUSH and PULL</summary><div class="detailBody">
+<p>Bit 6 is IfFull / IfEmpty and bit 5 is Block. A blocking PUSH on a full FIFO stalls; a non-blocking one discards the ISR. A non-blocking PULL on an empty FIFO copies X into the OSR, which is what silicon does.</p></div></details>
+<snip src="Fpga/Pio/PioExecute.sv" from="---- PUSH" until="---- MOV" title="PUSH / PULL"></snip>
+<details class="detail" data-level="1"><summary>MOV, IRQ and SET</summary><div class="detailBody">
+<p><code>MOV</code> writes the transformed source (none, invert, bit-reverse) to pins, X, Y, PINDIRS, EXEC, PC, ISR or OSR. <code>IRQ</code> sets, clears or sets-and-waits flag <code>flag</code>; the <i>relative</i> form adds <code>SM_ID</code> to the low two bits (used by the framing error flag <code>4 + SM</code>). <code>SET</code> writes a 5-bit immediate to pins, PINDIRS, X or Y.</p></div></details>
+<snip src="Fpga/Pio/PioExecute.sv" from="---- MOV" until="^                endcase$" title="MOV, IRQ, SET"></snip>
+<snip src="Fpga/Pio/PioExecute.sv" title="Full source"></snip>
+
+<h3 id="opcodeTable">Encoding reference</h3>
+<table>
+<tr><th>[15:13]</th><th>Instruction</th><th>Notes</th></tr>
+<tr><td>000</td><td>JMP</td><td>[7:5] condition, [4:0] target</td></tr>
+<tr><td>001</td><td>WAIT</td><td>[7] polarity, [6:5] source (GPIO, PIN, IRQ, JMPPIN), [4:0] index</td></tr>
+<tr><td>010</td><td>IN</td><td>[7:5] source, [4:0] bit count (0 = 32)</td></tr>
+<tr><td>011</td><td>OUT</td><td>[7:5] destination, [4:0] bit count</td></tr>
+<tr><td>100</td><td>PUSH / PULL</td><td>[7] 0 = PUSH, 1 = PULL; [6] IfFull/IfEmpty; [5] Block</td></tr>
+<tr><td>101</td><td>MOV</td><td>[7:5] destination, [4:3] op, [2:0] source</td></tr>
+<tr><td>110</td><td>IRQ</td><td>[6] clear, [5] wait, [4:0] index (bit 4 = relative)</td></tr>
+<tr><td>111</td><td>SET</td><td>[7:5] destination, [4:0] data</td></tr>
+</table>
+<p>Bits [12:8] hold the delay and, when the program uses <code>.side_set</code>, the side-set value in the top bits (<a href="#decode">decoded below</a>).</p>
+
+<h2 id="operands">PioOperands and its helpers</h2>
+<p>Everything <code>PioExecute</code> needs before it can decide: instruction fields, the source value, the MOV transform and the results of shifting.</p>
+<details class="detail" data-level="1"><summary>How the pieces fit</summary><div class="detailBody">
+<ul>
+<li><b>Source select:</b> <code>IN</code> and <code>MOV</code> use the same 3-bit source encoding. <code>PioSourceMux</code> picks pins (rotated right by <code>inBase</code> so pin <code>inBase</code> is bit 0), X, Y, ISR, OSR or STATUS. STATUS is all ones when the selected FIFO level is below <code>statusN</code>.</li>
+<li><b>MOV transform:</b> <code>cur[4:3]</code> selects none, invert or bit reverse.</li>
+<li><b>Log-depth rotate:</b> <code>rotr32</code> is five mux stages (by 1, 2, 4, 8, 16), much smaller and faster in the FPGA than a 32-way variable shift.</li>
+<li><b>OUT with autopull:</b> if <code>autoPull</code> is on and the OSR is exhausted, the shifter is fed the TX FIFO head and a zero count instead of the OSR.</li>
+</ul></div></details>
+<snip src="Fpga/Pio/PioOperands.sv" from="^module" title="Source"></snip>
+
+<h3 id="decode">PioDecode</h3>
+<p>The delay/side-set field <code>cur[12:8]</code> is shared: with <code>sideSetCount</code> side-set bits, the top bits are the side-set value and the remaining <code>5 - sideSetCount</code> bits are the delay. With <code>opt</code>, the top bit is an enable flag. Thresholds and bit counts of 0 mean 32.</p>
+<snip src="Fpga/Pio/PioDecode.sv" from="^module" title="Source"></snip>
+<h3 id="sourceMux">PioSourceMux</h3>
+<snip src="Fpga/Pio/PioSourceMux.sv" from="^module" title="Source"></snip>
+
+<h3 id="shifters">PioShiftIn and PioShiftOut</h3>
+<p>Both are pure functions of the register, the bit count and the direction. They saturate their counters at 32.</p>
+<details class="detail" data-level="1"><summary>Shift directions</summary><div class="detailBody">
+<p><b>Shift in, right:</b> new bits enter at the top: <code>(isr &gt;&gt; n) | (data &lt;&lt; (32 - n))</code>. <b>Left:</b> <code>(isr &lt;&lt; n) | data</code>. A 32-bit shift replaces the register.<br>
+<b>Shift out, right:</b> the low bits leave first (<code>osr &amp; mask</code>), the register shifts right. <b>Left:</b> the high bits leave first, right-aligned in <code>data</code>.</p>
+<p>SPI uses left shifts (MSB first), UART uses right shifts (LSB first). This is why the UART byte ends up in bits 31:24 of the RX word.</p></div></details>
+<snip src="Fpga/Pio/PioShiftIn.sv" from="^module" title="PioShiftIn"></snip>
+<snip src="Fpga/Pio/PioShiftOut.sv" from="^module" title="PioShiftOut"></snip>
+
+<h2 id="pinLogic">Pin logic: PioPinUpdate and PioPinMerge</h2>
+<p>Three kinds of instruction write pins: OUT/MOV (at <code>outBase</code>, <code>outCount</code>), SET (<code>setBase</code>, <code>setCount</code>) and side-set (<code>sideBase</code>, <code>sideCount</code>). <code>PioPinUpdate</code> chains three <code>PioPinMerge</code> blocks, so later writers override earlier ones. One <code>PioPinUpdate</code> handles levels and one handles directions; side-set goes to the one selected by <code>sideSetPindirs</code>.</p>
+<details class="detail" data-level="1"><summary>Why a rotate and a mask?</summary><div class="detailBody">
+<p>Writing <i>count</i> bits at pin <i>base</i> with wrap-around could be a per-bit variable-index write, but that synthesises to a big, slow decoder. <code>PioPinMerge</code> instead builds an all-ones field of <i>count</i> bits, rotates both the data and the mask left by <i>base</i> in five mux stages, and merges: <code>(orig &amp; ~rotMask) | rotData</code>.</p></div></details>
+<snip src="Fpga/Pio/PioPinMerge.sv" from="^module" title="PioPinMerge"></snip>
+<snip src="Fpga/Pio/PioPinUpdate.sv" from="^module" title="PioPinUpdate"></snip>
+
+<h2 id="differences">Differences from silicon</h2>
+<div class="callout warn"><p>None of these affect the UART, SPI or I2C programs, but they matter if you port other programs.</p></div>
+<ul>
+<li>FIFOs cannot be joined; each is <code>FIFO_DEPTH</code> words (the Pico's <code>FifoJoin</code> gives 8).</li>
+<li>Autopull refills <b>lazily</b> (when an OUT needs data), so <code>jmp !osre</code> can read "empty" one instruction early.</li>
+<li>An <code>IN</code> that would autopush into a full RX FIFO stalls before shifting, instead of shifting then stalling.</li>
+<li>IRQ index bit 3 (previous/next state machine) is not supported; one state machine per engine.</li>
+<li>The 2-flop input synchroniser has no bypass.</li>
+<li>An EXEC'd instruction keeps its own delay and side-set field (needed by the I2C program).</li>
+</ul>

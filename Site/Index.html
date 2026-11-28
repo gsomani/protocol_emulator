@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview - PIO on FPGA and Pico</title>
+<link rel="stylesheet" href="Assets/Style.css">
+<script>window.siteTheme = localStorage.getItem("siteTheme") || "";
+if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;</script>
+</head>
+<body>
+<header class="topBar">
+  <button id="navToggle" class="iconButton" type="button" aria-label="Toggle navigation">&#9776;</button>
+  <a class="brand" href="Index.html">PIO on <span>FPGA</span> + Pico</a>
+  <div class="searchBox"><input id="searchInput" type="search" placeholder="Search the docs ( / )" autocomplete="off"><div id="searchResults" hidden></div></div>
+  <div class="levelControl" role="group" aria-label="Level of detail">
+    <span class="levelLabel">Detail</span>
+    <button type="button" data-level="0">Concepts</button>
+    <button type="button" data-level="1">Walkthroughs</button>
+    <button type="button" data-level="2">Source</button>
+  </div>
+  <button id="themeToggle" class="iconButton" type="button" aria-label="Toggle dark mode">&#9680;</button>
+</header>
+<div class="layout">
+  <nav class="sideNav" id="sideNav">
+<div class="navGroup">Start</div><ul>
+<li><a href="Index.html" class="current">Overview</a></li>
+<li><a href="BuildFlow.html">Build flow</a></li>
+</ul>
+<div class="navGroup">Protocols</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
+</ul>
+<div class="navGroup">Hardware</div><ul>
+<li><a href="Engine.html">The PIO engine</a></li>
+<li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
+<li><a href="Demos.html">Echo and HDMI demos</a></li>
+</ul>
+<div class="navGroup">Software</div><ul>
+<li><a href="HostTools.html">Host tools (Python)</a></li>
+<li><a href="PicoFirmware.html">Pico firmware</a></li>
+</ul>
+<div class="navGroup">Verification</div><ul>
+<li><a href="Testing.html">Tests</a></li>
+</ul>
+  </nav>
+  <main class="content">
+    <h1>Overview</h1>
+<p class="lead">One PIO assembly source runs on a Raspberry Pi Pico 2 and on a Tang Primer 20K FPGA. This site explains every part of the code, from the one-line idea down to the source, and you choose how deep to go.</p>
+
+<div class="callout">
+<p><b>How to read this site.</b> Each topic has a short explanation that is always visible. Blue <i>Walkthrough</i> panels explain how it works. Green <i>Source</i> panels hold the real code, pulled from the repository when the site is built. Use the <b>Detail</b> switch in the top bar to open all walkthroughs or all source at once, or click a single panel. Press <code>/</code> to search.</p>
+</div>
+
+<h2 id="idea">The idea</h2>
+<p>A PIO (Programmable I/O) state machine is a tiny processor with nine instructions, two shift registers, two FIFOs and direct control of pins. You write a protocol such as UART, SPI or I2C once in PIO assembly. This project runs the very same machine code in two places:</p>
+<div class="cards">
+  <div class="card"><h4>Raspberry Pi Pico 2 (RP2350)</h4><p>Executes the program on its hardware PIO block. Firmware is Rust with the embassy framework.</p></div>
+  <div class="card"><h4>Tang Primer 20K FPGA</h4><p><code>PioEngine.sv</code> re-implements the PIO state machine in SystemVerilog, so the FPGA can run the same program.</p></div>
+  <div class="card"><h4>Laptop over USB serial</h4><p>Python tools assemble a program, load it into the FPGA over UART and exchange data with it, with no re-synthesis.</p></div>
+</div>
+
+<h2 id="architecture">Architecture at a glance</h2>
+<div class="legend"><i style="background:var(--accent)"></i>FPGA hardware <i style="background:var(--good)"></i>software / host <i style="background:var(--warn)"></i>generated file</div>
+<div class="flow">
+  <div class="node sw"><b>.pio source</b><small>Pico/src/PioPrograms</small></div><span class="arrow">&rarr;</span>
+  <div class="node sw"><b>PioToHex</b><small>Rust, pio-parser</small></div><span class="arrow">&rarr;</span>
+  <div class="node gen"><b>.hex / .json / .v</b><small>machine code + settings</small></div><span class="arrow">&rarr;</span>
+  <div class="node sw"><b>PioLoad.py</b><small>builds a load frame</small></div><span class="arrow">&rarr;</span>
+  <div class="node hw"><b>PioLoadCore</b><small>UART link + engine</small></div><span class="arrow">&rarr;</span>
+  <div class="node hw"><b>pads</b><small>PMOD J5</small></div>
+</div>
+<p>The same <code>.pio</code> file also goes to the Pico build through embassy's <code>pio_file!</code> macro. Both builds use the same assembler crate, <code>pio-parser</code>, so the instruction words on the FPGA are bit-identical to the ones on the Pico.</p>
+
+<details class="detail" data-level="1"><summary>Three layers of the design</summary><div class="detailBody">
+<ol>
+<li><b>Programs</b> (<a href="PioPrograms.html">PIO programs</a>): UART TX/RX, SPI modes 0 and 1, and an I2C master, written in PIO assembly.</li>
+<li><b>Engine</b> (<a href="Engine.html">The PIO engine</a>): <code>PioEngine</code> and its helper modules implement the instruction set, clock divider, FIFOs, shifters and pin logic.</li>
+<li><b>Host link</b> (<a href="HostLink.html">UART host link</a>): a frame protocol over the USB serial port lets a laptop load a program and settings into <code>PioBlock</code>, feed its TX FIFO and read its RX FIFO. No protocol is built into the hardware.</li>
+</ol>
+<p>Around these sit the <a href="BuildFlow.html">build flow</a>, the <a href="HostTools.html">Python tools</a>, the <a href="PicoFirmware.html">Pico firmware</a>, two <a href="Demos.html">demos</a> (UART echo and HDMI) and the <a href="Testing.html">simulation tests</a>.</p>
+</div></details>
+
+<h2 id="loadTopView">The board design: PioLoadTop</h2>
+<p>The most capable FPGA design is <code>PioLoadTop</code>: an engine that is completely controlled over UART. This is how its pieces connect:</p>
+<div class="flow col">
+  <div class="lane"><div class="node hw"><b>HostUartRx</b><small>bits to bytes</small></div><span class="arrow">&rarr;</span><div class="node hw"><b>FrameParser</b><small>A5 5A type len payload sum</small></div>
+    <span class="arrow">&rarr;</span><div class="node hw"><b>ProgramLoader</b><small>type 01: config + program RAM + run</small></div>
+    <span class="arrow">&rarr;</span><div class="node hw"><b>PioConfigRegs</b><small>26 settings</small></div></div>
+  <div class="lane"><div class="node hw" style="margin-left:140px"><b>DataPush</b><small>type 02: words into TX FIFO</small></div><span class="arrow">&rarr;</span><div class="node hw"><b>PioBlock</b><small>program RAM + PioEngine + FIFOs</small></div><span class="arrow">&rarr;</span><div class="node hw"><b>PioPads</b><small>tri-state pins</small></div></div>
+  <div class="lane"><div class="node hw"><b>HostUartTx</b><small>bytes to bits</small></div><span class="arrow">&larr;</span><div class="node hw"><b>HostResponder</b><small>acknowledgements + RX FIFO words</small></div></div>
+</div>
+
+<h2 id="repoMap">Repository map</h2>
+<table>
+<tr><th>Path</th><th>What it holds</th><th>Page</th></tr>
+<tr><td><code>Pico/src/PioPrograms/</code></td><td>The shared <code>.pio</code> programs</td><td><a href="PioPrograms.html">PIO programs</a></td></tr>
+<tr><td><code>Fpga/Pio/</code></td><td>The engine, host-link modules and generic block</td><td><a href="Engine.html">Engine</a>, <a href="HostLink.html">Host link</a></td></tr>
+<tr><td><code>Fpga/Interfaces/</code></td><td>Seven SystemVerilog interfaces that carry signals between modules</td><td><a href="Interfaces.html">Interfaces</a></td></tr>
+<tr><td><code>Fpga/UartEcho.sv</code>, <code>FpgaTop.sv</code>, <code>PioLoadTop.sv</code></td><td>Board top levels</td><td><a href="Demos.html">Demos</a>, <a href="HostLink.html#pioLoadTop">PioLoadTop</a></td></tr>
+<tr><td><code>Fpga/Hdmi/</code></td><td>HDMI colour bars and text terminal</td><td><a href="Demos.html">Demos</a></td></tr>
+<tr><td><code>Fpga/Sim/</code></td><td>Testbenches, slave models, test programs</td><td><a href="Testing.html">Tests</a></td></tr>
+<tr><td><code>Tools/</code></td><td>Python host tools and the Rust assembler front end <code>PioToHex</code></td><td><a href="HostTools.html">Host tools</a>, <a href="BuildFlow.html">Build flow</a></td></tr>
+<tr><td><code>Pico/</code></td><td>Rust/embassy firmware for the Pico 2</td><td><a href="PicoFirmware.html">Pico firmware</a></td></tr>
+<tr><td><code>Makefile</code>, <code>Pio.mk</code>, <code>Fpga.mk</code></td><td>Build, simulate, program</td><td><a href="BuildFlow.html">Build flow</a></td></tr>
+<tr><td><code>docs/FpgaPioDesign.md</code></td><td>The long-form design document this site is built alongside, including the hardware test plan</td><td>&mdash;</td></tr>
+<tr><td><code>src/</code>, <code>test/</code>, <code>info.yaml</code></td><td>Tiny Tapeout ASIC template, a placeholder adder separate from the FPGA flow</td><td>&mdash;</td></tr>
+</table>
+
+<h2 id="quickStart">Quick start</h2>
+<pre class="plain">make sim                               # simulate everything, no hardware needed
+make                                   # bitstream for the UART echo demo -> Build/FpgaTop.fs
+make prog                              # load it into FPGA SRAM (make flash: persistent)
+make loadTop                           # bitstream for the UART-programmed engine
+make picoBuild BIN=PioUartLoopback     # Pico firmware
+make docSite                           # rebuild this website</pre>
+<div class="callout"><p><b>Naming convention.</b> The project follows its organisation's rules: UpperCamelCase for files, folders, modules and interfaces; camelCase for variables, functions and ports; UPPER_CASE for constants and parameters. Each hardware file holds one module and stays under about 250 lines.</p></div>
+
+<h2 id="limits">Scope and limits</h2>
+<p>The engine implements one state machine per <code>PioEngine</code>, without FIFO joining and without cross-state-machine IRQs (<a href="Engine.html#differences">details</a>). Everything here has been verified in simulation, and the UART, SPI (loopback) and I2C paths have been exercised on a Tang Primer 20K Dock, the I2C one against a Pico (see <a href="Testing.html#hardware">hardware tests</a>).</p>
+
+    <div class="pager"><a class="pagerNext" href="BuildFlow.html"><small>Next</small>Build flow</a></div>
+  </main>
+  <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#idea">The idea</a>
+<a class="toc2" href="#architecture">Architecture at a glance</a>
+<a class="toc2" href="#loadTopView">The board design: PioLoadTop</a>
+<a class="toc2" href="#repoMap">Repository map</a>
+<a class="toc2" href="#quickStart">Quick start</a>
+<a class="toc2" href="#limits">Scope and limits</a>
+  </aside>
+</div>
+<script src="Assets/SearchIndex.js"></script>
+<script src="Assets/App.js"></script>
+</body>
+</html>

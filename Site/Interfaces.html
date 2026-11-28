@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SystemVerilog interfaces - PIO on FPGA and Pico</title>
+<link rel="stylesheet" href="Assets/Style.css">
+<script>window.siteTheme = localStorage.getItem("siteTheme") || "";
+if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;</script>
+</head>
+<body>
+<header class="topBar">
+  <button id="navToggle" class="iconButton" type="button" aria-label="Toggle navigation">&#9776;</button>
+  <a class="brand" href="Index.html">PIO on <span>FPGA</span> + Pico</a>
+  <div class="searchBox"><input id="searchInput" type="search" placeholder="Search the docs ( / )" autocomplete="off"><div id="searchResults" hidden></div></div>
+  <div class="levelControl" role="group" aria-label="Level of detail">
+    <span class="levelLabel">Detail</span>
+    <button type="button" data-level="0">Concepts</button>
+    <button type="button" data-level="1">Walkthroughs</button>
+    <button type="button" data-level="2">Source</button>
+  </div>
+  <button id="themeToggle" class="iconButton" type="button" aria-label="Toggle dark mode">&#9680;</button>
+</header>
+<div class="layout">
+  <nav class="sideNav" id="sideNav">
+<div class="navGroup">Start</div><ul>
+<li><a href="Index.html">Overview</a></li>
+<li><a href="BuildFlow.html">Build flow</a></li>
+</ul>
+<div class="navGroup">Protocols</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
+</ul>
+<div class="navGroup">Hardware</div><ul>
+<li><a href="Engine.html">The PIO engine</a></li>
+<li><a href="Interfaces.html" class="current">SystemVerilog interfaces</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
+<li><a href="Demos.html">Echo and HDMI demos</a></li>
+</ul>
+<div class="navGroup">Software</div><ul>
+<li><a href="HostTools.html">Host tools (Python)</a></li>
+<li><a href="PicoFirmware.html">Pico firmware</a></li>
+</ul>
+<div class="navGroup">Verification</div><ul>
+<li><a href="Testing.html">Tests</a></li>
+</ul>
+  </nav>
+  <main class="content">
+    <h1>SystemVerilog interfaces</h1>
+<p class="lead">SystemVerilog interfaces bundle related signals into one port, so a module with thirty wires needs one line to connect it. Each has two <b>modports</b> that fix the direction of every signal for each side.</p>
+
+<h2 id="why">Why interfaces?</h2>
+<p>The host-link modules pass frames, byte streams, FIFO ports and 26 configuration values to each other. Without interfaces every instantiation would list each signal by hand. Here, a connection looks like <code>.frame(frame)</code>, and the modport (<code>FrameIf.parser</code> vs <code>FrameIf.sink</code>) lets the compiler check directions.</p>
+<div class="callout"><p>Interfaces are converted by <code>sv2v</code> (see <a href="BuildFlow.html#makefiles">Build flow</a>), which inlines each into the modules that use it. They carry no logic.</p></div>
+
+<h2 id="summary">The seven interfaces</h2>
+<table>
+<tr><th>Interface</th><th>Carries</th><th>Sides (modports)</th><th>Used between</th></tr>
+<tr><td><a href="#byteStreamIf">ByteStreamIf</a></td><td>One byte with <code>valid</code>/<code>ready</code></td><td><code>source</code>, <code>sink</code></td><td><code>HostUartRx</code> &rarr; <code>FrameParser</code>; <code>HostResponder</code> &rarr; <code>HostUartTx</code></td></tr>
+<tr><td><a href="#frameIf">FrameIf</a></td><td>The pieces of a parsed host frame</td><td><code>parser</code>, <code>sink</code></td><td><code>FrameParser</code> &rarr; <code>ProgramLoader</code>, <code>DataPush</code></td></tr>
+<tr><td><a href="#writePortIf">WritePortIf</a></td><td><code>wrEn</code>, <code>addr</code>, <code>data</code> (parameterised widths)</td><td><code>writer</code>, <code>target</code></td><td>Loader &rarr; config registers (5/8 bit), loader &rarr; program RAM (5/16 bit)</td></tr>
+<tr><td><a href="#pioConfigIf">PioConfigIf</a></td><td>Every setting of the state machine</td><td><code>regs</code>, <code>user</code></td><td><code>PioConfigRegs</code> &rarr; <code>PioBlock</code>, <code>PioLoadCore</code></td></tr>
+<tr><td><a href="#pioPinsIf">PioPinsIf</a></td><td>32 pin in/out/direction signals</td><td><code>engine</code>, <code>pads</code></td><td><code>PioBlock</code> &harr; <code>PioPads</code></td></tr>
+<tr><td><a href="#txPortIf">TxPortIf</a></td><td>CPU side of the TX FIFO</td><td><code>producer</code>, <code>fifo</code></td><td><code>DataPush</code> &rarr; <code>PioBlock</code></td></tr>
+<tr><td><a href="#rxPortIf">RxPortIf</a></td><td>CPU side of the RX FIFO</td><td><code>consumer</code>, <code>fifo</code></td><td><code>PioBlock</code> &rarr; <code>HostResponder</code></td></tr>
+</table>
+
+<h3 id="byteStreamIf">ByteStreamIf</h3>
+<p>A byte moves when <code>valid</code> and <code>ready</code> are both high on the same clock. <code>HostUartRx</code> is a source that cannot wait (it ignores <code>ready</code>); <code>FrameParser</code> always accepts (<code>ready = 1</code>); <code>HostUartTx</code> lowers <code>ready</code> for the ten bit times it needs to send a byte.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/ByteStreamIf.sv &middot; lines 6-13 (8)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface ByteStreamIf;
+    logic [7:0] data;
+    logic       valid;
+    logic       ready;
+
+    modport source (output data, valid, input  ready);
+    modport sink   (input  data, valid, output ready);
+endinterface</code></pre></div></details>
+
+<h3 id="frameIf">FrameIf</h3>
+<p>The parser's outputs as pulses: <code>frameStart</code> (type accepted), <code>payloadValid</code> per byte with its <code>payloadIdx</code>, then exactly one of <code>endOk</code> or <code>endBad</code> (with a <code>status</code> code). Payload bytes are passed on before the checksum is known, so consumers must not act on them until <code>endOk</code>.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/FrameIf.sv &middot; lines 6-21 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface FrameIf;
+    logic       frameStart;
+    logic [7:0] frameType;
+    logic [5:0] frameLen;
+    logic       payloadValid;
+    logic [6:0] payloadIdx;
+    logic [7:0] payloadByte;
+    logic       endOk;
+    logic       endBad;
+    logic [2:0] status;
+
+    modport parser (output frameStart, frameType, frameLen, payloadValid, payloadIdx,
+                           payloadByte, endOk, endBad, status);
+    modport sink   (input  frameStart, frameType, frameLen, payloadValid, payloadIdx,
+                           payloadByte, endOk, endBad, status);
+endinterface</code></pre></div></details>
+
+<h3 id="writePortIf">WritePortIf</h3>
+<p>The generic "write <code>data</code> to <code>addr</code> when <code>wrEn</code>" port. Parameters set the widths: configuration bytes use 5-bit address and 8-bit data; the program memory uses 5-bit address and 16-bit data.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/WritePortIf.sv &middot; lines 6-16 (11)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface WritePortIf #(
+    parameter int ADDR_W = 5,
+    parameter int DATA_W = 8
+);
+    logic              wrEn;
+    logic [ADDR_W-1:0] addr;
+    logic [DATA_W-1:0] data;
+
+    modport writer (output wrEn, addr, data);
+    modport target (input  wrEn, addr, data);
+endinterface</code></pre></div></details>
+
+<h3 id="pioConfigIf">PioConfigIf</h3>
+<p>All the settings the Pico sets in Rust (<code>Config</code>) and the assembler reports (wrap, side-set), as one bundle. <code>PioConfigRegs</code> drives it from a load frame; <code>PioBlock</code> and <code>PioEngine</code> read it.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/PioConfigIf.sv &middot; lines 7-49 (43)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">interface PioConfigIf;
+    logic [4:0]  wrapBottom;
+    logic [4:0]  wrapTop;
+    logic [2:0]  sideSetCount;      // includes the enable bit when optional
+    logic        sideSetOpt;
+    logic        sideSetPindirs;
+
+    logic [15:0] clkDivInt;         // divide = clkDivInt + clkDivFrac / 256
+    logic [7:0]  clkDivFrac;
+
+    logic [4:0]  inBase;
+    logic [4:0]  outBase;
+    logic [5:0]  outCount;
+    logic [4:0]  setBase;
+    logic [2:0]  setCount;
+    logic [4:0]  sideBase;
+    logic [4:0]  jmpPin;
+
+    logic        inShiftRight;
+    logic        outShiftRight;
+    logic        autoPush;
+    logic        autoPull;
+    logic [4:0]  pushThresh;        // 0 means 32
+    logic [4:0]  pullThresh;
+
+    logic        statusSel;         // MOV ... STATUS: 0 = TX level &lt; statusN, 1 = RX level &lt; statusN
+    logic [3:0]  statusN;
+
+    logic [31:0] pinsOutInit;
+    logic [31:0] pinsDirInit;
+    logic [7:0]  padOeInvert;       // pad n drives when its direction bit is 0 (open drain)
+
+    modport regs (output wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs,
+                         clkDivInt, clkDivFrac, inBase, outBase, outCount, setBase, setCount,
+                         sideBase, jmpPin, inShiftRight, outShiftRight, autoPush, autoPull,
+                         pushThresh, pullThresh, statusSel, statusN, pinsOutInit, pinsDirInit,
+                         padOeInvert);
+    modport user (input  wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs,
+                         clkDivInt, clkDivFrac, inBase, outBase, outCount, setBase, setCount,
+                         sideBase, jmpPin, inShiftRight, outShiftRight, autoPush, autoPull,
+                         pushThresh, pullThresh, statusSel, statusN, pinsOutInit, pinsDirInit,
+                         padOeInvert);
+endinterface</code></pre></div></details>
+
+<h3 id="pioPinsIf">PioPinsIf</h3>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/PioPinsIf.sv &middot; lines 5-12 (8)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">interface PioPinsIf;
+    logic [31:0] pinsIn;
+    logic [31:0] pinsOut;
+    logic [31:0] pinsDir;
+
+    modport engine (input  pinsIn, output pinsOut, pinsDir);
+    modport pads   (output pinsIn, input  pinsOut, pinsDir);
+endinterface</code></pre></div></details>
+
+<h3 id="txPortIf">TxPortIf and RxPortIf</h3>
+<p>The CPU side of the engine's FIFOs. For the TX FIFO the CPU pushes with <code>wrEn</code> and watches <code>full</code>/<code>level</code>. For the RX FIFO <code>rdData</code> always shows the oldest word and <code>rdEn</code> pops it.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">TxPortIf</span><span class="snipMeta">Fpga/Interfaces/TxPortIf.sv &middot; lines 5-13 (9)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">interface TxPortIf;
+    logic        wrEn;
+    logic [31:0] wrData;
+    logic        full;
+    logic [3:0]  level;
+
+    modport producer (output wrEn, wrData, input  full, level);
+    modport fifo     (input  wrEn, wrData, output full, level);
+endinterface</code></pre></div></details>
+<h3 id="rxPortIf">RxPortIf</h3>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">RxPortIf</span><span class="snipMeta">Fpga/Interfaces/RxPortIf.sv &middot; lines 5-13 (9)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">interface RxPortIf;
+    logic        rdEn;
+    logic [31:0] rdData;
+    logic        empty;
+    logic [3:0]  level;
+
+    modport consumer (output rdEn, input  rdData, empty, level);
+    modport fifo     (input  rdEn, output rdData, empty, level);
+endinterface</code></pre></div></details>
+
+    <div class="pager"><a class="pagerPrev" href="Engine.html"><small>Previous</small>The PIO engine</a><a class="pagerNext" href="HostLink.html"><small>Next</small>UART host link</a></div>
+  </main>
+  <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#why">Why interfaces?</a>
+<a class="toc2" href="#summary">The seven interfaces</a>
+<a class="toc3" href="#byteStreamIf">ByteStreamIf</a>
+<a class="toc3" href="#frameIf">FrameIf</a>
+<a class="toc3" href="#writePortIf">WritePortIf</a>
+<a class="toc3" href="#pioConfigIf">PioConfigIf</a>
+<a class="toc3" href="#pioPinsIf">PioPinsIf</a>
+<a class="toc3" href="#txPortIf">TxPortIf and RxPortIf</a>
+<a class="toc3" href="#rxPortIf">RxPortIf</a>
+  </aside>
+</div>
+<script src="Assets/SearchIndex.js"></script>
+<script src="Assets/App.js"></script>
+</body>
+</html>

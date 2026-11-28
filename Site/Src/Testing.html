@@ -1,0 +1,98 @@
+<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests (T1&ndash;T9) check the design against real UARTs, a Pico and a laptop.</p>
+
+<h2 id="simOverview">Simulation overview</h2>
+<div class="flow">
+  <div class="node sw"><b>make sim</b></div><span class="arrow">&rarr;</span>
+  <div class="node sw"><b>toolsTest</b><small>Python unit tests</small></div>
+  <div class="node sw"><b>loaderSim</b><small>UART link testbenches</small></div>
+  <div class="node sw"><b>FpgaTopTb</b><small>echo at real timing</small></div>
+  <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
+</div>
+<p>Everything is compiled with iverilog (<code>-g2005</code>) from the <code>sv2v</code> output. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code> and a <code>FAILED: n error(s)</code> summary.</p>
+<snip src="Fpga/Sim/TbCheck.svh" title="TbCheck.svh: the shared check task"></snip>
+
+<h2 id="engineTests">PioEngineTb: the engine</h2>
+<p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
+<snip src="Fpga/Sim/PioEngineTb.sv" from="^module" title="PioEngineTb"></snip>
+<table>
+<tr><th>Module</th><th>Program</th><th>What it checks</th></tr>
+<tr><td><code>PioIsaTest</code> <small>(two blocks)</small></td><td><code>TestIsaA.pio</code>, <code>TestIsaB.pio</code></td><td>Every instruction family: <code>mov</code> (plain, invert, bit-reverse), <code>in</code>, <code>jmp</code> conditions, <code>set</code>, <code>push</code>, <code>pull</code> block/ifempty/noblock, <code>out</code> to X/Y/pins, <code>out exec</code>, <code>irq</code> set/clear/wait, <code>wait gpio</code>, side-set, <code>set pindirs</code>. Expected RX words and final pin/IRQ state are written down in the test.</td></tr>
+<tr><td><code>PioAutoTest</code></td><td><code>TestAuto.pio</code></td><td>Autopush at threshold 16 (<code>1A1A0000</code>) and autopull across two TX words</td></tr>
+<tr><td><code>PioUartLoopTest</code></td><td><code>UartTx</code> + <code>UartRx</code></td><td>Loopback of <code>Hello\x55</code> at divider 1.0 and at the real divider 29 + 76/256, plus an <em>independent</em> TX waveform monitor (start bit low, byte LSB first, 8 clocks per bit, stop high)</td></tr>
+<tr><td><code>PioFrameErrTest</code></td><td><code>UartRx</code>, <code>SM_ID = 1</code></td><td>Good byte, byte with low stop bit (dropped, IRQ flag 5 = 4 + <code>SM_ID</code>), good byte</td></tr>
+<tr><td><code>PioSpiTest</code></td><td><code>SpiCpha0/1</code></td><td>Both modes at dividers 2 and 4 through a <code>PioBlock</code>, reloading the program between runs, against <code>SpiSlaveModel</code></td></tr>
+</table>
+<details class="detail" data-level="1"><summary>How the test programs and expected values work</summary><div class="detailBody">
+<p>The test programs are ordinary <code>.pio</code> files assembled by the same tool as the real ones, so the tests also exercise the assembler and the generated ROM modules. Each pushes known results to the RX FIFO; a monitor drains the FIFO into an array and the test compares it with expected words. The expected values were derived from the PIO instruction set documentation, not compared with silicon.</p>
+<p>The engine testbench was validated by <b>mutation</b>: deliberately breaking the engine (ignoring delays, bit-reverse, IN shift direction, the <code>jmp x--</code> decrement, relative IRQ numbering) made it fail every time. One gap was found and closed: a delay bug that affects TX and RX equally was invisible to the loopback, so the independent TX monitor was added.</p>
+<p><b>Not covered:</b> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised.</p></div></details>
+<snip src="Fpga/Sim/Programs/TestIsaA.pio" title="TestIsaA.pio"></snip>
+<snip src="Fpga/Sim/PioIsaTest.sv" from="^module" title="PioIsaTest"></snip>
+<snip src="Fpga/Sim/PioAutoTest.sv" from="^module" title="PioAutoTest"></snip>
+
+<h3 id="models">Slave models</h3>
+<div class="cards">
+  <div class="card"><h4>SpiSlaveModel</h4><p>Behavioural SPI slave with a 32-bit message and selectable CPHA.</p></div>
+  <div class="card"><h4>I2cSlaveModel</h4><p>A 256-byte register file behind a 7-bit address on an open-drain bus. Optional clock stretching (<code>STRETCH_NS</code>) and counters for starts, stops and the timing minima (start hold, stop setup).</p></div>
+</div>
+<snip src="Fpga/Sim/SpiSlaveModel.sv" from="^module" title="SpiSlaveModel"></snip>
+<snip src="Fpga/Sim/I2cSlaveModel.sv" from="^module" title="I2cSlaveModel"></snip>
+
+<h2 id="linkTests">UART host link tests</h2>
+<p>These build up from one module to the board top level (<code>make loaderSim</code>).</p>
+<table>
+<tr><th>Test</th><th>Level</th><th>What it checks</th></tr>
+<tr><td><code>HostUartRxTb</code></td><td>receiver</td><td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte; a 20-bit break gives one error; a quarter-bit glitch is ignored</td></tr>
+<tr><td><code>HostUartTxTb</code></td><td>transmitter</td><td>Levels at 234 clocks per bit, <code>ready</code> low while sending, back-to-back bytes decoded by an independent receiver</td></tr>
+<tr><td><code>ProgramLoaderTb</code></td><td>parser + loader + config regs + RAM</td><td>A good load frame (all 26 settings and the words); reload while running; statuses 1&ndash;4; noise and a stray magic byte; a 32-word program</td></tr>
+<tr><td><code>DataPushTb</code></td><td>parser + loader + DataPush</td><td>Status 5 while stopped; word order; status 6 (and the exact fit); nothing pushed for a bad frame; the 8-word maximum</td></tr>
+<tr><td><code>HostResponderTb</code></td><td>responder with a stub FIFO</td><td>Exact acknowledgement and data frame bytes and checksums; the word cap; acknowledgement before data; a slow transmitter loses nothing</td></tr>
+<tr><td><code>PioLoadTb</code></td><td><code>PioLoadCore</code> end to end</td><td>Frames made by <code>PioLoad.py</code> and <code>PioSpi.py</code> go in bit by bit; SPI mode 0 and 1 transfers match the slave both ways; corrupted frame (status 1, engine stopped); bad type and length; status 6; reload and transfer again</td></tr>
+<tr><td><code>PioI2cTb</code></td><td>core + pads + two I2C slaves on a <code>tri1</code> bus</td><td>Write, write-restart-read, end markers, an unanswered address (halt with SCL low), reload recovers, clock stretching against 0x51, lines released between transactions, start hold and stop setup at least 500 ns</td></tr>
+<tr><td><code>PioLoadTopTb</code></td><td>board top level <code>PioLoadTop</code></td><td>MOSI-to-MISO jumper on the pad nets: eight bytes come back (the T7 loopback); a released pad floats high; status LEDs</td></tr>
+<tr><td><code>FpgaTopTb</code></td><td>board top level <code>FpgaTop</code></td><td>Eight bytes in on <code>uartRx</code> and <code>pmodRx</code> at 115200 baud come back in order; both outputs are identical at every instant; LEDs show the low nibble of the last byte</td></tr>
+</table>
+<details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
+<p>The hand-built frames (<code>FrameBuild.svh</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
+<snip src="Fpga/Sim/FrameBuild.svh" title="FrameBuild.svh"></snip>
+<snip src="Fpga/Sim/PioLoadTb.sv" from="^module" title="PioLoadTb"></snip>
+<snip src="Fpga/Sim/PioI2cTb.sv" from="^module" title="PioI2cTb"></snip>
+<snip src="Fpga/Sim/HostUartRxTb.sv" from="^module" title="HostUartRxTb"></snip>
+
+<h2 id="pythonTests">Python tests</h2>
+<p><code>make toolsTest</code> runs <code>PioFrameTest.py</code> (exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad input), <code>PioLinkTest.py</code> (response parsing with split reads, noise and bad checksums; acknowledgement and word reading with a fake serial port), <code>PioI2cTest.py</code> (the SDK's start/stop/address/data words, the end marker, echo checking, no-acknowledge detection, retry on a full FIFO) and <code>SpiPicoCheckTest.py</code>.</p>
+
+<h2 id="hardware">Hardware tests</h2>
+<p>The tests use <b>real UARTs as the far end</b> (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
+<table>
+<tr><th>#</th><th>Test</th><th>Shows</th><th>Result</th></tr>
+<tr><td>T1</td><td>laptop &harr; FPGA PIO</td><td>FPGA PIO UART works against a real UART</td><td>PASS (all, random 8192 bytes, aa55)</td></tr>
+<tr><td>T2</td><td>Pico PIO &harr; FPGA PIO</td><td>The same programs interoperate</td><td>PASS, 0 failures in over 1000 rounds</td></tr>
+<tr><td>T3</td><td>Pico hardware UART0 &harr; FPGA PIO</td><td>FPGA PIO is a normal UART as seen by UART silicon</td><td>PASS</td></tr>
+<tr><td>T4</td><td>Pico PIO &harr; real UART</td><td>Pico PIO is a normal UART too</td><td>PASS (adapter-free variant <code>PioUartVsHwUart</code>)</td></tr>
+<tr><td>T5</td><td>waveform comparison</td><td>PIO frames look like hardware UART frames</td><td>PASS: bit time 8.681 / 8.681 / 8.684 &micro;s (hw / Pico PIO / FPGA PIO)</td></tr>
+<tr><td>T6</td><td>block streaming</td><td>No drops under load</td><td>PASS for 65 536 bytes with 5 ms gaps; flat-out fails as expected</td></tr>
+<tr><td>T7</td><td>UART-programmed SPI loopback</td><td>A program loaded over USB runs on the pins</td><td>PASS (one jumper wire)</td></tr>
+<tr><td>T8</td><td>FPGA I2C master &harr; Pico I2C slave</td><td>Open-drain pads with inverted output enable, clock stretching by silicon</td><td>PASS at 20, 53 and 100 kHz</td></tr>
+<tr><td>T9</td><td>FPGA SPI master &harr; Pico SPI slave</td><td>Both directions of SPI against real silicon</td><td>Not run yet when this was written; see <code>docs/FpgaPioDesign.md</code> 10.11</td></tr>
+</table>
+<details class="detail" data-level="1"><summary>Why flat-out streaming fails (T6) and why that is expected</summary><div class="detailBody">
+<p>The BL702 bridge sends at about 115 430 baud (+0.2 %) while the FPGA echo transmits at 115 220. The 0.18 % difference adds one byte of backlog per about 560 bytes, and the echo has only about 8 bytes of FIFO slack (4 RX plus 4 TX), so a continuous stream eventually overflows. A hardware UART without flow control behaves the same way. A bare <code>uartTx = uartRx</code> wire design passes the same stream, which shows the bridge and host are fine and the PIO engines are not at fault.</p></div></details>
+<details class="detail" data-level="1"><summary>Troubleshooting</summary><div class="detailBody">
+<table>
+<tr><th>Symptom</th><th>Likely cause</th></tr>
+<tr><td><code>permission denied</code> opening the port</td><td>Not in the <code>dialout</code> group</td></tr>
+<tr><td>T1 silent</td><td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td></tr>
+<tr><td>T2/T3 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
+<tr><td>Wrong bytes, not timeouts</td><td>Bank voltage or signal integrity, wrong baud</td></tr>
+<tr><td>T4 <code>serve</code> shows no bytes</td><td>Adapter TX/RX swapped, or a 5 V adapter (do not use)</td></tr>
+<tr><td>Pico LED stays off</td><td>Pico 2 W (no GP25 LED), wrong binary flashed, or no round finished yet</td></tr>
+</table></div></details>
+<details class="detail" data-level="1"><summary>T7 procedure: SPI loopback</summary><div class="detailBody">
+<ol>
+<li><code>make loadTop</code>, then <code>make loadTopProg</code>.</li>
+<li>Wire PMOD J5 pin 5 (MOSI) to pin 7 (MISO).</li>
+<li>Load <code>SpiCpha0.pio</code> with <code>PioLoad.py</code> (<a href="HostTools.html#pioLoad">example</a>); expect LED2 lit.</li>
+<li><code>PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256</code> should print <code>PASS</code>.</li>
+<li>Repeat with <code>SpiCpha1.pio</code>. Removing the wire makes it FAIL (bytes read back as <code>ff</code>), which proves the test goes through the pins.</li>
+</ol></div></details>

@@ -200,3 +200,8 @@ hdmiTextProg: $(buildDir)/HdmiTextTop.cst $(pioRoms)
 	$(MAKE) $(hdmiTextVars) prog
 hdmiTextFlash: $(buildDir)/HdmiTextTop.cst $(pioRoms)
 	$(MAKE) $(hdmiTextVars) flash
+
+# Documentation website: Site/Src/*.html (with code snippets taken from the sources) -> Site/*.html
+.PHONY: docSite
+docSite:
+	python3 Tools/BuildSite.py
