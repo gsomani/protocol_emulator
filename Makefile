@@ -30,7 +30,7 @@ cst          ?= Fpga/$(top).cst
 include Pio.mk
 
 # All hand-written hardware is SystemVerilog (Fpga/**/*.sv; the interfaces are in
-# Fpga/Interfaces). sv2v converts each
+# Fpga/Interfaces together with the HostProtocolPkg package). sv2v converts each
 # file to plain Verilog-2005 under Build/Sv/ (same sub-path, .v extension); only
 # that generated Verilog is simulated (iverilog) and synthesised (yosys), never
 # edit it. svOut maps source paths to their generated files.
@@ -50,9 +50,13 @@ uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
 src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
 include Fpga.mk
 
-$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders) $(svIfaces) $(svIfaceMods)
+# Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.
+svSupport    := $(svIfaces) $(svIfaceMods)
+
+$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders) $(svSupport)
 	@mkdir -p $(dir $@)
-	$(fpgaEnv) sv2v -I Fpga/Sim $(sort $(svIfaces) $(svIfaceMods) $<) -w $@ 2> $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+	@echo "sv2v $<"
+	@$(fpgaEnv) sv2v -I Fpga/Sim $(sort $(svSupport) $<) -w $@ 2> $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
 	@grep -v 'output is empty' $@.log >&2 || true; rm -f $@.log
 
 .PHONY: sv2v

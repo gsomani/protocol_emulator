@@ -16,8 +16,7 @@ module ProgramLoader (
     output logic        run,
     output logic        loadOk           // pulse: program loaded and started
 );
-    localparam logic [7:0] TYPE_LOAD    = 8'h01;
-    localparam int         HEADER_BYTES = 26;
+    import HostProtocolPkg::*;
 
     logic       isLoad;
     logic [6:0] wordByte;               // payload index counted from the first word byte

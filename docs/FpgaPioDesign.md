@@ -162,6 +162,11 @@ one-way connection.
 | `TxPortIf`, `RxPortIf` | CPU side of the TX FIFO (`wrEn`, `wrData`, `full`, `level`) and RX FIFO (`rdEn`, `rdData`, `empty`, `level`) | `DataPush` and `HostResponder` to `PioBlock` |
 | `PioPinsIf` | `pinsIn`, `pinsOut`, `pinsDir` | `PioBlock`, `PioLoadCore`, the top level and the testbenches (connected to `PioPads` member by member) |
 
+The frame format constants (magic bytes, frame types, header size, status codes) are
+in one package, `Fpga/Interfaces/HostProtocolPkg.sv`, which `FrameParser`,
+`ProgramLoader`, `DataPush` and `HostResponder` import; it is passed to every
+`sv2v` conversion like the interfaces. `Tools/PioFrame.py` holds the same values.
+
 `PioEngine` and the small combinational modules below it keep plain ports: they
 mirror the hardware's register interface, six hand-wired testbenches and
 `UartEcho` instantiate the engine with constants, and `PioBlock` is the one
