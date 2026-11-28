@@ -116,10 +116,10 @@ $(foreach c,$(3),$(frameDir)/I2c$(1)_$(c).hex) &: $(loaderTools) Tools/PioI2c.py
 endef
 $(eval $(call i2cFrames,W50,write 50 10ABCD,0 1))
 $(eval $(call i2cFrames,R50,writeread 50 10 3,0 1 2))
-$(eval $(call i2cFrames,P52,probe 52,0))
+$(eval $(call i2cFrames,P52,probe 52,0 1))
 $(eval $(call i2cFrames,W51,write 51 2077,0 1))
 $(eval $(call i2cFrames,R51,writeread 51 20 2,0 1 2))
-i2cFrameFiles := I2cLoad.hex I2cW50_0.hex I2cW50_1.hex I2cR50_0.hex I2cR50_1.hex I2cR50_2.hex I2cP52_0.hex \
+i2cFrameFiles := I2cLoad.hex I2cW50_0.hex I2cW50_1.hex I2cR50_0.hex I2cR50_1.hex I2cR50_2.hex I2cP52_0.hex I2cP52_1.hex \
                  I2cW51_0.hex I2cW51_1.hex I2cR51_0.hex I2cR51_1.hex I2cR51_2.hex
 loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles))
 
@@ -128,6 +128,7 @@ toolsTest:
 	python3 Tools/PioFrameTest.py
 	python3 Tools/PioLinkTest.py
 	python3 Tools/PioI2cTest.py
+	python3 Tools/SpiPicoCheckTest.py
 
 # one entry per testbench: <top> = its sources; each is compiled and run in turn
 tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioLoadTopTb

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for PioI2c.py with a fake link (run: python3 Tools/PioI2cTest.py)."""
 
+import random
 import sys
 import unittest
 from pathlib import Path
@@ -43,6 +44,7 @@ class EncodingTest(unittest.TestCase):
         # the Pico SDK's pio_i2c_start / stop / repstart sequences
         self.assertEqual(words16(i2c.startWords()), [0x0400, 0xFF80, 0xF780])
         self.assertEqual(words16(i2c.stopWords()), [0x0800, 0xF780, 0xFF80, 0xFF81])
+        self.assertEqual(words16(i2c.endMarkerWords()), [0x0400, 0xA042, 0x4068])
         self.assertEqual(words16(i2c.repStartWords()), [0x0C00, 0xF781, 0xFF81, 0xFF80, 0xF780])
 
     def testAddressAndData(self):
@@ -59,15 +61,15 @@ class EncodingTest(unittest.TestCase):
 
     def testTransactionShapes(self):
         t = i2c.writeTransaction(0x50, bytes([0x10, 0xAB, 0xCD]))
-        self.assertEqual((len(t.words), t.rxCount, t.reads), (11, 4, []))
-        self.assertEqual(t.sent, [0xA0, 0x10, 0xAB, 0xCD])
+        self.assertEqual((len(t.words), t.rxCount, t.reads), (14, 5, []))
+        self.assertEqual(t.sent, [0xA0, 0x10, 0xAB, 0xCD, 0x00])      # the last is the end marker
         t = i2c.writeReadTransaction(0x50, b"\x10", 3)
-        self.assertEqual((len(t.words), t.rxCount, t.reads), (18, 6, [3, 4, 5]))
+        self.assertEqual((len(t.words), t.rxCount, t.reads), (21, 7, [3, 4, 5]))
         self.assertEqual(t.sent[:3], [0xA0, 0x10, 0xA1])
         t = i2c.writeTransaction(0x50, b"\x01", stop=False)
-        self.assertEqual(len(t.words), 5)
+        self.assertEqual(len(t.words), 8)
         t = i2c.probeTransaction(0x52)
-        self.assertEqual((len(t.words), t.rxCount), (8, 1))
+        self.assertEqual((len(t.words), t.rxCount), (11, 2))
 
     def testChunks(self):
         self.assertEqual([len(c) for c in i2c.chunks(list(range(18)))], [8, 8, 2])
@@ -77,34 +79,44 @@ class EncodingTest(unittest.TestCase):
 class RunTest(unittest.TestCase):
     def testWriteEchoesChecked(self):
         t = i2c.writeTransaction(0x50, bytes([0x10, 0xAB]))
-        link = FakeLink(rx=[0xA0, 0x10, 0xAB])
+        link = FakeLink(rx=[0xA0, 0x10, 0xAB, 0x00])
         self.assertEqual(i2c.run(link, t), b"")
-        self.assertEqual(len(link.sent), 2)          # 9 words: two frames
+        self.assertEqual(len(link.sent), 2)          # 13 words: two frames
 
     def testReadReturnsTheSlaveBytes(self):
         t = i2c.writeReadTransaction(0x50, b"\x10", 2)
-        link = FakeLink(rx=[0xA0, 0x10, 0xA1, 0x55, 0x66])
+        link = FakeLink(rx=[0xA0, 0x10, 0xA1, 0x55, 0x66, 0x00])
         self.assertEqual(i2c.run(link, t), bytes([0x55, 0x66]))
 
     def testBusErrorOnWrongEcho(self):
         t = i2c.writeTransaction(0x50, b"\x10")
         with self.assertRaisesRegex(i2c.I2cError, "bus error: sent a0 but SDA read a1"):
-            i2c.run(FakeLink(rx=[0xA1, 0x10]), t)
+            i2c.run(FakeLink(rx=[0xA1, 0x10, 0x00]), t)
 
-    def testMissingWordsMeansNoAcknowledge(self):
+    def testMissingEndMarkerMeansNoAcknowledge(self):
+        # a NAK echoes the address byte and then halts the program: no end marker follows
         t = i2c.probeTransaction(0x52)
         with self.assertRaisesRegex(i2c.I2cError, "no acknowledge"):
-            i2c.run(FakeLink(rx=[]), t)
+            i2c.run(FakeLink(rx=[0xA4]), t)
 
     def testProbe(self):
-        self.assertTrue(i2c.runProbe(FakeLink(rx=[0xA0]), 0x50))
+        self.assertTrue(i2c.runProbe(FakeLink(rx=[0xA0, 0x00]), 0x50))
+        self.assertFalse(i2c.runProbe(FakeLink(rx=[0xA4]), 0x52))     # echo only
         self.assertFalse(i2c.runProbe(FakeLink(rx=[]), 0x52))
 
     def testFullFifoIsRetried(self):
         link = FakeLink(statuses=[6, 6, 0], rx=[0xA0])
-        i2c.sendWords(link, i2c.probeTransaction(0x50).words, pause=0)
+        i2c.sendWords(link, i2c.probeTransaction(0x50).words[:8], pause=0)   # one frame
         self.assertEqual(len(link.sent), 3)           # the same frame, three times
         self.assertEqual(link.sent[0], link.sent[2])
+
+    def testRoundTrip(self):
+        # a register file behind a fake link: echoes of the write, then of the write-read
+        rng = random.Random(5)
+        data = bytes(rng.randrange(256) for _ in range(4))
+        rx = [0xA0, 0x20] + list(data) + [0x00] + [0xA0, 0x20, 0xA1] + list(data) + [0x00]
+        sent, received = i2c.roundTrip(FakeLink(rx=rx), 0x50, 0x20, 4, seed=5)
+        self.assertEqual((sent, received), (data, data))
 
     def testStuckFifoGivesUp(self):
         link = FakeLink(statuses=[6] * 100)

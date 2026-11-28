@@ -13,7 +13,10 @@
 module PioPads #(
     parameter int N_PADS = 8
 ) (
+
     inout  wire  [N_PADS-1:0] pad,
+
+
     input  logic [N_PADS-1:0] oeInvert,
     input  logic [31:0]       pinsOut,
     input  logic [31:0]       pinsDir,

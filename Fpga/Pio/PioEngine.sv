@@ -75,6 +75,7 @@ module PioEngine #(
     input  logic [31:0] txWrData,
     output logic        txFull,
     output logic [3:0]  txLevel,
+    
     input  logic        rxRdEn,
     output logic [31:0] rxRdData,
     output logic        rxEmpty,

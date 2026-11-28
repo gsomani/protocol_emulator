@@ -8,9 +8,12 @@ Instr = n > 0 means "the next n + 1 words are instructions"; start, stop and rep
 start are built that way from four set-pindirs instructions that drive SCL (side-set)
 and SDA (set pindirs 0 = pull low, 1 = release) with a delay of 7. Every byte put on
 the bus also comes back as one RX word (autopush 8), so a write returns its own
-bytes as seen on SDA: run() checks them against what was sent.
+bytes as seen on SDA: run() checks them against what was sent. Each transaction ends with a
+marker: an EXEC'd `in null, 8` that pushes a zero word once everything before it has run. A NAK
+makes the program halt (IRQ 0) before it, so a missing marker means "no acknowledge".
 """
 
+import random
 import time
 
 from PioFrame import MAX_DATA_WORDS, buildDataFrame
@@ -19,6 +22,8 @@ from PioLink import LinkError
 # set pindirs, <sda> side <scl> [7]  (side-set: enable bit 12, value bit 11, delay 10:8)
 SC0_SD0, SC0_SD1, SC1_SD0, SC1_SD1 = 0xF780, 0xF781, 0xFF80, 0xFF81
 ICOUNT_LSB, FINAL_LSB, DATA_LSB, NAK_LSB = 10, 9, 1, 0
+IN_NULL_8 = 0x4068      # in null, 8: with autopush 8 it pushes a zero word
+NOP = 0xA042            # mov y, y (an escape needs at least two instructions)
 
 
 class I2cError(Exception):
@@ -41,6 +46,11 @@ def startWords():
 
 def stopWords():
     return escape([SC0_SD0, SC1_SD0, SC1_SD1])
+
+
+def endMarkerWords():
+    """EXEC'd `in null, 8`: pushes a zero word, but only once everything before it has run."""
+    return escape([NOP, IN_NULL_8])
 
 
 def repStartWords():
@@ -95,6 +105,14 @@ class Transaction:
             self.sent.append(None)          # echo of a read is the slave's data
             self.reads.append(len(self.sent) - 1)
 
+    def end(self):
+        """Adds the end marker. The echo of an address byte arrives before its ACK slot, so
+        a NAK cannot be seen from the echoes; the program halts instead and the marker
+        word never arrives."""
+        self.words += endMarkerWords()
+        self.sent.append(0x00)
+        return self
+
     @property
     def rxCount(self):
         return len(self.sent)
@@ -107,7 +125,7 @@ def writeTransaction(address, data, stop=True):
     t.write(data)
     if stop:
         t.stop()
-    return t
+    return t.end()
 
 
 def readTransaction(address, count, stop=True):
@@ -117,7 +135,7 @@ def readTransaction(address, count, stop=True):
     t.read(count)
     if stop:
         t.stop()
-    return t
+    return t.end()
 
 
 def writeReadTransaction(address, data, count):
@@ -129,7 +147,7 @@ def writeReadTransaction(address, data, count):
     t.address(address, True)
     t.read(count)
     t.stop()
-    return t
+    return t.end()
 
 
 def probeTransaction(address):
@@ -137,7 +155,7 @@ def probeTransaction(address):
     t.start()
     t.address(address, False)
     t.stop()
-    return t
+    return t.end()
 
 
 def chunks(words):
@@ -179,3 +197,15 @@ def runProbe(link, address):
         return True
     except I2cError:
         return False
+
+
+def roundTrip(link, address, register, count, seed=1):
+    """Writes `count` random bytes to a register-file device and reads them back.
+
+    Returns (sent, received); the device must keep what was written (a register
+    EEPROM or the Pico's I2cSlaveRegisters)."""
+    rng = random.Random(seed)
+    sent = bytes(rng.randrange(256) for _ in range(count))
+    run(link, writeTransaction(address, bytes([register]) + sent))
+    received = run(link, writeReadTransaction(address, bytes([register]), count))
+    return sent, received

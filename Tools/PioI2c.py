@@ -5,6 +5,7 @@
   PioI2c.py read 50 3 --port /dev/ttyUSB1             read 3 bytes
   PioI2c.py writeread 50 10 3 --port /dev/ttyUSB1     write the register number, repeated start, read 3
   PioI2c.py probe 50 --port /dev/ttyUSB1              does a device answer at 0x50?
+  PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ...  write random bytes to a register file, read them back
   PioI2c.py write 50 10ABCD --dry-run Build/Frames/W  write the data frames W0.hex, W1.hex, ...
 
 Load the program first with PioLoad.py (settings and the pad inversion --oeInvert 3 are in
@@ -22,6 +23,7 @@ from I2cTransaction import (
     chunks,
     probeTransaction,
     readTransaction,
+    roundTrip,
     run,
     runProbe,
     writeReadTransaction,
@@ -56,12 +58,12 @@ def buildParser():
     parser = argparse.ArgumentParser(description="I2C transactions through the FPGA")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    def common(p, address=True):
+    def common(p, dryRun=True):
         p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB1")
         p.add_argument("--baud", type=int, default=115200)
-        p.add_argument("--dry-run", metavar="PREFIX", help="write the data frames PREFIX0.hex, ... and stop")
-        if address:
-            p.add_argument("address", type=hexInt, help="7-bit device address in hex, e.g. 50")
+        if dryRun:
+            p.add_argument("--dry-run", metavar="PREFIX", help="write the data frames PREFIX0.hex, ... and stop")
+        p.add_argument("address", type=hexInt, help="7-bit device address in hex, e.g. 50")
 
     p = sub.add_parser("write", help="write bytes")
     common(p)
@@ -77,12 +79,37 @@ def buildParser():
     p.add_argument("count", type=int)
     p = sub.add_parser("probe", help="does a device acknowledge this address?")
     common(p)
+    p = sub.add_parser("roundtrip", help="write random bytes to a register file and read them back")
+    common(p, dryRun=False)
+    p.add_argument("--reg", type=hexInt, default=0x20, help="first register, hex (default 20)")
+    p.add_argument("--bytes", type=int, default=16, dest="count")
+    p.add_argument("--seed", type=int, default=1)
     return parser
+
+
+def runRoundTrip(args):
+    link = Link.open(args.port, args.baud)
+    try:
+        sent, received = roundTrip(link, args.address, args.reg, args.count, args.seed)
+    finally:
+        link.close()
+    if received == sent:
+        print(f"PASS: {len(sent)} byte(s) written to register {args.reg:02x} of device {args.address:02x} "
+              "and read back unchanged")
+        return 0
+    bad = [i for i in range(len(sent)) if received[i] != sent[i]]
+    print(f"FAIL: {len(bad)} of {len(sent)} byte(s) differ, first at register {args.reg + bad[0]:02x}: "
+          f"wrote {sent[bad[0]]:02x}, read {received[bad[0]]:02x}")
+    return 1
 
 
 def main():
     args = buildParser().parse_args()
     try:
+        if args.command == "roundtrip":
+            if not args.port:
+                sys.exit("give --port")
+            return runRoundTrip(args)
         transaction = buildTransaction(args)
         if args.dry_run:
             writeDryRun(transaction, args.dry_run)
