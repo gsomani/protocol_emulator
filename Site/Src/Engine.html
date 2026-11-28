@@ -291,7 +291,7 @@
 <li>FIFOs cannot be joined; each is <code>FIFO_DEPTH</code> words (the Pico's <code>FifoJoin</code> gives 8).</li>
 <li>Autopull refills <b>lazily</b> (when an OUT needs data), so <code>jmp !osre</code> can read "empty" one instruction early.</li>
 <li>An <code>IN</code> that would autopush into a full RX FIFO stalls before shifting, instead of shifting then stalling.</li>
-<li>IRQ index bit 3 (previous/next state machine) is not supported; one state machine per engine.</li>
+<li>IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode (direct, previous PIO block, relative, next PIO block). Only direct and relative (bit 4) exist here, so an index with bit 3 set behaves as if it were clear. There is one state machine per engine and no neighbouring PIO block for the previous and next modes to address.</li>
 <li>The 2-flop input synchroniser has no bypass.</li>
 <li>An EXEC'd instruction keeps its own delay and side-set field (needed by the I2C program).</li>
 </ul>

@@ -405,9 +405,12 @@ None of these affect the UART programs; they matter if you port other programs.
   when the push can happen. Silicon shifts and then stalls; the pushed word is the
   same. (Until this was fixed the stalled `IN` shifted the ISR on every clock and
   pushed a corrupted word; `PioAutopushStallTest` guards it.)
-* IRQ index bit 3 (previous/next state machine) is not supported; there is one
-  state machine per `PioEngine` instance and flags are not shared between
-  instances.
+* IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode:
+  direct, previous PIO block, relative, or next PIO block. Only direct and relative
+  (bit 4) are implemented, so an index with bit 3 set behaves as if it were clear.
+  There is one state machine per `PioEngine` instance, its flags are not shared with
+  any other instance, and there is no neighbouring PIO block for the previous and
+  next modes to address.
 * `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
   program memory. The UART demo top levels still use generated ROMs.
 * The input synchroniser (two flops, always on) has no bypass, so a program that
