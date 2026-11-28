@@ -18,39 +18,33 @@ module DataPushTb;
     logic [7:0]  byteData = 0;
     `include "FrameBuild.svh"
 
-    logic        frameStart, payloadValid, endOk, endBad, loadOk, run;
-    logic [7:0]  frameType, payloadByte;
-    logic [5:0]  frameLen;
-    logic [6:0]  payloadIdx;
-    logic [2:0]  status;
-    FrameParser #(.TIMEOUT_CLKS(200)) parser (
-        .clk(clk), .rstN(rstN), .byteValid(byteValid), .byteData(byteData),
-        .frameStart(frameStart), .frameType(frameType), .frameLen(frameLen),
-        .payloadValid(payloadValid), .payloadIdx(payloadIdx), .payloadByte(payloadByte),
-        .endOk(endOk), .endBad(endBad), .status(status));
+    ByteStreamIf rxBytes ();
+    assign rxBytes.data  = byteData;
+    assign rxBytes.valid = byteValid;
+    FrameIf parsed ();
+    logic   loadOk, run;
+    FrameParser #(.TIMEOUT_CLKS(200)) parser (.clk(clk), .rstN(rstN), .bytes(rxBytes), .frame(parsed));
 
+    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
     ProgramLoader loader (
-        .clk(clk), .rstN(rstN), .frameStart(frameStart), .frameType(frameType),
-        .payloadValid(payloadValid), .payloadIdx(payloadIdx), .payloadByte(payloadByte), .endOk(endOk),
-        .cfgWrEn(), .cfgAddr(), .cfgData(), .ramWrEn(), .ramWrAddr(), .ramWrData(), .run(run), .loadOk(loadOk));
+        .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
 
-    logic [3:0]  txLevel = 0;
-    logic        txWrEn, done;
-    logic [31:0] txWrData;
-    logic [2:0]  doneStatus;
+    TxPortIf tx ();                                 // stub TX FIFO: only `level` is driven
+    logic    done;
+    logic [2:0] doneStatus;
+    assign tx.full = 1'b0;
+    initial tx.level = 0;
     DataPush #(.DEPTH(8)) push (
-        .clk(clk), .rstN(rstN), .frameType(frameType), .frameLen(frameLen),
-        .payloadValid(payloadValid), .payloadIdx(payloadIdx), .payloadByte(payloadByte), .endOk(endOk),
-        .run(run), .txLevel(txLevel), .txWrEn(txWrEn), .txWrData(txWrData),
-        .done(done), .status(doneStatus));
+        .clk(clk), .rstN(rstN), .frame(parsed), .run(run), .tx(tx), .done(done), .status(doneStatus));
 
     logic [31:0] pushed [0:15];
     integer pushCount = 0, doneCount = 0, badCount = 0;
     logic [2:0] lastDone = 7, lastBad = 7;
     always @(posedge clk) begin
-        if (txWrEn) begin pushed[pushCount] <= txWrData; pushCount <= pushCount + 1; end
+        if (tx.wrEn) begin pushed[pushCount] <= tx.wrData; pushCount <= pushCount + 1; end
         if (done) begin doneCount <= doneCount + 1; lastDone <= doneStatus; end
-        if (endBad) begin badCount <= badCount + 1; lastBad <= status; end
+        if (parsed.endBad) begin badCount <= badCount + 1; lastBad <= parsed.status; end
     end
 
     integer base, i;
@@ -75,13 +69,13 @@ module DataPushTb;
         check("run kept", run, 1);
 
         // FIFO nearly full (level 6 + 3 words > 8): refused whole, status 6
-        base = pushCount;  txLevel = 6;
+        base = pushCount;  tx.level = 6;
         buildData(3, 3);  sendFrame;
         check("full status", lastDone, 6);  check("full pushed", pushCount - base, 0);
-        txLevel = 5;                                    // 5 + 3 = 8 fits exactly
+        tx.level = 5;                                    // 5 + 3 = 8 fits exactly
         buildData(3, 3);  sendFrame;
         check("exact fit status", lastDone, 0);  check("exact fit pushed", pushCount - base, 3);
-        txLevel = 0;
+        tx.level = 0;
 
         // bad checksum: nothing pushed, status 1
         base = pushCount;

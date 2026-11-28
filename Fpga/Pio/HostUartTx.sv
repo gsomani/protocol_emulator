@@ -8,12 +8,10 @@ module HostUartTx #(
     parameter int CLK_HZ = 27_000_000,
     parameter int BAUD   = 115_200
 ) (
-    input  logic       clk,
-    input  logic       rstN,
-    input  logic [7:0] data,
-    input  logic       valid,
-    output logic       ready,
-    output logic       tx
+    input  logic        clk,
+    input  logic        rstN,
+    ByteStreamIf.sink   bytes,
+    output logic        tx
 );
     localparam int CLKS_PER_BIT = (CLK_HZ + BAUD / 2) / BAUD;
     localparam int CNT_BITS     = $clog2(CLKS_PER_BIT);
@@ -22,16 +20,16 @@ module HostUartTx #(
     logic [3:0]          periodsLeft; // bit times left, including the current one
     logic [CNT_BITS-1:0] cnt;
 
-    assign ready = (periodsLeft == 0);
+    assign bytes.ready = (periodsLeft == 0);
 
     always_ff @(posedge clk) begin
         if (!rstN) begin
             tx          <= 1'b1;
             periodsLeft <= 0;
-        end else if (ready) begin
-            if (valid) begin
+        end else if (bytes.ready) begin
+            if (bytes.valid) begin
                 tx          <= 1'b0;                 // start bit
-                shift       <= {1'b1, data};
+                shift       <= {1'b1, bytes.data};
                 periodsLeft <= 10;
                 cnt         <= CNT_BITS'(CLKS_PER_BIT - 1);
             end

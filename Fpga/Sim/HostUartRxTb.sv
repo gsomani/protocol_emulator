@@ -13,15 +13,15 @@ module HostUartRxTb;
     always #18.5185 clk = ~clk;           // 27 MHz
     logic       rstN = 0;
     logic       rx = 1;
-    logic [7:0] data;
-    logic       valid, frameError;
+    ByteStreamIf bytes ();
+    logic        frameError;
 
-    HostUartRx dut (.clk(clk), .rstN(rstN), .rx(rx), .data(data), .valid(valid), .frameError(frameError));
+    HostUartRx dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
 
     logic [7:0] got [0:63];
     integer gotCount = 0, errCount = 0;
     always @(posedge clk) begin
-        if (valid) begin got[gotCount] <= data; gotCount <= gotCount + 1; end
+        if (bytes.valid) begin got[gotCount] <= bytes.data; gotCount <= gotCount + 1; end
         if (frameError) errCount <= errCount + 1;
     end
 

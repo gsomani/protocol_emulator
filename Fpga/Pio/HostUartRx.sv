@@ -4,7 +4,7 @@
 //
 // The line is synchronised, a start bit must still be low half a bit later
 // (shorter glitches are ignored), then every bit is sampled in its middle.
-// valid pulses for one clock with the byte in `data`; frameError pulses instead
+// bytes.valid pulses for one clock with the byte in bytes.data; frameError pulses instead
 // when the stop bit is low, after which the receiver waits for the line to
 // return high (so a break condition reports one error, not a stream of bytes).
 // The bit time is rounded to whole clocks: 27 MHz / 115200 = 234 (0.16 % off).
@@ -14,12 +14,11 @@ module HostUartRx #(
     parameter int CLK_HZ = 27_000_000,
     parameter int BAUD   = 115_200
 ) (
-    input  logic       clk,
-    input  logic       rstN,
-    input  logic       rx,
-    output logic [7:0] data,
-    output logic       valid,
-    output logic       frameError
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        rx,
+    ByteStreamIf.source bytes,         // `ready` is not used: the receiver cannot wait
+    output logic        frameError
 );
     localparam int CLKS_PER_BIT = (CLK_HZ + BAUD / 2) / BAUD;
     localparam int CNT_BITS     = $clog2(CLKS_PER_BIT);
@@ -33,7 +32,7 @@ module HostUartRx #(
     logic                 rxSync0, rxSync;
 
     always_ff @(posedge clk) begin
-        valid      <= 1'b0;
+        bytes.valid      <= 1'b0;
         frameError <= 1'b0;
         rxSync0    <= rx;
         rxSync     <= rxSync0;
@@ -73,8 +72,8 @@ module HostUartRx #(
                 ST_STOP:
                     if (cnt == '0) begin
                         if (rxSync) begin
-                            data  <= shift;
-                            valid <= 1'b1;
+                            bytes.data  <= shift;
+                            bytes.valid <= 1'b1;
                             state <= ST_IDLE;
                         end else begin
                             frameError <= 1'b1;

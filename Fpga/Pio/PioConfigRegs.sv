@@ -16,88 +16,61 @@
 module PioConfigRegs (
     input  logic        clk,
     input  logic        rstN,
-    input  logic        cfgWrEn,
-    input  logic [4:0]  cfgAddr,
-    input  logic [7:0]  cfgData,
-
-    output logic [4:0]  wrapBottom,
-    output logic [4:0]  wrapTop,
-    output logic [2:0]  sideSetCount,
-    output logic        sideSetOpt,
-    output logic        sideSetPindirs,
-    output logic [15:0] clkDivInt,
-    output logic [7:0]  clkDivFrac,
-    output logic [4:0]  inBase,
-    output logic [4:0]  outBase,
-    output logic [5:0]  outCount,
-    output logic [4:0]  setBase,
-    output logic [2:0]  setCount,
-    output logic [4:0]  sideBase,
-    output logic [4:0]  jmpPin,
-    output logic        inShiftRight,
-    output logic        outShiftRight,
-    output logic        autoPush,
-    output logic        autoPull,
-    output logic [4:0]  pushThresh,
-    output logic [4:0]  pullThresh,
-    output logic        statusSel,
-    output logic [3:0]  statusN,
-    output logic [31:0] pinsOutInit,
-    output logic [31:0] pinsDirInit,
-    output logic [7:0]  padOeInvert
+    WritePortIf.target  cfgWr,           // configuration byte write
+    PioConfigIf.regs    cfg
 );
     always_ff @(posedge clk) begin
         if (!rstN) begin
-            wrapBottom <= 0;   wrapTop <= 31;
-            sideSetCount <= 0; sideSetOpt <= 1'b0;  sideSetPindirs <= 1'b0;
-            clkDivInt <= 1;   clkDivFrac <= 0;
-            inBase <= 0;       outBase <= 0;     outCount <= 0;
-            setBase <= 0;      setCount <= 0;    sideBase <= 0;   jmpPin <= 0;
-            inShiftRight <= 1'b1; outShiftRight <= 1'b1;
-            autoPush <= 1'b0;     autoPull <= 1'b0;
-            pushThresh <= 0;   pullThresh <= 0;
-            statusSel <= 1'b0;    statusN <= 0;
-            pinsOutInit <= 0; pinsDirInit <= 0;  padOeInvert <= 0;
-        end else if (cfgWrEn) begin
-            case (cfgAddr)
-                0:  wrapBottom <= cfgData[4:0];
-                1:  wrapTop    <= cfgData[4:0];
+            cfg.wrapBottom <= 0;   cfg.wrapTop <= 31;
+            cfg.sideSetCount <= 0; cfg.sideSetOpt <= 1'b0;  cfg.sideSetPindirs <= 1'b0;
+            cfg.clkDivInt <= 1;   cfg.clkDivFrac <= 0;
+            cfg.inBase <= 0;       cfg.outBase <= 0;     cfg.outCount <= 0;
+            cfg.setBase <= 0;      cfg.setCount <= 0;    cfg.sideBase <= 0;   cfg.jmpPin <= 0;
+            cfg.inShiftRight <= 1'b1; cfg.outShiftRight <= 1'b1;
+            cfg.autoPush <= 1'b0;     cfg.autoPull <= 1'b0;
+            cfg.pushThresh <= 0;   cfg.pullThresh <= 0;
+            cfg.statusSel <= 1'b0;    cfg.statusN <= 0;
+            cfg.pinsOutInit <= 0; cfg.pinsDirInit <= 0;  cfg.padOeInvert <= 0;
+        end else if (cfgWr.wrEn) begin
+            case (cfgWr.addr)
+                0:  cfg.wrapBottom <= cfgWr.data[4:0];
+                1:  cfg.wrapTop    <= cfgWr.data[4:0];
                 2:  begin
-                    sideSetCount   <= cfgData[2:0];
-                    sideSetOpt     <= cfgData[3];
-                    sideSetPindirs <= cfgData[4];
+                    cfg.sideSetCount   <= cfgWr.data[2:0];
+                    cfg.sideSetOpt     <= cfgWr.data[3];
+                    cfg.sideSetPindirs <= cfgWr.data[4];
                 end
-                3:  clkDivInt[7:0]  <= cfgData;
-                4:  clkDivInt[15:8] <= cfgData;
-                5:  clkDivFrac <= cfgData;
-                6:  inBase     <= cfgData[4:0];
-                7:  outBase    <= cfgData[4:0];
-                8:  outCount   <= cfgData[5:0];
-                9:  setBase    <= cfgData[4:0];
-                10: setCount   <= cfgData[2:0];
-                11: sideBase   <= cfgData[4:0];
-                12: jmpPin     <= cfgData[4:0];
+                3:  cfg.clkDivInt[7:0]  <= cfgWr.data;
+                4:  cfg.clkDivInt[15:8] <= cfgWr.data;
+                5:  cfg.clkDivFrac <= cfgWr.data;
+                6:  cfg.inBase     <= cfgWr.data[4:0];
+                7:  cfg.outBase    <= cfgWr.data[4:0];
+                8:  cfg.outCount   <= cfgWr.data[5:0];
+                9:  cfg.setBase    <= cfgWr.data[4:0];
+                10: cfg.setCount   <= cfgWr.data[2:0];
+                11: cfg.sideBase   <= cfgWr.data[4:0];
+                12: cfg.jmpPin     <= cfgWr.data[4:0];
                 13: begin
-                    inShiftRight  <= cfgData[0];
-                    outShiftRight <= cfgData[1];
-                    autoPush      <= cfgData[2];
-                    autoPull      <= cfgData[3];
+                    cfg.inShiftRight  <= cfgWr.data[0];
+                    cfg.outShiftRight <= cfgWr.data[1];
+                    cfg.autoPush      <= cfgWr.data[2];
+                    cfg.autoPull      <= cfgWr.data[3];
                 end
-                14: pushThresh <= cfgData[4:0];
-                15: pullThresh <= cfgData[4:0];
-                16: pinsOutInit[7:0]   <= cfgData;
-                17: pinsOutInit[15:8]  <= cfgData;
-                18: pinsOutInit[23:16] <= cfgData;
-                19: pinsOutInit[31:24] <= cfgData;
-                20: pinsDirInit[7:0]   <= cfgData;
-                21: pinsDirInit[15:8]  <= cfgData;
-                22: pinsDirInit[23:16] <= cfgData;
-                23: pinsDirInit[31:24] <= cfgData;
+                14: cfg.pushThresh <= cfgWr.data[4:0];
+                15: cfg.pullThresh <= cfgWr.data[4:0];
+                16: cfg.pinsOutInit[7:0]   <= cfgWr.data;
+                17: cfg.pinsOutInit[15:8]  <= cfgWr.data;
+                18: cfg.pinsOutInit[23:16] <= cfgWr.data;
+                19: cfg.pinsOutInit[31:24] <= cfgWr.data;
+                20: cfg.pinsDirInit[7:0]   <= cfgWr.data;
+                21: cfg.pinsDirInit[15:8]  <= cfgWr.data;
+                22: cfg.pinsDirInit[23:16] <= cfgWr.data;
+                23: cfg.pinsDirInit[31:24] <= cfgWr.data;
                 24: begin
-                    statusSel <= cfgData[0];
-                    statusN   <= cfgData[4:1];
+                    cfg.statusSel <= cfgWr.data[0];
+                    cfg.statusN   <= cfgWr.data[4:1];
                 end
-                25: padOeInvert <= cfgData;
+                25: cfg.padOeInvert <= cfgWr.data;
                 default: ;
             endcase
         end

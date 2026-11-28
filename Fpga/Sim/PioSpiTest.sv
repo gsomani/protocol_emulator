@@ -29,41 +29,41 @@ module PioSpiTest (
                       .sideSetCount(sideCount1), .sideSetOpt(sideOpt1), .sideSetPindirs(sidePin1));
 
     // ---------------------------------------------------------------- the block
-    logic        enable = 0, progWrEn = 0, txWrEn = 0, rxRdEn = 0;
-    logic [4:0]  progWrAddr = 0, wrapBottom = 0, wrapTop = 0;
-    logic [15:0] progWrData = 0, clkDivInt = 16'd4;
-    logic [2:0]  sideSetCount = 0;
-    logic        sideSetOpt = 0, sideSetPindirs = 0;
-    logic [31:0] txWrData = 0;
-    logic [31:0] pinsOut, pinsDir, rxRdData;
-    logic        txFull, rxEmpty;
-    logic [3:0]  txLevel, rxLevel;
+    logic        enable = 0;
     logic [7:0]  irqFlags;
+    WritePortIf #(.ADDR_W(5), .DATA_W(16)) prog ();
+    PioConfigIf  cfg ();
+    PioPinsIf    pins ();
+    TxPortIf     tx ();
+    RxPortIf     rx ();
+
+    // fixed settings of the SPI programs; wrap and side-set come from the loaded ROM
+    initial begin
+        prog.wrEn = 0;  prog.addr = 0;  prog.data = 0;
+        cfg.wrapBottom = 0;  cfg.wrapTop = 0;
+        cfg.sideSetCount = 0;  cfg.sideSetOpt = 0;  cfg.sideSetPindirs = 0;
+        cfg.clkDivInt = 16'd4;  cfg.clkDivFrac = 0;
+        cfg.inBase = 2;  cfg.outBase = 0;  cfg.outCount = 1;  cfg.setBase = 0;  cfg.setCount = 0;
+        cfg.sideBase = 1;  cfg.jmpPin = 0;
+        cfg.inShiftRight = 0;  cfg.outShiftRight = 0;  cfg.autoPush = 1;  cfg.autoPull = 1;
+        cfg.pushThresh = 8;  cfg.pullThresh = 8;  cfg.statusSel = 0;  cfg.statusN = 0;
+        cfg.pinsOutInit = 0;  cfg.pinsDirInit = 3;  cfg.padOeInvert = 0;
+        tx.wrEn = 0;  tx.wrData = 0;  rx.rdEn = 0;
+    end
 
     logic        mosi;
-    assign mosi = pinsDir[0] & pinsOut[0];
+    assign mosi = pins.pinsDir[0] & pins.pinsOut[0];
     logic sck;
-    assign sck = pinsDir[1] & pinsOut[1];
+    assign sck = pins.pinsDir[1] & pins.pinsOut[1];
     logic [1:0] csN = 2'b11;             // one chip select per slave
     logic [1:0] misoW;
     logic       miso;
     assign miso = csN[0] ? misoW[1] : misoW[0];
+    assign pins.pinsIn = {29'd0, miso, sck, mosi};
 
     PioBlock block (
-        .clk(clk), .rstN(rstN), .enable(enable),
-        .progWrEn(progWrEn), .progWrAddr(progWrAddr), .progWrData(progWrData),
-        .wrapBottom(wrapBottom), .wrapTop(wrapTop),
-        .sideSetCount(sideSetCount), .sideSetOpt(sideSetOpt), .sideSetPindirs(sideSetPindirs),
-        .clkDivInt(clkDivInt), .clkDivFrac(8'd0),
-        .inBase(5'd2), .outBase(5'd0), .outCount(6'd1), .setBase(5'd0), .setCount(3'd0),
-        .sideBase(5'd1), .jmpPin(5'd0),
-        .inShiftRight(1'b0), .outShiftRight(1'b0), .autoPush(1'b1), .autoPull(1'b1),
-        .pushThresh(5'd8), .pullThresh(5'd8), .statusSel(1'b0), .statusN(4'd0),
-        .pinsIn({29'd0, miso, sck, mosi}), .pinsOutInit(32'd0), .pinsDirInit(32'd3),
-        .pinsOut(pinsOut), .pinsDir(pinsDir),
-        .txWrEn(txWrEn), .txWrData(txWrData), .txFull(txFull), .txLevel(txLevel),
-        .rxRdEn(rxRdEn), .rxRdData(rxRdData), .rxEmpty(rxEmpty), .rxLevel(rxLevel),
-        .irqFlags(irqFlags), .irqClear(8'd0));
+        .clk(clk), .rstN(rstN), .enable(enable), .prog(prog), .cfg(cfg), .pins(pins),
+        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'd0));
 
     // ---------------------------------------------------------------- slaves
     logic [31:0] slaveTx = 32'h5AC30F81;
@@ -77,10 +77,10 @@ module PioSpiTest (
     logic [31:0] rxWords [0:7];
     integer rxCount = 0;
     always @(posedge clk) begin
-        rxRdEn <= 0;
+        rx.rdEn <= 0;
         if (!enable) rxCount <= 0;
-        else if (!rxEmpty && !rxRdEn) begin
-            rxWords[rxCount] <= rxRdData; rxCount <= rxCount + 1; rxRdEn <= 1;
+        else if (!rx.empty && !rx.rdEn) begin
+            rxWords[rxCount] <= rx.rdData; rxCount <= rxCount + 1; rx.rdEn <= 1;
         end
     end
 
@@ -94,14 +94,14 @@ module PioSpiTest (
             enable = 0;
             for (a = 0; a < 32; a = a + 1) begin
                 romAddr = a;  #1;
-                progWrAddr = a;  progWrData = mode ? instr1 : instr0;
-                progWrEn = 1;  @(posedge clk);
+                prog.addr = a;  prog.data = mode ? instr1 : instr0;
+                prog.wrEn = 1;  @(posedge clk);
             end
-            progWrEn = 0;
-            wrapBottom     = mode ? wrapB1 : wrapB0;    wrapTop        = mode ? wrapT1 : wrapT0;
-            sideSetCount   = mode ? sideCount1 : sideCount0;
-            sideSetOpt     = mode ? sideOpt1 : sideOpt0;
-            sideSetPindirs = mode ? sidePin1 : sidePin0;
+            prog.wrEn = 0;
+            cfg.wrapBottom     = mode ? wrapB1 : wrapB0;    cfg.wrapTop        = mode ? wrapT1 : wrapT0;
+            cfg.sideSetCount   = mode ? sideCount1 : sideCount0;
+            cfg.sideSetOpt     = mode ? sideOpt1 : sideOpt0;
+            cfg.sideSetPindirs = mode ? sidePin1 : sidePin0;
         end
     endtask
 
@@ -109,16 +109,16 @@ module PioSpiTest (
     task runTransfer(input integer mode, input logic [15:0] divider, input logic [31:0] txWord);
         begin
             loadProgram(mode);
-            clkDivInt = divider;
+            cfg.clkDivInt = divider;
             masterTx = txWord;
             csN = mode ? 2'b01 : 2'b10;
             enable = 1;
             @(posedge clk);
             for (k = 0; k < 4; k = k + 1) begin
-                txWrData <= {txWord[31 - 8 * k -: 8], 24'd0};   // frames are left-justified
-                txWrEn <= 1;  @(posedge clk);
+                tx.wrData <= {txWord[31 - 8 * k -: 8], 24'd0};   // frames are left-justified
+                tx.wrEn <= 1;  @(posedge clk);
             end
-            txWrEn <= 0;
+            tx.wrEn <= 0;
             waitClks = 0;
             while (rxCount < 4 && waitClks < 4000) begin @(posedge clk); waitClks = waitClks + 1; end
             repeat (40) @(posedge clk);

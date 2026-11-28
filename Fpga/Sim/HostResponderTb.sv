@@ -19,22 +19,25 @@ module HostResponderTb;
     integer head = 0, tail = 0;
     logic        ackValid = 0;
     logic [2:0]  ackStatus = 0;
-    logic        rxRdEn, txValid, txReady = 1;
-    logic [7:0]  txByte;
+    logic        txReady = 1;
     logic [31:0] level;
     assign level = tail - head;
 
+    RxPortIf     rx ();
+    ByteStreamIf txBytes ();
+    assign rx.empty  = (level == 0);
+    assign rx.level  = (level > 15) ? 4'd15 : 4'(level);
+    assign rx.rdData = fifo[head[3:0]];
+    assign txBytes.ready = txReady;
     HostResponder #(.MAX_WORDS(4)) dut (
-        .clk(clk), .rstN(rstN), .ackValid(ackValid), .ackStatus(ackStatus),
-        .rxEmpty(level == 0), .rxLevel(level > 15 ? 4'd15 : 4'(level)), .rxRdData(fifo[head[3:0]]), .rxRdEn(rxRdEn),
-        .txByte(txByte), .txValid(txValid), .txReady(txReady));
+        .clk(clk), .rstN(rstN), .ackValid(ackValid), .ackStatus(ackStatus), .rx(rx), .out(txBytes));
 
-    always @(posedge clk) if (rxRdEn) head <= head + 1;
+    always @(posedge clk) if (rx.rdEn) head <= head + 1;
 
     // capture every byte taken
     logic [7:0] out [0:255];
     integer outCount = 0;
-    always @(posedge clk) if (txValid && txReady) begin out[outCount] <= txByte; outCount <= outCount + 1; end
+    always @(posedge clk) if (txBytes.valid && txReady) begin out[outCount] <= txBytes.data; outCount <= outCount + 1; end
 
     // throttle: txReady high one clock in N when slow is set
     logic slow = 0;
