@@ -22,15 +22,12 @@ module HostResponder #(
     RxPortIf.consumer   rx,              // engine RX FIFO
     ByteStreamIf.source out              // to HostUartTx
 );
+    import HostProtocolPkg::*;
     logic [7:0] txByte;
     logic       txValid, txReady;
     assign out.data  = txByte;
     assign out.valid = txValid;
     assign txReady   = out.ready;
-    localparam logic [7:0] MAGIC0   = 8'hA5;
-    localparam logic [7:0] MAGIC1   = 8'h5A;
-    localparam logic [7:0] TYPE_ACK = 8'h81;
-    localparam logic [7:0] TYPE_RX  = 8'h82;
 
     typedef enum logic [2:0] {ST_IDLE, ST_ACK, ST_HDR, ST_LOAD, ST_WORD, ST_SUM} state_t;
 

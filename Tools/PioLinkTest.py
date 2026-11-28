@@ -26,11 +26,19 @@ class FakePort:
     def flush(self):
         pass
 
+    closed = False
+
     def close(self):
-        pass
+        self.closed = True
 
 
 class LinkTest(unittest.TestCase):
+    def testWithClosesThePortEvenOnError(self):
+        port = FakePort()
+        with self.assertRaises(RuntimeError), Link(port):
+            raise RuntimeError("boom")
+        self.assertTrue(port.closed)
+
     def testExpectAckAcrossSmallReads(self):
         link = Link(FakePort(ack(0)))
         self.assertEqual(link.expectAck(1.0), 0)

@@ -42,22 +42,16 @@ def runXfer(args):
         Path(args.dry_run).write_text(frameToHex(buildDataFrame(toWords(data, args.justify))))
         print(f"wrote {args.dry_run}")
         return 0
-    link = Link.open(args.port, args.baud)
-    try:
+    with Link.open(args.port, args.baud) as link:
         print(transfer(link, data, args.justify).hex())
-    finally:
-        link.close()
     return 0
 
 
 def runLoopback(args):
-    link = Link.open(args.port, args.baud)
     rng = random.Random(args.seed)
     sent = bytes(rng.randrange(256) for _ in range(args.bytes))
-    try:
+    with Link.open(args.port, args.baud) as link:
         received = transfer(link, sent, args.justify)
-    finally:
-        link.close()
     if received == sent:
         print(f"PASS: {len(sent)} byte(s) came back unchanged through SPI")
         return 0

@@ -22,18 +22,8 @@ module FrameParser #(
     ByteStreamIf.sink     bytes,
     FrameIf.parser        frame
 );
+    import HostProtocolPkg::*;
     assign bytes.ready = 1'b1;     // every byte is accepted
-
-    localparam logic [7:0] MAGIC0       = 8'hA5;
-    localparam logic [7:0] MAGIC1       = 8'h5A;
-    localparam logic [7:0] TYPE_LOAD    = 8'h01;
-    localparam logic [7:0] TYPE_DATA    = 8'h02;
-    localparam int         HEADER_BYTES = 26;     // configuration bytes of a load frame
-
-    localparam logic [2:0] STATUS_BAD_CHECKSUM = 1;
-    localparam logic [2:0] STATUS_BAD_TYPE     = 2;
-    localparam logic [2:0] STATUS_BAD_LENGTH   = 3;
-    localparam logic [2:0] STATUS_TIMEOUT      = 4;
 
     typedef enum logic [2:0] {ST_MAGIC0, ST_MAGIC1, ST_TYPE, ST_LEN, ST_PAYLOAD, ST_SUM} state_t;
 

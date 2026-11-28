@@ -97,15 +97,13 @@ def main():
         before = log.latest()
         if before is None:
             sys.exit("no report line from the Pico: is SpiSlaveCounter running and the port right?")
-        link = Link.open(args.port, args.baud)
         rng = random.Random(args.seed)
         sent = bytes(rng.randrange(256) for _ in range(args.bytes))
         try:
-            miso = transfer(link, sent, "left")
+            with Link.open(args.port, args.baud) as link:
+                miso = transfer(link, sent, "left")
         except LinkError as error:
             sys.exit(f"error: {error}")
-        finally:
-            link.close()
         after = log.latest(atLeast=before[0] + len(sent))
     finally:
         log.close()

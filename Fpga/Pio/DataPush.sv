@@ -18,9 +18,7 @@ module DataPush #(
     output logic        done,
     output logic [2:0]  status
 );
-    localparam logic [7:0] TYPE_DATA          = 8'h02;
-    localparam logic [2:0] STATUS_NOT_RUNNING = 5;
-    localparam logic [2:0] STATUS_TX_FULL     = 6;
+    import HostProtocolPkg::*;
 
     logic [7:0] dataBuf [0:4*DEPTH-1];
     logic       pushing;

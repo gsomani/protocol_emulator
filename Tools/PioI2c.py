@@ -88,11 +88,8 @@ def buildParser():
 
 
 def runRoundTrip(args):
-    link = Link.open(args.port, args.baud)
-    try:
+    with Link.open(args.port, args.baud) as link:
         sent, received = roundTrip(link, args.address, args.reg, args.count, args.seed)
-    finally:
-        link.close()
     if received == sent:
         print(f"PASS: {len(sent)} byte(s) written to register {args.reg:02x} of device {args.address:02x} "
               "and read back unchanged")
@@ -116,8 +113,7 @@ def main():
             return 0
         if not args.port:
             sys.exit("give --port to send, or --dry-run PREFIX")
-        link = Link.open(args.port, args.baud)
-        try:
+        with Link.open(args.port, args.baud) as link:
             if args.command == "probe":
                 found = runProbe(link, args.address)
                 print(f"{args.address:02x}: {'ack' if found else 'no answer (reload the program to recover)'}")
@@ -125,8 +121,6 @@ def main():
             data = run(link, transaction)
             if args.command in ("read", "writeread"):
                 print(data.hex())
-        finally:
-            link.close()
     except (LinkError, I2cError, ValueError) as error:
         sys.exit(f"error: {error}")
     return 0

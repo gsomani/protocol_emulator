@@ -75,12 +75,9 @@ def configFromArgs(args):
 def sendFrame(frame, portName, baud):
     """Sends the frame and waits for the acknowledgement; exits on any failure."""
     try:
-        link = Link.open(portName, baud)
-        try:
+        with Link.open(portName, baud) as link:
             link.send(frame)
             link.expectOk("program load")
-        finally:
-            link.close()
     except LinkError as error:
         sys.exit(f"error: {error}")
 

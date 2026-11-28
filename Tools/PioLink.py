@@ -32,6 +32,12 @@ class Link:
     def close(self):
         self.port.close()
 
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
     def send(self, frame):
         self.port.write(frame)
         if hasattr(self.port, "flush"):
