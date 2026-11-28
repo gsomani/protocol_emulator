@@ -106,6 +106,7 @@ endmodule</code></pre></div></details>
 <tr><td><code>PioSpiTest</code></td><td><code>SpiCpha0/1</code></td><td>Both modes at dividers 2 and 4 through a <code>PioBlock</code>, reloading the program between runs, against <code>SpiSlaveModel</code></td></tr>
 </table>
 <details class="detail" data-level="1"><summary>How the test programs and expected values work</summary><div class="detailBody">
+<p>The engine test modules wire their engines with <code>PioRomConfig</code> (settings from the generated ROM plus parameters) and <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code> instances, the same interfaces the real designs use.</p>
 <p>The test programs are ordinary <code>.pio</code> files assembled by the same tool as the real ones, so the tests also exercise the assembler and the generated ROM modules. Each pushes known results to the RX FIFO; a monitor drains the FIFO into an array and the test compares it with expected words. The expected values were derived from the PIO instruction set documentation, not compared with silicon.</p>
 <p>The engine testbench was validated by <b>mutation</b>: deliberately breaking the engine (ignoring delays, bit-reverse, IN shift direction, the <code>jmp x--</code> decrement, relative IRQ numbering) made it fail every time. One gap was found and closed: a delay bug that affects TX and RX equally was invisible to the loopback, so the independent TX monitor was added.</p>
 <p><b>Not covered:</b> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised.</p></div></details>
@@ -148,7 +149,7 @@ done:
     jmp done
 bad:
     jmp bad</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioIsaTest</span><span class="snipMeta">Fpga/Sim/PioIsaTest.sv &middot; lines 6-91 (86)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioIsaTest (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioIsaTest</span><span class="snipMeta">Fpga/Sim/PioIsaTest.sv &middot; lines 6-100 (95)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioIsaTest (
     input  logic        clk,
     input  logic        rstN,
     output logic        done,
@@ -178,20 +179,29 @@ bad:
                 TestIsaBRom rom(.addr(addr), .instr(instr), .wrapBottom(wb), .wrapTop(wt),
                                 .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp));
             end
-            logic [3:0] txLvl, rxLvl;
+            PioProgramCfgIf progCfg ();
+            PioClockCfgIf clkCfg ();
+            PioPinCfgIf pinCfg ();
+            PioShiftCfgIf shiftCfg ();
+            PioRomConfig #(.OUT_COUNT(6&#x27;d8), .SET_COUNT(3&#x27;d5), .SIDE_BASE(5&#x27;d8)) romCfg (
+                .wrapBottom(wb), .wrapTop(wt), .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp),
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
+            PioPinsIf pins ();
+            TxPortIf  tx ();
+            RxPortIf  rx ();
+            assign pins.pinsIn = 32&#x27;h0000_00A5;
+            assign isaOut[g]   = pins.pinsOut;
+            assign isaDir[g]   = pins.pinsDir;
+            assign tx.wrEn     = isaTxWr[g];
+            assign tx.wrData   = isaTxData[g];
+            assign isaTxFull[g] = tx.full;
+            assign rx.rdEn     = isaRxRd[g];
+            assign isaRxData[g] = rx.rdData;
+            assign isaRxEmpty[g] = rx.empty;
             PioEngine #(.SM_ID(0)) eng (
-                .clk(clk), .rstN(rstN), .enable(isaEn[g]), .clkDivInt(16&#x27;d1), .clkDivFrac(8&#x27;d0),
-                .instrAddr(addr), .instr(instr), .wrapBottom(wb), .wrapTop(wt),
-                .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp),
-                .inBase(5&#x27;d0), .outBase(5&#x27;d0), .outCount(6&#x27;d8), .setBase(5&#x27;d0), .setCount(3&#x27;d5),
-                .sideBase(5&#x27;d8), .jmpPin(5&#x27;d0),
-                .inShiftRight(1&#x27;b1), .outShiftRight(1&#x27;b1), .autoPush(1&#x27;b0), .autoPull(1&#x27;b0),
-                .pushThresh(5&#x27;d0), .pullThresh(5&#x27;d0), .statusSel(1&#x27;b0), .statusN(4&#x27;d0),
-                .pinsIn(32&#x27;h0000_00A5), .pinsOutInit(32&#x27;d0), .pinsDirInit(32&#x27;d0),
-                .pinsOut(isaOut[g]), .pinsDir(isaDir[g]),
-                .txWrEn(isaTxWr[g]), .txWrData(isaTxData[g]), .txFull(isaTxFull[g]), .txLevel(txLvl),
-                .rxRdEn(isaRxRd[g]), .rxRdData(isaRxData[g]), .rxEmpty(isaRxEmpty[g]), .rxLevel(rxLvl),
-                .irqFlags(isaIrq[g]), .irqClear(8&#x27;d0));
+                .clk(clk), .rstN(rstN), .enable(isaEn[g]), .instrAddr(addr), .instr(instr),
+
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(8&#x27;d0));
         end
     endgenerate
 
@@ -234,7 +244,7 @@ bad:
         done = 1;
     end
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioAutoTest</span><span class="snipMeta">Fpga/Sim/PioAutoTest.sv &middot; lines 5-60 (56)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PioAutoTest (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioAutoTest</span><span class="snipMeta">Fpga/Sim/PioAutoTest.sv &middot; lines 5-64 (60)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PioAutoTest (
     input  logic        clk,
     input  logic        rstN,
     output logic        done,
@@ -246,28 +256,32 @@ endmodule</code></pre></div></details>
     logic [4:0] auWb, auWt; logic [2:0] auSc; logic auSo, auSp;
     TestAutoRom auRom(.addr(auAddr), .instr(auInstr), .wrapBottom(auWb), .wrapTop(auWt),
                       .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp));
-    logic [31:0] auOut, auDir, auRxData; logic auRxEmpty;
-    logic auEn = 0, auTxWr = 0; logic [31:0] auTxData = 0; logic auRxRd = 0;
-    logic auTxFull; logic [3:0] auTxLvl, auRxLvl; logic [7:0] auIrq;
+    PioProgramCfgIf progCfg ();
+    PioClockCfgIf clkCfg ();
+    PioPinCfgIf pinCfg ();
+    PioShiftCfgIf shiftCfg ();
+    PioRomConfig #(.OUT_COUNT(6&#x27;d1), .SET_COUNT(3&#x27;d1), .AUTO_PUSH(1&#x27;b1), .AUTO_PULL(1&#x27;b1),
+                   .PUSH_THRESH(5&#x27;d16), .PULL_THRESH(5&#x27;d16)) romCfg (
+        .wrapBottom(auWb), .wrapTop(auWt), .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp),
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
+    PioPinsIf pins ();
+    TxPortIf  tx ();
+    RxPortIf  rx ();
+    logic auEn = 0;
+    logic [7:0] auIrq;
+    assign pins.pinsIn = 32&#x27;d0;
+    initial begin tx.wrEn = 0;  tx.wrData = 0;  rx.rdEn = 0; end
     PioEngine #(.SM_ID(0)) au (
-        .clk(clk), .rstN(rstN), .enable(auEn), .clkDivInt(16&#x27;d1), .clkDivFrac(8&#x27;d0),
-        .instrAddr(auAddr), .instr(auInstr), .wrapBottom(auWb), .wrapTop(auWt),
-        .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp),
-        .inBase(5&#x27;d0), .outBase(5&#x27;d0), .outCount(6&#x27;d1), .setBase(5&#x27;d0), .setCount(3&#x27;d1),
-        .sideBase(5&#x27;d0), .jmpPin(5&#x27;d0),
-        .inShiftRight(1&#x27;b1), .outShiftRight(1&#x27;b1), .autoPush(1&#x27;b1), .autoPull(1&#x27;b1),
-        .pushThresh(5&#x27;d16), .pullThresh(5&#x27;d16), .statusSel(1&#x27;b0), .statusN(4&#x27;d0),
-        .pinsIn(32&#x27;d0), .pinsOutInit(32&#x27;d0), .pinsDirInit(32&#x27;d0), .pinsOut(auOut), .pinsDir(auDir),
-        .txWrEn(auTxWr), .txWrData(auTxData), .txFull(auTxFull), .txLevel(auTxLvl),
-        .rxRdEn(auRxRd), .rxRdData(auRxData), .rxEmpty(auRxEmpty), .rxLevel(auRxLvl),
-        .irqFlags(auIrq), .irqClear(8&#x27;d0));
+        .clk(clk), .rstN(rstN), .enable(auEn), .instrAddr(auAddr), .instr(auInstr),
+
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(8&#x27;d0));
 
     logic [31:0] auWords [0:7];
     integer auCount = 0;
     always @(posedge clk) begin
-        auRxRd &lt;= 0;
-        if (!auRxEmpty &amp;&amp; !auRxRd) begin
-            auWords[auCount] &lt;= auRxData; auCount &lt;= auCount + 1; auRxRd &lt;= 1;
+        rx.rdEn &lt;= 0;
+        if (!rx.empty &amp;&amp; !rx.rdEn) begin
+            auWords[auCount] &lt;= rx.rdData; auCount &lt;= auCount + 1; rx.rdEn &lt;= 1;
         end
     end
 
@@ -277,9 +291,9 @@ endmodule</code></pre></div></details>
         auEn = 1;
         @(posedge clk);
         @(posedge clk);
-        @(posedge clk); auTxWr &lt;= 1; auTxData &lt;= 32&#x27;hCAFEBABE;
-        @(posedge clk); auTxData &lt;= 32&#x27;h11223344;
-        @(posedge clk); auTxWr &lt;= 0;
+        @(posedge clk); tx.wrEn &lt;= 1; tx.wrData &lt;= 32&#x27;hCAFEBABE;
+        @(posedge clk); tx.wrData &lt;= 32&#x27;h11223344;
+        @(posedge clk); tx.wrEn &lt;= 0;
         repeat (300) @(posedge clk);
 
         check(&quot;auto count&quot;, auCount, 4);

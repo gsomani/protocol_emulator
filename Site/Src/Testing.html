@@ -23,6 +23,7 @@
 <tr><td><code>PioSpiTest</code></td><td><code>SpiCpha0/1</code></td><td>Both modes at dividers 2 and 4 through a <code>PioBlock</code>, reloading the program between runs, against <code>SpiSlaveModel</code></td></tr>
 </table>
 <details class="detail" data-level="1"><summary>How the test programs and expected values work</summary><div class="detailBody">
+<p>The engine test modules wire their engines with <code>PioRomConfig</code> (settings from the generated ROM plus parameters) and <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code> instances, the same interfaces the real designs use.</p>
 <p>The test programs are ordinary <code>.pio</code> files assembled by the same tool as the real ones, so the tests also exercise the assembler and the generated ROM modules. Each pushes known results to the RX FIFO; a monitor drains the FIFO into an array and the test compares it with expected words. The expected values were derived from the PIO instruction set documentation, not compared with silicon.</p>
 <p>The engine testbench was validated by <b>mutation</b>: deliberately breaking the engine (ignoring delays, bit-reverse, IN shift direction, the <code>jmp x--</code> decrement, relative IRQ numbering) made it fail every time. One gap was found and closed: a delay bug that affects TX and RX equally was invisible to the loopback, so the independent TX monitor was added.</p>
 <p><b>Not covered:</b> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised.</p></div></details>

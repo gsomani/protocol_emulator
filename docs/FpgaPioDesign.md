@@ -313,7 +313,7 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
  clk -> clock divider ---- tick --------------------------+
                                                            v
  instrAddr = pc -> ROM (async) -> instr      +-------------------------------+
-                  (or execInstr if EXEC)  -> | always @*  next-state logic   | -> n* values
+                  (or execInstr if EXEC)  -> | always @*  next-state logic   | -> nst (next state)
  TX FIFO <- CPU     TX FIFO -> OSR  ------>  | decode, execute, stall, side- |
  RX FIFO -> CPU     ISR -> RX FIFO  <------  | set, pc/wrap, FIFO push/pop   |
                                              +-------------------------------+
@@ -330,8 +330,8 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
   `clkDivInt + clkDivFrac/256`; the period alternates between `int` and `int+1`
   using an 8-bit phase accumulator. Between ticks nothing changes except the
   input synchroniser and FIFOs.
-* **Next-state logic** is one `always @*` block that computes every `n*` value
-  and the FIFO push/pop strobes from the current state; one clocked block
+* **Next-state logic** is one `always @*` block that computes the next state `nst`
+  (the `pioState_t` struct held as `st` in `PioEngine`) and the FIFO push/pop strobes from the current state; one clocked block
   registers them. Keeping all state updates in one place makes stalls and
   autopush/pull easy to reason about.
 * **Stall.** A stalled instruction changes nothing (PC, delay and registers stay)
@@ -367,6 +367,10 @@ Bit counts of 0 mean 32. `MOV STATUS` compares the TX or RX FIFO level
 (`statusSel`) against `statusN`.
 
 ### 6.3 Ports and the matching Pico `Config`
+
+The ports below are grouped as the engine sees them. In the SystemVerilog the settings arrive through
+`PioProgramCfgIf`, `PioClockCfgIf`, `PioPinCfgIf` and `PioShiftCfgIf`, the pads through `PioPinsIf` and the
+FIFOs through `TxPortIf` / `RxPortIf`; the signal names are the same.
 
 | Group | Ports | Pico (embassy) equivalent |
 |---|---|---|

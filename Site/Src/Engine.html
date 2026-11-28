@@ -9,11 +9,11 @@
   <div class="node hw"><b>PioExecute</b><small>next state, combinational</small><small>PioOperands &middot; PioDecode &middot; PioSourceMux &middot; PioShiftIn &middot; PioShiftOut</small></div>
   <div class="node hw"><b>PioPinUpdate &times; 2</b><small>levels and directions</small><small>PioPinMerge &times; 3 each</small></div>
 </div>
-<div class="callout"><p><b>Mental model.</b> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes <code>nPc</code>, <code>nX</code>, ..., and on the clock edge copies every <code>n*</code> value into its register.</p></div>
+<div class="callout"><p><b>Mental model.</b> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes the next state <code>nst</code>, and on the clock edge copies it into <code>st</code>. All the registers of the state machine are one packed struct, <code>pioState_t</code> (<a href="Interfaces.html#pioStatePkg">PioStatePkg</a>), so the next-state logic is written as <code>nst.pc</code>, <code>nst.x</code>, and so on.</p><p>The engine and <code>PioExecute</code> take their settings and pins as interfaces (<a href="Interfaces.html">interfaces page</a>): four configuration interfaces, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code>.</p></div>
 
 <h2 id="pioEngine">PioEngine <span class="tag">Fpga/Pio/PioEngine.sv</span></h2>
 <p>Holds the architectural state and wires everything together.</p>
-<details class="detail" data-level="1"><summary>State registers</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>State registers (the fields of <code>pioState_t</code>)</summary><div class="detailBody">
 <table>
 <tr><th>Register</th><th>Meaning</th></tr>
 <tr><td><code>pc</code></td><td>5-bit program counter (32 instruction slots)</td></tr>
@@ -23,11 +23,10 @@
 <tr><td><code>delayCnt</code></td><td>Remaining delay cycles of the current instruction</td></tr>
 <tr><td><code>execValid</code>, <code>execInstr</code></td><td>An instruction injected by <code>OUT EXEC</code> / <code>MOV EXEC</code> that runs instead of the one at <code>pc</code></td></tr>
 <tr><td><code>irqWaitActive</code></td><td>An <code>irq wait</code> has set its flag and is waiting for it to clear</td></tr>
-<tr><td><code>pinsOut</code>, <code>pinsDir</code></td><td>Pin output levels and directions, initialised from <code>pinsOutInit</code> / <code>pinsDirInit</code></td></tr>
-<tr><td><code>irqFlags</code></td><td>Eight IRQ flags</td></tr>
-</table></div></details>
+</table>
+<p>Held beside the struct in <code>PioEngine</code>: <code>pins.pinsOut</code> and <code>pins.pinsDir</code> (pin levels and directions, initialised from <code>pinsOutInit</code> / <code>pinsDirInit</code>) and <code>irqFlags</code> (eight flags).</p></div></details>
 <details class="detail" data-level="1"><summary>Reset and enable</summary><div class="detailBody">
-<p>When <code>enable</code> is low the engine is held in its reset state: <code>pc = 0</code>, registers cleared, <code>osrCount = 32</code> (OSR empty), pins at their init values, FIFOs cleared. The host-link loader exploits this: it drops <code>enable</code> while it rewrites program RAM and raises it only after a good frame. IRQ flags survive an <code>enable</code> drop but the CPU's <code>irqClear</code> still works.</p></div></details>
+<p>When <code>enable</code> is low the engine is held in its reset state: the state becomes <code>STATE_RESET</code> (<code>pc = 0</code>, registers cleared, <code>osrCount = 32</code> meaning OSR empty), pins at their init values, FIFOs cleared. The host-link loader exploits this: it drops <code>enable</code> while it rewrites program RAM and raises it only after a good frame. IRQ flags survive an <code>enable</code> drop but the CPU's <code>irqClear</code> still works.</p></div></details>
 <snip src="Fpga/Pio/PioEngine.sv" from="^module" to="^\);" title="Ports"></snip>
 <snip src="Fpga/Pio/PioEngine.sv" from="state update" to="^endmodule" title="The register update"></snip>
 <snip src="Fpga/Pio/PioEngine.sv" title="Full source"></snip>
@@ -48,15 +47,15 @@
 <snip src="Fpga/Pio/PioFifo.sv" from="^module" title="Source"></snip>
 
 <h2 id="execute">PioExecute: the instruction core</h2>
-<p>A big <code>always_comb</code> that, given the current state and the instruction, computes every <code>n*</code> value, FIFO strobe and pin write request. It contains no registers.</p>
+<p>A big <code>always_comb</code> that, given the current state and the instruction, computes the next state <code>nst</code>, the FIFO strobes and the pin write requests. It contains no registers.</p>
 <details class="detail" data-level="1"><summary>The shape of one tick</summary><div class="detailBody">
 <ol>
-<li><b>Choose the instruction:</b> <code>cur = execValid ? execInstr : instr</code>.</li>
-<li><b>Delay:</b> if <code>delayCnt != 0</code>, count it down and do nothing else.</li>
+<li><b>Choose the instruction:</b> <code>cur = st.execValid ? st.execInstr : instr</code>.</li>
+<li><b>Delay:</b> if <code>st.delayCnt != 0</code>, count it down and do nothing else.</li>
 <li><b>Execute</b> by opcode (<code>cur[15:13]</code>). Instructions set <code>stall</code> when they cannot finish (empty FIFO, unmet WAIT).</li>
-<li><b>If not stalled:</b> load the new delay, clear <code>execValid</code> if it was an exec'd instruction, and set <code>nPc</code> to the jump target, or wrap/increment.</li>
+<li><b>If not stalled:</b> load the new delay, clear <code>execValid</code> if it was an exec'd instruction, and set <code>nst.pc</code> to the jump target, or wrap/increment.</li>
 </ol>
-<p><b>Side-set</b> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; delayCnt == 0 &amp;&amp; sideEn</code>. <b>Exec'd instructions</b> keep their own delay and side-set field and do not advance <code>pc</code>.</p></div></details>
+<p><b>Side-set</b> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; st.delayCnt == 0 &amp;&amp; sideEn</code>. <b>Exec'd instructions</b> keep their own delay and side-set field and do not advance <code>pc</code>.</p></div></details>
 <snip src="Fpga/Pio/PioExecute.sv" from="function automatic" to="^    endfunction" title="Relative IRQ index"></snip>
 <snip src="Fpga/Pio/PioExecute.sv" from="if \(tick\) begin" until="---- JMP" title="Tick, delay and the opcode dispatch"></snip>
 
@@ -125,6 +124,10 @@
 <p>Writing <i>count</i> bits at pin <i>base</i> with wrap-around could be a per-bit variable-index write, but that synthesises to a big, slow decoder. <code>PioPinMerge</code> instead builds an all-ones field of <i>count</i> bits, rotates both the data and the mask left by <i>base</i> in five mux stages, and merges: <code>(orig &amp; ~rotMask) | rotData</code>.</p></div></details>
 <snip src="Fpga/Pio/PioPinMerge.sv" from="^module" title="PioPinMerge"></snip>
 <snip src="Fpga/Pio/PioPinUpdate.sv" from="^module" title="PioPinUpdate"></snip>
+
+<h2 id="romConfig">PioRomConfig: settings for a ROM-driven engine</h2>
+<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults. <code>UartEcho</code> and the engine testbenches use it. The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
+<snip src="Fpga/Pio/PioRomConfig.sv" from="^module" title="Source"></snip>
 
 <h2 id="differences">Differences from silicon</h2>
 <div class="callout warn"><p>None of these affect the UART, SPI or I2C programs, but they matter if you port other programs.</p></div>

@@ -31,7 +31,7 @@
 <snip src="Tools/PioFrame.py" title="Full source"></snip>
 
 <h2 id="pioLink">PioLink.py: the serial link</h2>
-<p><code>Link</code> wraps a pyserial port (or any object with <code>read</code> and <code>write</code>, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost.</p>
+<p><code>Link</code> wraps a pyserial port (or any object with <code>read</code> and <code>write</code>, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost. <code>Link</code> is a context manager (<code>with Link.open(port, baud) as link:</code>), so the port is closed even when a tool fails; the tools use it that way. The unit test checks the port is closed on an error.</p>
 <snip src="Tools/PioLink.py" title="Full source"></snip>
 
 <h2 id="pioLoad">PioLoad.py: load a program</h2>

@@ -1,6 +1,7 @@
 <p class="lead">The host link turns the FPGA into a generic PIO block that a laptop controls over the USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.</p>
 
 <h2 id="protocol">The frame protocol</h2>
+<p>The constants of this format (magic bytes, types, header size, status codes) are in one SystemVerilog package, <a href="Interfaces.html#hostProtocolPkg">HostProtocolPkg</a>, and in <code>Tools/PioFrame.py</code> on the Python side.</p>
 <p>Every message, in either direction, is a <b>frame</b>: two magic bytes, a type, a length, a payload and a checksum.</p>
 <table class="bytes">
 <tr><th>Byte</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4 &hellip;</td><td>last</td></tr>
@@ -71,7 +72,7 @@
 <snip src="Fpga/Pio/ProgramLoader.sv" from="^module" title="Source"></snip>
 
 <h2 id="configRegs">PioConfigRegs: the 26 settings</h2>
-<p>One byte-wide register file that drives <code>PioConfigIf</code>. Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
+<p>One byte-wide register file that drives the four configuration interfaces (<code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code>, <code>PioShiftCfgIf</code>). Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
 <table>
 <tr><th>Byte</th><th>Setting</th><th>Byte</th><th>Setting</th></tr>
 <tr><td>0</td><td>wrapBottom</td><td>13</td><td>shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull</td></tr>
@@ -104,7 +105,7 @@
 <snip src="Fpga/Pio/HostResponder.sv" from="^module" title="Source"></snip>
 
 <h2 id="pioBlock">PioBlock: the generic engine</h2>
-<p>A <code>PioEngine</code> plus a writable <code>PioProgramRam</code>. Load any program through <code>prog</code> while <code>enable</code> is low, set the configuration through <code>PioConfigIf</code>, then raise <code>enable</code>. One state machine for now; more could be added behind the same interfaces.</p>
+<p>A <code>PioEngine</code> plus a writable <code>PioProgramRam</code>. Load any program through <code>prog</code> while <code>enable</code> is low, set the configuration through the four configuration interfaces, then raise <code>enable</code>. One state machine for now; more could be added behind the same interfaces.</p>
 <snip src="Fpga/Pio/PioBlock.sv" from="^module" title="PioBlock"></snip>
 <h3 id="programRam">PioProgramRam</h3>
 <p>32 &times; 16-bit memory written by the host and read combinationally by the engine. Unwritten words are <code>jmp 0</code> (<code>0x0000</code>). The array is written by an ordinary <code>always</code> block and initialised in an <code>initial</code> block; a declaration initializer would make <code>sv2v</code> flatten the array into one wide register that synthesis cannot map to RAM.</p>

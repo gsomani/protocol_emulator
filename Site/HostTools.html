@@ -311,8 +311,8 @@ def parseResponses(data):
         i += size</code></pre></div></details>
 
 <h2 id="pioLink">PioLink.py: the serial link</h2>
-<p><code>Link</code> wraps a pyserial port (or any object with <code>read</code> and <code>write</code>, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLink.py &middot; lines 1-84 (84)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Serial link to the FPGA loader: sends frames, reads acknowledgements and data.&quot;&quot;&quot;
+<p><code>Link</code> wraps a pyserial port (or any object with <code>read</code> and <code>write</code>, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost. <code>Link</code> is a context manager (<code>with Link.open(port, baud) as link:</code>), so the port is closed even when a tool fails; the tools use it that way. The unit test checks the port is closed on an error.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLink.py &middot; lines 1-90 (90)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Serial link to the FPGA loader: sends frames, reads acknowledgements and data.&quot;&quot;&quot;
 
 import time
 
@@ -345,6 +345,12 @@ class Link:
 
     def close(self):
         self.port.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
     def send(self, frame):
         self.port.write(frame)
@@ -402,7 +408,7 @@ class Link:
            --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
            --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3</pre>
 <p>Accepts a <code>.pio</code> file (assembled through <code>PioToHex</code> into a temporary directory) or the prefix of an already assembled <code>Build/Name</code>. <code>--dry-run FILE</code> writes the frame as hex text, one byte per line, which the end-to-end testbenches read with <code>$readmemh</code>. When sending, it waits for the acknowledgement and reports the status name.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLoad.py &middot; lines 1-111 (111)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">#!/usr/bin/env python3
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLoad.py &middot; lines 1-108 (108)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">#!/usr/bin/env python3
 &quot;&quot;&quot;Loads an assembled PIO program into the FPGA over the USB serial port.
 
   PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \\
@@ -479,12 +485,9 @@ def configFromArgs(args):
 def sendFrame(frame, portName, baud):
     &quot;&quot;&quot;Sends the frame and waits for the acknowledgement; exits on any failure.&quot;&quot;&quot;
     try:
-        link = Link.open(portName, baud)
-        try:
+        with Link.open(portName, baud) as link:
             link.send(frame)
             link.expectOk(&quot;program load&quot;)
-        finally:
-            link.close()
     except LinkError as error:
         sys.exit(f&quot;error: {error}&quot;)
 

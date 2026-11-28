@@ -49,6 +49,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <p class="lead">The host link turns the FPGA into a generic PIO block that a laptop controls over the USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.</p>
 
 <h2 id="protocol">The frame protocol</h2>
+<p>The constants of this format (magic bytes, types, header size, status codes) are in one SystemVerilog package, <a href="Interfaces.html#hostProtocolPkg">HostProtocolPkg</a>, and in <code>Tools/PioFrame.py</code> on the Python side.</p>
 <p>Every message, in either direction, is a <b>frame</b>: two magic bytes, a type, a length, a payload and a checksum.</p>
 <table class="bytes">
 <tr><th>Byte</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4 &hellip;</td><td>last</td></tr>
@@ -231,7 +232,7 @@ endmodule</code></pre></div></details>
 <li><code>ST_SUM</code>: the running sum must be 0: <code>endOk</code>, else <code>endBad</code> with status 1.</li>
 </ol>
 <p>A frame that stalls for <code>TIMEOUT_CLKS</code> (270 000 clocks = 10 ms at 27 MHz) is abandoned with status 4. The timeout counter restarts on every byte.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/FrameParser.sv &middot; lines 15-127 (113)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module FrameParser #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/FrameParser.sv &middot; lines 15-117 (103)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module FrameParser #(
     parameter int TIMEOUT_CLKS   = 270_000,   // 10 ms at 27 MHz
     parameter int MAX_LOAD_WORDS = 32,
     parameter int MAX_DATA_WORDS = 8
@@ -241,18 +242,8 @@ endmodule</code></pre></div></details>
     ByteStreamIf.sink     bytes,
     FrameIf.parser        frame
 );
+    import HostProtocolPkg::*;
     assign bytes.ready = 1&#x27;b1;     // every byte is accepted
-
-    localparam logic [7:0] MAGIC0       = 8&#x27;hA5;
-    localparam logic [7:0] MAGIC1       = 8&#x27;h5A;
-    localparam logic [7:0] TYPE_LOAD    = 8&#x27;h01;
-    localparam logic [7:0] TYPE_DATA    = 8&#x27;h02;
-    localparam int         HEADER_BYTES = 26;     // configuration bytes of a load frame
-
-    localparam logic [2:0] STATUS_BAD_CHECKSUM = 1;
-    localparam logic [2:0] STATUS_BAD_TYPE     = 2;
-    localparam logic [2:0] STATUS_BAD_LENGTH   = 3;
-    localparam logic [2:0] STATUS_TIMEOUT      = 4;
 
     typedef enum logic [2:0] {ST_MAGIC0, ST_MAGIC1, ST_TYPE, ST_LEN, ST_PAYLOAD, ST_SUM} state_t;
 
@@ -347,7 +338,7 @@ endmodule</code></pre></div></details>
 
 <h2 id="programLoader">ProgramLoader</h2>
 <p>Consumes load frames. The first 26 payload bytes are written to <code>PioConfigRegs</code> through a <code>WritePortIf</code>; each following pair of bytes is assembled into a 16-bit word and written to program RAM. The engine's <code>run</code> flag follows the frame: it drops when a load frame starts and returns only when the checksum is good, so a corrupt or truncated frame leaves the engine stopped. Words are written as they arrive, which is safe because the engine is stopped.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/ProgramLoader.sv &middot; lines 9-58 (50)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">module ProgramLoader (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/ProgramLoader.sv &middot; lines 9-57 (49)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">module ProgramLoader (
     input  logic        clk,
     input  logic        rstN,
     FrameIf.sink        frame,           // from FrameParser
@@ -357,8 +348,7 @@ endmodule</code></pre></div></details>
     output logic        run,
     output logic        loadOk           // pulse: program loaded and started
 );
-    localparam logic [7:0] TYPE_LOAD    = 8&#x27;h01;
-    localparam int         HEADER_BYTES = 26;
+    import HostProtocolPkg::*;
 
     logic       isLoad;
     logic [6:0] wordByte;               // payload index counted from the first word byte
@@ -399,7 +389,7 @@ endmodule</code></pre></div></details>
 endmodule</code></pre></div></details>
 
 <h2 id="configRegs">PioConfigRegs: the 26 settings</h2>
-<p>One byte-wide register file that drives <code>PioConfigIf</code>. Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
+<p>One byte-wide register file that drives the four configuration interfaces (<code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code>, <code>PioShiftCfgIf</code>). Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
 <table>
 <tr><th>Byte</th><th>Setting</th><th>Byte</th><th>Setting</th></tr>
 <tr><td>0</td><td>wrapBottom</td><td>13</td><td>shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull</td></tr>
@@ -411,64 +401,67 @@ endmodule</code></pre></div></details>
 <tr><td>7</td><td>outBase</td><td>25</td><td>padOeInvert (open-drain pads)</td></tr>
 <tr><td>8</td><td>outCount</td><td>9&ndash;12</td><td>setBase, setCount, sideBase, jmpPin</td></tr>
 </table>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 16-78 (63)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioConfigRegs (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 16-81 (66)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioConfigRegs (
     input  logic        clk,
     input  logic        rstN,
     WritePortIf.target  cfgWr,           // configuration byte write
-    PioConfigIf.regs    cfg
+    PioProgramCfgIf.regs progCfg,
+    PioClockCfgIf.regs   clkCfg,
+    PioPinCfgIf.regs     pinCfg,
+    PioShiftCfgIf.regs   shiftCfg
 );
     always_ff @(posedge clk) begin
         if (!rstN) begin
-            cfg.wrapBottom &lt;= 0;   cfg.wrapTop &lt;= 31;
-            cfg.sideSetCount &lt;= 0; cfg.sideSetOpt &lt;= 1&#x27;b0;  cfg.sideSetPindirs &lt;= 1&#x27;b0;
-            cfg.clkDivInt &lt;= 1;   cfg.clkDivFrac &lt;= 0;
-            cfg.inBase &lt;= 0;       cfg.outBase &lt;= 0;     cfg.outCount &lt;= 0;
-            cfg.setBase &lt;= 0;      cfg.setCount &lt;= 0;    cfg.sideBase &lt;= 0;   cfg.jmpPin &lt;= 0;
-            cfg.inShiftRight &lt;= 1&#x27;b1; cfg.outShiftRight &lt;= 1&#x27;b1;
-            cfg.autoPush &lt;= 1&#x27;b0;     cfg.autoPull &lt;= 1&#x27;b0;
-            cfg.pushThresh &lt;= 0;   cfg.pullThresh &lt;= 0;
-            cfg.statusSel &lt;= 1&#x27;b0;    cfg.statusN &lt;= 0;
-            cfg.pinsOutInit &lt;= 0; cfg.pinsDirInit &lt;= 0;  cfg.padOeInvert &lt;= 0;
+            progCfg.wrapBottom &lt;= 0;   progCfg.wrapTop &lt;= 31;
+            progCfg.sideSetCount &lt;= 0; progCfg.sideSetOpt &lt;= 1&#x27;b0;  progCfg.sideSetPindirs &lt;= 1&#x27;b0;
+            clkCfg.clkDivInt &lt;= 1;   clkCfg.clkDivFrac &lt;= 0;
+            pinCfg.inBase &lt;= 0;       pinCfg.outBase &lt;= 0;     pinCfg.outCount &lt;= 0;
+            pinCfg.setBase &lt;= 0;      pinCfg.setCount &lt;= 0;    pinCfg.sideBase &lt;= 0;   pinCfg.jmpPin &lt;= 0;
+            shiftCfg.inShiftRight &lt;= 1&#x27;b1; shiftCfg.outShiftRight &lt;= 1&#x27;b1;
+            shiftCfg.autoPush &lt;= 1&#x27;b0;     shiftCfg.autoPull &lt;= 1&#x27;b0;
+            shiftCfg.pushThresh &lt;= 0;   shiftCfg.pullThresh &lt;= 0;
+            shiftCfg.statusSel &lt;= 1&#x27;b0;    shiftCfg.statusN &lt;= 0;
+            pinCfg.pinsOutInit &lt;= 0; pinCfg.pinsDirInit &lt;= 0;  pinCfg.padOeInvert &lt;= 0;
         end else if (cfgWr.wrEn) begin
             case (cfgWr.addr)
-                0:  cfg.wrapBottom &lt;= cfgWr.data[4:0];
-                1:  cfg.wrapTop    &lt;= cfgWr.data[4:0];
+                0:  progCfg.wrapBottom &lt;= cfgWr.data[4:0];
+                1:  progCfg.wrapTop    &lt;= cfgWr.data[4:0];
                 2:  begin
-                    cfg.sideSetCount   &lt;= cfgWr.data[2:0];
-                    cfg.sideSetOpt     &lt;= cfgWr.data[3];
-                    cfg.sideSetPindirs &lt;= cfgWr.data[4];
+                    progCfg.sideSetCount   &lt;= cfgWr.data[2:0];
+                    progCfg.sideSetOpt     &lt;= cfgWr.data[3];
+                    progCfg.sideSetPindirs &lt;= cfgWr.data[4];
                 end
-                3:  cfg.clkDivInt[7:0]  &lt;= cfgWr.data;
-                4:  cfg.clkDivInt[15:8] &lt;= cfgWr.data;
-                5:  cfg.clkDivFrac &lt;= cfgWr.data;
-                6:  cfg.inBase     &lt;= cfgWr.data[4:0];
-                7:  cfg.outBase    &lt;= cfgWr.data[4:0];
-                8:  cfg.outCount   &lt;= cfgWr.data[5:0];
-                9:  cfg.setBase    &lt;= cfgWr.data[4:0];
-                10: cfg.setCount   &lt;= cfgWr.data[2:0];
-                11: cfg.sideBase   &lt;= cfgWr.data[4:0];
-                12: cfg.jmpPin     &lt;= cfgWr.data[4:0];
+                3:  clkCfg.clkDivInt[7:0]  &lt;= cfgWr.data;
+                4:  clkCfg.clkDivInt[15:8] &lt;= cfgWr.data;
+                5:  clkCfg.clkDivFrac &lt;= cfgWr.data;
+                6:  pinCfg.inBase     &lt;= cfgWr.data[4:0];
+                7:  pinCfg.outBase    &lt;= cfgWr.data[4:0];
+                8:  pinCfg.outCount   &lt;= cfgWr.data[5:0];
+                9:  pinCfg.setBase    &lt;= cfgWr.data[4:0];
+                10: pinCfg.setCount   &lt;= cfgWr.data[2:0];
+                11: pinCfg.sideBase   &lt;= cfgWr.data[4:0];
+                12: pinCfg.jmpPin     &lt;= cfgWr.data[4:0];
                 13: begin
-                    cfg.inShiftRight  &lt;= cfgWr.data[0];
-                    cfg.outShiftRight &lt;= cfgWr.data[1];
-                    cfg.autoPush      &lt;= cfgWr.data[2];
-                    cfg.autoPull      &lt;= cfgWr.data[3];
+                    shiftCfg.inShiftRight  &lt;= cfgWr.data[0];
+                    shiftCfg.outShiftRight &lt;= cfgWr.data[1];
+                    shiftCfg.autoPush      &lt;= cfgWr.data[2];
+                    shiftCfg.autoPull      &lt;= cfgWr.data[3];
                 end
-                14: cfg.pushThresh &lt;= cfgWr.data[4:0];
-                15: cfg.pullThresh &lt;= cfgWr.data[4:0];
-                16: cfg.pinsOutInit[7:0]   &lt;= cfgWr.data;
-                17: cfg.pinsOutInit[15:8]  &lt;= cfgWr.data;
-                18: cfg.pinsOutInit[23:16] &lt;= cfgWr.data;
-                19: cfg.pinsOutInit[31:24] &lt;= cfgWr.data;
-                20: cfg.pinsDirInit[7:0]   &lt;= cfgWr.data;
-                21: cfg.pinsDirInit[15:8]  &lt;= cfgWr.data;
-                22: cfg.pinsDirInit[23:16] &lt;= cfgWr.data;
-                23: cfg.pinsDirInit[31:24] &lt;= cfgWr.data;
+                14: shiftCfg.pushThresh &lt;= cfgWr.data[4:0];
+                15: shiftCfg.pullThresh &lt;= cfgWr.data[4:0];
+                16: pinCfg.pinsOutInit[7:0]   &lt;= cfgWr.data;
+                17: pinCfg.pinsOutInit[15:8]  &lt;= cfgWr.data;
+                18: pinCfg.pinsOutInit[23:16] &lt;= cfgWr.data;
+                19: pinCfg.pinsOutInit[31:24] &lt;= cfgWr.data;
+                20: pinCfg.pinsDirInit[7:0]   &lt;= cfgWr.data;
+                21: pinCfg.pinsDirInit[15:8]  &lt;= cfgWr.data;
+                22: pinCfg.pinsDirInit[23:16] &lt;= cfgWr.data;
+                23: pinCfg.pinsDirInit[31:24] &lt;= cfgWr.data;
                 24: begin
-                    cfg.statusSel &lt;= cfgWr.data[0];
-                    cfg.statusN   &lt;= cfgWr.data[4:1];
+                    shiftCfg.statusSel &lt;= cfgWr.data[0];
+                    shiftCfg.statusN   &lt;= cfgWr.data[4:1];
                 end
-                25: cfg.padOeInvert &lt;= cfgWr.data;
+                25: pinCfg.padOeInvert &lt;= cfgWr.data;
                 default: ;
             endcase
         end
@@ -477,7 +470,7 @@ endmodule</code></pre></div></details>
 
 <h2 id="dataPush">DataPush</h2>
 <p>Consumes data frames. Words are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused <em>whole</em> (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). <code>done</code> pulses with the result, which becomes the acknowledgement.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 8-63 (56)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module DataPush #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 8-61 (54)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module DataPush #(
     parameter int DEPTH = 8              // TX FIFO depth in words
 ) (
     input  logic        clk,
@@ -490,9 +483,7 @@ endmodule</code></pre></div></details>
     output logic        done,
     output logic [2:0]  status
 );
-    localparam logic [7:0] TYPE_DATA          = 8&#x27;h02;
-    localparam logic [2:0] STATUS_NOT_RUNNING = 5;
-    localparam logic [2:0] STATUS_TX_FULL     = 6;
+    import HostProtocolPkg::*;
 
     logic [7:0] dataBuf [0:4*DEPTH-1];
     logic       pushing;
@@ -546,7 +537,7 @@ endmodule</code></pre></div></details>
 <tr><td><code>ST_WORD</code></td><td>Sends its 4 bytes, little endian, adding to the checksum</td></tr>
 <tr><td><code>ST_SUM</code></td><td>Sends the checksum byte, <code>0 - sum</code></td></tr>
 </table></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostResponder.sv &middot; lines 14-136 (123)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module HostResponder #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostResponder.sv &middot; lines 14-133 (120)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module HostResponder #(
     parameter int MAX_WORDS = 8
 ) (
     input  logic        clk,
@@ -557,15 +548,12 @@ endmodule</code></pre></div></details>
     RxPortIf.consumer   rx,              // engine RX FIFO
     ByteStreamIf.source out              // to HostUartTx
 );
+    import HostProtocolPkg::*;
     logic [7:0] txByte;
     logic       txValid, txReady;
     assign out.data  = txByte;
     assign out.valid = txValid;
     assign txReady   = out.ready;
-    localparam logic [7:0] MAGIC0   = 8&#x27;hA5;
-    localparam logic [7:0] MAGIC1   = 8&#x27;h5A;
-    localparam logic [7:0] TYPE_ACK = 8&#x27;h81;
-    localparam logic [7:0] TYPE_RX  = 8&#x27;h82;
 
     typedef enum logic [2:0] {ST_IDLE, ST_ACK, ST_HDR, ST_LOAD, ST_WORD, ST_SUM} state_t;
 
@@ -671,8 +659,8 @@ endmodule</code></pre></div></details>
 endmodule</code></pre></div></details>
 
 <h2 id="pioBlock">PioBlock: the generic engine</h2>
-<p>A <code>PioEngine</code> plus a writable <code>PioProgramRam</code>. Load any program through <code>prog</code> while <code>enable</code> is low, set the configuration through <code>PioConfigIf</code>, then raise <code>enable</code>. One state machine for now; more could be added behind the same interfaces.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioBlock</span><span class="snipMeta">Fpga/Pio/PioBlock.sv &middot; lines 11-52 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="11">module PioBlock #(
+<p>A <code>PioEngine</code> plus a writable <code>PioProgramRam</code>. Load any program through <code>prog</code> while <code>enable</code> is low, set the configuration through the four configuration interfaces, then raise <code>enable</code>. One state machine for now; more could be added behind the same interfaces.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioBlock</span><span class="snipMeta">Fpga/Pio/PioBlock.sv &middot; lines 11-44 (34)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="11">module PioBlock #(
     parameter SM_ID      = 0,
     parameter FIFO_DEPTH = 4
 ) (
@@ -681,10 +669,15 @@ endmodule</code></pre></div></details>
     input  logic        enable,           // low: held in reset state, program may be (re)loaded
 
     WritePortIf.target  prog,             // program memory write port
-    PioConfigIf.user    cfg,              // settings, clock divider, pin mapping, shift control
-    PioPinsIf.engine    pins,             // pads
-    TxPortIf.fifo       tx,               // CPU side of the TX FIFO
-    RxPortIf.fifo       rx,               // CPU side of the RX FIFO
+    // settings
+    PioProgramCfgIf.user progCfg,         // wrap, side-set
+    PioClockCfgIf.user   clkCfg,          // clock divider
+    PioPinCfgIf.user     pinCfg,          // pin mapping, initial pin values
+    PioShiftCfgIf.user   shiftCfg,        // shift control, STATUS source
+
+    PioPinsIf.engine     pins,            // pads
+    TxPortIf.fifo        tx,              // CPU side of the TX FIFO
+    RxPortIf.fifo        rx,              // CPU side of the RX FIFO
 
     // IRQ flags
     output logic [7:0]  irqFlags,
@@ -696,22 +689,9 @@ endmodule</code></pre></div></details>
     PioProgramRam programRam (.clk(clk), .wr(prog), .rdAddr(instrAddr), .rdData(instr));
 
     PioEngine #(.SM_ID(SM_ID), .FIFO_DEPTH(FIFO_DEPTH)) engine (
-        .clk(clk), .rstN(rstN), .enable(enable),
-        .clkDivInt(cfg.clkDivInt), .clkDivFrac(cfg.clkDivFrac),
-        .instrAddr(instrAddr), .instr(instr),
-        .wrapBottom(cfg.wrapBottom), .wrapTop(cfg.wrapTop),
-        .sideSetCount(cfg.sideSetCount), .sideSetOpt(cfg.sideSetOpt), .sideSetPindirs(cfg.sideSetPindirs),
-        .inBase(cfg.inBase), .outBase(cfg.outBase), .outCount(cfg.outCount),
-        .setBase(cfg.setBase), .setCount(cfg.setCount), .sideBase(cfg.sideBase), .jmpPin(cfg.jmpPin),
-        .inShiftRight(cfg.inShiftRight), .outShiftRight(cfg.outShiftRight),
-        .autoPush(cfg.autoPush), .autoPull(cfg.autoPull),
-        .pushThresh(cfg.pushThresh), .pullThresh(cfg.pullThresh),
-        .statusSel(cfg.statusSel), .statusN(cfg.statusN),
-        .pinsIn(pins.pinsIn), .pinsOutInit(cfg.pinsOutInit), .pinsDirInit(cfg.pinsDirInit),
-        .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir),
-        .txWrEn(tx.wrEn), .txWrData(tx.wrData), .txFull(tx.full), .txLevel(tx.level),
-        .rxRdEn(rx.rdEn), .rxRdData(rx.rdData), .rxEmpty(rx.empty), .rxLevel(rx.level),
-        .irqFlags(irqFlags), .irqClear(irqClear)
+        .clk(clk), .rstN(rstN), .enable(enable), .instrAddr(instrAddr), .instr(instr),
+
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(irqClear)
     );
 endmodule</code></pre></div></details>
 <h3 id="programRam">PioProgramRam</h3>
@@ -764,7 +744,7 @@ endmodule</code></pre></div></details>
 <tr><td><code>FIFO_DEPTH</code></td><td>Words in each engine FIFO (power of two, at most 8)</td></tr>
 <tr><td><code>run</code>, <code>byteValid</code>, <code>frameOk</code>, <code>frameError</code>, <code>uartFrameError</code></td><td>Status pulses for LEDs</td></tr>
 </table></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioLoadCore.sv &middot; lines 15-85 (71)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module PioLoadCore #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioLoadCore.sv &middot; lines 15-93 (79)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module PioLoadCore #(
     parameter int CLK_HZ       = 27_000_000,
     parameter int BAUD         = 115_200,
     parameter int TIMEOUT_CLKS = 270_000,      // abandon a frame that stalls this long
@@ -803,9 +783,16 @@ endmodule</code></pre></div></details>
         .clk(clk), .rstN(rstN), .frame(frame), .cfg(cfgWr), .ram(progWr),
         .run(run), .loadOk(frameOk));
 
-    PioConfigIf cfg ();
-    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr), .cfg(cfg));
-    assign padOeInvert = cfg.padOeInvert;
+    PioProgramCfgIf progCfg ();
+
+    PioClockCfgIf clkCfg ();
+
+    PioPinCfgIf pinCfg ();
+
+    PioShiftCfgIf shiftCfg ();
+    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr),
+    .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
+    assign padOeInvert = pinCfg.padOeInvert;
 
     // ---------------------------------------------------------------- engine and its data path
     TxPortIf txPort ();
@@ -817,7 +804,8 @@ endmodule</code></pre></div></details>
         .done(dataDone), .status(dataStatus));
 
     PioBlock #(.FIFO_DEPTH(FIFO_DEPTH)) block (
-        .clk(clk), .rstN(rstN), .enable(run), .prog(progWr), .cfg(cfg), .pins(pins),
+        .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
         .tx(txPort), .rx(rxPort), .irqFlags(), .irqClear(8&#x27;d0));
 
     // ---------------------------------------------------------------- transmit
