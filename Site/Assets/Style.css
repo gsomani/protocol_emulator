@@ -119,6 +119,26 @@ pre code { display: block; width: max-content; min-width: 100%; counter-reset: l
 .tkCm { color: var(--cm); font-style: italic; } .tkPp { color: var(--pp); }
 pre.plain { padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; }
 
+/* svg diagrams */
+.diagram { margin: 1.4em 0; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); overflow-x: auto; }
+.diagram svg { display: block; width: 100%; min-width: 620px; height: auto; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.diagram figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.dGroup { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.dBox { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; }
+.dBox.sw { stroke: var(--good); } .dBox.ext { stroke: var(--muted); stroke-dasharray: 4 3; }
+.dBox.reg { fill: var(--accentSoft); }
+.dState { fill: var(--accentSoft); stroke: var(--accent); stroke-width: 1.5; }
+.dState.bad { stroke: var(--warn); }
+.dDecision { fill: var(--panel); stroke: var(--warn); stroke-width: 1.5; }
+.dLine { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.dLine.bad { stroke: var(--warn); }
+.dHead { fill: var(--muted); } .dHead.bad { fill: var(--warn); }
+.dText { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.dSub { fill: var(--muted); font-size: 11px; }
+.dLabel { fill: var(--muted); font-size: 11.5px; }
+.dLabel.bad { fill: var(--warn); }
+.dMid { text-anchor: middle; } .dEnd { text-anchor: end; }
+
 /* flow diagrams */
 .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin: 1.2em 0; }
 .flow.col { flex-direction: column; align-items: flex-start; }
@@ -150,3 +170,4 @@ pre.plain { padding: 12px 16px; border: 1px solid var(--line); border-radius: 10
   .searchBox { display: none; }
 }
 @media print { .topBar, .sideNav, .tocPane, .pager { display: none; } .layout { display: block; } details > * { display: block !important; } }
+.dBox.gen { stroke: var(--warn); }

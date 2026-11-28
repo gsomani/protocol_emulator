@@ -170,6 +170,13 @@ in one package, `Fpga/Interfaces/HostProtocolPkg.sv`, which `FrameParser`,
 `ProgramLoader`, `DataPush` and `HostResponder` import; it is passed to every
 `sv2v` conversion like the interfaces. `Tools/PioFrame.py` holds the same values.
 
+Instruction fields are named, not binary: `Fpga/Interfaces/PioIsaPkg.sv` has the
+enums for the opcode, JMP condition, WAIT source, IN/MOV source, OUT/MOV/SET
+destination and MOV operation, and `PioExecute`, `PioOperands` and `PioSourceMux`
+`case` on them. The load frame's configuration byte numbers are the `cfgReg_t` enum
+in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`,
+`HostUartRx`, `TextDisplay`) uses a `state_t` enum.
+
 `PioEngine`, `PioExecute`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
 their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the
 four configuration interfaces from the ROM's wrap and side-set outputs plus parameters
@@ -393,8 +400,11 @@ None of these affect the UART programs; they matter if you port other programs.
 * Autopull refills **lazily**, when an `OUT` needs data, rather than right after
   the `OUT` that emptied the OSR. `jmp !osre` can therefore read "empty" one
   instruction earlier than on silicon.
-* An `IN` that would autopush into a full RX FIFO stalls **before** shifting;
-  silicon shifts and then stalls.
+* An `IN` that would autopush into a full RX FIFO stalls **before** shifting
+  and leaves the ISR and its count untouched, so the retry shifts exactly once,
+  when the push can happen. Silicon shifts and then stalls; the pushed word is the
+  same. (Until this was fixed the stalled `IN` shifted the ISR on every clock and
+  pushed a corrupted word; `PioAutopushStallTest` guards it.)
 * IRQ index bit 3 (previous/next state machine) is not supported; there is one
   state machine per `PioEngine` instance and flags are not shared between
   instances.
@@ -765,11 +775,12 @@ summary line.
 
 ### 9.1 `Fpga/Sim/PioEngineTb.sv`
 
-`PioEngineTb` releases reset and runs five independent test modules in
+`PioEngineTb` releases reset and runs six independent test modules in
 parallel, each with its own engines, generated ROMs and result checks:
 `PioIsaTest` (the `isaSet` rows), `PioAutoTest` (`au`), `PioUartLoopTest`
-(`pair`, TX monitor), `PioFrameErrTest` (`fe`) and `PioSpiTest` (9.4). It prints one PASS line only
-if all five finish without errors. A monitor in each module drains the RX FIFOs
+(`pair`, TX monitor), `PioFrameErrTest` (`fe`), `PioSpiTest` (9.4) and
+`PioAutopushStallTest`. It prints one PASS line only
+if all six finish without errors. A monitor in each module drains the RX FIFOs
 into an array.
 
 | Block | Program | What it checks |
@@ -781,6 +792,7 @@ into an array.
 | `pair[1]` | `UartTx` + `UartRx` | same at the real divider 29 + 76/256 |
 | TX monitor | `UartTx` | independent of the RX engine: start bit low, byte `0x48` (`H`) LSB first with 8 clocks per bit, stop bit high |
 | `PioSpiTest` | `SpiCpha0.pio`, `SpiCpha1.pio` | see 9.4 |
+| `PioAutopushStallTest` | hand-coded `in pins,8 ; jmp 0` | autopush at 16 bits into a 4-word RX FIFO nobody reads: after the engine has stalled on a full FIFO, the FIFO is drained slowly and all eight words (the last four pushed after the stall) are `0000A5A5`; an engine that keeps shifting while stalled pushes `A5A5A5A5` |
 | `fe` (`SM_ID=1`) | `UartRx` | good byte, byte with low stop bit (dropped, RX level unchanged, IRQ flag 5 = 4 + `SM_ID`), good byte |
 
 The test programs are ordinary `.pio` files assembled by the same tool, so the
@@ -1279,6 +1291,6 @@ Wiring (all 3.3 V; take off the I2C wires first):
   flow; `src/project.v` is still the template stub and is not part of the FPGA
   build.
 * Match silicon more closely: eager autopull, shift-then-stall on autopush (the
-  current engine shifts the ISR and then stalls, so a retry shifts twice), a
+  engine stalls before shifting, which gives the same pushed word), a
   saturating 6-bit shift count (32 + 32 wraps to 0), joined FIFOs, multiple
   state machines sharing IRQ flags and instruction memory.

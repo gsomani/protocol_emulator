@@ -8,8 +8,9 @@
 //  * FIFOs are not joinable; each is FIFO_DEPTH words deep.
 //  * Autopull refills lazily (when an OUT needs data), not right after the
 //    OUT that emptied the OSR, so `jmp !osre` can read "empty" a cycle early.
-//  * An instruction that would autopush into a full RX FIFO stalls before it
-//    shifts, instead of shifting and then stalling.
+//  * An IN that would autopush into a full RX FIFO stalls before it shifts and
+//    leaves the ISR untouched (silicon shifts and then stalls); the retry shifts
+//    once, so the pushed word is the same.
 //  * IRQ index bit 3 (prev/next state machine) is not supported; there is a
 //    single state machine.
 // An EXEC'd instruction keeps its own delay and side-set field.

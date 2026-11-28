@@ -3,7 +3,9 @@
 // autopull decision for OUT). Purely combinational.
 `default_nettype none
 
-module PioOperands (
+module PioOperands
+    import PioIsaPkg::*;
+(
     input  logic [15:0] cur,
     // configuration
     input  logic [2:0]  sideSetCount,
@@ -61,7 +63,7 @@ module PioOperands (
 
     // ---------------------------------------------------------------- IN / MOV source
     logic isIn;
-    assign isIn = (cur[15:13] == 3'b010);
+    assign isIn = (opcode_t'(cur[15:13]) == OP_IN);
     logic [31:0] pinsRot;
     assign pinsRot = rotr32(pinsSync, inBase);
     logic statusLow;
@@ -72,12 +74,12 @@ module PioOperands (
 
     logic [31:0] srcVal;
     PioSourceMux srcMux (
-        .sel(isIn ? cur[7:5] : cur[2:0]), .pins(pinsRot), .x(x), .y(y), .isr(isr), .osr(osr),
+        .sel(srcSel_t'(isIn ? cur[7:5] : cur[2:0])), .pins(pinsRot), .x(x), .y(y), .isr(isr), .osr(osr),
         .status(isIn ? 32'd0 : statusVal), .value(srcVal)
     );
 
-    assign movData = (cur[4:3] == 2'b01) ? ~srcVal :
-                     (cur[4:3] == 2'b10) ? bitReverse(srcVal) : srcVal;
+    assign movData = (movOp_t'(cur[4:3]) == MOV_OP_INVERT)  ? ~srcVal :
+                     (movOp_t'(cur[4:3]) == MOV_OP_REVERSE) ? bitReverse(srcVal) : srcVal;
 
     // ---------------------------------------------------------------- IN
     PioShiftIn shiftIn (

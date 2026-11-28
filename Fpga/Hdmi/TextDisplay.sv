@@ -40,9 +40,9 @@ module TextDisplay (
     always_ff @(posedge clk) if (wrEn) charRam[wrAddr] <= wrData;
 
     // ---------------------------------------------------------------- terminal
-    localparam [1:0] ST_INIT = 0, ST_BANNER = 1, ST_RUN = 2, ST_CLEAR = 3;
+    typedef enum logic [1:0] {ST_INIT, ST_BANNER, ST_RUN, ST_CLEAR} state_t;
 
-    logic [1:0]  state;
+    state_t      state;
     logic [11:0] initCnt;
     logic [7:0]  bannerIdx;
     logic [6:0]  col;

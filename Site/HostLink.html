@@ -86,6 +86,33 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 <h2 id="hostUartRx">HostUartRx <span class="tag">byte receiver</span></h2>
 <p>A plain-RTL 8N1 UART receiver (not PIO, so it works before any program is loaded). It synchronises the line, requires the start bit to still be low half a bit later (glitch filter), samples each bit at its centre, and pulses <code>bytes.valid</code> for one clock. A low stop bit raises <code>frameError</code> instead and the receiver waits for the line to go high again, so a break condition gives one error and not a stream of bytes.</p>
+<figure class="diagram">
+<svg viewBox="0 0 800 290" role="img" aria-label="HostUartRx state machine">
+<defs><marker id="arrRx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrRxBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="25" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="80" y="107">ST_IDLE</text><text class="dSub dMid" x="80" y="123">wait for start</text>
+<rect class="dState" x="225" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="280" y="107">ST_START</text><text class="dSub dMid" x="280" y="123">check mid-bit</text>
+<rect class="dState" x="425" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="480" y="107">ST_DATA</text><text class="dSub dMid" x="480" y="123">sample 8 bits</text>
+<rect class="dState" x="625" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="680" y="107">ST_STOP</text><text class="dSub dMid" x="680" y="123">check stop bit</text>
+<rect class="dState bad" x="625" y="225" width="110" height="50" rx="10"/><text class="dText dMid" x="680" y="247">ST_WAIT_HIGH</text><text class="dSub dMid" x="680" y="263">wait for idle</text>
+<line class="dLine" x1="135" y1="110" x2="223" y2="110" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="179" y="103">line low</text>
+<line class="dLine" x1="335" y1="110" x2="423" y2="110" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="379" y="103">still low</text>
+<line class="dLine" x1="535" y1="110" x2="623" y2="110" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="579" y="103">8th bit</text>
+<path class="dLine" d="M455 85 C455 35 505 35 505 85" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="480" y="28">every bit time: shift in</text>
+<path class="dLine bad" d="M250 135 C250 175 105 175 105 135" marker-end="url(#arrRxBad)"/>
+<text class="dLabel bad dMid" x="178" y="186">line high: glitch</text>
+<path class="dLine" d="M650 135 C650 220 80 220 80 135" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="365" y="212">stop high: emit byte (bytes.valid)</text>
+<line class="dLine bad" x1="700" y1="135" x2="700" y2="223" marker-end="url(#arrRxBad)"/>
+<text class="dLabel bad" x="710" y="175">stop low:</text><text class="dLabel bad" x="710" y="189">frameError</text>
+<polyline class="dLine" points="625,250 50,250 50,137" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="340" y="243">line high again</text>
+</svg>
+<figcaption><code>HostUartRx</code> state machine. Orange paths are the error exits.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>State machine</summary><div class="detailBody">
 <table>
 <tr><th>State</th><th>Does</th></tr>
@@ -223,6 +250,34 @@ endmodule</code></pre></div></details>
 
 <h2 id="frameParser">FrameParser</h2>
 <p>Finds frames in the byte stream and hands out their pieces as pulses (<a href="Interfaces.html#frameIf">FrameIf</a>). It always accepts bytes and does not buffer the frame: payload bytes go straight to the consumers, which hold them until <code>endOk</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 900 290" role="img" aria-label="FrameParser state machine">
+<defs><marker id="arrFp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrFpBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="25" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="75" y="82">ST_MAGIC0</text><text class="dSub dMid" x="75" y="98">hunt A5</text>
+<rect class="dState" x="175" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="225" y="82">ST_MAGIC1</text><text class="dSub dMid" x="225" y="98">expect 5A</text>
+<rect class="dState" x="325" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="375" y="82">ST_TYPE</text><text class="dSub dMid" x="375" y="98">01 or 02</text>
+<rect class="dState" x="475" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="525" y="82">ST_LEN</text><text class="dSub dMid" x="525" y="98">1..32 or 1..8</text>
+<rect class="dState" x="625" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="675" y="82">ST_PAYLOAD</text><text class="dSub dMid" x="675" y="98">payload bytes</text>
+<rect class="dState" x="775" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="825" y="82">ST_SUM</text><text class="dSub dMid" x="825" y="98">sum == 0</text>
+<line class="dLine" x1="125" y1="85" x2="173" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="149" y="78">A5</text>
+<line class="dLine" x1="275" y1="85" x2="323" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="299" y="78">5A</text>
+<line class="dLine" x1="425" y1="85" x2="473" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="449" y="78">01/02</text>
+<line class="dLine" x1="575" y1="85" x2="623" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="599" y="78">len ok</text>
+<line class="dLine" x1="725" y1="85" x2="773" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="749" y="78">last</text>
+<path class="dLine" d="M205 60 C205 20 245 20 245 60" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="225" y="15">A5 again</text>
+<path class="dLine" d="M655 60 C655 20 695 20 695 60" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="675" y="15">each byte</text>
+<path class="dLine bad" d="M190 110 C190 140 110 140 110 110" marker-end="url(#arrFpBad)"/>
+<text class="dLabel bad dMid" x="150" y="152">not 5A</text>
+<path class="dLine bad" d="M340 110 C340 175 90 175 90 110" marker-end="url(#arrFpBad)"/>
+<text class="dLabel bad dMid" x="215" y="172">bad type: status 2</text>
+<path class="dLine bad" d="M490 110 C490 215 70 215 70 110" marker-end="url(#arrFpBad)"/>
+<text class="dLabel bad dMid" x="280" y="200">bad length: status 3</text>
+<path class="dLine" d="M790 110 C790 255 50 255 50 110" marker-end="url(#arrFp)"/>
+<text class="dLabel dMid" x="420" y="231">endOk, or endBad with status 1 (bad checksum)</text>
+<text class="dLabel bad dMid" x="450" y="282">any state except ST_MAGIC0: no byte for TIMEOUT_CLKS goes back to ST_MAGIC0 with status 4</text>
+</svg>
+<figcaption><code>FrameParser</code> state machine. Orange paths are the error exits. Every frame ends in <code>ST_MAGIC0</code>.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>States and error handling</summary><div class="detailBody">
 <ol>
 <li><code>ST_MAGIC0</code>/<code>ST_MAGIC1</code>: hunt for <code>A5 5A</code>. A repeated <code>A5</code> keeps it in sync (so <code>A5 A5 5A</code> still works), and noise is ignored.</li>

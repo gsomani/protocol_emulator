@@ -2,13 +2,73 @@
 
 <h2 id="engineOverview">Overview</h2>
 <p>The engine splits into <b>registers</b> (in <code>PioEngine</code>), <b>next-state logic</b> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <b>tick</b>. Only on a tick does the machine advance one instruction.</p>
-<div class="flow">
-  <div class="node hw"><b>PioClockDivider</b><small>tick every N clocks</small></div>
-  <div class="node hw"><b>PioInputSync</b><small>2-flop pin sync</small></div>
-  <div class="node hw"><b>PioFifo &times; 2</b><small>TX and RX</small></div>
-  <div class="node hw"><b>PioExecute</b><small>next state, combinational</small><small>PioOperands &middot; PioDecode &middot; PioSourceMux &middot; PioShiftIn &middot; PioShiftOut</small></div>
-  <div class="node hw"><b>PioPinUpdate &times; 2</b><small>levels and directions</small><small>PioPinMerge &times; 3 each</small></div>
-</div>
+<figure class="diagram">
+<svg viewBox="0 0 920 460" role="img" aria-label="PioEngine block diagram">
+<defs><marker id="arrEng" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dGroup" x="170" y="70" width="610" height="370" rx="14"/>
+<text class="dLabel dEnd" x="770" y="88">PioEngine</text>
+<rect class="dBox ext" x="400" y="10" width="210" height="42" rx="8"/>
+<text class="dText dMid" x="505" y="29">Program memory</text><text class="dSub dMid" x="505" y="44">outside the engine</text>
+<line class="dLine" x1="460" y1="150" x2="460" y2="54" marker-end="url(#arrEng)"/>
+<text class="dLabel dEnd" x="452" y="108">instrAddr = pc</text>
+<line class="dLine" x1="560" y1="54" x2="560" y2="148" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="568" y="108">instr</text>
+
+<rect class="dBox ext" x="20" y="167" width="110" height="40" rx="8"/>
+<text class="dText dMid" x="75" y="191">Pins in</text>
+<rect class="dBox" x="190" y="165" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="184">PioInputSync</text><text class="dSub dMid" x="255" y="199">2 flops per pin</text>
+<line class="dLine" x1="130" y1="187" x2="188" y2="187" marker-end="url(#arrEng)"/>
+<line class="dLine" x1="320" y1="187" x2="418" y2="187" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="181">pinsSync</text>
+
+<rect class="dBox" x="190" y="90" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="109">PioClockDivider</text><text class="dSub dMid" x="255" y="124">16.8 fractional</text>
+<polyline class="dLine" points="320,112 370,112 370,172 418,172" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="378" y="146">tick</text>
+
+<rect class="dBox ext" x="20" y="242" width="110" height="40" rx="8"/>
+<text class="dText dMid" x="75" y="259">CPU / host</text><text class="dSub dMid" x="75" y="274">writes TX words</text>
+<rect class="dBox" x="190" y="240" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="259">PioFifo (TX)</text><text class="dSub dMid" x="255" y="274">async read</text>
+<line class="dLine" x1="130" y1="262" x2="188" y2="262" marker-end="url(#arrEng)"/>
+<line class="dLine" x1="320" y1="255" x2="418" y2="255" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="249">txRdData</text>
+<line class="dLine" x1="420" y1="274" x2="322" y2="274" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="288">txPop</text>
+
+<rect class="dBox ext" x="20" y="322" width="110" height="40" rx="8"/>
+<text class="dText dMid" x="75" y="339">CPU / host</text><text class="dSub dMid" x="75" y="354">reads RX words</text>
+<rect class="dBox" x="190" y="320" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="339">PioFifo (RX)</text><text class="dSub dMid" x="255" y="354">async read</text>
+<line class="dLine" x1="418" y1="342" x2="322" y2="342" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="336">rxPush</text>
+<line class="dLine" x1="188" y1="342" x2="132" y2="342" marker-end="url(#arrEng)"/>
+
+<rect class="dBox" x="420" y="150" width="170" height="200" rx="10"/>
+<text class="dText dMid" x="505" y="190">PioExecute</text>
+<text class="dSub dMid" x="505" y="208">next state, combinational</text>
+<text class="dSub dMid" x="505" y="238">PioOperands</text>
+<text class="dSub dMid" x="505" y="254">PioDecode &#183; PioSourceMux</text>
+<text class="dSub dMid" x="505" y="270">PioShiftIn &#183; PioShiftOut</text>
+
+<rect class="dBox reg" x="420" y="380" width="170" height="40" rx="8"/>
+<text class="dText dMid" x="505" y="397">st : pioState_t</text><text class="dSub dMid" x="505" y="412">pc, x, y, osr, isr, delay ...</text>
+<line class="dLine" x1="470" y1="378" x2="470" y2="352" marker-end="url(#arrEng)"/>
+<text class="dLabel dEnd" x="462" y="368">st</text>
+<line class="dLine" x1="540" y1="352" x2="540" y2="378" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="548" y="368">nst, on the clock edge</text>
+
+<rect class="dBox" x="650" y="190" width="110" height="70" rx="8"/>
+<text class="dText dMid" x="705" y="217">PioPinUpdate</text><text class="dSub dMid" x="705" y="233">&#215; 2: out + dir</text><text class="dSub dMid" x="705" y="248">PioPinMerge &#215; 3</text>
+<line class="dLine" x1="590" y1="225" x2="648" y2="225" marker-end="url(#arrEng)"/>
+<text class="dLabel dMid" x="619" y="219">writes</text>
+<rect class="dBox ext" x="820" y="205" width="80" height="40" rx="8"/>
+<text class="dText dMid" x="860" y="229">Pins out</text>
+<line class="dLine" x1="760" y1="225" x2="818" y2="225" marker-end="url(#arrEng)"/>
+</svg>
+<figcaption>Block diagram of <code>PioEngine</code>. Registers live in the engine, all next-state logic is in <code>PioExecute</code>. Dashed boxes are outside the engine.</figcaption>
+</figure>
 <div class="callout"><p><b>Mental model.</b> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes the next state <code>nst</code>, and on the clock edge copies it into <code>st</code>. All the registers of the state machine are one packed struct, <code>pioState_t</code> (<a href="Interfaces.html#pioStatePkg">PioStatePkg</a>), so the next-state logic is written as <code>nst.pc</code>, <code>nst.x</code>, and so on.</p><p>The engine and <code>PioExecute</code> take their settings and pins as interfaces (<a href="Interfaces.html">interfaces page</a>): four configuration interfaces, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code>.</p></div>
 
 <h2 id="pioEngine">PioEngine <span class="tag">Fpga/Pio/PioEngine.sv</span></h2>
@@ -48,6 +108,52 @@
 
 <h2 id="execute">PioExecute: the instruction core</h2>
 <p>A big <code>always_comb</code> that, given the current state and the instruction, computes the next state <code>nst</code>, the FIFO strobes and the pin write requests. It contains no registers.</p>
+<figure class="diagram">
+<svg viewBox="0 0 700 470" role="img" aria-label="What PioExecute does on each clock">
+<defs><marker id="arrTick" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker></defs>
+<polygon class="dDecision" points="200,15 300,50 200,85 100,50"/>
+<text class="dText dMid" x="200" y="55">tick ?</text>
+<line class="dLine" x1="300" y1="50" x2="398" y2="50" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="330" y="44">no</text>
+<rect class="dBox" x="400" y="30" width="230" height="40" rx="8"/>
+<text class="dText dMid" x="515" y="55">hold: nst = st</text>
+<line class="dLine" x1="200" y1="85" x2="200" y2="113" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="208" y="102">yes</text>
+
+<polygon class="dDecision" points="200,115 310,150 200,185 90,150"/>
+<text class="dText dMid" x="200" y="155">delayCnt &#8800; 0 ?</text>
+<line class="dLine" x1="310" y1="150" x2="398" y2="150" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="330" y="144">yes</text>
+<rect class="dBox" x="400" y="125" width="230" height="50" rx="8"/>
+<text class="dText dMid" x="515" y="148">count down</text><text class="dSub dMid" x="515" y="164">delayCnt &#8722; 1, nothing else</text>
+<line class="dLine" x1="200" y1="185" x2="200" y2="213" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="208" y="203">no</text>
+
+<rect class="dBox" x="70" y="215" width="260" height="60" rx="8"/>
+<text class="dText dMid" x="200" y="238">execute the instruction</text>
+<text class="dSub dMid" x="200" y="254">cur = execValid ? execInstr : instr</text>
+<text class="dSub dMid" x="200" y="268">case on cur[15:13]; side-set applies now</text>
+<line class="dLine" x1="200" y1="275" x2="200" y2="303" marker-end="url(#arrTick)"/>
+
+<polygon class="dDecision" points="200,305 290,340 200,375 110,340"/>
+<text class="dText dMid" x="200" y="345">stall ?</text>
+<line class="dLine" x1="290" y1="340" x2="398" y2="340" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="330" y="334">yes</text>
+<rect class="dBox" x="400" y="300" width="230" height="80" rx="8"/>
+<text class="dText dMid" x="515" y="322">stalled</text>
+<text class="dSub dMid" x="515" y="340">WAIT not met, FIFO empty or full</text>
+<text class="dSub dMid" x="515" y="356">pc kept, the same instruction</text>
+<text class="dSub dMid" x="515" y="370">is retried on the next tick</text>
+<line class="dLine" x1="200" y1="375" x2="200" y2="403" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="208" y="393">no</text>
+
+<rect class="dBox" x="50" y="405" width="300" height="55" rx="8"/>
+<text class="dText dMid" x="200" y="427">advance</text>
+<text class="dSub dMid" x="200" y="443">load delay, clear execValid, pc = jump target,</text>
+<text class="dSub dMid" x="200" y="455">wrap, or pc + 1</text>
+</svg>
+<figcaption>What <code>PioExecute</code> computes on every clock. Whichever path is taken, <code>nst</code> is copied into <code>st</code> on the clock edge.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>The shape of one tick</summary><div class="detailBody">
 <ol>
 <li><b>Choose the instruction:</b> <code>cur = st.execValid ? st.execInstr : instr</code>.</li>
