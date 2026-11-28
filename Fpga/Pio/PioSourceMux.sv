@@ -2,8 +2,10 @@
 // is only meaningful for MOV, the caller ties status to 0 for IN).
 `default_nettype none
 
-module PioSourceMux (
-    input  logic [2:0]  sel,
+module PioSourceMux
+    import PioIsaPkg::*;
+(
+    input  srcSel_t     sel,
     input  logic [31:0] pins,    // pins rotated by inBase
     input  logic [31:0] x,
     input  logic [31:0] y,
@@ -14,12 +16,12 @@ module PioSourceMux (
 );
     always_comb begin
         case (sel)
-            3'b000:  value = pins;
-            3'b001:  value = x;
-            3'b010:  value = y;
-            3'b101:  value = status;
-            3'b110:  value = isr;
-            3'b111:  value = osr;
+            SRC_PINS:    value = pins;
+            SRC_X:       value = x;
+            SRC_Y:       value = y;
+            SRC_STATUS: value = status;
+            SRC_ISR:     value = isr;
+            SRC_OSR:     value = osr;
             default: value = 0;   // NULL and reserved
         endcase
     end

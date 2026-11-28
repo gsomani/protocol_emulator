@@ -207,7 +207,7 @@ endinterface</code></pre></div></details>
 <h2 id="packages">Packages</h2>
 <h3 id="hostProtocolPkg">HostProtocolPkg</h3>
 <p>The frame constants (magic bytes <code>A5 5A</code>, frame types <code>01 02 81 82</code>, the 26-byte header size and the six status codes) live in one place, imported by <code>FrameParser</code>, <code>ProgramLoader</code>, <code>DataPush</code> and <code>HostResponder</code>. <code>Tools/PioFrame.py</code> holds the same values on the Python side.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-25 (20)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-55 (50)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
     localparam logic [7:0] MAGIC0       = 8&#x27;hA5;
     localparam logic [7:0] MAGIC1       = 8&#x27;h5A;
 
@@ -218,6 +218,36 @@ endinterface</code></pre></div></details>
     localparam logic [7:0] TYPE_RX      = 8&#x27;h82;   // words from the engine&#x27;s RX FIFO
 
     localparam int         HEADER_BYTES = 26;      // configuration bytes of a load frame
+
+    // configuration byte numbers in a load frame (see PioConfigRegs)
+    typedef enum logic [4:0] {
+        CFG_WRAP_BOTTOM    = 5&#x27;d0,
+        CFG_WRAP_TOP       = 5&#x27;d1,
+        CFG_SIDE_SET       = 5&#x27;d2,
+        CFG_CLKDIV_INT_LO  = 5&#x27;d3,
+        CFG_CLKDIV_INT_HI  = 5&#x27;d4,
+        CFG_CLKDIV_FRAC    = 5&#x27;d5,
+        CFG_IN_BASE        = 5&#x27;d6,
+        CFG_OUT_BASE       = 5&#x27;d7,
+        CFG_OUT_COUNT      = 5&#x27;d8,
+        CFG_SET_BASE       = 5&#x27;d9,
+        CFG_SET_COUNT      = 5&#x27;d10,
+        CFG_SIDE_BASE      = 5&#x27;d11,
+        CFG_JMP_PIN        = 5&#x27;d12,
+        CFG_SHIFT_FLAGS    = 5&#x27;d13,
+        CFG_PUSH_THRESH    = 5&#x27;d14,
+        CFG_PULL_THRESH    = 5&#x27;d15,
+        CFG_PINS_OUT_INIT0 = 5&#x27;d16,    // little endian, bytes 0..3
+        CFG_PINS_OUT_INIT1 = 5&#x27;d17,
+        CFG_PINS_OUT_INIT2 = 5&#x27;d18,
+        CFG_PINS_OUT_INIT3 = 5&#x27;d19,
+        CFG_PINS_DIR_INIT0 = 5&#x27;d20,
+        CFG_PINS_DIR_INIT1 = 5&#x27;d21,
+        CFG_PINS_DIR_INIT2 = 5&#x27;d22,
+        CFG_PINS_DIR_INIT3 = 5&#x27;d23,
+        CFG_STATUS         = 5&#x27;d24,
+        CFG_PAD_OE_INVERT  = 5&#x27;d25
+    } cfgReg_t;
 
     // acknowledgement status codes (0 = ok)
     localparam logic [2:0] STATUS_BAD_CHECKSUM = 1;

@@ -8,7 +8,7 @@
 `default_nettype none
 
 module PioExecute
-    import PioStatePkg::*;
+    import PioStatePkg::*, PioIsaPkg::*;
 #(
     parameter SM_ID = 0
 ) (
@@ -52,8 +52,8 @@ module PioExecute
     // ---------------------------------------------------------------- operands
     logic [15:0] cur;
     assign cur = st.execValid ? st.execInstr : instr;
-    logic [2:0] opcode;
-    assign opcode = cur[15:13];
+    opcode_t opcode;
+    assign opcode = opcode_t'(cur[15:13]);
 
     logic [4:0]  delayVal, sideRaw;
     logic        sideEn, pullNow;
@@ -96,65 +96,68 @@ module PioExecute
             end else begin
                 case (opcode)
                 // ---------------------------------------------------- JMP
-                3'b000: begin
-                    case (cur[7:5])
-                        3'b000: cond = 1'b1;
-                        3'b001: cond = (st.x == 0);
-                        3'b010: begin cond = (st.x != 32'd0); nst.x = st.x - 32'd1; end
-                        3'b011: cond = (st.y == 0);
-                        3'b100: begin cond = (st.y != 32'd0); nst.y = st.y - 32'd1; end
-                        3'b101: cond = (st.x != st.y);
-                        3'b110: cond = pinsSync[pinCfg.jmpPin];
-                        3'b111: cond = (st.osrCount < pullThr);
+                OP_JMP: begin
+                    case (jmpCond_t'(cur[7:5]))
+                        JMP_ALWAYS: cond = 1'b1;
+                        JMP_X_ZERO: cond = (st.x == 0);
+                        JMP_X_DEC: begin cond = (st.x != 32'd0); nst.x = st.x - 32'd1; end
+                        JMP_Y_ZERO: cond = (st.y == 0);
+                        JMP_Y_DEC: begin cond = (st.y != 32'd0); nst.y = st.y - 32'd1; end
+                        JMP_X_NE_Y: cond = (st.x != st.y);
+                        JMP_PIN: cond = pinsSync[pinCfg.jmpPin];
+                        JMP_NOT_OSRE: cond = (st.osrCount < pullThr);
                     endcase
                     if (cond) begin jumpTaken = 1'b1; jumpTarget = cur[4:0]; end
                 end
                 // ---------------------------------------------------- WAIT
-                3'b001: begin
+                OP_WAIT: begin
                     flag = irqIndex(cur[4:0]);
-                    case (cur[6:5])
-                        2'b00: cond = (pinsSync[cur[4:0]] == cur[7]);
-                        2'b01: cond = (pinsSync[pinCfg.inBase + cur[4:0]] == cur[7]);
-                        2'b10: begin
+                    case (waitSrc_t'(cur[6:5]))
+                        WAIT_GPIO: cond = (pinsSync[cur[4:0]] == cur[7]);
+                        WAIT_PIN: cond = (pinsSync[pinCfg.inBase + cur[4:0]] == cur[7]);
+                        WAIT_IRQ: begin
                             cond = (irqFlags[flag] == cur[7]);
                             if (cond && cur[7]) nIrq[flag] = 1'b0;   // waiting for 1 clears it
                         end
-                        2'b11: cond = (pinsSync[pinCfg.jmpPin + {3'd0, cur[1:0]}] == cur[7]);
+                        WAIT_JMPPIN: cond = (pinsSync[pinCfg.jmpPin + {3'd0, cur[1:0]}] == cur[7]);
                     endcase
                     stall = !cond;
                 end
                 // ---------------------------------------------------- IN
-                3'b010: begin
+                OP_IN: begin
                     nst.isr = inIsr;  nst.isrCount = inCount;
                     if (shiftCfg.autoPush && inCount >= pushThr) begin
-                        if (rxFull) stall = 1'b1;
-                        else begin
+                        if (rxFull) begin
+                            // stall without shifting: the retry shifts once, when the push can happen
+                            stall = 1'b1;
+                            nst.isr = st.isr;  nst.isrCount = st.isrCount;
+                        end else begin
                             rxPush = 1'b1;  rxPushData = inIsr;
                             nst.isr = 0;   nst.isrCount = 0;
                         end
                     end
                 end
                 // ---------------------------------------------------- OUT
-                3'b011: begin
+                OP_OUT: begin
                     if (pullNow && txEmpty) begin
                         stall = 1'b1;
                     end else begin
                         txPop = pullNow;
                         nst.osr = outOsr;  nst.osrCount = outCount;
-                        case (cur[7:5])
-                            3'b000: begin pinWr = 1'b1; pinData = outData; end
-                            3'b001: nst.x = outData;
-                            3'b010: nst.y = outData;
-                            3'b100: begin dirWr = 1'b1; dirData = outData; end
-                            3'b101: begin jumpTaken = 1'b1; jumpTarget = outData[4:0]; end
-                            3'b110: begin nst.isr = outData; nst.isrCount = bitCnt; end
-                            3'b111: begin nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
+                        case (outDest_t'(cur[7:5]))
+                            OUT_PINS: begin pinWr = 1'b1; pinData = outData; end
+                            OUT_X: nst.x = outData;
+                            OUT_Y: nst.y = outData;
+                            OUT_PINDIRS: begin dirWr = 1'b1; dirData = outData; end
+                            OUT_PC: begin jumpTaken = 1'b1; jumpTarget = outData[4:0]; end
+                            OUT_ISR: begin nst.isr = outData; nst.isrCount = bitCnt; end
+                            OUT_EXEC: begin nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
                             default: ;
                         endcase
                     end
                 end
                 // ---------------------------------------------------- PUSH / PULL
-                3'b100: begin
+                OP_PUSH_PULL: begin
                     if (!cur[7]) begin // PUSH
                         if (cur[6] && st.isrCount < pushThr) begin
                             // IfFull and threshold not reached: no-op
@@ -177,20 +180,20 @@ module PioExecute
                     end
                 end
                 // ---------------------------------------------------- MOV
-                3'b101: begin
-                    case (cur[7:5])
-                        3'b000: begin pinWr = 1'b1; pinData = movData; end
-                        3'b001: nst.x = movData;
-                        3'b010: nst.y = movData;
-                        3'b011: begin dirWr = 1'b1; dirData = movData; end
-                        3'b100: begin nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
-                        3'b101: begin jumpTaken = 1'b1; jumpTarget = movData[4:0]; end
-                        3'b110: begin nst.isr = movData; nst.isrCount = 0; end
-                        3'b111: begin nst.osr = movData; nst.osrCount = 0; end
+                OP_MOV: begin
+                    case (movDest_t'(cur[7:5]))
+                        MOV_PINS: begin pinWr = 1'b1; pinData = movData; end
+                        MOV_X: nst.x = movData;
+                        MOV_Y: nst.y = movData;
+                        MOV_PINDIRS: begin dirWr = 1'b1; dirData = movData; end
+                        MOV_EXEC: begin nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
+                        MOV_PC: begin jumpTaken = 1'b1; jumpTarget = movData[4:0]; end
+                        MOV_ISR: begin nst.isr = movData; nst.isrCount = 0; end
+                        MOV_OSR: begin nst.osr = movData; nst.osrCount = 0; end
                     endcase
                 end
                 // ---------------------------------------------------- IRQ
-                3'b110: begin
+                OP_IRQ: begin
                     flag = irqIndex(cur[4:0]);
                     if (cur[6]) begin                 // clear
                         nIrq[flag] = 1'b0;
@@ -203,12 +206,12 @@ module PioExecute
                     end
                 end
                 // ---------------------------------------------------- SET
-                3'b111: begin
-                    case (cur[7:5])
-                        3'b000: setPinWr = 1'b1;
-                        3'b001: nst.x = {27'd0, cur[4:0]};
-                        3'b010: nst.y = {27'd0, cur[4:0]};
-                        3'b100: setDirWr = 1'b1;
+                OP_SET: begin
+                    case (setDest_t'(cur[7:5]))
+                        SET_PINS: setPinWr = 1'b1;
+                        SET_X: nst.x = {27'd0, cur[4:0]};
+                        SET_Y: nst.y = {27'd0, cur[4:0]};
+                        SET_PINDIRS: setDirWr = 1'b1;
                         default: ;
                     endcase
                 end

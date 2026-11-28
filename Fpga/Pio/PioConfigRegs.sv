@@ -13,7 +13,9 @@
 // Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).
 `default_nettype none
 
-module PioConfigRegs (
+module PioConfigRegs
+    import HostProtocolPkg::*;
+(
     input  logic        clk,
     input  logic        rstN,
     WritePortIf.target  cfgWr,           // configuration byte write
@@ -35,45 +37,45 @@ module PioConfigRegs (
             shiftCfg.statusSel <= 1'b0;    shiftCfg.statusN <= 0;
             pinCfg.pinsOutInit <= 0; pinCfg.pinsDirInit <= 0;  pinCfg.padOeInvert <= 0;
         end else if (cfgWr.wrEn) begin
-            case (cfgWr.addr)
-                0:  progCfg.wrapBottom <= cfgWr.data[4:0];
-                1:  progCfg.wrapTop    <= cfgWr.data[4:0];
-                2:  begin
+            case (cfgReg_t'(cfgWr.addr))
+                CFG_WRAP_BOTTOM:    progCfg.wrapBottom <= cfgWr.data[4:0];
+                CFG_WRAP_TOP:       progCfg.wrapTop    <= cfgWr.data[4:0];
+                CFG_SIDE_SET:       begin
                     progCfg.sideSetCount   <= cfgWr.data[2:0];
                     progCfg.sideSetOpt     <= cfgWr.data[3];
                     progCfg.sideSetPindirs <= cfgWr.data[4];
                 end
-                3:  clkCfg.clkDivInt[7:0]  <= cfgWr.data;
-                4:  clkCfg.clkDivInt[15:8] <= cfgWr.data;
-                5:  clkCfg.clkDivFrac <= cfgWr.data;
-                6:  pinCfg.inBase     <= cfgWr.data[4:0];
-                7:  pinCfg.outBase    <= cfgWr.data[4:0];
-                8:  pinCfg.outCount   <= cfgWr.data[5:0];
-                9:  pinCfg.setBase    <= cfgWr.data[4:0];
-                10: pinCfg.setCount   <= cfgWr.data[2:0];
-                11: pinCfg.sideBase   <= cfgWr.data[4:0];
-                12: pinCfg.jmpPin     <= cfgWr.data[4:0];
-                13: begin
+                CFG_CLKDIV_INT_LO:  clkCfg.clkDivInt[7:0]  <= cfgWr.data;
+                CFG_CLKDIV_INT_HI:  clkCfg.clkDivInt[15:8] <= cfgWr.data;
+                CFG_CLKDIV_FRAC:    clkCfg.clkDivFrac <= cfgWr.data;
+                CFG_IN_BASE:        pinCfg.inBase     <= cfgWr.data[4:0];
+                CFG_OUT_BASE:       pinCfg.outBase    <= cfgWr.data[4:0];
+                CFG_OUT_COUNT:      pinCfg.outCount   <= cfgWr.data[5:0];
+                CFG_SET_BASE:       pinCfg.setBase    <= cfgWr.data[4:0];
+                CFG_SET_COUNT:      pinCfg.setCount   <= cfgWr.data[2:0];
+                CFG_SIDE_BASE:      pinCfg.sideBase   <= cfgWr.data[4:0];
+                CFG_JMP_PIN:        pinCfg.jmpPin     <= cfgWr.data[4:0];
+                CFG_SHIFT_FLAGS:    begin
                     shiftCfg.inShiftRight  <= cfgWr.data[0];
                     shiftCfg.outShiftRight <= cfgWr.data[1];
                     shiftCfg.autoPush      <= cfgWr.data[2];
                     shiftCfg.autoPull      <= cfgWr.data[3];
                 end
-                14: shiftCfg.pushThresh <= cfgWr.data[4:0];
-                15: shiftCfg.pullThresh <= cfgWr.data[4:0];
-                16: pinCfg.pinsOutInit[7:0]   <= cfgWr.data;
-                17: pinCfg.pinsOutInit[15:8]  <= cfgWr.data;
-                18: pinCfg.pinsOutInit[23:16] <= cfgWr.data;
-                19: pinCfg.pinsOutInit[31:24] <= cfgWr.data;
-                20: pinCfg.pinsDirInit[7:0]   <= cfgWr.data;
-                21: pinCfg.pinsDirInit[15:8]  <= cfgWr.data;
-                22: pinCfg.pinsDirInit[23:16] <= cfgWr.data;
-                23: pinCfg.pinsDirInit[31:24] <= cfgWr.data;
-                24: begin
+                CFG_PUSH_THRESH:    shiftCfg.pushThresh <= cfgWr.data[4:0];
+                CFG_PULL_THRESH:    shiftCfg.pullThresh <= cfgWr.data[4:0];
+                CFG_PINS_OUT_INIT0: pinCfg.pinsOutInit[7:0]   <= cfgWr.data;
+                CFG_PINS_OUT_INIT1: pinCfg.pinsOutInit[15:8]  <= cfgWr.data;
+                CFG_PINS_OUT_INIT2: pinCfg.pinsOutInit[23:16] <= cfgWr.data;
+                CFG_PINS_OUT_INIT3: pinCfg.pinsOutInit[31:24] <= cfgWr.data;
+                CFG_PINS_DIR_INIT0: pinCfg.pinsDirInit[7:0]   <= cfgWr.data;
+                CFG_PINS_DIR_INIT1: pinCfg.pinsDirInit[15:8]  <= cfgWr.data;
+                CFG_PINS_DIR_INIT2: pinCfg.pinsDirInit[23:16] <= cfgWr.data;
+                CFG_PINS_DIR_INIT3: pinCfg.pinsDirInit[31:24] <= cfgWr.data;
+                CFG_STATUS:         begin
                     shiftCfg.statusSel <= cfgWr.data[0];
                     shiftCfg.statusN   <= cfgWr.data[4:1];
                 end
-                25: pinCfg.padOeInvert <= cfgWr.data;
+                CFG_PAD_OE_INVERT:  pinCfg.padOeInvert <= cfgWr.data;
                 default: ;
             endcase
         end

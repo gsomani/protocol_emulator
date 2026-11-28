@@ -2,13 +2,73 @@
 
 <h2 id="engineOverview">Overview</h2>
 <p>The engine splits into <b>registers</b> (in <code>PioEngine</code>), <b>next-state logic</b> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <b>tick</b>. Only on a tick does the machine advance one instruction.</p>
-<div class="flow">
-  <div class="node hw"><b>PioClockDivider</b><small>tick every N clocks</small></div>
-  <div class="node hw"><b>PioInputSync</b><small>2-flop pin sync</small></div>
-  <div class="node hw"><b>PioFifo &times; 2</b><small>TX and RX</small></div>
-  <div class="node hw"><b>PioExecute</b><small>next state, combinational</small><small>PioOperands &middot; PioDecode &middot; PioSourceMux &middot; PioShiftIn &middot; PioShiftOut</small></div>
-  <div class="node hw"><b>PioPinUpdate &times; 2</b><small>levels and directions</small><small>PioPinMerge &times; 3 each</small></div>
-</div>
+<figure class="diagram">
+<svg viewBox="0 0 920 460" role="img" aria-label="PioEngine block diagram">
+<defs><marker id="arrEng" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dGroup" x="170" y="70" width="610" height="370" rx="14"/>
+<text class="dLabel dEnd" x="770" y="88">PioEngine</text>
+<rect class="dBox ext" x="400" y="10" width="210" height="42" rx="8"/>
+<text class="dText dMid" x="505" y="29">Program memory</text><text class="dSub dMid" x="505" y="44">outside the engine</text>
+<line class="dLine" x1="460" y1="150" x2="460" y2="54" marker-end="url(#arrEng)"/>
+<text class="dLabel dEnd" x="452" y="108">instrAddr = pc</text>
+<line class="dLine" x1="560" y1="54" x2="560" y2="148" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="568" y="108">instr</text>
+
+<rect class="dBox ext" x="20" y="167" width="110" height="40" rx="8"/>
+<text class="dText dMid" x="75" y="191">Pins in</text>
+<rect class="dBox" x="190" y="165" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="184">PioInputSync</text><text class="dSub dMid" x="255" y="199">2 flops per pin</text>
+<line class="dLine" x1="130" y1="187" x2="188" y2="187" marker-end="url(#arrEng)"/>
+<line class="dLine" x1="320" y1="187" x2="418" y2="187" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="181">pinsSync</text>
+
+<rect class="dBox" x="190" y="90" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="109">PioClockDivider</text><text class="dSub dMid" x="255" y="124">16.8 fractional</text>
+<polyline class="dLine" points="320,112 370,112 370,172 418,172" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="378" y="146">tick</text>
+
+<rect class="dBox ext" x="20" y="242" width="110" height="40" rx="8"/>
+<text class="dText dMid" x="75" y="259">CPU / host</text><text class="dSub dMid" x="75" y="274">writes TX words</text>
+<rect class="dBox" x="190" y="240" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="259">PioFifo (TX)</text><text class="dSub dMid" x="255" y="274">async read</text>
+<line class="dLine" x1="130" y1="262" x2="188" y2="262" marker-end="url(#arrEng)"/>
+<line class="dLine" x1="320" y1="255" x2="418" y2="255" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="249">txRdData</text>
+<line class="dLine" x1="420" y1="274" x2="322" y2="274" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="288">txPop</text>
+
+<rect class="dBox ext" x="20" y="322" width="110" height="40" rx="8"/>
+<text class="dText dMid" x="75" y="339">CPU / host</text><text class="dSub dMid" x="75" y="354">reads RX words</text>
+<rect class="dBox" x="190" y="320" width="130" height="44" rx="8"/>
+<text class="dText dMid" x="255" y="339">PioFifo (RX)</text><text class="dSub dMid" x="255" y="354">async read</text>
+<line class="dLine" x1="418" y1="342" x2="322" y2="342" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="330" y="336">rxPush</text>
+<line class="dLine" x1="188" y1="342" x2="132" y2="342" marker-end="url(#arrEng)"/>
+
+<rect class="dBox" x="420" y="150" width="170" height="200" rx="10"/>
+<text class="dText dMid" x="505" y="190">PioExecute</text>
+<text class="dSub dMid" x="505" y="208">next state, combinational</text>
+<text class="dSub dMid" x="505" y="238">PioOperands</text>
+<text class="dSub dMid" x="505" y="254">PioDecode &#183; PioSourceMux</text>
+<text class="dSub dMid" x="505" y="270">PioShiftIn &#183; PioShiftOut</text>
+
+<rect class="dBox reg" x="420" y="380" width="170" height="40" rx="8"/>
+<text class="dText dMid" x="505" y="397">st : pioState_t</text><text class="dSub dMid" x="505" y="412">pc, x, y, osr, isr, delay ...</text>
+<line class="dLine" x1="470" y1="378" x2="470" y2="352" marker-end="url(#arrEng)"/>
+<text class="dLabel dEnd" x="462" y="368">st</text>
+<line class="dLine" x1="540" y1="352" x2="540" y2="378" marker-end="url(#arrEng)"/>
+<text class="dLabel" x="548" y="368">nst, on the clock edge</text>
+
+<rect class="dBox" x="650" y="190" width="110" height="70" rx="8"/>
+<text class="dText dMid" x="705" y="217">PioPinUpdate</text><text class="dSub dMid" x="705" y="233">&#215; 2: out + dir</text><text class="dSub dMid" x="705" y="248">PioPinMerge &#215; 3</text>
+<line class="dLine" x1="590" y1="225" x2="648" y2="225" marker-end="url(#arrEng)"/>
+<text class="dLabel dMid" x="619" y="219">writes</text>
+<rect class="dBox ext" x="820" y="205" width="80" height="40" rx="8"/>
+<text class="dText dMid" x="860" y="229">Pins out</text>
+<line class="dLine" x1="760" y1="225" x2="818" y2="225" marker-end="url(#arrEng)"/>
+</svg>
+<figcaption>Block diagram of <code>PioEngine</code>. Registers live in the engine, all next-state logic is in <code>PioExecute</code>. Dashed boxes are outside the engine.</figcaption>
+</figure>
 <div class="callout"><p><b>Mental model.</b> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes the next state <code>nst</code>, and on the clock edge copies it into <code>st</code>. All the registers of the state machine are one packed struct, <code>pioState_t</code> (<a href="Interfaces.html#pioStatePkg">PioStatePkg</a>), so the next-state logic is written as <code>nst.pc</code>, <code>nst.x</code>, and so on.</p><p>The engine and <code>PioExecute</code> take their settings and pins as interfaces (<a href="Interfaces.html">interfaces page</a>): four configuration interfaces, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code>.</p></div>
 
 <h2 id="pioEngine">PioEngine <span class="tag">Fpga/Pio/PioEngine.sv</span></h2>
@@ -33,6 +93,13 @@
 
 <h2 id="clockDivider">PioClockDivider <span class="tag">16.8 fractional divider</span></h2>
 <p>Produces <code>tick</code> once every <code>clkDivInt + clkDivFrac/256</code> clocks. The period alternates between N and N + 1 so the average matches the fraction (like the silicon).</p>
+<figure class="diagram">
+<svg viewBox="0 0 760 205" role="img" aria-label="Fractional clock divider timeline">
+<defs><marker id="arrDiv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrDivBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<path class="dLine" d="M60 60 L60 60 L60 30 L74 30 L74 60 L88 60 L88 60 L88 30 L102 30 L102 60 L116 60 L116 60 L116 30 L130 30 L130 60 L144 60 L144 60 L144 30 L158 30 L158 60 L172 60 L172 60 L172 30 L186 30 L186 60 L200 60 L200 60 L200 30 L214 30 L214 60 L228 60 L228 60 L228 30 L242 30 L242 60 L256 60 L256 60 L256 30 L270 30 L270 60 L284 60 L284 60 L284 30 L298 30 L298 60 L312 60 L312 60 L312 30 L326 30 L326 60 L340 60 L340 60 L340 30 L354 30 L354 60 L368 60 L368 60 L368 30 L382 30 L382 60 L396 60 L396 60 L396 30 L410 30 L410 60 L424 60 L424 60 L424 30 L438 30 L438 60 L452 60 L452 60 L452 30 L466 30 L466 60 L480 60 L480 60 L480 30 L494 30 L494 60 L508 60 L508 60 L508 30 L522 30 L522 60 L536 60 L536 60 L536 30 L550 30 L550 60 L564 60 L564 60 L564 30 L578 30 L578 60 L592 60 L592 60 L592 30 L606 30 L606 60 L620 60 L620 60 L620 30 L634 30 L634 60 L648 60 L648 60 L648 30 L662 30 L662 60 L676 60 L676 60 L676 30 L690 30 L690 60 L704 60 L704 60 L704 30 L718 30 L718 60 L732 60"/><text class="dText" x="4" y="50">clk</text><path class="dLine" d="M60 130 L88 130 L116 130 L116 130 L116 100 L144 100 L144 130 L172 130 L200 130 L200 130 L200 100 L228 100 L228 130 L256 130 L256 130 L256 100 L284 100 L284 130 L312 130 L340 130 L340 130 L340 100 L368 100 L368 130 L396 130 L396 130 L396 100 L424 100 L424 130 L452 130 L480 130 L480 130 L480 100 L508 100 L508 130 L536 130 L536 130 L536 100 L564 100 L564 130 L592 130 L620 130 L620 130 L620 100 L648 100 L648 130 L676 130 L676 130 L676 100 L704 100 L704 130 L732 130"/><text class="dText" x="4" y="120">tick</text><line class="dLine" x1="132.0" y1="150" x2="212.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="212.0" y1="150" x2="132.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="172.0" y="168">3</text><line class="dLine" x1="216.0" y1="150" x2="268.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="268.0" y1="150" x2="216.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="242.0" y="168">2</text><line class="dLine" x1="272.0" y1="150" x2="352.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="352.0" y1="150" x2="272.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="312.0" y="168">3</text><line class="dLine" x1="356.0" y1="150" x2="408.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="408.0" y1="150" x2="356.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="382.0" y="168">2</text><line class="dLine" x1="412.0" y1="150" x2="492.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="492.0" y1="150" x2="412.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="452.0" y="168">3</text><line class="dLine" x1="496.0" y1="150" x2="548.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="548.0" y1="150" x2="496.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="522.0" y="168">2</text><line class="dLine" x1="552.0" y1="150" x2="632.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="632.0" y1="150" x2="552.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="592.0" y="168">3</text><line class="dLine" x1="636.0" y1="150" x2="688.0" y2="150" marker-end="url(#arrDiv)"/><line class="dLine" x1="688.0" y1="150" x2="636.0" y2="150" marker-end="url(#arrDiv)"/><text class="dLabel dMid" x="662.0" y="168">2</text><text class="dLabel" x="60" y="192">clkDivInt = 2, clkDivFrac = 128: the carry bit makes every second period one clock longer, so ticks average one per 2.5 clocks.</text>
+</svg>
+<figcaption>Steady state of <code>PioClockDivider</code>. The numbers under the arrows are the periods in clocks.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>How the fraction works</summary><div class="detailBody">
 <p><code>fracAcc</code> accumulates <code>clkDivFrac</code> on every tick. When the 8-bit sum overflows (<code>fracSum[8]</code>), the next period is one clock longer. With <code>clkDivFrac = 76</code> the carry occurs 76 times in every 256 ticks. For UART at 27 MHz this yields 29 + 76/256 = 29.296875 clocks per PIO cycle, exact for 115200 baud.</p>
 <p><code>tick</code> itself is combinational: <code>enable && divCnt + 1 &gt;= divPeriod</code>, so a divider of 1 ticks every clock.</p></div></details>
@@ -48,6 +115,52 @@
 
 <h2 id="execute">PioExecute: the instruction core</h2>
 <p>A big <code>always_comb</code> that, given the current state and the instruction, computes the next state <code>nst</code>, the FIFO strobes and the pin write requests. It contains no registers.</p>
+<figure class="diagram">
+<svg viewBox="0 0 700 470" role="img" aria-label="What PioExecute does on each clock">
+<defs><marker id="arrTick" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker></defs>
+<polygon class="dDecision" points="200,15 300,50 200,85 100,50"/>
+<text class="dText dMid" x="200" y="55">tick ?</text>
+<line class="dLine" x1="300" y1="50" x2="398" y2="50" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="330" y="44">no</text>
+<rect class="dBox" x="400" y="30" width="230" height="40" rx="8"/>
+<text class="dText dMid" x="515" y="55">hold: nst = st</text>
+<line class="dLine" x1="200" y1="85" x2="200" y2="113" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="208" y="102">yes</text>
+
+<polygon class="dDecision" points="200,115 310,150 200,185 90,150"/>
+<text class="dText dMid" x="200" y="155">delayCnt &#8800; 0 ?</text>
+<line class="dLine" x1="310" y1="150" x2="398" y2="150" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="330" y="144">yes</text>
+<rect class="dBox" x="400" y="125" width="230" height="50" rx="8"/>
+<text class="dText dMid" x="515" y="148">count down</text><text class="dSub dMid" x="515" y="164">delayCnt &#8722; 1, nothing else</text>
+<line class="dLine" x1="200" y1="185" x2="200" y2="213" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="208" y="203">no</text>
+
+<rect class="dBox" x="70" y="215" width="260" height="60" rx="8"/>
+<text class="dText dMid" x="200" y="238">execute the instruction</text>
+<text class="dSub dMid" x="200" y="254">cur = execValid ? execInstr : instr</text>
+<text class="dSub dMid" x="200" y="268">case on cur[15:13]; side-set applies now</text>
+<line class="dLine" x1="200" y1="275" x2="200" y2="303" marker-end="url(#arrTick)"/>
+
+<polygon class="dDecision" points="200,305 290,340 200,375 110,340"/>
+<text class="dText dMid" x="200" y="345">stall ?</text>
+<line class="dLine" x1="290" y1="340" x2="398" y2="340" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="330" y="334">yes</text>
+<rect class="dBox" x="400" y="300" width="230" height="80" rx="8"/>
+<text class="dText dMid" x="515" y="322">stalled</text>
+<text class="dSub dMid" x="515" y="340">WAIT not met, FIFO empty or full</text>
+<text class="dSub dMid" x="515" y="356">pc kept, the same instruction</text>
+<text class="dSub dMid" x="515" y="370">is retried on the next tick</text>
+<line class="dLine" x1="200" y1="375" x2="200" y2="403" marker-end="url(#arrTick)"/>
+<text class="dLabel" x="208" y="393">no</text>
+
+<rect class="dBox" x="50" y="405" width="300" height="55" rx="8"/>
+<text class="dText dMid" x="200" y="427">advance</text>
+<text class="dSub dMid" x="200" y="443">load delay, clear execValid, pc = jump target,</text>
+<text class="dSub dMid" x="200" y="455">wrap, or pc + 1</text>
+</svg>
+<figcaption>What <code>PioExecute</code> computes on every clock. Whichever path is taken, <code>nst</code> is copied into <code>st</code> on the clock edge.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>The shape of one tick</summary><div class="detailBody">
 <ol>
 <li><b>Choose the instruction:</b> <code>cur = st.execValid ? st.execInstr : instr</code>.</li>
@@ -66,6 +179,13 @@
 <details class="detail" data-level="1"><summary>WAIT: pin, input pin, IRQ, jmp pin</summary><div class="detailBody">
 <p>WAIT stalls until its condition holds. Sources: absolute GPIO, an <code>inBase</code>-relative pin, an IRQ flag (waiting for 1 clears the flag), or <code>jmpPin + n</code>. Pin reads use the synchronised pins.</p></div></details>
 <snip src="Fpga/Pio/PioExecute.sv" from="---- WAIT" until="---- IN$" title="WAIT"></snip>
+<figure class="diagram">
+<svg viewBox="0 0 700 395" role="img" aria-label="IN with autopush">
+<defs><marker id="arrIn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrInBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dBox" x="80" y="10" width="240" height="44" rx="8"/><text class="dText dMid" x="200" y="29">IN executes</text><text class="dSub dMid" x="200" y="44">nst.isr = inIsr, isrCount = inCount</text><line class="dLine" x1="200" y1="54" x2="200" y2="78" marker-end="url(#arrIn)"/><polygon class="dDecision" points="200,80 340,125 200,170 60,125"/><text class="dText dMid" x="200" y="122">autoPush and</text><text class="dText dMid" x="200" y="138">inCount &#8805; pushThr ?</text><line class="dLine" x1="340" y1="125" x2="438" y2="125" marker-end="url(#arrIn)"/><text class="dLabel" x="360" y="119">no</text><rect class="dBox" x="440" y="100" width="230" height="50" rx="8"/><text class="dText dMid" x="555" y="122">keep the shifted ISR</text><text class="dSub dMid" x="555" y="137">advance</text><line class="dLine" x1="200" y1="170" x2="200" y2="208" marker-end="url(#arrIn)"/><text class="dLabel" x="208" y="192">yes</text><polygon class="dDecision" points="200,210 300,250 200,290 100,250"/><text class="dText dMid" x="200" y="254">RX FIFO full ?</text><line class="dLine bad" x1="300" y1="250" x2="438" y2="250" marker-end="url(#arrInBad)"/><text class="dLabel" x="340" y="244">yes</text><rect class="dBox" x="440" y="215" width="230" height="70" rx="8"/><text class="dText dMid" x="555" y="241">stall</text><text class="dSub dMid" x="555" y="256">ISR and isrCount stay as they were;</text><text class="dSub dMid" x="555" y="269">the retry shifts once, then pushes</text><line class="dLine" x1="200" y1="290" x2="200" y2="328" marker-end="url(#arrIn)"/><text class="dLabel" x="208" y="312">no</text><rect class="dBox" x="50" y="330" width="300" height="50" rx="8"/><text class="dText dMid" x="200" y="352">rxPush inIsr</text><text class="dSub dMid" x="200" y="367">ISR = 0, isrCount = 0, advance</text>
+</svg>
+<figcaption><code>IN</code> with autopush. A full RX FIFO stalls the instruction <em>before</em> it shifts; silicon shifts first, but the word that is pushed is the same.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>IN and OUT: shifting, autopush, autopull</summary><div class="detailBody">
 <p><code>IN</code> shifts <code>bitCnt</code> bits from the source mux into the ISR (<a href="#shifters">PioShiftIn</a>). With autopush, once the count reaches the threshold the ISR is pushed to the RX FIFO and cleared. If the RX FIFO is full the instruction stalls <em>before</em> shifting.</p>
 <p><code>OUT</code> first autopulls when the OSR is exhausted (<code>pullNow</code>) and stalls if the TX FIFO is empty, then shifts bits out to a destination: pins, X, Y, PINDIRS, PC, ISR or EXEC (which stores the low 16 bits as the next instruction).</p></div></details>
@@ -120,8 +240,22 @@
 
 <h2 id="pinLogic">Pin logic: PioPinUpdate and PioPinMerge</h2>
 <p>Three kinds of instruction write pins: OUT/MOV (at <code>outBase</code>, <code>outCount</code>), SET (<code>setBase</code>, <code>setCount</code>) and side-set (<code>sideBase</code>, <code>sideCount</code>). <code>PioPinUpdate</code> chains three <code>PioPinMerge</code> blocks, so later writers override earlier ones. One <code>PioPinUpdate</code> handles levels and one handles directions; side-set goes to the one selected by <code>sideSetPindirs</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 880 270" role="img" aria-label="PioPinUpdate chain">
+<defs><marker id="arrMerge" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrMergeBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dGroup" x="105" y="30" width="670" height="110" rx="12"/><text class="dLabel dEnd" x="765" y="48">PioPinUpdate</text><rect class="dBox" x="10" y="72" width="70" height="36" rx="8"/><text class="dText dMid" x="45" y="94">cur</text><rect class="dBox" x="130" y="62" width="170" height="56" rx="8"/><text class="dText dMid" x="215" y="87">PioPinMerge</text><text class="dSub dMid" x="215" y="102">OUT / MOV</text><rect class="dBox" x="350" y="62" width="170" height="56" rx="8"/><text class="dText dMid" x="435" y="87">PioPinMerge</text><text class="dSub dMid" x="435" y="102">SET</text><rect class="dBox" x="570" y="62" width="170" height="56" rx="8"/><text class="dText dMid" x="655" y="87">PioPinMerge</text><text class="dSub dMid" x="655" y="102">side-set</text><rect class="dBox" x="800" y="72" width="70" height="36" rx="8"/><text class="dText dMid" x="835" y="94">next</text><line class="dLine" x1="80" y1="90" x2="128" y2="90" marker-end="url(#arrMerge)"/><line class="dLine" x1="300" y1="90" x2="348" y2="90" marker-end="url(#arrMerge)"/><text class="dLabel dMid" x="324" y="84">afterOut</text><line class="dLine" x1="520" y1="90" x2="568" y2="90" marker-end="url(#arrMerge)"/><text class="dLabel dMid" x="544" y="84">afterSet</text><line class="dLine" x1="740" y1="90" x2="798" y2="90" marker-end="url(#arrMerge)"/><rect class="dBox sw" x="110" y="180" width="210" height="50" rx="8"/><text class="dText dMid" x="215" y="202">OUT / MOV write</text><text class="dSub dMid" x="215" y="217">outEn, outBase, outCount, outData</text><line class="dLine" x1="215" y1="180" x2="215" y2="120" marker-end="url(#arrMerge)"/><rect class="dBox sw" x="330" y="180" width="210" height="50" rx="8"/><text class="dText dMid" x="435" y="202">SET write</text><text class="dSub dMid" x="435" y="217">setEn, setBase, setCount, setData</text><line class="dLine" x1="435" y1="180" x2="435" y2="120" marker-end="url(#arrMerge)"/><rect class="dBox sw" x="550" y="180" width="210" height="50" rx="8"/><text class="dText dMid" x="655" y="202">side-set write</text><text class="dSub dMid" x="655" y="217">sideEn, sideBase, sideCount, sideData</text><line class="dLine" x1="655" y1="180" x2="655" y2="120" marker-end="url(#arrMerge)"/><text class="dLabel" x="130" y="258">Later writers win: a side-set pin overrides a SET, which overrides an OUT, when they hit the same pin.</text>
+</svg>
+<figcaption><code>PioPinUpdate</code> chains three <code>PioPinMerge</code> blocks. The engine has one for pin levels and one for pin directions.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>Why a rotate and a mask?</summary><div class="detailBody">
 <p>Writing <i>count</i> bits at pin <i>base</i> with wrap-around could be a per-bit variable-index write, but that synthesises to a big, slow decoder. <code>PioPinMerge</code> instead builds an all-ones field of <i>count</i> bits, rotates both the data and the mask left by <i>base</i> in five mux stages, and merges: <code>(orig &amp; ~rotMask) | rotData</code>.</p></div></details>
+<figure class="diagram">
+<svg viewBox="0 0 680 246" role="img" aria-label="PioPinMerge rotate and mask">
+<defs><marker id="arrMask" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrMaskBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<text class="dSub dMid" x="170" y="18">pin 7</text><text class="dSub dMid" x="210" y="18">pin 6</text><text class="dSub dMid" x="250" y="18">pin 5</text><text class="dSub dMid" x="290" y="18">pin 4</text><text class="dSub dMid" x="330" y="18">pin 3</text><text class="dSub dMid" x="370" y="18">pin 2</text><text class="dSub dMid" x="410" y="18">pin 1</text><text class="dSub dMid" x="450" y="18">pin 0</text><text class="dText" x="8" y="51">orig</text><rect class="dBox" x="150" y="28" width="40" height="32"/><text class="dText dMid" x="170" y="49">1</text><rect class="dBox" x="190" y="28" width="40" height="32"/><text class="dText dMid" x="210" y="49">0</text><rect class="dBox" x="230" y="28" width="40" height="32"/><text class="dText dMid" x="250" y="49">1</text><rect class="dBox" x="270" y="28" width="40" height="32"/><text class="dText dMid" x="290" y="49">0</text><rect class="dBox" x="310" y="28" width="40" height="32"/><text class="dText dMid" x="330" y="49">1</text><rect class="dBox" x="350" y="28" width="40" height="32"/><text class="dText dMid" x="370" y="49">0</text><rect class="dBox" x="390" y="28" width="40" height="32"/><text class="dText dMid" x="410" y="49">1</text><rect class="dBox" x="430" y="28" width="40" height="32"/><text class="dText dMid" x="450" y="49">0</text><text class="dText" x="8" y="95">rotMask</text><rect class="dState" x="150" y="72" width="40" height="32"/><text class="dText dMid" x="170" y="93">1</text><rect class="dState" x="190" y="72" width="40" height="32"/><text class="dText dMid" x="210" y="93">1</text><rect class="dBox" x="230" y="72" width="40" height="32"/><text class="dText dMid" x="250" y="93">0</text><rect class="dBox" x="270" y="72" width="40" height="32"/><text class="dText dMid" x="290" y="93">0</text><rect class="dBox" x="310" y="72" width="40" height="32"/><text class="dText dMid" x="330" y="93">0</text><rect class="dBox" x="350" y="72" width="40" height="32"/><text class="dText dMid" x="370" y="93">0</text><rect class="dBox" x="390" y="72" width="40" height="32"/><text class="dText dMid" x="410" y="93">0</text><rect class="dState" x="430" y="72" width="40" height="32"/><text class="dText dMid" x="450" y="93">1</text><text class="dText" x="8" y="139">rotData</text><rect class="dState" x="150" y="116" width="40" height="32"/><text class="dText dMid" x="170" y="137">0</text><rect class="dState" x="190" y="116" width="40" height="32"/><text class="dText dMid" x="210" y="137">1</text><rect class="dBox" x="230" y="116" width="40" height="32"/><text class="dText dMid" x="250" y="137">0</text><rect class="dBox" x="270" y="116" width="40" height="32"/><text class="dText dMid" x="290" y="137">0</text><rect class="dBox" x="310" y="116" width="40" height="32"/><text class="dText dMid" x="330" y="137">0</text><rect class="dBox" x="350" y="116" width="40" height="32"/><text class="dText dMid" x="370" y="137">0</text><rect class="dBox" x="390" y="116" width="40" height="32"/><text class="dText dMid" x="410" y="137">0</text><rect class="dState" x="430" y="116" width="40" height="32"/><text class="dText dMid" x="450" y="137">1</text><text class="dText" x="8" y="183">merged</text><rect class="dState" x="150" y="160" width="40" height="32"/><text class="dText dMid" x="170" y="181">0</text><rect class="dState" x="190" y="160" width="40" height="32"/><text class="dText dMid" x="210" y="181">1</text><rect class="dBox" x="230" y="160" width="40" height="32"/><text class="dText dMid" x="250" y="181">1</text><rect class="dBox" x="270" y="160" width="40" height="32"/><text class="dText dMid" x="290" y="181">0</text><rect class="dBox" x="310" y="160" width="40" height="32"/><text class="dText dMid" x="330" y="181">1</text><rect class="dBox" x="350" y="160" width="40" height="32"/><text class="dText dMid" x="370" y="181">0</text><rect class="dBox" x="390" y="160" width="40" height="32"/><text class="dText dMid" x="410" y="181">1</text><rect class="dState" x="430" y="160" width="40" height="32"/><text class="dText dMid" x="450" y="181">1</text><text class="dLabel" x="150" y="218">8 pins instead of 32: base = 6, count = 3, data = 101. The field wraps from pin 7 to pin 0.</text><text class="dLabel" x="150" y="234">merged = (orig &amp; ~rotMask) | rotData</text>
+</svg>
+<figcaption><code>PioPinMerge</code> on a toy 8-pin vector. Shaded cells are the pins being written.</figcaption>
+</figure>
 <snip src="Fpga/Pio/PioPinMerge.sv" from="^module" title="PioPinMerge"></snip>
 <snip src="Fpga/Pio/PioPinUpdate.sv" from="^module" title="PioPinUpdate"></snip>
 

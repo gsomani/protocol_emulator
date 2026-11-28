@@ -68,22 +68,23 @@ endtask</code></pre></div></details>
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb</span><span class="snipMeta">Fpga/Sim/PioEngineTb.sv &middot; lines 10-38 (29)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="10">module PioEngineTb;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb</span><span class="snipMeta">Fpga/Sim/PioEngineTb.sv &middot; lines 11-40 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="11">module PioEngineTb;
     logic clk = 0;
     always #5 clk = ~clk;
     logic        rstN = 0;
 
-    logic [4:0]  done;
-    logic [31:0] errIsa, errAuto, errUart, errFrame, errSpi;
+    logic [5:0]  done;
+    logic [31:0] errIsa, errAuto, errUart, errFrame, errSpi, errStall;
 
     PioIsaTest      isa   (.clk(clk), .rstN(rstN), .done(done[0]), .errors(errIsa));
     PioAutoTest     auto  (.clk(clk), .rstN(rstN), .done(done[1]), .errors(errAuto));
     PioUartLoopTest uart  (.clk(clk), .rstN(rstN), .done(done[2]), .errors(errUart));
     PioFrameErrTest frame (.clk(clk), .rstN(rstN), .done(done[3]), .errors(errFrame));
     PioSpiTest      spi   (.clk(clk), .rstN(rstN), .done(done[4]), .errors(errSpi));
+    PioAutopushStallTest stall (.clk(clk), .rstN(rstN), .done(done[5]), .errors(errStall));
 
     logic [31:0] errors;
-    assign errors = errIsa + errAuto + errUart + errFrame + errSpi;
+    assign errors = errIsa + errAuto + errUart + errFrame + errSpi + errStall;
 
     initial begin
         repeat (5) @(posedge clk);

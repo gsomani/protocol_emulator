@@ -63,6 +63,13 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>81</code></td><td>FPGA &rarr; host</td><td>Acknowledgement</td><td><code>len</code> = 1: the status code</td></tr>
 <tr><td><code>82</code></td><td>FPGA &rarr; host</td><td>Words from the RX FIFO</td><td><code>len</code> = n words, 4 bytes each, little endian</td></tr>
 </table>
+<figure class="diagram">
+<svg viewBox="0 0 820 325" role="img" aria-label="Host link message sequence">
+<defs><marker id="arrSeq" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrSeqBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dBox" x="60" y="8" width="140" height="36" rx="8"/><text class="dText dMid" x="130" y="23">Laptop</text><text class="dSub dMid" x="130" y="38">Python host tools</text><rect class="dBox" x="490" y="8" width="140" height="36" rx="8"/><text class="dText dMid" x="560" y="23">FPGA</text><text class="dSub dMid" x="560" y="38">PioLoadCore</text><line class="dGroup" x1="130" y1="44" x2="130" y2="320"/><line class="dGroup" x1="560" y1="44" x2="560" y2="320"/><line class="dLine" x1="130" y1="80" x2="556" y2="80" marker-end="url(#arrSeq)"/><text class="dLabel dMid" x="343" y="74">load frame: A5 5A 01 N, 26 config bytes, N words, sum</text><text class="dLabel" x="572" y="76">run drops at frame start</text><text class="dLabel" x="572" y="90">words go to RAM as they arrive</text><line class="dLine" x1="560" y1="135" x2="134" y2="135" marker-end="url(#arrSeq)"/><text class="dLabel dMid" x="347" y="129">ack: A5 5A 81 01 status sum</text><text class="dLabel" x="572" y="131">run rises only if the checksum is good</text><line class="dLine" x1="130" y1="190" x2="556" y2="190" marker-end="url(#arrSeq)"/><text class="dLabel dMid" x="343" y="184">data frame: A5 5A 02 n, n words, sum</text><text class="dLabel" x="572" y="186">TX FIFO gets the whole frame or nothing</text><line class="dLine" x1="560" y1="245" x2="134" y2="245" marker-end="url(#arrSeq)"/><text class="dLabel dMid" x="347" y="239">ack: status 0, or 5 / 6 if refused</text><line class="dLine" x1="560" y1="300" x2="134" y2="300" marker-end="url(#arrSeq)"/><text class="dLabel dMid" x="347" y="294">RX data: A5 5A 82 n, n words, sum</text><text class="dLabel" x="572" y="296">sent whenever the RX FIFO is not empty</text>
+</svg>
+<figcaption>A typical session. Every host frame is acknowledged, and an acknowledgement always goes out before RX data.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>Status codes</summary><div class="detailBody">
 <table>
 <tr><th>Code</th><th>Meaning</th><th>Reported by</th></tr>
@@ -78,14 +85,43 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <p>The load frame for a program of N words has <code>len = N</code> and a payload of 26 + 2N bytes: <code>A5 5A 01 N cfg[0..25] word0.lo word0.hi ... checksum</code>. The FPGA answers <code>A5 5A 81 01 status checksum</code>. Any received data follows as <code>A5 5A 82 n ...</code>.</p></div></details>
 
 <h2 id="dataFlow">Module chain</h2>
-<div class="flow col">
-  <div class="lane"><div class="node hw"><b>HostUartRx</b></div><span class="arrow">&rarr;</span><div class="node hw"><b>FrameParser</b></div><span class="arrow">&rarr;</span>
-   <div class="node hw"><b>ProgramLoader</b><small>&rarr; PioConfigRegs, PioProgramRam, run</small></div><div class="node hw"><b>DataPush</b><small>&rarr; TX FIFO</small></div></div>
-  <div class="lane"><div class="node hw"><b>HostResponder</b><small>acks + RX words</small></div><span class="arrow">&rarr;</span><div class="node hw"><b>HostUartTx</b></div></div>
-</div>
+<figure class="diagram">
+<svg viewBox="0 0 900 345" role="img" aria-label="Host link module chain">
+<defs><marker id="arrChain" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrChainBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dBox sw" x="10" y="30" width="100" height="205" rx="8"/><text class="dText dMid" x="60" y="124">Laptop</text><text class="dSub dMid" x="60" y="140">USB serial</text><text class="dSub dMid" x="60" y="153">115200 8N1</text><rect class="dBox" x="130" y="30" width="120" height="50" rx="8"/><text class="dText dMid" x="190" y="59">HostUartRx</text><rect class="dBox" x="300" y="30" width="120" height="50" rx="8"/><text class="dText dMid" x="360" y="59">FrameParser</text><rect class="dBox" x="480" y="10" width="130" height="50" rx="8"/><text class="dText dMid" x="545" y="32">ProgramLoader</text><text class="dSub dMid" x="545" y="47">also drives run</text><rect class="dBox" x="480" y="100" width="130" height="50" rx="8"/><text class="dText dMid" x="545" y="129">DataPush</text><rect class="dBox" x="680" y="10" width="200" height="50" rx="8"/><text class="dText dMid" x="780" y="32">PioConfigRegs</text><text class="dSub dMid" x="780" y="47">PioProgramRam</text><rect class="dGroup" x="665" y="85" width="225" height="190" rx="12"/><text class="dLabel dEnd" x="880" y="100">PioEngine</text><rect class="dBox" x="680" y="108" width="195" height="38" rx="8"/><text class="dText dMid" x="777.5" y="131">TX FIFO</text><rect class="dBox" x="680" y="160" width="195" height="36" rx="8"/><text class="dText dMid" x="777.5" y="182">state machine</text><rect class="dBox" x="680" y="212" width="195" height="38" rx="8"/><text class="dText dMid" x="777.5" y="235">RX FIFO</text><rect class="dBox ext" x="700" y="295" width="160" height="36" rx="8"/><text class="dText dMid" x="780" y="310">Pads</text><text class="dSub dMid" x="780" y="325">PMOD J5</text><rect class="dBox" x="300" y="210" width="120" height="50" rx="8"/><text class="dText dMid" x="360" y="239">HostUartTx</text><rect class="dBox" x="480" y="210" width="130" height="50" rx="8"/><text class="dText dMid" x="545" y="232">HostResponder</text><text class="dSub dMid" x="545" y="247">acks + RX words</text><line class="dLine" x1="110" y1="55" x2="128" y2="55" marker-end="url(#arrChain)"/><line class="dLine" x1="250" y1="55" x2="298" y2="55" marker-end="url(#arrChain)"/><text class="dLabel dMid" x="274" y="49">bytes</text><line class="dLine" x1="420" y1="45" x2="478" y2="35" marker-end="url(#arrChain)"/><line class="dLine" x1="420" y1="65" x2="478" y2="125" marker-end="url(#arrChain)"/><line class="dLine" x1="610" y1="35" x2="678" y2="35" marker-end="url(#arrChain)"/><line class="dLine" x1="610" y1="125" x2="678" y2="127" marker-end="url(#arrChain)"/><line class="dLine" x1="777" y1="146" x2="777" y2="158" marker-end="url(#arrChain)"/><line class="dLine" x1="777" y1="196" x2="777" y2="210" marker-end="url(#arrChain)"/><line class="dLine" x1="777" y1="275" x2="777" y2="293" marker-end="url(#arrChain)"/><line class="dLine" x1="680" y1="232" x2="612" y2="232" marker-end="url(#arrChain)"/><line class="dLine" x1="478" y1="235" x2="422" y2="235" marker-end="url(#arrChain)"/><line class="dLine" x1="298" y1="235" x2="112" y2="235" marker-end="url(#arrChain)"/><line class="dLine" x1="545" y1="150" x2="545" y2="208" marker-end="url(#arrChain)"/><polyline class="dLine" points="330,80 330,185 545,185" marker-end="url(#arrChain)"/><text class="dLabel" x="552" y="175">ackValid, ackStatus</text><text class="dLabel" x="338" y="175">parser errors</text>
+</svg>
+<figcaption>How a byte travels. Frames flow right through the parser into the loader or data push. Replies come back from the engine's RX FIFO and from the acknowledgement requests.</figcaption>
+</figure>
 
 <h2 id="hostUartRx">HostUartRx <span class="tag">byte receiver</span></h2>
 <p>A plain-RTL 8N1 UART receiver (not PIO, so it works before any program is loaded). It synchronises the line, requires the start bit to still be low half a bit later (glitch filter), samples each bit at its centre, and pulses <code>bytes.valid</code> for one clock. A low stop bit raises <code>frameError</code> instead and the receiver waits for the line to go high again, so a break condition gives one error and not a stream of bytes.</p>
+<figure class="diagram">
+<svg viewBox="0 0 800 290" role="img" aria-label="HostUartRx state machine">
+<defs><marker id="arrRx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrRxBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="25" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="80" y="107">ST_IDLE</text><text class="dSub dMid" x="80" y="123">wait for start</text>
+<rect class="dState" x="225" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="280" y="107">ST_START</text><text class="dSub dMid" x="280" y="123">check mid-bit</text>
+<rect class="dState" x="425" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="480" y="107">ST_DATA</text><text class="dSub dMid" x="480" y="123">sample 8 bits</text>
+<rect class="dState" x="625" y="85" width="110" height="50" rx="10"/><text class="dText dMid" x="680" y="107">ST_STOP</text><text class="dSub dMid" x="680" y="123">check stop bit</text>
+<rect class="dState bad" x="625" y="225" width="110" height="50" rx="10"/><text class="dText dMid" x="680" y="247">ST_WAIT_HIGH</text><text class="dSub dMid" x="680" y="263">wait for idle</text>
+<line class="dLine" x1="135" y1="110" x2="223" y2="110" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="179" y="103">line low</text>
+<line class="dLine" x1="335" y1="110" x2="423" y2="110" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="379" y="103">still low</text>
+<line class="dLine" x1="535" y1="110" x2="623" y2="110" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="579" y="103">8th bit</text>
+<path class="dLine" d="M455 85 C455 35 505 35 505 85" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="480" y="28">every bit time: shift in</text>
+<path class="dLine bad" d="M250 135 C250 175 105 175 105 135" marker-end="url(#arrRxBad)"/>
+<text class="dLabel bad dMid" x="178" y="186">line high: glitch</text>
+<path class="dLine" d="M650 135 C650 220 80 220 80 135" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="365" y="212">stop high: emit byte (bytes.valid)</text>
+<line class="dLine bad" x1="700" y1="135" x2="700" y2="223" marker-end="url(#arrRxBad)"/>
+<text class="dLabel bad" x="710" y="175">stop low:</text><text class="dLabel bad" x="710" y="189">frameError</text>
+<polyline class="dLine" points="625,250 50,250 50,137" marker-end="url(#arrRx)"/>
+<text class="dLabel dMid" x="340" y="243">line high again</text>
+</svg>
+<figcaption><code>HostUartRx</code> state machine. Orange paths are the error exits.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>State machine</summary><div class="detailBody">
 <table>
 <tr><th>State</th><th>Does</th></tr>
@@ -179,6 +215,20 @@ endmodule</code></pre></div></details>
 
 <h2 id="hostUartTx">HostUartTx <span class="tag">byte transmitter</span></h2>
 <p>The mirror image with <code>valid</code>/<code>ready</code>: <code>ready</code> is high when idle and drops for the ten bit times (start, 8 data, stop) it takes to send a byte. A 9-bit shift register holds data plus stop bit, and <code>periodsLeft</code> counts the remaining bit times.</p>
+<figure class="diagram">
+<svg viewBox="0 0 680 150" role="img" aria-label="HostUartTx state machine">
+<defs><marker id="arrTxFsm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrTxFsmBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="60" y="55" width="150" height="54" rx="8"/><text class="dText dMid" x="135" y="79">ready</text><text class="dSub dMid" x="135" y="94">periodsLeft == 0</text><rect class="dState" x="430" y="55" width="150" height="54" rx="8"/><text class="dText dMid" x="505" y="79">sending</text><text class="dSub dMid" x="505" y="94">ready = 0</text><path class="dLine" d="M210 72 C290 52 350 52 428 72" marker-end="url(#arrTxFsm)"/><text class="dLabel dMid" x="319" y="30">valid: tx = 0 (start bit)</text><text class="dLabel dMid" x="319" y="43">periodsLeft = 10</text><path class="dLine" d="M428 92 C350 125 290 125 212 92" marker-end="url(#arrTxFsm)"/><text class="dLabel dMid" x="319" y="135">periodsLeft reaches 0 (stop bit sent)</text><path class="dLine" d="M480 55 C470 10 540 10 530 55" marker-end="url(#arrTxFsm)"/><text class="dLabel dMid" x="505" y="8">each bit time: next bit</text>
+</svg>
+<figcaption><code>HostUartTx</code> has two states, told apart by <code>periodsLeft</code>. <code>ready</code> is high only in the first.</figcaption>
+</figure>
+<figure class="diagram">
+<svg viewBox="0 0 680 175" role="img" aria-label="UART byte timeline">
+<defs><marker id="arrWave" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrWaveBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<line class="dGroup" x1="60" y1="20" x2="60" y2="170"/><line class="dGroup" x1="110" y1="20" x2="110" y2="170"/><line class="dGroup" x1="160" y1="20" x2="160" y2="170"/><line class="dGroup" x1="210" y1="20" x2="210" y2="170"/><line class="dGroup" x1="260" y1="20" x2="260" y2="170"/><line class="dGroup" x1="310" y1="20" x2="310" y2="170"/><line class="dGroup" x1="360" y1="20" x2="360" y2="170"/><line class="dGroup" x1="410" y1="20" x2="410" y2="170"/><line class="dGroup" x1="460" y1="20" x2="460" y2="170"/><line class="dGroup" x1="510" y1="20" x2="510" y2="170"/><line class="dGroup" x1="560" y1="20" x2="560" y2="170"/><path class="dLine" d="M20 30 L60 30 L60 70 L110 70 L110 30 L160 30 L160 70 L210 70 L210 30 L260 30 L260 70 L310 70 L360 70 L360 30 L410 30 L410 70 L460 70 L460 30 L510 30 L560 30 L620 30"/><text class="dText" x="4" y="55">tx</text><text class="dLabel dMid" x="85.0" y="92">start</text><text class="dLabel dMid" x="85.0" y="160">10</text><text class="dLabel dMid" x="135.0" y="92">D0</text><text class="dLabel dMid" x="135.0" y="160">9</text><text class="dLabel dMid" x="185.0" y="92">D1</text><text class="dLabel dMid" x="185.0" y="160">8</text><text class="dLabel dMid" x="235.0" y="92">D2</text><text class="dLabel dMid" x="235.0" y="160">7</text><text class="dLabel dMid" x="285.0" y="92">D3</text><text class="dLabel dMid" x="285.0" y="160">6</text><text class="dLabel dMid" x="335.0" y="92">D4</text><text class="dLabel dMid" x="335.0" y="160">5</text><text class="dLabel dMid" x="385.0" y="92">D5</text><text class="dLabel dMid" x="385.0" y="160">4</text><text class="dLabel dMid" x="435.0" y="92">D6</text><text class="dLabel dMid" x="435.0" y="160">3</text><text class="dLabel dMid" x="485.0" y="92">D7</text><text class="dLabel dMid" x="485.0" y="160">2</text><text class="dLabel dMid" x="535.0" y="92">stop</text><text class="dLabel dMid" x="535.0" y="160">1</text><text class="dText" x="4" y="125">ready</text><path class="dLine" d="M20 110 L60 110 L60 135 L560 135 L560 110 L620 110"/><text class="dSub" x="4" y="160">periodsLeft</text>
+</svg>
+<figcaption>Sending <code>A5</code>: a start bit, the data LSB first, and a stop bit, ten bit times in all. <code>periodsLeft</code> counts down 10 &#8230; 1 and <code>ready</code> stays low until it reaches 0. The next byte can start in the clock after.</figcaption>
+</figure>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartTx.sv &middot; lines 7-47 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module HostUartTx #(
     parameter int CLK_HZ = 27_000_000,
     parameter int BAUD   = 115_200
@@ -223,6 +273,34 @@ endmodule</code></pre></div></details>
 
 <h2 id="frameParser">FrameParser</h2>
 <p>Finds frames in the byte stream and hands out their pieces as pulses (<a href="Interfaces.html#frameIf">FrameIf</a>). It always accepts bytes and does not buffer the frame: payload bytes go straight to the consumers, which hold them until <code>endOk</code>.</p>
+<figure class="diagram">
+<svg viewBox="0 0 900 290" role="img" aria-label="FrameParser state machine">
+<defs><marker id="arrFp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrFpBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="25" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="75" y="82">ST_MAGIC0</text><text class="dSub dMid" x="75" y="98">hunt A5</text>
+<rect class="dState" x="175" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="225" y="82">ST_MAGIC1</text><text class="dSub dMid" x="225" y="98">expect 5A</text>
+<rect class="dState" x="325" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="375" y="82">ST_TYPE</text><text class="dSub dMid" x="375" y="98">01 or 02</text>
+<rect class="dState" x="475" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="525" y="82">ST_LEN</text><text class="dSub dMid" x="525" y="98">1..32 or 1..8</text>
+<rect class="dState" x="625" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="675" y="82">ST_PAYLOAD</text><text class="dSub dMid" x="675" y="98">payload bytes</text>
+<rect class="dState" x="775" y="60" width="100" height="50" rx="10"/><text class="dText dMid" x="825" y="82">ST_SUM</text><text class="dSub dMid" x="825" y="98">sum == 0</text>
+<line class="dLine" x1="125" y1="85" x2="173" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="149" y="78">A5</text>
+<line class="dLine" x1="275" y1="85" x2="323" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="299" y="78">5A</text>
+<line class="dLine" x1="425" y1="85" x2="473" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="449" y="78">01/02</text>
+<line class="dLine" x1="575" y1="85" x2="623" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="599" y="78">len ok</text>
+<line class="dLine" x1="725" y1="85" x2="773" y2="85" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="749" y="78">last</text>
+<path class="dLine" d="M205 60 C205 20 245 20 245 60" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="225" y="15">A5 again</text>
+<path class="dLine" d="M655 60 C655 20 695 20 695 60" marker-end="url(#arrFp)"/><text class="dLabel dMid" x="675" y="15">each byte</text>
+<path class="dLine bad" d="M190 110 C190 140 110 140 110 110" marker-end="url(#arrFpBad)"/>
+<text class="dLabel bad dMid" x="150" y="126">not 5A</text>
+<path class="dLine bad" d="M340 110 C340 175 90 175 90 110" marker-end="url(#arrFpBad)"/>
+<text class="dLabel bad dMid" x="215" y="172">bad type: status 2</text>
+<path class="dLine bad" d="M490 110 C490 215 70 215 70 110" marker-end="url(#arrFpBad)"/>
+<text class="dLabel bad dMid" x="280" y="200">bad length: status 3</text>
+<path class="dLine" d="M790 110 C790 255 50 255 50 110" marker-end="url(#arrFp)"/>
+<text class="dLabel dMid" x="420" y="231">endOk, or endBad with status 1 (bad checksum)</text>
+<text class="dLabel bad dMid" x="450" y="282">any state except ST_MAGIC0: no byte for TIMEOUT_CLKS goes back to ST_MAGIC0 with status 4</text>
+</svg>
+<figcaption><code>FrameParser</code> state machine. Orange paths are the error exits. Every frame ends in <code>ST_MAGIC0</code>.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>States and error handling</summary><div class="detailBody">
 <ol>
 <li><code>ST_MAGIC0</code>/<code>ST_MAGIC1</code>: hunt for <code>A5 5A</code>. A repeated <code>A5</code> keeps it in sync (so <code>A5 A5 5A</code> still works), and noise is ignored.</li>
@@ -401,7 +479,9 @@ endmodule</code></pre></div></details>
 <tr><td>7</td><td>outBase</td><td>25</td><td>padOeInvert (open-drain pads)</td></tr>
 <tr><td>8</td><td>outCount</td><td>9&ndash;12</td><td>setBase, setCount, sideBase, jmpPin</td></tr>
 </table>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 16-81 (66)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioConfigRegs (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 16-83 (68)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioConfigRegs
+    import HostProtocolPkg::*;
+(
     input  logic        clk,
     input  logic        rstN,
     WritePortIf.target  cfgWr,           // configuration byte write
@@ -423,45 +503,45 @@ endmodule</code></pre></div></details>
             shiftCfg.statusSel &lt;= 1&#x27;b0;    shiftCfg.statusN &lt;= 0;
             pinCfg.pinsOutInit &lt;= 0; pinCfg.pinsDirInit &lt;= 0;  pinCfg.padOeInvert &lt;= 0;
         end else if (cfgWr.wrEn) begin
-            case (cfgWr.addr)
-                0:  progCfg.wrapBottom &lt;= cfgWr.data[4:0];
-                1:  progCfg.wrapTop    &lt;= cfgWr.data[4:0];
-                2:  begin
+            case (cfgReg_t&#x27;(cfgWr.addr))
+                CFG_WRAP_BOTTOM:    progCfg.wrapBottom &lt;= cfgWr.data[4:0];
+                CFG_WRAP_TOP:       progCfg.wrapTop    &lt;= cfgWr.data[4:0];
+                CFG_SIDE_SET:       begin
                     progCfg.sideSetCount   &lt;= cfgWr.data[2:0];
                     progCfg.sideSetOpt     &lt;= cfgWr.data[3];
                     progCfg.sideSetPindirs &lt;= cfgWr.data[4];
                 end
-                3:  clkCfg.clkDivInt[7:0]  &lt;= cfgWr.data;
-                4:  clkCfg.clkDivInt[15:8] &lt;= cfgWr.data;
-                5:  clkCfg.clkDivFrac &lt;= cfgWr.data;
-                6:  pinCfg.inBase     &lt;= cfgWr.data[4:0];
-                7:  pinCfg.outBase    &lt;= cfgWr.data[4:0];
-                8:  pinCfg.outCount   &lt;= cfgWr.data[5:0];
-                9:  pinCfg.setBase    &lt;= cfgWr.data[4:0];
-                10: pinCfg.setCount   &lt;= cfgWr.data[2:0];
-                11: pinCfg.sideBase   &lt;= cfgWr.data[4:0];
-                12: pinCfg.jmpPin     &lt;= cfgWr.data[4:0];
-                13: begin
+                CFG_CLKDIV_INT_LO:  clkCfg.clkDivInt[7:0]  &lt;= cfgWr.data;
+                CFG_CLKDIV_INT_HI:  clkCfg.clkDivInt[15:8] &lt;= cfgWr.data;
+                CFG_CLKDIV_FRAC:    clkCfg.clkDivFrac &lt;= cfgWr.data;
+                CFG_IN_BASE:        pinCfg.inBase     &lt;= cfgWr.data[4:0];
+                CFG_OUT_BASE:       pinCfg.outBase    &lt;= cfgWr.data[4:0];
+                CFG_OUT_COUNT:      pinCfg.outCount   &lt;= cfgWr.data[5:0];
+                CFG_SET_BASE:       pinCfg.setBase    &lt;= cfgWr.data[4:0];
+                CFG_SET_COUNT:      pinCfg.setCount   &lt;= cfgWr.data[2:0];
+                CFG_SIDE_BASE:      pinCfg.sideBase   &lt;= cfgWr.data[4:0];
+                CFG_JMP_PIN:        pinCfg.jmpPin     &lt;= cfgWr.data[4:0];
+                CFG_SHIFT_FLAGS:    begin
                     shiftCfg.inShiftRight  &lt;= cfgWr.data[0];
                     shiftCfg.outShiftRight &lt;= cfgWr.data[1];
                     shiftCfg.autoPush      &lt;= cfgWr.data[2];
                     shiftCfg.autoPull      &lt;= cfgWr.data[3];
                 end
-                14: shiftCfg.pushThresh &lt;= cfgWr.data[4:0];
-                15: shiftCfg.pullThresh &lt;= cfgWr.data[4:0];
-                16: pinCfg.pinsOutInit[7:0]   &lt;= cfgWr.data;
-                17: pinCfg.pinsOutInit[15:8]  &lt;= cfgWr.data;
-                18: pinCfg.pinsOutInit[23:16] &lt;= cfgWr.data;
-                19: pinCfg.pinsOutInit[31:24] &lt;= cfgWr.data;
-                20: pinCfg.pinsDirInit[7:0]   &lt;= cfgWr.data;
-                21: pinCfg.pinsDirInit[15:8]  &lt;= cfgWr.data;
-                22: pinCfg.pinsDirInit[23:16] &lt;= cfgWr.data;
-                23: pinCfg.pinsDirInit[31:24] &lt;= cfgWr.data;
-                24: begin
+                CFG_PUSH_THRESH:    shiftCfg.pushThresh &lt;= cfgWr.data[4:0];
+                CFG_PULL_THRESH:    shiftCfg.pullThresh &lt;= cfgWr.data[4:0];
+                CFG_PINS_OUT_INIT0: pinCfg.pinsOutInit[7:0]   &lt;= cfgWr.data;
+                CFG_PINS_OUT_INIT1: pinCfg.pinsOutInit[15:8]  &lt;= cfgWr.data;
+                CFG_PINS_OUT_INIT2: pinCfg.pinsOutInit[23:16] &lt;= cfgWr.data;
+                CFG_PINS_OUT_INIT3: pinCfg.pinsOutInit[31:24] &lt;= cfgWr.data;
+                CFG_PINS_DIR_INIT0: pinCfg.pinsDirInit[7:0]   &lt;= cfgWr.data;
+                CFG_PINS_DIR_INIT1: pinCfg.pinsDirInit[15:8]  &lt;= cfgWr.data;
+                CFG_PINS_DIR_INIT2: pinCfg.pinsDirInit[23:16] &lt;= cfgWr.data;
+                CFG_PINS_DIR_INIT3: pinCfg.pinsDirInit[31:24] &lt;= cfgWr.data;
+                CFG_STATUS:         begin
                     shiftCfg.statusSel &lt;= cfgWr.data[0];
                     shiftCfg.statusN   &lt;= cfgWr.data[4:1];
                 end
-                25: pinCfg.padOeInvert &lt;= cfgWr.data;
+                CFG_PAD_OE_INVERT:  pinCfg.padOeInvert &lt;= cfgWr.data;
                 default: ;
             endcase
         end
@@ -527,6 +607,13 @@ endmodule</code></pre></div></details>
 
 <h2 id="hostResponder">HostResponder</h2>
 <p>Builds the frames sent to the host. An acknowledgement (<code>A5 5A 81 01 status sum</code>) goes out for every host frame and always before data. Data frames carry the words in the RX FIFO when the frame starts (at most <code>MAX_WORDS</code>), popping them as they are sent. One acknowledgement can wait while another is sent, so a host that waits for each acknowledgement never loses one.</p>
+<figure class="diagram">
+<svg viewBox="0 0 720 320" role="img" aria-label="HostResponder state machine">
+<defs><marker id="arrResp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrRespBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="30" y="110" width="110" height="50" rx="8"/><text class="dText dMid" x="85" y="132">ST_IDLE</text><text class="dSub dMid" x="85" y="147">ack or data?</text><rect class="dState" x="230" y="20" width="110" height="50" rx="8"/><text class="dText dMid" x="285" y="42">ST_ACK</text><text class="dSub dMid" x="285" y="57">6 bytes</text><rect class="dState" x="230" y="200" width="110" height="50" rx="8"/><text class="dText dMid" x="285" y="222">ST_HDR</text><text class="dSub dMid" x="285" y="237">A5 5A 82 n</text><rect class="dState" x="400" y="200" width="110" height="50" rx="8"/><text class="dText dMid" x="455" y="222">ST_LOAD</text><text class="dSub dMid" x="455" y="237">pop one word</text><rect class="dState" x="570" y="200" width="110" height="50" rx="8"/><text class="dText dMid" x="625" y="222">ST_WORD</text><text class="dSub dMid" x="625" y="237">4 bytes</text><rect class="dState" x="400" y="110" width="110" height="50" rx="8"/><text class="dText dMid" x="455" y="132">ST_SUM</text><text class="dSub dMid" x="455" y="147">checksum</text><polyline class="dLine" points="85,110 85,45 228,45" marker-end="url(#arrResp)"/><text class="dLabel" x="95" y="38">ack requested (wins)</text><polyline class="dLine" points="250,70 250,122 142,122" marker-end="url(#arrResp)"/><text class="dLabel" x="258" y="96">6th byte accepted</text><polyline class="dLine" points="85,160 85,225 228,225" marker-end="url(#arrResp)"/><text class="dLabel" x="95" y="217">RX FIFO not empty</text><line class="dLine" x1="340" y1="225" x2="398" y2="225" marker-end="url(#arrResp)"/><text class="dLabel dMid" x="369" y="218">4 bytes</text><line class="dLine" x1="510" y1="225" x2="568" y2="225" marker-end="url(#arrResp)"/><text class="dLabel dMid" x="539" y="218">1 clock</text><path class="dLine" d="M590 250 C590 300 490 300 490 252" marker-end="url(#arrResp)"/><text class="dLabel dMid" x="540" y="307">more words</text><polyline class="dLine" points="625,200 625,135 512,135" marker-end="url(#arrResp)"/><text class="dLabel" x="634" y="170">last word</text><line class="dLine" x1="400" y1="148" x2="142" y2="148" marker-end="url(#arrResp)"/><text class="dLabel dMid" x="270" y="164">checksum accepted</text>
+</svg>
+<figcaption><code>HostResponder</code> state machine. Every state that sends a byte moves on only when <code>HostUartTx</code> accepts it.</figcaption>
+</figure>
 <details class="detail" data-level="1"><summary>States</summary><div class="detailBody">
 <table>
 <tr><th>State</th><th>Does</th></tr>

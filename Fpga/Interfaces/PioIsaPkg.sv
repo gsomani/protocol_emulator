@@ -1,0 +1,87 @@
+// Named encodings of the PIO instruction fields (RP2040/RP2350), used by the
+// decode and execute logic instead of raw binary numbers.
+`default_nettype none
+
+package PioIsaPkg;
+    // bits 15:13 of every instruction
+    typedef enum logic [2:0] {
+        OP_JMP       = 3'b000,
+        OP_WAIT      = 3'b001,
+        OP_IN        = 3'b010,
+        OP_OUT       = 3'b011,
+        OP_PUSH_PULL = 3'b100,     // bit 7 selects: 0 = PUSH, 1 = PULL
+        OP_MOV       = 3'b101,
+        OP_IRQ       = 3'b110,
+        OP_SET       = 3'b111
+    } opcode_t;
+
+    // JMP condition, bits 7:5
+    typedef enum logic [2:0] {
+        JMP_ALWAYS   = 3'b000,
+        JMP_X_ZERO   = 3'b001,     // !x
+        JMP_X_DEC    = 3'b010,     // x--  (taken if x was non-zero, then decrement)
+        JMP_Y_ZERO   = 3'b011,     // !y
+        JMP_Y_DEC    = 3'b100,     // y--
+        JMP_X_NE_Y   = 3'b101,     // x!=y
+        JMP_PIN      = 3'b110,
+        JMP_NOT_OSRE = 3'b111      // !osre
+    } jmpCond_t;
+
+    // WAIT source, bits 6:5
+    typedef enum logic [1:0] {
+        WAIT_GPIO    = 2'b00,
+        WAIT_PIN     = 2'b01,
+        WAIT_IRQ     = 2'b10,
+        WAIT_JMPPIN  = 2'b11
+    } waitSrc_t;
+
+    // IN source (bits 7:5) and MOV source (bits 2:0); STATUS is for MOV only
+    typedef enum logic [2:0] {
+        SRC_PINS     = 3'b000,
+        SRC_X        = 3'b001,
+        SRC_Y        = 3'b010,
+        SRC_NULL     = 3'b011,
+        SRC_STATUS   = 3'b101,
+        SRC_ISR      = 3'b110,
+        SRC_OSR      = 3'b111
+    } srcSel_t;
+
+    // OUT destination, bits 7:5
+    typedef enum logic [2:0] {
+        OUT_PINS     = 3'b000,
+        OUT_X        = 3'b001,
+        OUT_Y        = 3'b010,
+        OUT_NULL     = 3'b011,
+        OUT_PINDIRS  = 3'b100,
+        OUT_PC       = 3'b101,
+        OUT_ISR      = 3'b110,
+        OUT_EXEC     = 3'b111
+    } outDest_t;
+
+    // MOV destination, bits 7:5
+    typedef enum logic [2:0] {
+        MOV_PINS     = 3'b000,
+        MOV_X        = 3'b001,
+        MOV_Y        = 3'b010,
+        MOV_PINDIRS  = 3'b011,     // reserved on the RP2040, PINDIRS on the RP2350
+        MOV_EXEC     = 3'b100,
+        MOV_PC       = 3'b101,
+        MOV_ISR      = 3'b110,
+        MOV_OSR      = 3'b111
+    } movDest_t;
+
+    // MOV operation, bits 4:3
+    typedef enum logic [1:0] {
+        MOV_OP_NONE    = 2'b00,
+        MOV_OP_INVERT  = 2'b01,
+        MOV_OP_REVERSE = 2'b10
+    } movOp_t;
+
+    // SET destination, bits 7:5
+    typedef enum logic [2:0] {
+        SET_PINS     = 3'b000,
+        SET_X        = 3'b001,
+        SET_Y        = 3'b010,
+        SET_PINDIRS  = 3'b100
+    } setDest_t;
+endpackage
