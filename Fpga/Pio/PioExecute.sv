@@ -7,29 +7,21 @@
 // them into the pin vectors with PioPinUpdate.
 `default_nettype none
 
-module PioExecute #(
+module PioExecute
+    import PioStatePkg::*;
+#(
     parameter SM_ID = 0
 ) (
     input  logic        tick,
     input  logic [15:0] instr,
 
-    // configuration
-    input  logic [4:0]  wrapBottom, wrapTop,
-    input  logic [2:0]  sideSetCount,
-    input  logic        sideSetOpt,
-    input  logic [4:0]  inBase, jmpPin,
-    input  logic        inShiftRight, outShiftRight, autoPush, autoPull,
-    input  logic [4:0]  pushThresh, pullThresh,
-    input  logic        statusSel,
-    input  logic [3:0]  statusN,
+    PioProgramCfgIf.user progCfg,
+    PioPinCfgIf.user     pinCfg,
+    PioShiftCfgIf.user   shiftCfg,
 
-    // current state
-    input  logic [4:0]  pc,
-    input  logic [31:0] x, y, osr, isr,
-    input  logic [5:0]  osrCount, isrCount,
-    input  logic [4:0]  delayCnt,
-    input  logic        execValid, irqWaitActive,
-    input  logic [15:0] execInstr,
+    // current state and the next one
+    input  pioState_t   st,
+    output pioState_t   nst,
     input  logic [7:0]  irqFlags, irqClear,
 
     // pins and FIFO status
@@ -38,13 +30,6 @@ module PioExecute #(
     input  logic [31:0] txRdData,
     input  logic [3:0]  txLevel, rxLevel,
 
-    // next state
-    output logic [4:0]  nPc,
-    output logic [31:0] nX, nY, nOsr, nIsr,
-    output logic [5:0]  nOsrCount, nIsrCount,
-    output logic [4:0]  nDelay,
-    output logic        nExecValid, nIrqWait,
-    output logic [15:0] nExecInstr,
     output logic [7:0]  nIrq,
 
     // FIFO strobes
@@ -66,7 +51,7 @@ module PioExecute #(
 
     // ---------------------------------------------------------------- operands
     logic [15:0] cur;
-    assign cur = execValid ? execInstr : instr;
+    assign cur = st.execValid ? st.execInstr : instr;
     logic [2:0] opcode;
     assign opcode = cur[15:13];
 
@@ -75,10 +60,10 @@ module PioExecute #(
     logic [5:0]  bitCnt, pushThr, pullThr, inCount, outCount;
     logic [31:0] movData, inIsr, outData, outOsr;
     PioOperands operands (
-        .cur(cur), .sideSetCount(sideSetCount), .sideSetOpt(sideSetOpt), .inBase(inBase),
-        .inShiftRight(inShiftRight), .outShiftRight(outShiftRight), .autoPull(autoPull),
-        .pushThresh(pushThresh), .pullThresh(pullThresh), .statusSel(statusSel), .statusN(statusN),
-        .x(x), .y(y), .osr(osr), .isr(isr), .osrCount(osrCount), .isrCount(isrCount),
+        .cur(cur), .sideSetCount(progCfg.sideSetCount), .sideSetOpt(progCfg.sideSetOpt), .inBase(pinCfg.inBase),
+        .inShiftRight(shiftCfg.inShiftRight), .outShiftRight(shiftCfg.outShiftRight), .autoPull(shiftCfg.autoPull),
+        .pushThresh(shiftCfg.pushThresh), .pullThresh(shiftCfg.pullThresh), .statusSel(shiftCfg.statusSel), .statusN(shiftCfg.statusN),
+        .x(st.x), .y(st.y), .osr(st.osr), .isr(st.isr), .osrCount(st.osrCount), .isrCount(st.isrCount),
         .pinsSync(pinsSync), .txRdData(txRdData), .txLevel(txLevel), .rxLevel(rxLevel),
         .delayVal(delayVal), .sideRaw(sideRaw), .sideEn(sideEn), .sideBitsN(sideCount),
         .bitCnt(bitCnt), .pushThr(pushThr), .pullThr(pullThr),
@@ -89,7 +74,7 @@ module PioExecute #(
     assign setData  = cur[4:0];
     assign sideData = sideRaw;
     // side-set applies on the first cycle of an instruction, even while it stalls
-    assign sideWr   = tick && (delayCnt == 0) && sideEn;
+    assign sideWr   = tick && (st.delayCnt == 0) && sideEn;
 
     // ---------------------------------------------------------------- next state
     logic       stall, jumpTaken, cond;
@@ -97,33 +82,30 @@ module PioExecute #(
     logic [2:0] flag;
 
     always_comb begin
-        nPc = pc;  nX = x;  nY = y;  nOsr = osr;  nIsr = isr;
-        nOsrCount = osrCount;  nIsrCount = isrCount;
-        nDelay = delayCnt;  nExecValid = execValid;  nExecInstr = execInstr;
-        nIrqWait = irqWaitActive;
+        nst = st;
         nIrq = irqFlags & ~irqClear;
-        txPop = 1'b0;  rxPush = 1'b0;  rxPushData = isr;
+        txPop = 1'b0;  rxPush = 1'b0;  rxPushData = st.isr;
         pinWr = 1'b0;  dirWr = 1'b0;  setPinWr = 1'b0;  setDirWr = 1'b0;
         pinData = 0;  dirData = 0;
         stall = 1'b0;  jumpTaken = 1'b0;  jumpTarget = 0;
         cond = 1'b0;  flag = 0;
 
         if (tick) begin
-            if (delayCnt != 0) begin
-                nDelay = delayCnt - 5'd1;
+            if (st.delayCnt != 0) begin
+                nst.delayCnt = st.delayCnt - 5'd1;
             end else begin
                 case (opcode)
                 // ---------------------------------------------------- JMP
                 3'b000: begin
                     case (cur[7:5])
                         3'b000: cond = 1'b1;
-                        3'b001: cond = (x == 0);
-                        3'b010: begin cond = (x != 32'd0); nX = x - 32'd1; end
-                        3'b011: cond = (y == 0);
-                        3'b100: begin cond = (y != 32'd0); nY = y - 32'd1; end
-                        3'b101: cond = (x != y);
-                        3'b110: cond = pinsSync[jmpPin];
-                        3'b111: cond = (osrCount < pullThr);
+                        3'b001: cond = (st.x == 0);
+                        3'b010: begin cond = (st.x != 32'd0); nst.x = st.x - 32'd1; end
+                        3'b011: cond = (st.y == 0);
+                        3'b100: begin cond = (st.y != 32'd0); nst.y = st.y - 32'd1; end
+                        3'b101: cond = (st.x != st.y);
+                        3'b110: cond = pinsSync[pinCfg.jmpPin];
+                        3'b111: cond = (st.osrCount < pullThr);
                     endcase
                     if (cond) begin jumpTaken = 1'b1; jumpTarget = cur[4:0]; end
                 end
@@ -132,23 +114,23 @@ module PioExecute #(
                     flag = irqIndex(cur[4:0]);
                     case (cur[6:5])
                         2'b00: cond = (pinsSync[cur[4:0]] == cur[7]);
-                        2'b01: cond = (pinsSync[inBase + cur[4:0]] == cur[7]);
+                        2'b01: cond = (pinsSync[pinCfg.inBase + cur[4:0]] == cur[7]);
                         2'b10: begin
                             cond = (irqFlags[flag] == cur[7]);
                             if (cond && cur[7]) nIrq[flag] = 1'b0;   // waiting for 1 clears it
                         end
-                        2'b11: cond = (pinsSync[jmpPin + {3'd0, cur[1:0]}] == cur[7]);
+                        2'b11: cond = (pinsSync[pinCfg.jmpPin + {3'd0, cur[1:0]}] == cur[7]);
                     endcase
                     stall = !cond;
                 end
                 // ---------------------------------------------------- IN
                 3'b010: begin
-                    nIsr = inIsr;  nIsrCount = inCount;
-                    if (autoPush && inCount >= pushThr) begin
+                    nst.isr = inIsr;  nst.isrCount = inCount;
+                    if (shiftCfg.autoPush && inCount >= pushThr) begin
                         if (rxFull) stall = 1'b1;
                         else begin
                             rxPush = 1'b1;  rxPushData = inIsr;
-                            nIsr = 0;   nIsrCount = 0;
+                            nst.isr = 0;   nst.isrCount = 0;
                         end
                     end
                 end
@@ -158,15 +140,15 @@ module PioExecute #(
                         stall = 1'b1;
                     end else begin
                         txPop = pullNow;
-                        nOsr = outOsr;  nOsrCount = outCount;
+                        nst.osr = outOsr;  nst.osrCount = outCount;
                         case (cur[7:5])
                             3'b000: begin pinWr = 1'b1; pinData = outData; end
-                            3'b001: nX = outData;
-                            3'b010: nY = outData;
+                            3'b001: nst.x = outData;
+                            3'b010: nst.y = outData;
                             3'b100: begin dirWr = 1'b1; dirData = outData; end
                             3'b101: begin jumpTaken = 1'b1; jumpTarget = outData[4:0]; end
-                            3'b110: begin nIsr = outData; nIsrCount = bitCnt; end
-                            3'b111: begin nExecValid = 1'b1; nExecInstr = outData[15:0]; end
+                            3'b110: begin nst.isr = outData; nst.isrCount = bitCnt; end
+                            3'b111: begin nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
                             default: ;
                         endcase
                     end
@@ -174,23 +156,23 @@ module PioExecute #(
                 // ---------------------------------------------------- PUSH / PULL
                 3'b100: begin
                     if (!cur[7]) begin // PUSH
-                        if (cur[6] && isrCount < pushThr) begin
+                        if (cur[6] && st.isrCount < pushThr) begin
                             // IfFull and threshold not reached: no-op
                         end else if (rxFull && cur[5]) begin
                             stall = 1'b1;
                         end else begin
-                            if (!rxFull) begin rxPush = 1'b1; rxPushData = isr; end
-                            nIsr = 0;  nIsrCount = 0;
+                            if (!rxFull) begin rxPush = 1'b1; rxPushData = st.isr; end
+                            nst.isr = 0;  nst.isrCount = 0;
                         end
                     end else begin     // PULL
-                        if (cur[6] && osrCount < pullThr) begin
+                        if (cur[6] && st.osrCount < pullThr) begin
                             // IfEmpty and not empty: no-op
                         end else if (txEmpty && cur[5]) begin
                             stall = 1'b1;
                         end else begin
-                            nOsr = txEmpty ? x : txRdData;   // non-blocking pull on empty copies X
+                            nst.osr = txEmpty ? st.x : txRdData;   // non-blocking pull on empty copies X
                             txPop = !txEmpty;
-                            nOsrCount = 0;
+                            nst.osrCount = 0;
                         end
                     end
                 end
@@ -198,13 +180,13 @@ module PioExecute #(
                 3'b101: begin
                     case (cur[7:5])
                         3'b000: begin pinWr = 1'b1; pinData = movData; end
-                        3'b001: nX = movData;
-                        3'b010: nY = movData;
+                        3'b001: nst.x = movData;
+                        3'b010: nst.y = movData;
                         3'b011: begin dirWr = 1'b1; dirData = movData; end
-                        3'b100: begin nExecValid = 1'b1; nExecInstr = movData[15:0]; end
+                        3'b100: begin nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
                         3'b101: begin jumpTaken = 1'b1; jumpTarget = movData[4:0]; end
-                        3'b110: begin nIsr = movData; nIsrCount = 0; end
-                        3'b111: begin nOsr = movData; nOsrCount = 0; end
+                        3'b110: begin nst.isr = movData; nst.isrCount = 0; end
+                        3'b111: begin nst.osr = movData; nst.osrCount = 0; end
                     endcase
                 end
                 // ---------------------------------------------------- IRQ
@@ -212,20 +194,20 @@ module PioExecute #(
                     flag = irqIndex(cur[4:0]);
                     if (cur[6]) begin                 // clear
                         nIrq[flag] = 1'b0;
-                    end else if (irqWaitActive) begin // already set; wait for it to clear
+                    end else if (st.irqWaitActive) begin // already set; wait for it to clear
                         if (irqFlags[flag]) stall = 1'b1;
-                        else nIrqWait = 1'b0;
+                        else nst.irqWaitActive = 1'b0;
                     end else begin
                         nIrq[flag] = 1'b1;
-                        if (cur[5]) begin nIrqWait = 1'b1; stall = 1'b1; end
+                        if (cur[5]) begin nst.irqWaitActive = 1'b1; stall = 1'b1; end
                     end
                 end
                 // ---------------------------------------------------- SET
                 3'b111: begin
                     case (cur[7:5])
                         3'b000: setPinWr = 1'b1;
-                        3'b001: nX = {27'd0, cur[4:0]};
-                        3'b010: nY = {27'd0, cur[4:0]};
+                        3'b001: nst.x = {27'd0, cur[4:0]};
+                        3'b010: nst.y = {27'd0, cur[4:0]};
                         3'b100: setDirWr = 1'b1;
                         default: ;
                     endcase
@@ -233,10 +215,10 @@ module PioExecute #(
                 endcase
 
                 if (!stall) begin
-                    nDelay = delayVal;
-                    if (execValid) nExecValid = 1'b0;
-                    if (jumpTaken)        nPc = jumpTarget;
-                    else if (!execValid)  nPc = (pc == wrapTop) ? wrapBottom : pc + 1;
+                    nst.delayCnt = delayVal;
+                    if (st.execValid) nst.execValid = 1'b0;
+                    if (jumpTaken)        nst.pc = jumpTarget;
+                    else if (!st.execValid)  nst.pc = (st.pc == progCfg.wrapTop) ? progCfg.wrapBottom : st.pc + 1;
                 end
             end
         end

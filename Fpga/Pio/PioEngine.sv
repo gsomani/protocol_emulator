@@ -21,7 +21,9 @@
 // PioInputSync, two PioFifo, PioExecute (next-state logic) and two PioPinUpdate.
 `default_nettype none
 
-module PioEngine #(
+module PioEngine
+    import PioStatePkg::*;
+#(
     parameter SM_ID      = 0,
     parameter FIFO_DEPTH = 4
 ) (
@@ -29,57 +31,19 @@ module PioEngine #(
     input  logic        rstN,
     input  logic        enable,           // low: held in reset state, pins take their init values
 
-    // clock divider: divide = clkDivInt + clkDivFrac / 256
-    input  logic [15:0] clkDivInt,
-    input  logic [7:0]  clkDivFrac,
-
-    // program memory and program-dependent settings (from the generated ROM)
+    // program memory (a generated ROM or PioProgramRam)
     output logic [4:0]  instrAddr,
     input  logic [15:0] instr,
-    input  logic [4:0]  wrapBottom,
-    input  logic [4:0]  wrapTop,
-    input  logic [2:0]  sideSetCount,     // includes the enable bit when optional
-    input  logic        sideSetOpt,
-    input  logic        sideSetPindirs,
 
-    // pin mapping
-    input  logic [4:0]  inBase,
-    input  logic [4:0]  outBase,
-    input  logic [5:0]  outCount,
-    input  logic [4:0]  setBase,
-    input  logic [2:0]  setCount,
-    input  logic [4:0]  sideBase,
-    input  logic [4:0]  jmpPin,
+    // settings
+    PioProgramCfgIf.user progCfg,         // wrap, side-set
+    PioClockCfgIf.user   clkCfg,          // clock divider
+    PioPinCfgIf.user     pinCfg,          // pin mapping, initial pin values
+    PioShiftCfgIf.user   shiftCfg,        // shift control, STATUS source
 
-    // shift control (thresholds: 0 means 32)
-    input  logic        inShiftRight,
-    input  logic        outShiftRight,
-    input  logic        autoPush,
-    input  logic        autoPull,
-    input  logic [4:0]  pushThresh,
-    input  logic [4:0]  pullThresh,
-
-    // MOV ... STATUS: statusSel 0 = TX level < statusN, 1 = RX level < statusN
-    input  logic        statusSel,
-    input  logic [3:0]  statusN,
-
-    // pads
-    input  logic [31:0] pinsIn,
-    input  logic [31:0] pinsOutInit,
-    input  logic [31:0] pinsDirInit,
-    output logic [31:0] pinsOut,
-    output logic [31:0] pinsDir,
-
-    // CPU side of the FIFOs
-    input  logic        txWrEn,
-    input  logic [31:0] txWrData,
-    output logic        txFull,
-    output logic [3:0]  txLevel,
-    
-    input  logic        rxRdEn,
-    output logic [31:0] rxRdData,
-    output logic        rxEmpty,
-    output logic [3:0]  rxLevel,
+    PioPinsIf.engine     pins,            // pads
+    TxPortIf.fifo        tx,              // CPU side of the TX FIFO
+    RxPortIf.fifo        rx,              // CPU side of the RX FIFO
 
     // IRQ flags (set/cleared by the program; irqClear is the CPU's clear)
     output logic [7:0]  irqFlags,
@@ -89,22 +53,16 @@ module PioEngine #(
     // -------------------------------------------------------- input sync, clock
     logic [31:0] pinsSync;
     logic        tick;
-    PioInputSync sync (.clk(clk), .pinsIn(pinsIn), .pinsSync(pinsSync));
+    PioInputSync sync (.clk(clk), .pinsIn(pins.pinsIn), .pinsSync(pinsSync));
     PioClockDivider divider (
         .clk(clk), .rstN(rstN), .enable(enable),
-        .clkDivInt(clkDivInt), .clkDivFrac(clkDivFrac), .tick(tick)
+        .clkDivInt(clkCfg.clkDivInt), .clkDivFrac(clkCfg.clkDivFrac), .tick(tick)
     );
 
     // -------------------------------------------------------- state
-    logic [4:0]  pc;
-    logic [31:0] x, y, osr, isr;
-    logic [5:0]  osrCount, isrCount;   // bits shifted out of OSR / into ISR (32 = OSR empty)
-    logic [4:0]  delayCnt;
-    logic        execValid;
-    logic [15:0] execInstr;
-    logic        irqWaitActive;
+    pioState_t st, nst;
 
-    assign instrAddr = pc;
+    assign instrAddr = st.pc;
 
     // -------------------------------------------------------- FIFOs
     logic        txPop, rxPush, txEmpty, rxFull;
@@ -112,42 +70,29 @@ module PioEngine #(
 
     PioFifo #(.DEPTH(FIFO_DEPTH)) txFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
-        .wrEn(txWrEn), .wrData(txWrData), .full(txFull),
-        .rdEn(txPop), .rdData(txRdData), .empty(txEmpty), .level(txLevel)
+        .wrEn(tx.wrEn), .wrData(tx.wrData), .full(tx.full),
+        .rdEn(txPop), .rdData(txRdData), .empty(txEmpty), .level(tx.level)
     );
     PioFifo #(.DEPTH(FIFO_DEPTH)) rxFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
         .wrEn(rxPush), .wrData(rxPushData), .full(rxFull),
-        .rdEn(rxRdEn), .rdData(rxRdData), .empty(rxEmpty), .level(rxLevel)
+        .rdEn(rx.rdEn), .rdData(rx.rdData), .empty(rx.empty), .level(rx.level)
     );
 
     // -------------------------------------------------------- next-state logic
-    logic [4:0]  nPc, nDelay, setData, sideData;
-    logic [31:0] nX, nY, nOsr, nIsr, pinData, dirData;
-    logic [5:0]  nOsrCount, nIsrCount;
+    logic [4:0]  setData, sideData;
+    logic [31:0] pinData, dirData;
     logic [2:0]  sideCount;
-    logic        nExecValid, nIrqWait, pinWr, dirWr, setPinWr, setDirWr, sideWr;
-    logic [15:0] nExecInstr;
+    logic        pinWr, dirWr, setPinWr, setDirWr, sideWr;
     logic [7:0]  nIrq;
 
     PioExecute #(.SM_ID(SM_ID)) execute (
-        .tick(tick), .instr(instr),
-        .wrapBottom(wrapBottom), .wrapTop(wrapTop),
-        .sideSetCount(sideSetCount), .sideSetOpt(sideSetOpt),
-        .inBase(inBase), .jmpPin(jmpPin),
-        .inShiftRight(inShiftRight), .outShiftRight(outShiftRight),
-        .autoPush(autoPush), .autoPull(autoPull),
-        .pushThresh(pushThresh), .pullThresh(pullThresh),
-        .statusSel(statusSel), .statusN(statusN),
-        .pc(pc), .x(x), .y(y), .osr(osr), .isr(isr),
-        .osrCount(osrCount), .isrCount(isrCount), .delayCnt(delayCnt),
-        .execValid(execValid), .irqWaitActive(irqWaitActive), .execInstr(execInstr),
+        .tick(tick), .instr(instr), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
+        .st(st), .nst(nst),
         .irqFlags(irqFlags), .irqClear(irqClear),
         .pinsSync(pinsSync), .txEmpty(txEmpty), .rxFull(rxFull), .txRdData(txRdData),
-        .txLevel(txLevel), .rxLevel(rxLevel),
-        .nPc(nPc), .nX(nX), .nY(nY), .nOsr(nOsr), .nIsr(nIsr),
-        .nOsrCount(nOsrCount), .nIsrCount(nIsrCount), .nDelay(nDelay),
-        .nExecValid(nExecValid), .nIrqWait(nIrqWait), .nExecInstr(nExecInstr), .nIrq(nIrq),
+        .txLevel(tx.level), .rxLevel(rx.level),
+        .nIrq(nIrq),
         .txPop(txPop), .rxPush(rxPush), .rxPushData(rxPushData),
         .pinWr(pinWr), .dirWr(dirWr), .setPinWr(setPinWr), .setDirWr(setDirWr),
         .pinData(pinData), .dirData(dirData), .setData(setData),
@@ -157,34 +102,29 @@ module PioEngine #(
     // -------------------------------------------------------- pin levels and directions
     logic [31:0] nOut, nDir;
     PioPinUpdate levelUpdate (
-        .cur(pinsOut),
-        .outEn(pinWr), .outBase(outBase), .outCount(outCount), .outData(pinData),
-        .setEn(setPinWr), .setBase(setBase), .setCount(setCount), .setData(setData),
-        .sideEn(sideWr && !sideSetPindirs), .sideBase(sideBase), .sideCount(sideCount),
+        .cur(pins.pinsOut),
+        .outEn(pinWr), .outBase(pinCfg.outBase), .outCount(pinCfg.outCount), .outData(pinData),
+        .setEn(setPinWr), .setBase(pinCfg.setBase), .setCount(pinCfg.setCount), .setData(setData),
+        .sideEn(sideWr && !progCfg.sideSetPindirs), .sideBase(pinCfg.sideBase), .sideCount(sideCount),
         .sideData(sideData), .next(nOut)
     );
     PioPinUpdate dirUpdate (
-        .cur(pinsDir),
-        .outEn(dirWr), .outBase(outBase), .outCount(outCount), .outData(dirData),
-        .setEn(setDirWr), .setBase(setBase), .setCount(setCount), .setData(setData),
-        .sideEn(sideWr && sideSetPindirs), .sideBase(sideBase), .sideCount(sideCount),
+        .cur(pins.pinsDir),
+        .outEn(dirWr), .outBase(pinCfg.outBase), .outCount(pinCfg.outCount), .outData(dirData),
+        .setEn(setDirWr), .setBase(pinCfg.setBase), .setCount(pinCfg.setCount), .setData(setData),
+        .sideEn(sideWr && progCfg.sideSetPindirs), .sideBase(pinCfg.sideBase), .sideCount(sideCount),
         .sideData(sideData), .next(nDir)
     );
 
     // -------------------------------------------------------- state update
     always_ff @(posedge clk) begin
         if (!rstN || !enable) begin
-            pc <= 0;  x <= 0;  y <= 0;  osr <= 0;  isr <= 0;
-            osrCount <= 32;  isrCount <= 0;
-            delayCnt <= 0;  execValid <= 1'b0;  execInstr <= 0;  irqWaitActive <= 1'b0;
-            pinsOut <= pinsOutInit;  pinsDir <= pinsDirInit;
+            st <= STATE_RESET;
+            pins.pinsOut <= pinCfg.pinsOutInit;  pins.pinsDir <= pinCfg.pinsDirInit;
             if (!rstN) irqFlags <= 0; else irqFlags <= irqFlags & ~irqClear;
         end else begin
-            pc <= nPc;  x <= nX;  y <= nY;  osr <= nOsr;  isr <= nIsr;
-            osrCount <= nOsrCount;  isrCount <= nIsrCount;
-            delayCnt <= nDelay;  execValid <= nExecValid;  execInstr <= nExecInstr;
-            irqWaitActive <= nIrqWait;
-            pinsOut <= nOut;  pinsDir <= nDir;  irqFlags <= nIrq;
+            st <= nst;
+            pins.pinsOut <= nOut;  pins.pinsDir <= nDir;  irqFlags <= nIrq;
         end
     end
 endmodule

@@ -90,7 +90,7 @@ Pio.mk                   .pio -> Build/<Name>.{hex,v}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
 Fpga/
-  Interfaces/            SystemVerilog interfaces (ByteStreamIf, FrameIf, WritePortIf, PioConfigIf, PioPinsIf, TxPortIf, RxPortIf)
+  Interfaces/            SystemVerilog interfaces (ByteStreamIf, FrameIf, WritePortIf, Pio...CfgIf, PioPinsIf, TxPortIf, RxPortIf) and packages (HostProtocolPkg, PioStatePkg)
   Pio/                   the PIO state machine and the UART host link, one module per file (see 6.1)
   UartEcho.sv            UART echo from two engines (the core of FpgaTop)
   FpgaTop.sv             board top level: UartEcho with the board pins only
@@ -158,7 +158,10 @@ one-way connection.
 | `ByteStreamIf` | `data`, `valid`, `ready` | `HostUartRx` to `FrameParser`; `HostResponder` to `HostUartTx` |
 | `FrameIf` | the pieces of a host frame (start, type, length, payload byte and index, end, status) | `FrameParser` to `ProgramLoader`, `DataPush`, `PioLoadCore` |
 | `WritePortIf` (`ADDR_W`, `DATA_W`) | `wrEn`, `addr`, `data` | configuration byte writes (`ProgramLoader` to `PioConfigRegs`), program memory writes (`ProgramLoader` to `PioProgramRam`) |
-| `PioConfigIf` | every setting of a state machine (wrap, side-set, divider, pin mapping, shift control, status, initial pins, pad inversion) | `PioConfigRegs` to `PioBlock` |
+| `PioProgramCfgIf` | wrap bounds and side-set layout (what the assembler reports) | `PioConfigRegs` or `PioRomConfig` to `PioEngine`, `PioExecute` |
+| `PioClockCfgIf` | clock divider `clkDivInt`, `clkDivFrac` | to `PioEngine` |
+| `PioPinCfgIf` | pin mapping (in/out/set/side-set bases and counts, JMP pin), initial pin values and directions, pad output-enable inversion | to `PioEngine`, `PioExecute`; `padOeInvert` to `PioPads` |
+| `PioShiftCfgIf` | shift direction, autopush/autopull, thresholds, STATUS source | to `PioEngine`, `PioExecute` |
 | `TxPortIf`, `RxPortIf` | CPU side of the TX FIFO (`wrEn`, `wrData`, `full`, `level`) and RX FIFO (`rdEn`, `rdData`, `empty`, `level`) | `DataPush` and `HostResponder` to `PioBlock` |
 | `PioPinsIf` | `pinsIn`, `pinsOut`, `pinsDir` | `PioBlock`, `PioLoadCore`, the top level and the testbenches (connected to `PioPads` member by member) |
 
@@ -167,10 +170,14 @@ in one package, `Fpga/Interfaces/HostProtocolPkg.sv`, which `FrameParser`,
 `ProgramLoader`, `DataPush` and `HostResponder` import; it is passed to every
 `sv2v` conversion like the interfaces. `Tools/PioFrame.py` holds the same values.
 
-`PioEngine` and the small combinational modules below it keep plain ports: they
-mirror the hardware's register interface, six hand-wired testbenches and
-`UartEcho` instantiate the engine with constants, and `PioBlock` is the one
-place that maps the interfaces onto its ports.
+`PioEngine`, `PioExecute`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
+their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the
+four configuration interfaces from the ROM's wrap and side-set outputs plus parameters
+(pin mapping, shift control, initial pins); `UartEcho` and the engine testbenches use it.
+The registers of one state machine (pc, X, Y, OSR, ISR, their counts, delay, EXEC, IRQ
+wait) are one `pioState_t` struct from `PioStatePkg`: `PioEngine` holds `st`, `PioExecute`
+computes `nst` from it, and the reset value is `STATE_RESET`. The small combinational
+helpers below `PioExecute` (`PioOperands`, `PioPinUpdate`, `PioFifo`, ...) keep plain ports.
 
 ## 4. Build flow
 
@@ -295,6 +302,7 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
 | `PioInputSync` | two-flop input synchroniser |
 | `PioFifo` | TX and RX FIFOs |
 | `PioProgramRam` | 32 x 16-bit program memory with a host write port |
+| `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (`UartEcho`, testbenches) |
 | `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
 | `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
 | `PioPads`, `PulseStretch` | pad cells for the low PIO pins; LED pulse stretcher |
