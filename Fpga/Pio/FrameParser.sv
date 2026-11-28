@@ -17,21 +17,13 @@ module FrameParser #(
     parameter int MAX_LOAD_WORDS = 32,
     parameter int MAX_DATA_WORDS = 8
 ) (
-    input  logic       clk,
-    input  logic       rstN,
-    input  logic       byteValid,
-    input  logic [7:0] byteData,
-
-    output logic       frameStart,
-    output logic [7:0] frameType,
-    output logic [5:0] frameLen,
-    output logic       payloadValid,
-    output logic [6:0] payloadIdx,
-    output logic [7:0] payloadByte,
-    output logic       endOk,
-    output logic       endBad,
-    output logic [2:0] status
+    input  logic          clk,
+    input  logic          rstN,
+    ByteStreamIf.sink     bytes,
+    FrameIf.parser        frame
 );
+    assign bytes.ready = 1'b1;     // every byte is accepted
+
     localparam logic [7:0] MAGIC0       = 8'hA5;
     localparam logic [7:0] MAGIC1       = 8'h5A;
     localparam logic [7:0] TYPE_LOAD    = 8'h01;
@@ -51,69 +43,69 @@ module FrameParser #(
     logic [$clog2(TIMEOUT_CLKS+1)-1:0] idleCnt;
     logic        lenOk;
 
-    assign sumNext = sum + byteData;
-    assign lenOk   = (byteData >= 1) &&
-                     (byteData <= ((frameType == TYPE_LOAD) ? 8'(MAX_LOAD_WORDS) : 8'(MAX_DATA_WORDS)));
+    assign sumNext = sum + bytes.data;
+    assign lenOk   = (bytes.data >= 1) &&
+                     (bytes.data <= ((frame.frameType == TYPE_LOAD) ? 8'(MAX_LOAD_WORDS) : 8'(MAX_DATA_WORDS)));
 
     always_ff @(posedge clk) begin
-        frameStart   <= 1'b0;
-        payloadValid <= 1'b0;
-        endOk        <= 1'b0;
-        endBad       <= 1'b0;
+        frame.frameStart   <= 1'b0;
+        frame.payloadValid <= 1'b0;
+        frame.endOk        <= 1'b0;
+        frame.endBad       <= 1'b0;
 
         if (!rstN) begin
             state   <= ST_MAGIC0;
             idleCnt <= '0;
-        end else if (byteValid) begin
+        end else if (bytes.valid) begin
             idleCnt <= '0;
             case (state)
                 ST_MAGIC0:
-                    if (byteData == MAGIC0) state <= ST_MAGIC1;
+                    if (bytes.data == MAGIC0) state <= ST_MAGIC1;
                 ST_MAGIC1:
-                    if (byteData == MAGIC1) begin
+                    if (bytes.data == MAGIC1) begin
                         sum   <= 0;
                         state <= ST_TYPE;
-                    end else if (byteData != MAGIC0) begin
+                    end else if (bytes.data != MAGIC0) begin
                         state <= ST_MAGIC0;
                     end
                 ST_TYPE:
-                    if (byteData == TYPE_LOAD || byteData == TYPE_DATA) begin
-                        frameType  <= byteData;
-                        frameStart <= 1'b1;
+                    if (bytes.data == TYPE_LOAD || bytes.data == TYPE_DATA) begin
+                        frame.frameType  <= bytes.data;
+                        frame.frameStart <= 1'b1;
                         sum        <= sumNext;
                         state      <= ST_LEN;
                     end else begin
-                        endBad <= 1'b1;
-                        status <= STATUS_BAD_TYPE;
+                        frame.endBad <= 1'b1;
+                        frame.status <= STATUS_BAD_TYPE;
                         state  <= ST_MAGIC0;
                     end
                 ST_LEN:
                     if (lenOk) begin
-                        frameLen     <= byteData[5:0];
-                        payloadTotal <= (frameType == TYPE_LOAD) ? 7'(HEADER_BYTES) + {byteData[5:0], 1'b0}
-                                                                 : {byteData[4:0], 2'b00};
+                        frame.frameLen     <= bytes.data[5:0];
+                        payloadTotal <= (frame.frameType == TYPE_LOAD) ? 7'(HEADER_BYTES) + {bytes.data[5:0], 1'b0}
+                                                                 : {bytes.data[4:0], 2'b00};
                         idx   <= 0;
                         sum   <= sumNext;
                         state <= ST_PAYLOAD;
                     end else begin
-                        endBad <= 1'b1;
-                        status <= STATUS_BAD_LENGTH;
+                        frame.endBad <= 1'b1;
+                        frame.status <= STATUS_BAD_LENGTH;
                         state  <= ST_MAGIC0;
                     end
                 ST_PAYLOAD: begin
-                    payloadValid <= 1'b1;
-                    payloadIdx   <= idx;
-                    payloadByte  <= byteData;
+                    frame.payloadValid <= 1'b1;
+                    frame.payloadIdx   <= idx;
+                    frame.payloadByte  <= bytes.data;
                     sum          <= sumNext;
                     idx          <= idx + 1;
                     if (idx + 1 == payloadTotal) state <= ST_SUM;
                 end
                 ST_SUM: begin
                     if (sumNext == 0) begin
-                        endOk <= 1'b1;
+                        frame.endOk <= 1'b1;
                     end else begin
-                        endBad <= 1'b1;
-                        status <= STATUS_BAD_CHECKSUM;
+                        frame.endBad <= 1'b1;
+                        frame.status <= STATUS_BAD_CHECKSUM;
                     end
                     state <= ST_MAGIC0;
                 end
@@ -122,8 +114,8 @@ module FrameParser #(
         end else if (state != ST_MAGIC0) begin
             if (idleCnt == TIMEOUT_CLKS) begin           // sender went quiet mid-frame
                 if (state >= ST_TYPE) begin
-                    endBad <= 1'b1;
-                    status <= STATUS_TIMEOUT;
+                    frame.endBad <= 1'b1;
+                    frame.status <= STATUS_TIMEOUT;
                 end
                 state   <= ST_MAGIC0;
                 idleCnt <= '0;

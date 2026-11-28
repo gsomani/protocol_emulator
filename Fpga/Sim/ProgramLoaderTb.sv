@@ -18,78 +18,51 @@ module ProgramLoaderTb;
     logic [7:0]  byteData = 0;
     `include "FrameBuild.svh"
 
-    logic        frameStart, payloadValid, endOk, endBad, loadOk, run;
-    logic [7:0]  frameType, payloadByte;
-    logic [5:0]  frameLen;
-    logic [6:0]  payloadIdx;
-    logic [2:0]  status;
-    FrameParser #(.TIMEOUT_CLKS(200)) parser (
-        .clk(clk), .rstN(rstN), .byteValid(byteValid), .byteData(byteData),
-        .frameStart(frameStart), .frameType(frameType), .frameLen(frameLen),
-        .payloadValid(payloadValid), .payloadIdx(payloadIdx), .payloadByte(payloadByte),
-        .endOk(endOk), .endBad(endBad), .status(status));
+    ByteStreamIf rxBytes ();
+    assign rxBytes.data  = byteData;
+    assign rxBytes.valid = byteValid;
+    FrameIf parsed ();
+    logic   loadOk, run;
+    FrameParser #(.TIMEOUT_CLKS(200)) parser (.clk(clk), .rstN(rstN), .bytes(rxBytes), .frame(parsed));
 
-    logic        cfgWrEn, ramWrEn;
-    logic [4:0]  cfgAddr, ramWrAddr;
-    logic [7:0]  cfgData;
-    logic [15:0] ramWrData;
+    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
     ProgramLoader loader (
-        .clk(clk), .rstN(rstN), .frameStart(frameStart), .frameType(frameType),
-        .payloadValid(payloadValid), .payloadIdx(payloadIdx), .payloadByte(payloadByte), .endOk(endOk),
-        .cfgWrEn(cfgWrEn), .cfgAddr(cfgAddr), .cfgData(cfgData),
-        .ramWrEn(ramWrEn), .ramWrAddr(ramWrAddr), .ramWrData(ramWrData), .run(run), .loadOk(loadOk));
+        .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
 
-    logic [4:0]  wrapBottom, wrapTop, inBase, outBase, setBase, sideBase, jmpPin, pushThresh, pullThresh;
-    logic [2:0]  sideSetCount, setCount;
-    logic        sideSetOpt, sideSetPindirs, inShiftRight, outShiftRight, autoPush, autoPull, statusSel;
-    logic [15:0] clkDivInt;
-    logic [7:0]  clkDivFrac;
-    logic [5:0]  outCount;
-    logic [3:0]  statusN;
-    logic [31:0] pinsOutInit, pinsDirInit;
-    logic [7:0]  padOeInvert;
-    PioConfigRegs regs (
-        .clk(clk), .rstN(rstN), .cfgWrEn(cfgWrEn), .cfgAddr(cfgAddr), .cfgData(cfgData),
-        .wrapBottom(wrapBottom), .wrapTop(wrapTop), .sideSetCount(sideSetCount),
-        .sideSetOpt(sideSetOpt), .sideSetPindirs(sideSetPindirs),
-        .clkDivInt(clkDivInt), .clkDivFrac(clkDivFrac), .inBase(inBase), .outBase(outBase),
-        .outCount(outCount), .setBase(setBase), .setCount(setCount), .sideBase(sideBase),
-        .jmpPin(jmpPin), .inShiftRight(inShiftRight), .outShiftRight(outShiftRight),
-        .autoPush(autoPush), .autoPull(autoPull), .pushThresh(pushThresh), .pullThresh(pullThresh),
-        .statusSel(statusSel), .statusN(statusN), .pinsOutInit(pinsOutInit), .pinsDirInit(pinsDirInit),
-        .padOeInvert(padOeInvert));
+    PioConfigIf cfg ();
+    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr), .cfg(cfg));
 
     logic [4:0]  rdAddr = 0;
     logic [15:0] rdData;
-    PioProgramRam ram (
-        .clk(clk), .wrEn(ramWrEn), .wrAddr(ramWrAddr), .wrData(ramWrData), .rdAddr(rdAddr), .rdData(rdData));
+    PioProgramRam ram (.clk(clk), .wr(progWr), .rdAddr(rdAddr), .rdData(rdData));
 
     integer okCount = 0, errCount = 0;
     logic [2:0] lastStatus = 0;
     always @(posedge clk) begin
         if (loadOk) okCount <= okCount + 1;
-        if (endBad) begin errCount <= errCount + 1; lastStatus <= status; end
+        if (parsed.endBad) begin errCount <= errCount + 1; lastStatus <= parsed.status; end
     end
 
     task checkLoaded(input integer nWords, input [255:0] name);
         integer i;
         begin
             check({name, " run"}, run, 1);
-            check({name, " wrapBottom"}, wrapBottom, 3);   check({name, " wrapTop"}, wrapTop, 9);
-            check({name, " sideSetCount"}, sideSetCount, 3);
-            check({name, " sideSetOpt"}, sideSetOpt, 1);   check({name, " sideSetPindirs"}, sideSetPindirs, 1);
-            check({name, " clkDivInt"}, clkDivInt, 16'h1234);  check({name, " clkDivFrac"}, clkDivFrac, 8'h56);
-            check({name, " inBase"}, inBase, 7);           check({name, " outBase"}, outBase, 8);
-            check({name, " outCount"}, outCount, 31);      check({name, " setBase"}, setBase, 10);
-            check({name, " setCount"}, setCount, 5);       check({name, " sideBase"}, sideBase, 12);
-            check({name, " jmpPin"}, jmpPin, 13);
-            check({name, " inShiftRight"}, inShiftRight, 0);   check({name, " outShiftRight"}, outShiftRight, 1);
-            check({name, " autoPush"}, autoPush, 0);       check({name, " autoPull"}, autoPull, 1);
-            check({name, " pushThresh"}, pushThresh, 17);  check({name, " pullThresh"}, pullThresh, 18);
-            check({name, " pinsOutInit"}, pinsOutInit, 32'h44332211);
-            check({name, " pinsDirInit"}, pinsDirInit, 32'h88776655);
-            check({name, " statusSel"}, statusSel, 1);     check({name, " statusN"}, statusN, 10);
-            check({name, " padOeInvert"}, padOeInvert, 8'h13);
+            check({name, " wrapBottom"}, cfg.wrapBottom, 3);   check({name, " wrapTop"}, cfg.wrapTop, 9);
+            check({name, " sideSetCount"}, cfg.sideSetCount, 3);
+            check({name, " sideSetOpt"}, cfg.sideSetOpt, 1);   check({name, " sideSetPindirs"}, cfg.sideSetPindirs, 1);
+            check({name, " clkDivInt"}, cfg.clkDivInt, 16'h1234);  check({name, " clkDivFrac"}, cfg.clkDivFrac, 8'h56);
+            check({name, " inBase"}, cfg.inBase, 7);           check({name, " outBase"}, cfg.outBase, 8);
+            check({name, " outCount"}, cfg.outCount, 31);      check({name, " setBase"}, cfg.setBase, 10);
+            check({name, " setCount"}, cfg.setCount, 5);       check({name, " sideBase"}, cfg.sideBase, 12);
+            check({name, " jmpPin"}, cfg.jmpPin, 13);
+            check({name, " inShiftRight"}, cfg.inShiftRight, 0);   check({name, " outShiftRight"}, cfg.outShiftRight, 1);
+            check({name, " autoPush"}, cfg.autoPush, 0);       check({name, " autoPull"}, cfg.autoPull, 1);
+            check({name, " pushThresh"}, cfg.pushThresh, 17);  check({name, " pullThresh"}, cfg.pullThresh, 18);
+            check({name, " pinsOutInit"}, cfg.pinsOutInit, 32'h44332211);
+            check({name, " pinsDirInit"}, cfg.pinsDirInit, 32'h88776655);
+            check({name, " statusSel"}, cfg.statusSel, 1);     check({name, " statusN"}, cfg.statusN, 10);
+            check({name, " padOeInvert"}, cfg.padOeInvert, 8'h13);
             for (i = 0; i < nWords; i = i + 1) begin
                 rdAddr = i;  #1;
                 check({name, " word"}, rdData, wordOf(i));

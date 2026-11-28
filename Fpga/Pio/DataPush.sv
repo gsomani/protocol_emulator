@@ -10,18 +10,10 @@ module DataPush #(
 ) (
     input  logic        clk,
     input  logic        rstN,
-    // from FrameParser
-    input  logic [7:0]  frameType,
-    input  logic [5:0]  frameLen,
-    input  logic        payloadValid,
-    input  logic [6:0]  payloadIdx,
-    input  logic [7:0]  payloadByte,
-    input  logic        endOk,
+    FrameIf.sink        frame,           // from FrameParser
     // engine side
     input  logic        run,
-    input  logic [3:0]  txLevel,
-    output logic        txWrEn,
-    output logic [31:0] txWrData,
+    TxPortIf.producer   tx,
     // result
     output logic        done,
     output logic [2:0]  status
@@ -35,17 +27,17 @@ module DataPush #(
     logic [5:0] count, idx;
 
     always_ff @(posedge clk) begin
-        txWrEn <= 1'b0;
+        tx.wrEn <= 1'b0;
         done   <= 1'b0;
 
         if (!rstN) begin
             pushing <= 1'b0;
         end else begin
-            if (payloadValid && frameType == TYPE_DATA) dataBuf[payloadIdx] <= payloadByte;
+            if (frame.payloadValid && frame.frameType == TYPE_DATA) dataBuf[frame.payloadIdx] <= frame.payloadByte;
 
             if (pushing) begin
-                txWrEn   <= 1'b1;
-                txWrData <= {dataBuf[idx * 6'd4 + 6'd3], dataBuf[idx * 6'd4 + 6'd2],
+                tx.wrEn   <= 1'b1;
+                tx.wrData <= {dataBuf[idx * 6'd4 + 6'd3], dataBuf[idx * 6'd4 + 6'd2],
                              dataBuf[idx * 6'd4 + 6'd1], dataBuf[idx * 6'd4]};
                 idx      <= idx + 1;
                 if (idx + 1 == count) begin
@@ -53,13 +45,13 @@ module DataPush #(
                     done    <= 1'b1;
                     status  <= 0;
                 end
-            end else if (endOk && frameType == TYPE_DATA) begin
-                count <= frameLen;
+            end else if (frame.endOk && frame.frameType == TYPE_DATA) begin
+                count <= frame.frameLen;
                 idx   <= 0;
                 if (!run) begin
                     done   <= 1'b1;
                     status <= STATUS_NOT_RUNNING;
-                end else if ({2'b00, txLevel} + frameLen > 6'(DEPTH)) begin
+                end else if ({2'b00, tx.level} + frame.frameLen > 6'(DEPTH)) begin
                     done   <= 1'b1;
                     status <= STATUS_TX_FULL;
                 end else begin

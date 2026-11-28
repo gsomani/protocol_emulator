@@ -8,15 +8,17 @@
 // is released when it is 1. The stock I2C program relies on it: with the output
 // at 0, a 1 written to the direction releases the line (it floats high through
 // the pull-up) and a 0 pulls it low.
+//
+// Plain ports on purpose (not a PioPinsIf): sv2v inlines a module with an interface
+// port into its parent and then turns an inout into a one-way connection, which
+// would stop the pad level (and the pull-up) from reaching pinsIn. The parent
+// connects the members of its PioPinsIf here.
 `default_nettype none
 
 module PioPads #(
     parameter int N_PADS = 8
 ) (
-
     inout  wire  [N_PADS-1:0] pad,
-
-
     input  logic [N_PADS-1:0] oeInvert,
     input  logic [31:0]       pinsOut,
     input  logic [31:0]       pinsDir,

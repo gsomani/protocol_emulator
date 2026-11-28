@@ -140,6 +140,33 @@ targets compile a generated `Build/Sv/Timescale.v` (1 ns / 1 ps) first. To lint
 the SystemVerilog itself (stricter than `sv2v`): `slang --ignore-unknown-modules
 --timescale 1ns/1ps -I Fpga/Sim <files>`, or `verilator --lint-only`.
 
+Related signals travel in SystemVerilog interfaces (`Fpga/Interfaces/`, one per
+file, named `...If`). A module port is `FooIf.modport name`; the modport gives the
+direction (`FrameIf.parser` drives, `FrameIf.sink` reads). `sv2v` cannot convert
+a module with an interface port on its own: it inlines the module into whatever
+instantiates it, which then references the signals hierarchically. The Makefile
+therefore passes the interfaces and every module with an interface port (found by
+the `If.modport` pattern) to each conversion; those modules' own `.v` files are
+empty, and their logic appears inside the generated parent (`PioLoadTop.v`, the
+testbench). Because of that inlining a testbench instance of a `...If` must not be
+named like a testbench variable (for example `frame`, `out`), and a module with an
+`inout` must keep plain ports (`PioPads`): the inlining turns the `inout` into a
+one-way connection.
+
+| Interface | Carries | Used by |
+|---|---|---|
+| `ByteStreamIf` | `data`, `valid`, `ready` | `HostUartRx` to `FrameParser`; `HostResponder` to `HostUartTx` |
+| `FrameIf` | the pieces of a host frame (start, type, length, payload byte and index, end, status) | `FrameParser` to `ProgramLoader`, `DataPush`, `PioLoadCore` |
+| `WritePortIf` (`ADDR_W`, `DATA_W`) | `wrEn`, `addr`, `data` | configuration byte writes (`ProgramLoader` to `PioConfigRegs`), program memory writes (`ProgramLoader` to `PioProgramRam`) |
+| `PioConfigIf` | every setting of a state machine (wrap, side-set, divider, pin mapping, shift control, status, initial pins, pad inversion) | `PioConfigRegs` to `PioBlock` |
+| `TxPortIf`, `RxPortIf` | CPU side of the TX FIFO (`wrEn`, `wrData`, `full`, `level`) and RX FIFO (`rdEn`, `rdData`, `empty`, `level`) | `DataPush` and `HostResponder` to `PioBlock` |
+| `PioPinsIf` | `pinsIn`, `pinsOut`, `pinsDir` | `PioBlock`, `PioLoadCore`, the top level and the testbenches (connected to `PioPads` member by member) |
+
+`PioEngine` and the small combinational modules below it keep plain ports: they
+mirror the hardware's register interface, six hand-wired testbenches and
+`UartEcho` instantiate the engine with constants, and `PioBlock` is the one
+place that maps the interfaces onto its ports.
+
 ## 4. Build flow
 
 ### 4.1 `Tools/PioToHex`

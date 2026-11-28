@@ -24,16 +24,16 @@ module PioI2cTb;
     logic rstN = 0;
     logic uartRx = 1, uartTx;
     logic run, frameOk, frameError, uartFrameError, byteValid;
-    logic [31:0] pinsIn, pinsOut, pinsDir;
+    PioPinsIf    pins ();
     logic [7:0]  padOeInvert;
 
     tri1 [1:0] bus;                       // bus[0] = SDA, bus[1] = SCL
     PioPads #(.N_PADS(2)) pads (
-        .pad(bus), .oeInvert(padOeInvert[1:0]), .pinsOut(pinsOut), .pinsDir(pinsDir), .pinsIn(pinsIn));
+        .pad(bus), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pinsIn(pinsIn), .pinsOut(pinsOut), .pinsDir(pinsDir), .padOeInvert(padOeInvert),
+        .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
@@ -41,13 +41,13 @@ module PioI2cTb;
     I2cSlaveModel #(.ADDR(7'h51), .STRETCH_NS(4000)) slaveB (.sda(bus[0]), .scl(bus[1]));
 
     // ------------------------------------------------------------ what the FPGA sends back
-    logic [7:0] respByte;
-    logic       respValid, respErr;
+    ByteStreamIf respBytes ();
+    logic        respErr;
     logic [7:0] resp [0:1023];
     integer respCount = 0, rp = 0, uartErrCount = 0;
-    HostUartRx monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respByte), .valid(respValid), .frameError(respErr));
+    HostUartRx monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .bytes(respBytes), .frameError(respErr));
     always @(posedge clk) begin
-        if (respValid) begin resp[respCount] <= respByte; respCount <= respCount + 1; end
+        if (respBytes.valid) begin resp[respCount] <= respBytes.data; respCount <= respCount + 1; end
         if (respErr || uartFrameError) uartErrCount <= uartErrCount + 1;
     end
 

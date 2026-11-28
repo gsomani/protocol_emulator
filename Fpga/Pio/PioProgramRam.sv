@@ -4,9 +4,7 @@
 
 module PioProgramRam (
     input  logic        clk,
-    input  logic        wrEn,
-    input  logic [4:0]  wrAddr,
-    input  logic [15:0] wrData,
+    WritePortIf.target  wr,
     input  logic [4:0]  rdAddr,
     output logic [15:0] rdData
 );
@@ -16,7 +14,7 @@ module PioProgramRam (
     // always_ff forbids. (A declaration initializer would avoid that but makes
     // sv2v flatten the array into one wide register that synthesis cannot map to RAM.)
     initial for (int i = 0; i < 32; i++) mem[i] = 16'h0000;
-    always @(posedge clk) if (wrEn) mem[wrAddr] <= wrData;
+    always @(posedge clk) if (wr.wrEn) mem[wr.addr] <= wr.data;
 
     assign rdData = mem[rdAddr];
 endmodule

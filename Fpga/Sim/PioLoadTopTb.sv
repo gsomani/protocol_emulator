@@ -22,12 +22,11 @@ module PioLoadTopTb;
     PioLoadTop #(.LED_STRETCH_BITS(12)) dut (
         .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx), .pad(pad), .ledN(ledN));
 
-    logic [7:0] respByte;
-    logic       respValid;
+    ByteStreamIf respBytes ();
     logic [7:0] resp [0:127];
     integer respCount = 0;
-    HostUartRx monitor (.clk(clk), .rstN(keyRstN), .rx(uartTx), .data(respByte), .valid(respValid), .frameError());
-    always @(posedge clk) if (respValid) begin resp[respCount] <= respByte; respCount <= respCount + 1; end
+    HostUartRx monitor (.clk(clk), .rstN(keyRstN), .rx(uartTx), .bytes(respBytes), .frameError());
+    always @(posedge clk) if (respBytes.valid) begin resp[respCount] <= respBytes.data; respCount <= respCount + 1; end
 
     logic [7:0] loadFrame [0:127], dataFrame [0:127];
     integer loadLen, dataLen, fd, nextByte;

@@ -19,16 +19,14 @@ module HostResponder #(
     // acknowledgement request
     input  logic        ackValid,
     input  logic [2:0]  ackStatus,
-    // engine RX FIFO
-    input  logic        rxEmpty,
-    input  logic [3:0]  rxLevel,
-    input  logic [31:0] rxRdData,
-    output logic        rxRdEn,
-    // HostUartTx
-    output logic [7:0]  txByte,
-    output logic        txValid,
-    input  logic        txReady
+    RxPortIf.consumer   rx,              // engine RX FIFO
+    ByteStreamIf.source out              // to HostUartTx
 );
+    logic [7:0] txByte;
+    logic       txValid, txReady;
+    assign out.data  = txByte;
+    assign out.valid = txValid;
+    assign txReady   = out.ready;
     localparam logic [7:0] MAGIC0   = 8'hA5;
     localparam logic [7:0] MAGIC1   = 8'h5A;
     localparam logic [7:0] TYPE_ACK = 8'h81;
@@ -46,9 +44,9 @@ module HostResponder #(
     logic [3:0]  levelCapped;
     logic        accepted;
 
-    assign levelCapped = (rxLevel > 4'(MAX_WORDS)) ? 4'(MAX_WORDS) : rxLevel;
+    assign levelCapped = (rx.level > 4'(MAX_WORDS)) ? 4'(MAX_WORDS) : rx.level;
     assign accepted    = txValid && txReady;
-    assign rxRdEn      = (state == ST_LOAD);
+    assign rx.rdEn      = (state == ST_LOAD);
 
     // byte on offer in each state
     always_comb begin
@@ -94,7 +92,7 @@ module HostResponder #(
                         ackPending <= ackPending && ackValid;   // a second request stays pending
                         idx        <= 0;
                         state      <= ST_ACK;
-                    end else if (!rxEmpty) begin
+                    end else if (!rx.empty) begin
                         n     <= levelCapped;
                         sum   <= TYPE_RX + {4'd0, levelCapped};
                         idx   <= 0;
@@ -115,7 +113,7 @@ module HostResponder #(
                         end
                     end
                 ST_LOAD: begin                           // rxRdEn pops this word now
-                    wordReg <= rxRdData;
+                    wordReg <= rx.rdData;
                     idx     <= 0;
                     state   <= ST_WORD;
                 end

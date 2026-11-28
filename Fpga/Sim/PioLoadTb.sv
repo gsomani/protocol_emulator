@@ -24,19 +24,20 @@ module PioLoadTb;
     logic rstN = 0;
     logic uartRx = 1, uartTx;
     logic run, frameOk, frameError, uartFrameError, byteValid;
-    logic [31:0] pinsOut, pinsDir;
+    PioPinsIf    pins ();
 
     // chip select per slave (testbench signal); pads: MOSI 0, SCK 1, MISO 2
     logic [1:0]  csN = 2'b11;
     logic        mosi, sck, miso;
     logic [1:0]  misoW;
-    assign mosi = pinsDir[0] & pinsOut[0];
-    assign sck  = pinsDir[1] & pinsOut[1];
+    assign mosi = pins.pinsDir[0] & pins.pinsOut[0];
+    assign sck  = pins.pinsDir[1] & pins.pinsOut[1];
     assign miso = csN[0] ? misoW[1] : misoW[0];
 
+    assign pins.pinsIn = {29'd0, miso, sck, mosi};
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pinsIn({29'd0, miso, sck, mosi}), .pinsOut(pinsOut), .pinsDir(pinsDir), .padOeInvert(),
+        .pins(pins), .padOeInvert(),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
@@ -48,13 +49,13 @@ module PioLoadTb;
                                       .txBytes(slaveTx), .rxBytes(slaveRx1));
 
     // ------------------------------------------------------------ what the FPGA sends back
-    logic [7:0] respByte;
-    logic       respValid, respErr;
+    ByteStreamIf respBytes ();
+    logic        respErr;
     logic [7:0] resp [0:511];
     integer respCount = 0, rp = 0, uartErrCount = 0;
-    HostUartRx monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respByte), .valid(respValid), .frameError(respErr));
+    HostUartRx monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .bytes(respBytes), .frameError(respErr));
     always @(posedge clk) begin
-        if (respValid) begin resp[respCount] <= respByte; respCount <= respCount + 1; end
+        if (respBytes.valid) begin resp[respCount] <= respBytes.data; respCount <= respCount + 1; end
         if (respErr || uartFrameError) uartErrCount <= uartErrCount + 1;
     end
 

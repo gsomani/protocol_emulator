@@ -14,17 +14,21 @@ module HostUartTxTb;
     logic [7:0] data = 0;
     logic valid = 0, ready, tx;
 
-    HostUartTx dut (.clk(clk), .rstN(rstN), .data(data), .valid(valid), .ready(ready), .tx(tx));
+    ByteStreamIf bytes ();
+    assign bytes.data  = data;
+    assign bytes.valid = valid;
+    assign ready       = bytes.ready;
+    HostUartTx dut (.clk(clk), .rstN(rstN), .bytes(bytes), .tx(tx));
 
     // an independent receiver
     logic [7:0] got [0:15];
     integer gotCount = 0;
-    logic [7:0] monData;
-    logic       monValid, monErr;
-    HostUartRx rxMon2 (.clk(clk), .rstN(rstN), .rx(tx), .data(monData), .valid(monValid), .frameError(monErr));
+    ByteStreamIf mon ();
+    logic        monErr;
+    HostUartRx rxMon2 (.clk(clk), .rstN(rstN), .rx(tx), .bytes(mon), .frameError(monErr));
     integer errCount = 0;
     always @(posedge clk) begin
-        if (monValid) begin got[gotCount] <= monData; gotCount <= gotCount + 1; end
+        if (mon.valid) begin got[gotCount] <= mon.data; gotCount <= gotCount + 1; end
         if (monErr) errCount <= errCount + 1;
     end
 

@@ -9,21 +9,9 @@
 module ProgramLoader (
     input  logic        clk,
     input  logic        rstN,
-    // from FrameParser
-    input  logic        frameStart,
-    input  logic [7:0]  frameType,
-    input  logic        payloadValid,
-    input  logic [6:0]  payloadIdx,
-    input  logic [7:0]  payloadByte,
-    input  logic        endOk,
-    // configuration byte write
-    output logic        cfgWrEn,
-    output logic [4:0]  cfgAddr,
-    output logic [7:0]  cfgData,
-    // instruction memory write
-    output logic        ramWrEn,
-    output logic [4:0]  ramWrAddr,
-    output logic [15:0] ramWrData,
+    FrameIf.sink        frame,           // from FrameParser
+    WritePortIf.writer  cfg,             // configuration byte write
+    WritePortIf.writer  ram,             // instruction memory write
     // engine control
     output logic        run,
     output logic        loadOk           // pulse: program loaded and started
@@ -34,34 +22,34 @@ module ProgramLoader (
     logic       isLoad;
     logic [6:0] wordByte;               // payload index counted from the first word byte
     logic [7:0] lowByte;
-    assign isLoad   = (frameType == TYPE_LOAD);
-    assign wordByte = payloadIdx - 7'(HEADER_BYTES);
+    assign isLoad   = (frame.frameType == TYPE_LOAD);
+    assign wordByte = frame.payloadIdx - 7'(HEADER_BYTES);
 
     always_ff @(posedge clk) begin
-        cfgWrEn <= 1'b0;
-        ramWrEn <= 1'b0;
+        cfg.wrEn <= 1'b0;
+        ram.wrEn <= 1'b0;
         loadOk  <= 1'b0;
 
         if (!rstN) begin
             run <= 1'b0;
         end else begin
-            if (frameStart && frameType == TYPE_LOAD) run <= 1'b0;
+            if (frame.frameStart && frame.frameType == TYPE_LOAD) run <= 1'b0;
 
-            if (payloadValid && isLoad) begin
-                if (payloadIdx < 7'(HEADER_BYTES)) begin
-                    cfgWrEn <= 1'b1;
-                    cfgAddr <= payloadIdx[4:0];
-                    cfgData <= payloadByte;
+            if (frame.payloadValid && isLoad) begin
+                if (frame.payloadIdx < 7'(HEADER_BYTES)) begin
+                    cfg.wrEn <= 1'b1;
+                    cfg.addr <= frame.payloadIdx[4:0];
+                    cfg.data <= frame.payloadByte;
                 end else if (!wordByte[0]) begin
-                    lowByte <= payloadByte;
+                    lowByte <= frame.payloadByte;
                 end else begin
-                    ramWrEn   <= 1'b1;
-                    ramWrAddr <= wordByte[5:1];
-                    ramWrData <= {payloadByte, lowByte};
+                    ram.wrEn   <= 1'b1;
+                    ram.addr <= wordByte[5:1];
+                    ram.data <= {frame.payloadByte, lowByte};
                 end
             end
 
-            if (endOk && isLoad) begin
+            if (frame.endOk && isLoad) begin
                 run    <= 1'b1;
                 loadOk <= 1'b1;
             end

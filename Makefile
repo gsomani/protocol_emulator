@@ -29,12 +29,19 @@ cst          ?= Fpga/$(top).cst
 .DEFAULT_GOAL := all
 include Pio.mk
 
-# All hand-written hardware is SystemVerilog (Fpga/**/*.sv). sv2v converts each
+# All hand-written hardware is SystemVerilog (Fpga/**/*.sv; the interfaces are in
+# Fpga/Interfaces). sv2v converts each
 # file to plain Verilog-2005 under Build/Sv/ (same sub-path, .v extension); only
 # that generated Verilog is simulated (iverilog) and synthesised (yosys), never
 # edit it. svOut maps source paths to their generated files.
 svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
-svSrc        := $(wildcard Fpga/*.sv Fpga/*/*.sv)
+svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
+svSrc        := $(filter-out Fpga/Interfaces/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
+# Modules with an interface port (`FooIf.modport name`): sv2v cannot convert them on
+# their own, it inlines each into the module that instantiates it. Every conversion
+# therefore gets the interfaces and these modules as extra inputs (they produce no
+# output of their own, so their .v files are empty).
+svIfaceMods  := $(shell grep -lE 'If\.[a-z][A-Za-z]* +[a-z]' $(svSrc))
 svHeaders    := $(wildcard Fpga/Sim/*.svh)
 
 pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
@@ -43,9 +50,10 @@ uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
 src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
 include Fpga.mk
 
-$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders)
+$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders) $(svIfaces) $(svIfaceMods)
 	@mkdir -p $(dir $@)
-	$(fpgaEnv) sv2v -I Fpga/Sim $< -w $@
+	$(fpgaEnv) sv2v -I Fpga/Sim $(sort $(svIfaces) $(svIfaceMods) $<) -w $@ 2> $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+	@grep -v 'output is empty' $@.log >&2 || true; rm -f $@.log
 
 .PHONY: sv2v
 sv2v: $(call svOut,$(svSrc))
