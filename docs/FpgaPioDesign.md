@@ -8,7 +8,7 @@ This project runs the **same PIO programs** on two targets:
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
-Two programs exist today: an 8N1 UART transmitter and receiver.
+Five programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, and an I2C master.
 
 Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
 [3 Repository layout](#3-repository-layout) | [4 Build flow](#4-build-flow) |
@@ -32,7 +32,7 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
                   +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
                              |
                              v
-                     Fpga/UartEcho.v = PioEngine + <Name>Rom (+ FIFO glue)
+                     Fpga/UartEcho.sv = PioEngine + <Name>Rom (+ FIFO glue)
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
                      Build/FpgaTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
@@ -90,7 +90,8 @@ Pio.mk                   .pio -> Build/<Name>.{hex,v}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
 Fpga/
-  Pio/                   the PIO state machine, one module per file (see 6.1)
+  Interfaces/            SystemVerilog interfaces (ByteStreamIf, FrameIf, WritePortIf, PioConfigIf, PioPinsIf, TxPortIf, RxPortIf)
+  Pio/                   the PIO state machine and the UART host link, one module per file (see 6.1)
   UartEcho.sv            UART echo from two engines (the core of FpgaTop)
   FpgaTop.sv             board top level: UartEcho with the board pins only
   FpgaTop.cst            pins used by FpgaTop
@@ -101,18 +102,22 @@ Fpga/
     Pio{Isa,Auto,UartLoop,FrameErr,Spi}Test.sv   the engine test modules
     SpiSlaveModel.sv     behavioural SPI slave (CPHA 0 or 1)
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
-    PioLoadTb, PioLoadTopTb    UART link testbenches, from one module up to the board top level
+    PioLoadTb, PioI2cTb, PioLoadTopTb    UART link testbenches, from one module up to the board top level
+    I2cSlaveModel.sv     behavioural I2C slave (register file, optional clock stretching)
     FrameBuild.svh       frame helpers for the byte-level testbenches
     TbCheck.svh          shared `check` task for the test modules
     FpgaTopTb.sv         FpgaTop echo testbench at real timing
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio  <- shared with the FPGA
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
 Tools/PioSpi.py          SPI transfers and the T7 loopback test through the loaded program
+Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
+Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T9)
+Tools/BuildSite.py       builds the documentation website in Site/ (make docSite)
 Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.py = unit tests
 Tools/PioLink.py         serial link: send frames, read acknowledgements and data;  PioLinkTest.py
 Tools/SerialTest.py      laptop-side serial tester: loop / serve / list (pyserial)
@@ -776,8 +781,8 @@ the slave received the four bytes the master sent, and that SCK is idle low
 afterwards. Loading the wrong program makes the test fail.
 
 At divider 1 the MISO bytes come back shifted by one bit (the input synchroniser
-delay, see 6.4), so the test uses dividers 2 and 4. The SPI programs are
-simulation-only for now: no Pico binary uses them yet.
+delay, see 6.4), so the test uses dividers 2 and 4. The SPI programs also run on the board (T7 loopback, 10.9), and
+`Pico/src/bin/SpiSlaveCounter.rs` is the Pico's SPI slave for T9 (10.11).
 
 ### 9.5 The UART host link (`make loaderSim`, `make toolsTest`)
 
