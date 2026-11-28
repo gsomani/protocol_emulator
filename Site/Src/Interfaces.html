@@ -1,4 +1,5 @@
 <p class="lead">SystemVerilog interfaces bundle related signals into one port, so a module with thirty wires needs one line to connect it. Each has two <b>modports</b> that fix the direction of every signal for each side.</p>
+<p class="crumb"><b>Level 4 &middot; Supporting.</b> Used by the <a href="HostLink.html">host link</a>, the <a href="Engine.html">engine</a> and the <a href="TopLevel.html">top level</a>. Read it when a port list in the source looks unfamiliar.</p>
 
 <h2 id="why">Why interfaces?</h2>
 <p>The host-link modules pass frames, byte streams, FIFO ports and 26 configuration values to each other. Without interfaces every instantiation would list each signal by hand. Here, a connection looks like <code>.frame(frame)</code>, and the modport (<code>FrameIf.parser</code> vs <code>FrameIf.sink</code>) lets the compiler check directions.</p>

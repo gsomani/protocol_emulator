@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,6 +51,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Tests</h1>
 <p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests (T1&ndash;T9) check the design against real UARTs, a Pico and a laptop.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board against a Pico.</p>
 
 <h2 id="simOverview">Simulation overview</h2>
 <div class="flow">
@@ -65,6 +70,9 @@ task check(input [255:0] name, input [31:0] got, input [31:0] want);
         $display(&quot;FAIL %0s: got %h want %h&quot;, name, got, want);
     end
 endtask</code></pre></div></details>
+
+<div class="why"><b class="whyTitle">Why layers</b>
+<p>A failure in a big test says little. The link modules have their own testbenches, from a single module up to the board top level, so a fault is localised before the engine is blamed. The engine is then checked against behavioural SPI and I2C slaves, the echo runs at real timing, and only the hardware tests use real devices, with the Pico as the reference.</p></div>
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>

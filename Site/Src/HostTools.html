@@ -1,4 +1,5 @@
 <p class="lead">Python tools (pyserial only) assemble programs, build frames, drive the link and run the protocol tests from the laptop.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> The laptop side of the <a href="HostLink.html#protocol">frame protocol</a>. The tool map below goes from frame building up to the command-line tools.</p>
 
 <h2 id="toolMap">Tool map</h2>
 <table>
@@ -14,6 +15,9 @@
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
 <tr><td><code>*Test.py</code></td><td>Unit tests of the above</td><td>&mdash;</td></tr>
 </table>
+
+<div class="why"><b class="whyTitle">Why the layers are separate files</b>
+<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
 
 <h2 id="pioFrame">PioFrame.py: the frame builder</h2>
 <p>Single source of truth for the byte layout on the Python side. It is deliberately independent of the SystemVerilog testbenches' hand-built frames, so a layout or byte-order mismatch fails the end-to-end simulation.</p>

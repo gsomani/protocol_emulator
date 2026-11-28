@@ -1,7 +1,10 @@
 <p class="lead">Two demos use the engine with fixed programs: a UART echo built from two PIO engines, and HDMI output (colour bars and a UART text terminal).</p>
+<p class="crumb"><b>Other designs.</b> Two further top levels beside <a href="TopLevel.html">PioLoadTop</a>. They use the same engine with a fixed program.</p>
 
 <h2 id="uartEcho">UartEcho: a UART echo from two engines <span class="tag">Fpga/UartEcho.sv</span></h2>
 <p>The receive engine runs <code>UartRx.pio</code>, the transmit engine runs <code>UartTx.pio</code>, and a single line of glue moves bytes between them. This is the original FPGA demo and shows that the engine really runs the Pico programs.</p>
+<div class="why"><b class="whyTitle">Why an echo from two engines</b>
+<p>It runs the Pico&rsquo;s own UART programs on the engine at a real baud rate and needs nothing else, so it is the simplest end-to-end check that the engine behaves like silicon. Serving the USB-UART bridge and a PMOD port with the same engines lets a laptop and a Pico use it in turn.</p></div>
 <div class="flow">
   <div class="node sw"><b>PC (USB serial)</b></div><span class="arrow">&rarr;</span>
   <div class="node hw"><b>PioEngine</b><small>UartRxRom</small></div><span class="arrow">&rarr; RX FIFO &rarr;</span>

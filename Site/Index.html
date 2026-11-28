@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html" class="current">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,6 +51,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Overview</h1>
 <p class="lead">One PIO assembly source runs on a Raspberry Pi Pico 2 and on a Tang Primer 20K FPGA. This site explains every part of the code, from the one-line idea down to the source, and you choose how deep to go.</p>
+<p class="crumb"><b>Level 0 &middot; Why.</b> Start here, then read <a href="Design.html">Design and reasoning</a>. The site then descends: programs and build flow, the board top level, the host link and the engine, down to the source.</p>
 
 <div class="callout">
 <p><b>How to read this site.</b> Each topic has a short explanation that is always visible. Blue <i>Walkthrough</i> panels explain how it works. Green <i>Source</i> panels hold the real code, pulled from the repository when the site is built. Use the <b>Detail</b> switch in the top bar to open all walkthroughs or all source at once, or click a single panel. Press <code>/</code> to search.</p>
@@ -69,6 +74,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <figcaption>One <code>.pio</code> file takes two routes. Green boxes are software on the host, orange is a generated file, blue is hardware, dashed boxes are pins.</figcaption>
 </figure>
 <p>The same <code>.pio</code> file also goes to the Pico build through embassy's <code>pio_file!</code> macro. Both builds use the same assembler crate, <code>pio-parser</code>, so the instruction words on the FPGA are bit-identical to the ones on the Pico.</p>
+<p>For the reasons behind each choice, and a map that opens the design one level at a time, read <a href="Design.html">Design and reasoning</a>.</p>
 
 <details class="detail" data-level="1"><summary>Three layers of the design</summary><div class="detailBody">
 <ol>
@@ -95,7 +101,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>Pico/src/PioPrograms/</code></td><td>The shared <code>.pio</code> programs</td><td><a href="PioPrograms.html">PIO programs</a></td></tr>
 <tr><td><code>Fpga/Pio/</code></td><td>The engine, host-link modules and generic block</td><td><a href="Engine.html">Engine</a>, <a href="HostLink.html">Host link</a></td></tr>
 <tr><td><code>Fpga/Interfaces/</code></td><td>SystemVerilog interfaces that carry signals between modules, plus two packages (frame constants, state-machine struct)</td><td><a href="Interfaces.html">Interfaces</a></td></tr>
-<tr><td><code>Fpga/UartEcho.sv</code>, <code>FpgaTop.sv</code>, <code>PioLoadTop.sv</code></td><td>Board top levels</td><td><a href="Demos.html">Demos</a>, <a href="HostLink.html#pioLoadTop">PioLoadTop</a></td></tr>
+<tr><td><code>Fpga/UartEcho.sv</code>, <code>FpgaTop.sv</code>, <code>PioLoadTop.sv</code></td><td>Board top levels</td><td><a href="Demos.html">Demos</a>, <a href="TopLevel.html#pioLoadTop">PioLoadTop</a></td></tr>
 <tr><td><code>Fpga/Hdmi/</code></td><td>HDMI colour bars and text terminal</td><td><a href="Demos.html">Demos</a></td></tr>
 <tr><td><code>Fpga/Sim/</code></td><td>Testbenches, slave models, test programs</td><td><a href="Testing.html">Tests</a></td></tr>
 <tr><td><code>Tools/</code></td><td>Python host tools and the Rust assembler front end <code>PioToHex</code></td><td><a href="HostTools.html">Host tools</a>, <a href="BuildFlow.html">Build flow</a></td></tr>
@@ -117,7 +123,7 @@ make docSite                           # rebuild this website</pre>
 <h2 id="limits">Scope and limits</h2>
 <p>The engine implements one state machine per <code>PioEngine</code>, without FIFO joining and without cross-state-machine IRQs (<a href="Engine.html#differences">details</a>). Everything here has been verified in simulation, and the UART, SPI (loopback) and I2C paths have been exercised on a Tang Primer 20K Dock, the I2C one against a Pico (see <a href="Testing.html#hardware">hardware tests</a>).</p>
 
-    <div class="pager"><a class="pagerNext" href="BuildFlow.html"><small>Next</small>Build flow</a></div>
+    <div class="pager"><a class="pagerNext" href="Design.html"><small>Next</small>Design and reasoning</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#idea">The idea</a>

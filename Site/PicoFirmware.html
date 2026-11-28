@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,6 +51,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Pico firmware</h1>
 <p class="lead">Rust firmware (embassy, bare metal) for the Raspberry Pi Pico 2. It runs the same <code>.pio</code> programs on the Pico's hardware PIO and acts as the test partner for the FPGA.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> The reference side of <a href="Design.html#goals">the design goals</a>. Wiring first, then each binary.</p>
 
 <h2 id="wiring">Wiring</h2>
 <table>
@@ -59,9 +64,13 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </table>
 <div class="callout warn"><p>To link the Pico to the FPGA: GP2 &rarr; PMOD J5 pin 5, J5 pin 6 &rarr; GP3, GND to J5 pin 3. J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p></div>
 
+<div class="why"><b class="whyTitle">Why the Pico is in the project at all</b>
+<p>It is the ground truth. The same <code>.pio</code> files run on its hardware PIO, so when the FPGA and the Pico disagree the FPGA is wrong. It also acts as the partner in the hardware tests: a PIO UART peer, an SPI slave and an I2C slave.</p></div>
+
 <h2 id="layout">Crate layout</h2>
 <div class="cards">
-  <div class="card"><h4>Board.rs</h4><p>Baud rate (115200), test payload, timing constants and the PIO0 interrupt binding shared by every binary.</p></div>
+  <div class="card"><h4>Board.rs</h4><p>Baud rate (115200), test payload, timing constants and the PIO0 interrupt binding shared by every binary.</p>
+</div>
   <div class="card"><h4>HwUart.rs</h4><p><code>newHwUart()</code>: blocking UART0 on GP0/GP1 at the shared baud rate.</p></div>
   <div class="card"><h4>CustomPioUartTx.rs</h4><p>Loads <code>UartTx.pio</code>, configures the state machine, <code>write()</code> queues bytes.</p></div>
   <div class="card"><h4>CustomPioUartRx.rs</h4><p>Loads <code>UartRx.pio</code>, pin pull-up, <code>read()</code> returns <code>word &gt;&gt; 24</code>.</p></div>

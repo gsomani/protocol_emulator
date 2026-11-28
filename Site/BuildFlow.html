@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html" class="current">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,6 +51,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Build flow</h1>
 <p class="lead">Everything starts from a <code>.pio</code> file. This page follows it through the assembler, the SystemVerilog conversion and the FPGA tools.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> Part of <a href="Design.html#dataFlow">how a protocol gets from source to pins</a>. Opens into the assembler front end, the Makefiles and the make targets.</p>
 
 <h2 id="pipeline">The pipeline</h2>
 <div class="flow col">
@@ -60,6 +65,8 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 <h2 id="pioToHex">PioToHex: the assembler front end</h2>
 <p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes three files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
+<div class="why"><b class="whyTitle">Why one assembler, and why the program carries its own settings</b>
+<p><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy&rsquo;s <code>pio_file!</code>, so the instruction words on the FPGA are bit-identical to what the Pico loads. Wrap points and side-set settings are read from the <code>.pio</code> file itself (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) and written into the generated module, so the program and its settings cannot disagree. Settings that the Pico sets in Rust (the <code>Config</code>) are ports of the engine instead.</p></div>
 <table>
 <tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
 <tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
@@ -85,7 +92,9 @@ use pio_parser::Parser;</code></pre></div></details>
 
 <h2 id="makefiles">The Makefiles</h2>
 <div class="cards">
-  <div class="card"><h4>Makefile</h4><p>Top-level settings, the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests.</p></div>
+  <div class="card"><h4>Makefile</h4><p>Top-level settings, the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests.</p>
+<div class="why"><b class="whyTitle">Why SystemVerilog is converted to Verilog-2005</b>
+<p>The source uses interfaces, structs and enums for readability. iverilog and yosys get plain Verilog from <code>sv2v</code>, and the engine uses no vendor primitives, so the same files simulate and synthesise unchanged. <code>sv2v</code> cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.</p></div></div>
   <div class="card"><h4>Pio.mk</h4><p>Builds PioToHex with cargo and assembles each program; Pico <code>picoBuild</code>/<code>picoFlash</code>.</p></div>
   <div class="card"><h4>Fpga.mk</h4><p>Generic flow: <code>synth</code>, <code>pnr</code>, <code>pack</code>, <code>prog</code>, <code>flash</code>, <code>clean</code>.</p></div>
 </div>
@@ -168,7 +177,7 @@ $(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pi
 <tr><td><code>OSS_CAD_SUITE</code></td><td><code>~/oss-cad-suite</code></td><td>Tool suite whose <code>environment</code> is sourced before every tool command</td></tr>
 </table></div></details>
 
-    <div class="pager"><a class="pagerPrev" href="Index.html"><small>Previous</small>Overview</a><a class="pagerNext" href="PioPrograms.html"><small>Next</small>PIO programs</a></div>
+    <div class="pager"><a class="pagerPrev" href="PioPrograms.html"><small>Previous</small>PIO programs</a><a class="pagerNext" href="TopLevel.html"><small>Next</small>Board top level</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#pipeline">The pipeline</a>
