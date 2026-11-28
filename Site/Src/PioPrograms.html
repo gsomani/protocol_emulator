@@ -1,0 +1,88 @@
+<p class="lead">Five protocols, each only a handful of PIO instructions. The same files run on the Pico and on the FPGA engine.</p>
+
+<h2 id="pioBasics">PIO in two minutes</h2>
+<p>A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a <b>delay</b> (extra idle cycles) and a <b>side-set</b> value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is eight cycles, so every instruction's cost plus its delay adds up to eight.</p>
+<table>
+<tr><th>Resource</th><th>Role</th></tr>
+<tr><td><code>X</code>, <code>Y</code></td><td>32-bit scratch registers, used as loop counters (<code>jmp x--</code>)</td></tr>
+<tr><td><code>OSR</code> + TX FIFO</td><td>Output shift register: <code>pull</code> loads it from the TX FIFO, <code>out</code> shifts bits out of it</td></tr>
+<tr><td><code>ISR</code> + RX FIFO</td><td>Input shift register: <code>in</code> shifts bits in, <code>push</code> sends the word to the RX FIFO</td></tr>
+<tr><td>Pins</td><td><code>in pins</code>, <code>out pins</code>, <code>set pins</code>, side-set and <code>wait</code>/<code>jmp pin</code> read and write them</td></tr>
+</table>
+<details class="detail" data-level="1"><summary>Instruction summary</summary><div class="detailBody">
+<table>
+<tr><th>Instruction</th><th>Effect</th></tr>
+<tr><td><code>jmp cond, label</code></td><td>Conditional jump: always, <code>!x</code>, <code>x--</code>, <code>!y</code>, <code>y--</code>, <code>x!=y</code>, <code>pin</code>, <code>!osre</code></td></tr>
+<tr><td><code>wait pol src idx</code></td><td>Stall until a pin, an input pin, an IRQ flag or the jmp pin has the given level</td></tr>
+<tr><td><code>in src, n</code> / <code>out dst, n</code></td><td>Shift n bits into the ISR from a source / out of the OSR to a destination</td></tr>
+<tr><td><code>push</code> / <code>pull</code></td><td>Move ISR to RX FIFO / TX FIFO to OSR, optionally blocking</td></tr>
+<tr><td><code>mov dst, op src</code></td><td>Copy with optional invert (<code>~</code>) or bit reverse (<code>::</code>)</td></tr>
+<tr><td><code>irq</code></td><td>Set, clear or wait on one of eight flags</td></tr>
+<tr><td><code>set dst, value</code></td><td>Write a 5-bit constant to pins, pindirs, X or Y</td></tr>
+</table>
+<p>The engine implements all of them: see <a href="Engine.html#execute">PioExecute</a>.</p></div></details>
+
+<h2 id="uartTx">UartTx.pio: UART transmitter <span class="tag">8N1, LSB first</span></h2>
+<p>Idles high, blocks on <code>pull</code> until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly 8 cycles.</p>
+<details class="detail" data-level="1"><summary>Cycle accounting</summary><div class="detailBody">
+<ol>
+<li><code>pull block</code> stalls with the line high until a word arrives in the TX FIFO.</li>
+<li><code>set pins, 0 [6]</code> drives the start bit low. It costs 1 cycle plus 6 delay = 7 cycles.</li>
+<li><code>set x, 7</code> takes the 8th cycle of the start bit and loads the bit counter. It does not touch the pin, so the line stays low.</li>
+<li><code>out pins, 1 [6]</code> shifts the next OSR bit (LSB first) to the pin for 7 cycles, then <code>jmp x--</code> adds the 8th. The loop runs 8 times (X = 7 down to 0).</li>
+<li><code>set pins, 1 [6]</code> drives the stop bit for 7 cycles. The 8th comes from the next <code>pull</code> after the wrap, so back-to-back bytes keep exact timing.</li>
+</ol>
+<p>The clock divider is <code>sysclk / (8 * baud)</code>. At 27 MHz and 115200 baud this is 29.296875 = 29 + 76/256, exact in the 16.8 fixed point format.</p>
+<p>A longer cycle-by-cycle explanation with a timing table lives in <code>Pico/Docs/PioUartExplained.md</code>.</p></div></details>
+<snip src="Pico/src/PioPrograms/UartTx.pio" title="UartTx.pio"></snip>
+
+<h2 id="uartRx">UartRx.pio: UART receiver <span class="tag">8N1, framing-error IRQ</span></h2>
+<p>Waits for the start bit, jumps to the middle of bit 0, samples one bit per 8 cycles, then checks the stop bit. A low stop bit raises IRQ flag <code>4 + SM</code> and the byte is dropped.</p>
+<details class="detail" data-level="1"><summary>Why 11 cycles to the first sample?</summary><div class="detailBody">
+<p>Let t0 be the falling edge of the start bit. <code>wait 0 pin 0</code> sees the line low at about cycle 0, then <code>set x, 7 [10]</code> takes 1 + 10 = 11 cycles. The first <code>in pins, 1</code> therefore runs at cycle 12, which is <b>1.5 bit times</b> after the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes 8 cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
+<p>After the 8th bit, <code>jmp pin goodStop</code> checks the stop bit through the jmp pin. On a framing error <code>irq 4 rel</code> sets a sticky flag, <code>wait 1 pin 0</code> waits for the line to go idle and the program restarts without pushing. <code>jmp pin</code> runs at cycle 76, 9.5 bit times in (the middle of the stop bit). <code>push</code> on the good path has no delay, so the next <code>wait 0 pin 0</code> is already armed even if the sender's clock is slightly fast.</p>
+<p>With shift right, the received byte ends in ISR bits 31:24: software reads the RX word and shifts it right by 24. See <code>Pico/Docs/PioUartRxExplained.md</code>.</p></div></details>
+<snip src="Pico/src/PioPrograms/UartRx.pio" title="UartRx.pio"></snip>
+
+<h2 id="spi">SpiCpha0.pio and SpiCpha1.pio: SPI master</h2>
+<p>Both take 4 PIO cycles per bit with SCK on the side-set pin. Set the divider to <code>sysclk / (4 * sckHz)</code>. Chip select is the caller's job. Autopush and autopull at the frame size (8) keep the programs tiny: they stall with SCK low when the TX FIFO is empty.</p>
+<div class="cards">
+  <div class="card"><h4>Mode 0 (CPOL 0, CPHA 0)</h4><p>Data changes while SCK is low; the slave samples on the rising edge. Two instructions, each with delay 1.</p></div>
+  <div class="card"><h4>Mode 1 (CPOL 0, CPHA 1)</h4><p>Data changes on the rising edge; the slave samples on the falling edge. Three instructions, using <code>out x</code> then <code>mov pins, x</code>.</p></div>
+</div>
+<snip src="Pico/src/PioPrograms/SpiCpha0.pio" title="SpiCpha0.pio"></snip>
+<snip src="Pico/src/PioPrograms/SpiCpha1.pio" title="SpiCpha1.pio"></snip>
+<details class="detail" data-level="1"><summary>Pin mapping and why mode 1 uses <code>mov pins</code></summary><div class="detailBody">
+<p>MOSI is the OUT pin, SCK the side-set pin, MISO the IN pin. In mode 1 the MOSI bit must be presented in the same cycle as the rising SCK edge. <code>out pins</code> cannot also carry the side-set in a way that fits three instructions, so the bit is first read into X (<code>out x, 1 side 0</code>, which is the stall point on an empty FIFO) and then written with <code>mov pins, x side 1 [1]</code>, which uses the OUT pin mapping. <code>in pins, 1 side 0</code> then lowers SCK and samples MISO. The FPGA test <code>PioSpiTest</code> runs both modes at dividers 2 and 4 against <code>SpiSlaveModel</code>.</p>
+<p>At divider 1, MISO is read one bit late because of the engine's 2-flop input synchroniser. Silicon has the same latency, so use a divider of 2 or more.</p></div></details>
+
+<h2 id="i2c">I2c.pio: I2C master</h2>
+<p>This is the Pico SDK's <code>pio_i2c</code> program plus a one-instruction start-up stub. It is driven by 16-bit records pushed through the TX FIFO. Starts, stops and repeated starts are not hard-wired: the host sends instruction words that the program runs with <code>out exec</code>.</p>
+
+<h3 id="i2cWord">Record format</h3>
+<table class="bytes">
+<tr><th>Bits</th><td>15:10</td><td>9</td><td>8:1</td><td>0</td></tr>
+<tr><th>Field</th><td>Instr</td><td>Final</td><td>Data</td><td>NAK</td></tr>
+</table>
+<ul>
+<li><b>Instr = n &gt; 0:</b> no data. The next n + 1 FIFO words are 16-bit PIO instructions executed with their own delay and side-set.</li>
+<li><b>Instr = 0:</b> send the 8 data bits MSB first, then the ACK slot. <b>NAK</b> = 1 releases SDA in the ACK slot (reads); <b>Final</b> makes a NAK acceptable. Without it, a NAK raises IRQ 0 and the program stops.</li>
+</ul>
+<details class="detail" data-level="1"><summary>Pin conventions and the open-drain trick</summary><div class="detailBody">
+<p>SDA is the OUT, SET, IN and JMP pin and SCL is SDA + 1 (side-set pin, and IN pin 1 for clock stretching). The pad output enables are inverted (<code>--oeInvert 3</code>) and the output levels held at 0: a pin <em>direction</em> of 1 releases the line (the pull-up takes it high) and 0 pulls it low. All writes therefore use <code>out pindirs</code>, <code>set pindirs</code> and side-set with <code>pindirs</code>. See <a href="HostLink.html#pioPads">PioPads</a> for the inversion in hardware.</p>
+<p>Timing is 32 PIO cycles per bit. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
+<p>Address 0 holds <code>jmp entry_point</code>, because the program counter starts at 0 while the wrapped loop begins later.</p></div></details>
+<snip src="Pico/src/PioPrograms/I2c.pio" title="I2c.pio"></snip>
+<details class="detail" data-level="1"><summary>The main loop, line by line</summary><div class="detailBody">
+<table>
+<tr><th>Instruction</th><th>Meaning</th></tr>
+<tr><td><code>out x, 6</code></td><td>Unpack the instruction count (OSR holds the 16-bit record, shift left, autopull 16)</td></tr>
+<tr><td><code>out y, 1</code></td><td>Unpack Final, kept in Y; <code>jmp y--</code> in <code>do_nack</code> consumes it</td></tr>
+<tr><td><code>jmp !x do_byte</code></td><td>Count 0: a data byte follows</td></tr>
+<tr><td><code>out null, 32</code></td><td>Count above 0: discard the rest of this OSR</td></tr>
+<tr><td><code>out exec, 16</code> / <code>jmp x--</code></td><td>Execute n + 1 FIFO words as instructions; each carries its own delay and side-set, so start/stop timing is host-controlled</td></tr>
+<tr><td><code>do_byte</code> / <code>bitloop</code></td><td>8 data bits: <code>out pindirs, 1</code> puts the bit on SDA, <code>nop side 1</code> raises SCL, <code>wait 1 pin, 1</code> waits for stretching, <code>in pins, 1</code> samples, <code>jmp x-- bitloop side 0</code> lowers SCL</td></tr>
+<tr><td>ACK pulse</td><td>Same with the ACK bit: on reads the master drives it, on writes it samples the slave</td></tr>
+<tr><td><code>do_nack</code></td><td>If Final was set the program continues, otherwise <code>irq wait 0 rel</code> stops and asks for help</td></tr>
+</table>
+<p>The Python side of this encoding is in <a href="HostTools.html#i2cTransaction">I2cTransaction.py</a>.</p></div></details>

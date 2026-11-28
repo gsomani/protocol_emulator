@@ -28,6 +28,8 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3) through a jumper, the FPGA, or a laptop adapter. Reports over USB serial once a second; onboard LED (Pico 2): steady = pass, blinking = fail. |
 | `PioUartVsHwUart`| Our PIO UART (GP2 TX, GP3 RX) against the Pico's own UART0 (GP0 TX, GP1 RX) with two jumpers, GP2 to GP1 and GP0 to GP3: no adapter or FPGA needed. Same USB and LED reporting. |
 | `HwUartFpgaLink` | Hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same USB and LED reporting. |
+| `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low) for testing the FPGA's PIO SPI master (T9 in `docs/FpgaPioDesign.md`): it returns the counter 80 81 82 ... on MISO and reports the bytes it received over USB serial. |
+| `I2cSlaveRegisters` | I2C0 slave at 0x50 (SDA GP4, SCL GP5) with a 256-byte register file, for testing the FPGA's PIO I2C master (T8 in `docs/FpgaPioDesign.md`). USB serial reports the transaction counts once a second; LED steady = served, blinking = an I2C error. |
 
 ## Layout
 

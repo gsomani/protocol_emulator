@@ -1,4 +1,4 @@
-// Handles load frames (type 01) from FrameParser: the 25 configuration bytes
+// Handles load frames (type 01) from FrameParser: the 26 configuration bytes
 // go to PioConfigRegs, the instruction words to the program memory, and the
 // engine's run flag follows the frame. The engine stops when a load frame
 // starts and restarts only when its checksum is good, so a bad or truncated
@@ -29,7 +29,7 @@ module ProgramLoader (
     output logic        loadOk           // pulse: program loaded and started
 );
     localparam logic [7:0] TYPE_LOAD    = 8'h01;
-    localparam int         HEADER_BYTES = 25;
+    localparam int         HEADER_BYTES = 26;
 
     logic       isLoad;
     logic [6:0] wordByte;               // payload index counted from the first word byte

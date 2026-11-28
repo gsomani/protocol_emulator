@@ -1,0 +1,53 @@
+; I2C master (the Pico SDK pio_i2c program, plus a one-instruction start-up stub).
+;
+; TX word encoding (16 bits, left-justified in the FIFO word, autopull 16, shift left):
+;   | 15:10 | 9     | 8:1  | 0   |
+;   | Instr | Final | Data | NAK |
+; If Instr = n > 0 the word carries no data: the next n + 1 words are 16-bit
+; instructions, one per FIFO word, executed with their own delay and side-set
+; (start, stop and repeated start are built that way, see Tools/PioI2c.py).
+; Otherwise the 8 data bits go out MSB first, then the ACK slot (the NAK bit).
+; "Final" makes a NAK acceptable; without it a NAK raises IRQ 0 and stops the
+; program. Autopush 8, shift left: a received byte arrives in the low 8 bits.
+;
+; Pins: SDA is the OUT, SET, IN and JMP pin; SCL is SDA + 1 (side-set pin, and
+; IN pin 1 for clock stretching). The output enables must be inverted
+; (PioLoad.py --oeInvert 3) and the pin values held at 0: a direction bit of 1
+; releases the line, 0 pulls it low. Start with both directions at 1.
+;
+; Timing: 32 PIO cycles per bit.
+;
+; The program counter starts at 0, so address 0 jumps to entry_point.
+
+.program i2c
+.side_set 1 opt pindirs
+
+    jmp entry_point            ; start-up stub
+do_nack:
+    jmp y-- entry_point        ; continue if NAK was expected
+    irq wait 0 rel             ; otherwise stop and ask for help
+do_byte:
+    set x, 7                   ; loop 8 times
+bitloop:
+    out pindirs, 1         [7] ; serialise write data (all-ones if reading)
+    nop             side 1 [2] ; SCL rising edge
+    wait 1 pin, 1          [4] ; allow clock stretching
+    in pins, 1             [7] ; sample read data in the middle of the SCL pulse
+    jmp x-- bitloop side 0 [7] ; SCL falling edge
+
+    ; ACK pulse
+    out pindirs, 1         [7] ; on reads we provide the ACK
+    nop             side 1 [7] ; SCL rising edge
+    wait 1 pin, 1          [7] ; allow clock stretching
+    jmp pin do_nack side 0 [2] ; test SDA for ACK/NAK while SCL falls
+
+public entry_point:
+.wrap_target
+    out x, 6                   ; unpack the instruction count
+    out y, 1                   ; unpack the NAK-ignore bit
+    jmp !x do_byte             ; count 0: this is a data record
+    out null, 32               ; count > 0: the rest of the OSR is invalid
+do_exec:
+    out exec, 16               ; execute one instruction per FIFO word
+    jmp x-- do_exec            ; repeat n + 1 times
+.wrap

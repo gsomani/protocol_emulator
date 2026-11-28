@@ -8,10 +8,13 @@
 //! | Hardware UART0 RX   | GP1  | 2            |
 //! | PIO UART / clock TX | GP2  | 4            |
 //! | PIO UART RX         | GP3  | 5            |
+//! | I2C0 SDA (slave)    | GP4  | 6            |
+//! | I2C0 SCL (slave)    | GP5  | 7            |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;
-use embassy_rp::peripherals::{PIO0, USB};
+use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
+use embassy_rp::peripherals::{I2C0, PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
 
 /// Baud rate used by every UART in this project.
@@ -56,9 +59,10 @@ pub const SEND_INTERVAL_MS: u64 = 10;
 pub const ROUND_INTERVAL_MS: u64 = 100;
 
 bind_interrupts!(
-    /// Interrupt bindings required by the PIO0 and USB drivers.
+    /// Interrupt bindings required by the PIO0, I2C0 and USB drivers.
     pub struct Irqs {
         PIO0_IRQ_0 => InterruptHandler<PIO0>;
+        I2C0_IRQ => I2cInterruptHandler<I2C0>;
         USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<USB>;
     }
 );

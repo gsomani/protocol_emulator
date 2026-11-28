@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UART host link - PIO on FPGA and Pico</title>
+<link rel="stylesheet" href="Assets/Style.css">
+<script>window.siteTheme = localStorage.getItem("siteTheme") || "";
+if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;</script>
+</head>
+<body>
+<header class="topBar">
+  <button id="navToggle" class="iconButton" type="button" aria-label="Toggle navigation">&#9776;</button>
+  <a class="brand" href="Index.html">PIO on <span>FPGA</span> + Pico</a>
+  <div class="searchBox"><input id="searchInput" type="search" placeholder="Search the docs ( / )" autocomplete="off"><div id="searchResults" hidden></div></div>
+  <div class="levelControl" role="group" aria-label="Level of detail">
+    <span class="levelLabel">Detail</span>
+    <button type="button" data-level="0">Concepts</button>
+    <button type="button" data-level="1">Walkthroughs</button>
+    <button type="button" data-level="2">Source</button>
+  </div>
+  <button id="themeToggle" class="iconButton" type="button" aria-label="Toggle dark mode">&#9680;</button>
+</header>
+<div class="layout">
+  <nav class="sideNav" id="sideNav">
+<div class="navGroup">Start</div><ul>
+<li><a href="Index.html">Overview</a></li>
+<li><a href="BuildFlow.html">Build flow</a></li>
+</ul>
+<div class="navGroup">Protocols</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
+</ul>
+<div class="navGroup">Hardware</div><ul>
+<li><a href="Engine.html">The PIO engine</a></li>
+<li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
+<li><a href="HostLink.html" class="current">UART host link</a></li>
+<li><a href="Demos.html">Echo and HDMI demos</a></li>
+</ul>
+<div class="navGroup">Software</div><ul>
+<li><a href="HostTools.html">Host tools (Python)</a></li>
+<li><a href="PicoFirmware.html">Pico firmware</a></li>
+</ul>
+<div class="navGroup">Verification</div><ul>
+<li><a href="Testing.html">Tests</a></li>
+</ul>
+  </nav>
+  <main class="content">
+    <h1>UART host link</h1>
+<p class="lead">The host link turns the FPGA into a generic PIO block that a laptop controls over the USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.</p>
+
+<h2 id="protocol">The frame protocol</h2>
+<p>Every message, in either direction, is a <b>frame</b>: two magic bytes, a type, a length, a payload and a checksum.</p>
+<table class="bytes">
+<tr><th>Byte</th><td>0</td><td>1</td><td>2</td><td>3</td><td>4 &hellip;</td><td>last</td></tr>
+<tr><th>Field</th><td>A5</td><td>5A</td><td>type</td><td>len</td><td>payload</td><td>checksum</td></tr>
+</table>
+<p>The checksum makes the sum of every byte from the type through the checksum equal 0 modulo 256.</p>
+<table>
+<tr><th>Type</th><th>Direction</th><th>Meaning</th><th>Payload</th></tr>
+<tr><td><code>01</code></td><td>host &rarr; FPGA</td><td>Load a program</td><td><code>len</code> = 1..32 instruction words. 26 configuration bytes, then 2 bytes (little endian) per word</td></tr>
+<tr><td><code>02</code></td><td>host &rarr; FPGA</td><td>Push data to the TX FIFO</td><td><code>len</code> = 1..8 words, 4 bytes each, little endian</td></tr>
+<tr><td><code>81</code></td><td>FPGA &rarr; host</td><td>Acknowledgement</td><td><code>len</code> = 1: the status code</td></tr>
+<tr><td><code>82</code></td><td>FPGA &rarr; host</td><td>Words from the RX FIFO</td><td><code>len</code> = n words, 4 bytes each, little endian</td></tr>
+</table>
+<details class="detail" data-level="1"><summary>Status codes</summary><div class="detailBody">
+<table>
+<tr><th>Code</th><th>Meaning</th><th>Reported by</th></tr>
+<tr><td>0</td><td>ok</td><td>&mdash;</td></tr>
+<tr><td>1</td><td>bad checksum</td><td>FrameParser</td></tr>
+<tr><td>2</td><td>bad frame type</td><td>FrameParser</td></tr>
+<tr><td>3</td><td>bad length</td><td>FrameParser</td></tr>
+<tr><td>4</td><td>timeout (a frame stalled for 10 ms)</td><td>FrameParser</td></tr>
+<tr><td>5</td><td>engine not running</td><td>DataPush</td></tr>
+<tr><td>6</td><td>TX FIFO cannot take the whole frame</td><td>DataPush</td></tr>
+</table></div></details>
+<details class="detail" data-level="1"><summary>A frame on the wire: loading a one-word program</summary><div class="detailBody">
+<p>The load frame for a program of N words has <code>len = N</code> and a payload of 26 + 2N bytes: <code>A5 5A 01 N cfg[0..25] word0.lo word0.hi ... checksum</code>. The FPGA answers <code>A5 5A 81 01 status checksum</code>. Any received data follows as <code>A5 5A 82 n ...</code>.</p></div></details>
+
+<h2 id="dataFlow">Module chain</h2>
+<div class="flow col">
+  <div class="lane"><div class="node hw"><b>HostUartRx</b></div><span class="arrow">&rarr;</span><div class="node hw"><b>FrameParser</b></div><span class="arrow">&rarr;</span>
+   <div class="node hw"><b>ProgramLoader</b><small>&rarr; PioConfigRegs, PioProgramRam, run</small></div><div class="node hw"><b>DataPush</b><small>&rarr; TX FIFO</small></div></div>
+  <div class="lane"><div class="node hw"><b>HostResponder</b><small>acks + RX words</small></div><span class="arrow">&rarr;</span><div class="node hw"><b>HostUartTx</b></div></div>
+</div>
+
+<h2 id="hostUartRx">HostUartRx <span class="tag">byte receiver</span></h2>
+<p>A plain-RTL 8N1 UART receiver (not PIO, so it works before any program is loaded). It synchronises the line, requires the start bit to still be low half a bit later (glitch filter), samples each bit at its centre, and pulses <code>bytes.valid</code> for one clock. A low stop bit raises <code>frameError</code> instead and the receiver waits for the line to go high again, so a break condition gives one error and not a stream of bytes.</p>
+<details class="detail" data-level="1"><summary>State machine</summary><div class="detailBody">
+<table>
+<tr><th>State</th><th>Does</th></tr>
+<tr><td><code>ST_IDLE</code></td><td>Waits for the synchronised line to go low; loads a counter of half a bit</td></tr>
+<tr><td><code>ST_START</code></td><td>Half a bit later checks the line is still low (else glitch, back to idle)</td></tr>
+<tr><td><code>ST_DATA</code></td><td>Every <code>CLKS_PER_BIT</code> clocks shifts the sampled line into <code>shift</code> from the top (LSB first), 8 times</td></tr>
+<tr><td><code>ST_STOP</code></td><td>Stop bit high: emit the byte. Low: <code>frameError</code></td></tr>
+<tr><td><code>ST_WAIT_HIGH</code></td><td>After a framing error, wait until the line is idle</td></tr>
+</table>
+<p><code>CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = 234</code> at 27 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.</p></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartRx.sv &middot; lines 13-92 (80)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="13">module HostUartRx #(
+    parameter int CLK_HZ = 27_000_000,
+    parameter int BAUD   = 115_200
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        rx,
+    ByteStreamIf.source bytes,         // `ready` is not used: the receiver cannot wait
+    output logic        frameError
+);
+    localparam int CLKS_PER_BIT = (CLK_HZ + BAUD / 2) / BAUD;
+    localparam int CNT_BITS     = $clog2(CLKS_PER_BIT);
+
+    typedef enum logic [2:0] {ST_IDLE, ST_START, ST_DATA, ST_STOP, ST_WAIT_HIGH} state_t;
+
+    state_t               state;
+    logic [CNT_BITS-1:0]  cnt;
+    logic [2:0]           bitIdx;
+    logic [7:0]           shift;
+    logic                 rxSync0, rxSync;
+
+    always_ff @(posedge clk) begin
+        bytes.valid      &lt;= 1&#x27;b0;
+        frameError &lt;= 1&#x27;b0;
+        rxSync0    &lt;= rx;
+        rxSync     &lt;= rxSync0;
+
+        if (!rstN) begin
+            state   &lt;= ST_IDLE;
+            rxSync0 &lt;= 1&#x27;b1;
+            rxSync  &lt;= 1&#x27;b1;
+        end else begin
+            case (state)
+                ST_IDLE:
+                    if (!rxSync) begin
+                        cnt   &lt;= CNT_BITS&#x27;(CLKS_PER_BIT / 2 - 1);
+                        state &lt;= ST_START;
+                    end
+                ST_START:                                   // middle of the start bit
+                    if (cnt == &#x27;0) begin
+                        if (!rxSync) begin
+                            cnt    &lt;= CNT_BITS&#x27;(CLKS_PER_BIT - 1);
+                            bitIdx &lt;= 0;
+                            state  &lt;= ST_DATA;
+                        end else begin
+                            state &lt;= ST_IDLE;               // glitch, not a start bit
+                        end
+                    end else begin
+                        cnt &lt;= cnt - 1&#x27;b1;
+                    end
+                ST_DATA:
+                    if (cnt == &#x27;0) begin
+                        shift &lt;= {rxSync, shift[7:1]};
+                        cnt   &lt;= CNT_BITS&#x27;(CLKS_PER_BIT - 1);
+                        if (bitIdx == 7) state &lt;= ST_STOP;
+                        bitIdx &lt;= bitIdx + 1;
+                    end else begin
+                        cnt &lt;= cnt - 1&#x27;b1;
+                    end
+                ST_STOP:
+                    if (cnt == &#x27;0) begin
+                        if (rxSync) begin
+                            bytes.data  &lt;= shift;
+                            bytes.valid &lt;= 1&#x27;b1;
+                            state &lt;= ST_IDLE;
+                        end else begin
+                            frameError &lt;= 1&#x27;b1;
+                            state      &lt;= ST_WAIT_HIGH;
+                        end
+                    end else begin
+                        cnt &lt;= cnt - 1&#x27;b1;
+                    end
+                ST_WAIT_HIGH:
+                    if (rxSync) state &lt;= ST_IDLE;
+                default:
+                    state &lt;= ST_IDLE;
+            endcase
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="hostUartTx">HostUartTx <span class="tag">byte transmitter</span></h2>
+<p>The mirror image with <code>valid</code>/<code>ready</code>: <code>ready</code> is high when idle and drops for the ten bit times (start, 8 data, stop) it takes to send a byte. A 9-bit shift register holds data plus stop bit, and <code>periodsLeft</code> counts the remaining bit times.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartTx.sv &middot; lines 7-47 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module HostUartTx #(
+    parameter int CLK_HZ = 27_000_000,
+    parameter int BAUD   = 115_200
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    ByteStreamIf.sink   bytes,
+    output logic        tx
+);
+    localparam int CLKS_PER_BIT = (CLK_HZ + BAUD / 2) / BAUD;
+    localparam int CNT_BITS     = $clog2(CLKS_PER_BIT);
+
+    logic [8:0]          shift;       // data bits then the stop bit
+    logic [3:0]          periodsLeft; // bit times left, including the current one
+    logic [CNT_BITS-1:0] cnt;
+
+    assign bytes.ready = (periodsLeft == 0);
+
+    always_ff @(posedge clk) begin
+        if (!rstN) begin
+            tx          &lt;= 1&#x27;b1;
+            periodsLeft &lt;= 0;
+        end else if (bytes.ready) begin
+            if (bytes.valid) begin
+                tx          &lt;= 1&#x27;b0;                 // start bit
+                shift       &lt;= {1&#x27;b1, bytes.data};
+                periodsLeft &lt;= 10;
+                cnt         &lt;= CNT_BITS&#x27;(CLKS_PER_BIT - 1);
+            end
+        end else if (cnt == &#x27;0) begin
+            cnt         &lt;= CNT_BITS&#x27;(CLKS_PER_BIT - 1);
+            periodsLeft &lt;= periodsLeft - 4&#x27;d1;
+            if (periodsLeft != 1) begin           // next bit: data LSB first, then stop
+                tx    &lt;= shift[0];
+                shift &lt;= {1&#x27;b1, shift[8:1]};
+            end
+        end else begin
+            cnt &lt;= cnt - 1&#x27;b1;
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="frameParser">FrameParser</h2>
+<p>Finds frames in the byte stream and hands out their pieces as pulses (<a href="Interfaces.html#frameIf">FrameIf</a>). It always accepts bytes and does not buffer the frame: payload bytes go straight to the consumers, which hold them until <code>endOk</code>.</p>
+<details class="detail" data-level="1"><summary>States and error handling</summary><div class="detailBody">
+<ol>
+<li><code>ST_MAGIC0</code>/<code>ST_MAGIC1</code>: hunt for <code>A5 5A</code>. A repeated <code>A5</code> keeps it in sync (so <code>A5 A5 5A</code> still works), and noise is ignored.</li>
+<li><code>ST_TYPE</code>: <code>01</code> or <code>02</code> pulses <code>frameStart</code>. Anything else ends the frame with status 2.</li>
+<li><code>ST_LEN</code>: the length must be 1..32 (load) or 1..8 (data). Else status 3. The payload size becomes <code>26 + 2*len</code> or <code>4*len</code>.</li>
+<li><code>ST_PAYLOAD</code>: each byte is announced with <code>payloadValid</code> and its index.</li>
+<li><code>ST_SUM</code>: the running sum must be 0: <code>endOk</code>, else <code>endBad</code> with status 1.</li>
+</ol>
+<p>A frame that stalls for <code>TIMEOUT_CLKS</code> (270 000 clocks = 10 ms at 27 MHz) is abandoned with status 4. The timeout counter restarts on every byte.</p></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/FrameParser.sv &middot; lines 15-127 (113)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module FrameParser #(
+    parameter int TIMEOUT_CLKS   = 270_000,   // 10 ms at 27 MHz
+    parameter int MAX_LOAD_WORDS = 32,
+    parameter int MAX_DATA_WORDS = 8
+) (
+    input  logic          clk,
+    input  logic          rstN,
+    ByteStreamIf.sink     bytes,
+    FrameIf.parser        frame
+);
+    assign bytes.ready = 1&#x27;b1;     // every byte is accepted
+
+    localparam logic [7:0] MAGIC0       = 8&#x27;hA5;
+    localparam logic [7:0] MAGIC1       = 8&#x27;h5A;
+    localparam logic [7:0] TYPE_LOAD    = 8&#x27;h01;
+    localparam logic [7:0] TYPE_DATA    = 8&#x27;h02;
+    localparam int         HEADER_BYTES = 26;     // configuration bytes of a load frame
+
+    localparam logic [2:0] STATUS_BAD_CHECKSUM = 1;
+    localparam logic [2:0] STATUS_BAD_TYPE     = 2;
+    localparam logic [2:0] STATUS_BAD_LENGTH   = 3;
+    localparam logic [2:0] STATUS_TIMEOUT      = 4;
+
+    typedef enum logic [2:0] {ST_MAGIC0, ST_MAGIC1, ST_TYPE, ST_LEN, ST_PAYLOAD, ST_SUM} state_t;
+
+    state_t      state;
+    logic [6:0]  idx, payloadTotal;
+    logic [7:0]  sum, sumNext;
+    logic [$clog2(TIMEOUT_CLKS+1)-1:0] idleCnt;
+    logic        lenOk;
+
+    assign sumNext = sum + bytes.data;
+    assign lenOk   = (bytes.data &gt;= 1) &amp;&amp;
+                     (bytes.data &lt;= ((frame.frameType == TYPE_LOAD) ? 8&#x27;(MAX_LOAD_WORDS) : 8&#x27;(MAX_DATA_WORDS)));
+
+    always_ff @(posedge clk) begin
+        frame.frameStart   &lt;= 1&#x27;b0;
+        frame.payloadValid &lt;= 1&#x27;b0;
+        frame.endOk        &lt;= 1&#x27;b0;
+        frame.endBad       &lt;= 1&#x27;b0;
+
+        if (!rstN) begin
+            state   &lt;= ST_MAGIC0;
+            idleCnt &lt;= &#x27;0;
+        end else if (bytes.valid) begin
+            idleCnt &lt;= &#x27;0;
+            case (state)
+                ST_MAGIC0:
+                    if (bytes.data == MAGIC0) state &lt;= ST_MAGIC1;
+                ST_MAGIC1:
+                    if (bytes.data == MAGIC1) begin
+                        sum   &lt;= 0;
+                        state &lt;= ST_TYPE;
+                    end else if (bytes.data != MAGIC0) begin
+                        state &lt;= ST_MAGIC0;
+                    end
+                ST_TYPE:
+                    if (bytes.data == TYPE_LOAD || bytes.data == TYPE_DATA) begin
+                        frame.frameType  &lt;= bytes.data;
+                        frame.frameStart &lt;= 1&#x27;b1;
+                        sum        &lt;= sumNext;
+                        state      &lt;= ST_LEN;
+                    end else begin
+                        frame.endBad &lt;= 1&#x27;b1;
+                        frame.status &lt;= STATUS_BAD_TYPE;
+                        state  &lt;= ST_MAGIC0;
+                    end
+                ST_LEN:
+                    if (lenOk) begin
+                        frame.frameLen     &lt;= bytes.data[5:0];
+                        payloadTotal &lt;= (frame.frameType == TYPE_LOAD) ? 7&#x27;(HEADER_BYTES) + {bytes.data[5:0], 1&#x27;b0}
+                                                                 : {bytes.data[4:0], 2&#x27;b00};
+                        idx   &lt;= 0;
+                        sum   &lt;= sumNext;
+                        state &lt;= ST_PAYLOAD;
+                    end else begin
+                        frame.endBad &lt;= 1&#x27;b1;
+                        frame.status &lt;= STATUS_BAD_LENGTH;
+                        state  &lt;= ST_MAGIC0;
+                    end
+                ST_PAYLOAD: begin
+                    frame.payloadValid &lt;= 1&#x27;b1;
+                    frame.payloadIdx   &lt;= idx;
+                    frame.payloadByte  &lt;= bytes.data;
+                    sum          &lt;= sumNext;
+                    idx          &lt;= idx + 1;
+                    if (idx + 1 == payloadTotal) state &lt;= ST_SUM;
+                end
+                ST_SUM: begin
+                    if (sumNext == 0) begin
+                        frame.endOk &lt;= 1&#x27;b1;
+                    end else begin
+                        frame.endBad &lt;= 1&#x27;b1;
+                        frame.status &lt;= STATUS_BAD_CHECKSUM;
+                    end
+                    state &lt;= ST_MAGIC0;
+                end
+                default: state &lt;= ST_MAGIC0;
+            endcase
+        end else if (state != ST_MAGIC0) begin
+            if (idleCnt == TIMEOUT_CLKS) begin           // sender went quiet mid-frame
+                if (state &gt;= ST_TYPE) begin
+                    frame.endBad &lt;= 1&#x27;b1;
+                    frame.status &lt;= STATUS_TIMEOUT;
+                end
+                state   &lt;= ST_MAGIC0;
+                idleCnt &lt;= &#x27;0;
+            end else begin
+                idleCnt &lt;= idleCnt + 1&#x27;b1;
+            end
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="programLoader">ProgramLoader</h2>
+<p>Consumes load frames. The first 26 payload bytes are written to <code>PioConfigRegs</code> through a <code>WritePortIf</code>; each following pair of bytes is assembled into a 16-bit word and written to program RAM. The engine's <code>run</code> flag follows the frame: it drops when a load frame starts and returns only when the checksum is good, so a corrupt or truncated frame leaves the engine stopped. Words are written as they arrive, which is safe because the engine is stopped.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/ProgramLoader.sv &middot; lines 9-58 (50)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">module ProgramLoader (
+    input  logic        clk,
+    input  logic        rstN,
+    FrameIf.sink        frame,           // from FrameParser
+    WritePortIf.writer  cfg,             // configuration byte write
+    WritePortIf.writer  ram,             // instruction memory write
+    // engine control
+    output logic        run,
+    output logic        loadOk           // pulse: program loaded and started
+);
+    localparam logic [7:0] TYPE_LOAD    = 8&#x27;h01;
+    localparam int         HEADER_BYTES = 26;
+
+    logic       isLoad;
+    logic [6:0] wordByte;               // payload index counted from the first word byte
+    logic [7:0] lowByte;
+    assign isLoad   = (frame.frameType == TYPE_LOAD);
+    assign wordByte = frame.payloadIdx - 7&#x27;(HEADER_BYTES);
+
+    always_ff @(posedge clk) begin
+        cfg.wrEn &lt;= 1&#x27;b0;
+        ram.wrEn &lt;= 1&#x27;b0;
+        loadOk  &lt;= 1&#x27;b0;
+
+        if (!rstN) begin
+            run &lt;= 1&#x27;b0;
+        end else begin
+            if (frame.frameStart &amp;&amp; frame.frameType == TYPE_LOAD) run &lt;= 1&#x27;b0;
+
+            if (frame.payloadValid &amp;&amp; isLoad) begin
+                if (frame.payloadIdx &lt; 7&#x27;(HEADER_BYTES)) begin
+                    cfg.wrEn &lt;= 1&#x27;b1;
+                    cfg.addr &lt;= frame.payloadIdx[4:0];
+                    cfg.data &lt;= frame.payloadByte;
+                end else if (!wordByte[0]) begin
+                    lowByte &lt;= frame.payloadByte;
+                end else begin
+                    ram.wrEn   &lt;= 1&#x27;b1;
+                    ram.addr &lt;= wordByte[5:1];
+                    ram.data &lt;= {frame.payloadByte, lowByte};
+                end
+            end
+
+            if (frame.endOk &amp;&amp; isLoad) begin
+                run    &lt;= 1&#x27;b1;
+                loadOk &lt;= 1&#x27;b1;
+            end
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="configRegs">PioConfigRegs: the 26 settings</h2>
+<p>One byte-wide register file that drives <code>PioConfigIf</code>. Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
+<table>
+<tr><th>Byte</th><th>Setting</th><th>Byte</th><th>Setting</th></tr>
+<tr><td>0</td><td>wrapBottom</td><td>13</td><td>shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull</td></tr>
+<tr><td>1</td><td>wrapTop</td><td>14</td><td>pushThresh (0 = 32)</td></tr>
+<tr><td>2</td><td>side-set: [2:0] count, [3] optional, [4] pindirs</td><td>15</td><td>pullThresh (0 = 32)</td></tr>
+<tr><td>3&ndash;4</td><td>clkDivInt (low, high)</td><td>16&ndash;19</td><td>pinsOutInit (little endian)</td></tr>
+<tr><td>5</td><td>clkDivFrac</td><td>20&ndash;23</td><td>pinsDirInit (little endian)</td></tr>
+<tr><td>6</td><td>inBase</td><td>24</td><td>status: [0] statusSel, [4:1] statusN</td></tr>
+<tr><td>7</td><td>outBase</td><td>25</td><td>padOeInvert (open-drain pads)</td></tr>
+<tr><td>8</td><td>outCount</td><td>9&ndash;12</td><td>setBase, setCount, sideBase, jmpPin</td></tr>
+</table>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 16-78 (63)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioConfigRegs (
+    input  logic        clk,
+    input  logic        rstN,
+    WritePortIf.target  cfgWr,           // configuration byte write
+    PioConfigIf.regs    cfg
+);
+    always_ff @(posedge clk) begin
+        if (!rstN) begin
+            cfg.wrapBottom &lt;= 0;   cfg.wrapTop &lt;= 31;
+            cfg.sideSetCount &lt;= 0; cfg.sideSetOpt &lt;= 1&#x27;b0;  cfg.sideSetPindirs &lt;= 1&#x27;b0;
+            cfg.clkDivInt &lt;= 1;   cfg.clkDivFrac &lt;= 0;
+            cfg.inBase &lt;= 0;       cfg.outBase &lt;= 0;     cfg.outCount &lt;= 0;
+            cfg.setBase &lt;= 0;      cfg.setCount &lt;= 0;    cfg.sideBase &lt;= 0;   cfg.jmpPin &lt;= 0;
+            cfg.inShiftRight &lt;= 1&#x27;b1; cfg.outShiftRight &lt;= 1&#x27;b1;
+            cfg.autoPush &lt;= 1&#x27;b0;     cfg.autoPull &lt;= 1&#x27;b0;
+            cfg.pushThresh &lt;= 0;   cfg.pullThresh &lt;= 0;
+            cfg.statusSel &lt;= 1&#x27;b0;    cfg.statusN &lt;= 0;
+            cfg.pinsOutInit &lt;= 0; cfg.pinsDirInit &lt;= 0;  cfg.padOeInvert &lt;= 0;
+        end else if (cfgWr.wrEn) begin
+            case (cfgWr.addr)
+                0:  cfg.wrapBottom &lt;= cfgWr.data[4:0];
+                1:  cfg.wrapTop    &lt;= cfgWr.data[4:0];
+                2:  begin
+                    cfg.sideSetCount   &lt;= cfgWr.data[2:0];
+                    cfg.sideSetOpt     &lt;= cfgWr.data[3];
+                    cfg.sideSetPindirs &lt;= cfgWr.data[4];
+                end
+                3:  cfg.clkDivInt[7:0]  &lt;= cfgWr.data;
+                4:  cfg.clkDivInt[15:8] &lt;= cfgWr.data;
+                5:  cfg.clkDivFrac &lt;= cfgWr.data;
+                6:  cfg.inBase     &lt;= cfgWr.data[4:0];
+                7:  cfg.outBase    &lt;= cfgWr.data[4:0];
+                8:  cfg.outCount   &lt;= cfgWr.data[5:0];
+                9:  cfg.setBase    &lt;= cfgWr.data[4:0];
+                10: cfg.setCount   &lt;= cfgWr.data[2:0];
+                11: cfg.sideBase   &lt;= cfgWr.data[4:0];
+                12: cfg.jmpPin     &lt;= cfgWr.data[4:0];
+                13: begin
+                    cfg.inShiftRight  &lt;= cfgWr.data[0];
+                    cfg.outShiftRight &lt;= cfgWr.data[1];
+                    cfg.autoPush      &lt;= cfgWr.data[2];
+                    cfg.autoPull      &lt;= cfgWr.data[3];
+                end
+                14: cfg.pushThresh &lt;= cfgWr.data[4:0];
+                15: cfg.pullThresh &lt;= cfgWr.data[4:0];
+                16: cfg.pinsOutInit[7:0]   &lt;= cfgWr.data;
+                17: cfg.pinsOutInit[15:8]  &lt;= cfgWr.data;
+                18: cfg.pinsOutInit[23:16] &lt;= cfgWr.data;
+                19: cfg.pinsOutInit[31:24] &lt;= cfgWr.data;
+                20: cfg.pinsDirInit[7:0]   &lt;= cfgWr.data;
+                21: cfg.pinsDirInit[15:8]  &lt;= cfgWr.data;
+                22: cfg.pinsDirInit[23:16] &lt;= cfgWr.data;
+                23: cfg.pinsDirInit[31:24] &lt;= cfgWr.data;
+                24: begin
+                    cfg.statusSel &lt;= cfgWr.data[0];
+                    cfg.statusN   &lt;= cfgWr.data[4:1];
+                end
+                25: cfg.padOeInvert &lt;= cfgWr.data;
+                default: ;
+            endcase
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="dataPush">DataPush</h2>
+<p>Consumes data frames. Words are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused <em>whole</em> (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). <code>done</code> pulses with the result, which becomes the acknowledgement.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 8-63 (56)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module DataPush #(
+    parameter int DEPTH = 8              // TX FIFO depth in words
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    FrameIf.sink        frame,           // from FrameParser
+    // engine side
+    input  logic        run,
+    TxPortIf.producer   tx,
+    // result
+    output logic        done,
+    output logic [2:0]  status
+);
+    localparam logic [7:0] TYPE_DATA          = 8&#x27;h02;
+    localparam logic [2:0] STATUS_NOT_RUNNING = 5;
+    localparam logic [2:0] STATUS_TX_FULL     = 6;
+
+    logic [7:0] dataBuf [0:4*DEPTH-1];
+    logic       pushing;
+    logic [5:0] count, idx;
+
+    always_ff @(posedge clk) begin
+        tx.wrEn &lt;= 1&#x27;b0;
+        done   &lt;= 1&#x27;b0;
+
+        if (!rstN) begin
+            pushing &lt;= 1&#x27;b0;
+        end else begin
+            if (frame.payloadValid &amp;&amp; frame.frameType == TYPE_DATA) dataBuf[frame.payloadIdx] &lt;= frame.payloadByte;
+
+            if (pushing) begin
+                tx.wrEn   &lt;= 1&#x27;b1;
+                tx.wrData &lt;= {dataBuf[idx * 6&#x27;d4 + 6&#x27;d3], dataBuf[idx * 6&#x27;d4 + 6&#x27;d2],
+                             dataBuf[idx * 6&#x27;d4 + 6&#x27;d1], dataBuf[idx * 6&#x27;d4]};
+                idx      &lt;= idx + 1;
+                if (idx + 1 == count) begin
+                    pushing &lt;= 1&#x27;b0;
+                    done    &lt;= 1&#x27;b1;
+                    status  &lt;= 0;
+                end
+            end else if (frame.endOk &amp;&amp; frame.frameType == TYPE_DATA) begin
+                count &lt;= frame.frameLen;
+                idx   &lt;= 0;
+                if (!run) begin
+                    done   &lt;= 1&#x27;b1;
+                    status &lt;= STATUS_NOT_RUNNING;
+                end else if ({2&#x27;b00, tx.level} + frame.frameLen &gt; 6&#x27;(DEPTH)) begin
+                    done   &lt;= 1&#x27;b1;
+                    status &lt;= STATUS_TX_FULL;
+                end else begin
+                    pushing &lt;= 1&#x27;b1;
+                end
+            end
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="hostResponder">HostResponder</h2>
+<p>Builds the frames sent to the host. An acknowledgement (<code>A5 5A 81 01 status sum</code>) goes out for every host frame and always before data. Data frames carry the words in the RX FIFO when the frame starts (at most <code>MAX_WORDS</code>), popping them as they are sent. One acknowledgement can wait while another is sent, so a host that waits for each acknowledgement never loses one.</p>
+<details class="detail" data-level="1"><summary>States</summary><div class="detailBody">
+<table>
+<tr><th>State</th><th>Does</th></tr>
+<tr><td><code>ST_IDLE</code></td><td>Acknowledgements win over data; otherwise starts a data frame when the RX FIFO is non-empty</td></tr>
+<tr><td><code>ST_ACK</code></td><td>Sends 6 bytes with the checksum computed on the fly</td></tr>
+<tr><td><code>ST_HDR</code></td><td>Sends <code>A5 5A 82 n</code></td></tr>
+<tr><td><code>ST_LOAD</code></td><td>One clock: <code>rx.rdEn</code> pops a word into <code>wordReg</code></td></tr>
+<tr><td><code>ST_WORD</code></td><td>Sends its 4 bytes, little endian, adding to the checksum</td></tr>
+<tr><td><code>ST_SUM</code></td><td>Sends the checksum byte, <code>0 - sum</code></td></tr>
+</table></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostResponder.sv &middot; lines 14-136 (123)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module HostResponder #(
+    parameter int MAX_WORDS = 8
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    // acknowledgement request
+    input  logic        ackValid,
+    input  logic [2:0]  ackStatus,
+    RxPortIf.consumer   rx,              // engine RX FIFO
+    ByteStreamIf.source out              // to HostUartTx
+);
+    logic [7:0] txByte;
+    logic       txValid, txReady;
+    assign out.data  = txByte;
+    assign out.valid = txValid;
+    assign txReady   = out.ready;
+    localparam logic [7:0] MAGIC0   = 8&#x27;hA5;
+    localparam logic [7:0] MAGIC1   = 8&#x27;h5A;
+    localparam logic [7:0] TYPE_ACK = 8&#x27;h81;
+    localparam logic [7:0] TYPE_RX  = 8&#x27;h82;
+
+    typedef enum logic [2:0] {ST_IDLE, ST_ACK, ST_HDR, ST_LOAD, ST_WORD, ST_SUM} state_t;
+
+    state_t      state;
+    logic        ackPending;
+    logic [2:0]  pendingStatus, curStatus;
+    logic [2:0]  idx;                   // byte index within the current part
+    logic [3:0]  wordsLeft, n;
+    logic [31:0] wordReg;
+    logic [7:0]  sum;
+    logic [3:0]  levelCapped;
+    logic        accepted;
+
+    assign levelCapped = (rx.level &gt; 4&#x27;(MAX_WORDS)) ? 4&#x27;(MAX_WORDS) : rx.level;
+    assign accepted    = txValid &amp;&amp; txReady;
+    assign rx.rdEn      = (state == ST_LOAD);
+
+    // byte on offer in each state
+    always_comb begin
+        txValid = 1&#x27;b1;
+        txByte  = 8&#x27;h00;
+        case (state)
+            ST_ACK:
+                case (idx)
+                    0:    txByte = MAGIC0;
+                    1:    txByte = MAGIC1;
+                    2:    txByte = TYPE_ACK;
+                    3:    txByte = 8&#x27;h01;
+                    3&#x27;d4:    txByte = {5&#x27;d0, curStatus};
+                    default: txByte = 8&#x27;d0 - (TYPE_ACK + 8&#x27;h01 + {5&#x27;d0, curStatus});
+                endcase
+            ST_HDR:
+                case (idx[1:0])
+                    0:    txByte = MAGIC0;
+                    1:    txByte = MAGIC1;
+                    2:    txByte = TYPE_RX;
+                    default: txByte = {4&#x27;d0, n};
+                endcase
+            ST_WORD: txByte = wordReg[8 * idx[1:0] +: 8];
+            ST_SUM:  txByte = 8&#x27;d0 - sum;
+            default: txValid = 1&#x27;b0;                 // idle and the one-clock FIFO pop
+        endcase
+    end
+
+    always_ff @(posedge clk) begin
+        if (!rstN) begin
+            state      &lt;= ST_IDLE;
+            ackPending &lt;= 1&#x27;b0;
+        end else begin
+            if (ackValid) begin
+                ackPending    &lt;= 1&#x27;b1;
+                pendingStatus &lt;= ackStatus;
+            end
+
+            case (state)
+                ST_IDLE:
+                    if (ackPending || ackValid) begin    // an acknowledgement requested now wins over data
+                        curStatus  &lt;= ackPending ? pendingStatus : ackStatus;
+                        ackPending &lt;= ackPending &amp;&amp; ackValid;   // a second request stays pending
+                        idx        &lt;= 0;
+                        state      &lt;= ST_ACK;
+                    end else if (!rx.empty) begin
+                        n     &lt;= levelCapped;
+                        sum   &lt;= TYPE_RX + {4&#x27;d0, levelCapped};
+                        idx   &lt;= 0;
+                        state &lt;= ST_HDR;
+                    end
+                ST_ACK:
+                    if (accepted) begin
+                        if (idx == 5) state &lt;= ST_IDLE;
+                        else idx &lt;= idx + 1;
+                    end
+                ST_HDR:
+                    if (accepted) begin
+                        if (idx == 3) begin
+                            wordsLeft &lt;= n;
+                            state     &lt;= ST_LOAD;
+                        end else begin
+                            idx &lt;= idx + 1;
+                        end
+                    end
+                ST_LOAD: begin                           // rxRdEn pops this word now
+                    wordReg &lt;= rx.rdData;
+                    idx     &lt;= 0;
+                    state   &lt;= ST_WORD;
+                end
+                ST_WORD:
+                    if (accepted) begin
+                        sum &lt;= sum + txByte;
+                        if (idx == 3) begin
+                            wordsLeft &lt;= wordsLeft - 4&#x27;d1;
+                            state     &lt;= (wordsLeft == 1) ? ST_SUM : ST_LOAD;
+                        end else begin
+                            idx &lt;= idx + 1;
+                        end
+                    end
+                ST_SUM:
+                    if (accepted) state &lt;= ST_IDLE;
+                default: state &lt;= ST_IDLE;
+            endcase
+        end
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="pioBlock">PioBlock: the generic engine</h2>
+<p>A <code>PioEngine</code> plus a writable <code>PioProgramRam</code>. Load any program through <code>prog</code> while <code>enable</code> is low, set the configuration through <code>PioConfigIf</code>, then raise <code>enable</code>. One state machine for now; more could be added behind the same interfaces.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioBlock</span><span class="snipMeta">Fpga/Pio/PioBlock.sv &middot; lines 11-52 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="11">module PioBlock #(
+    parameter SM_ID      = 0,
+    parameter FIFO_DEPTH = 4
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        enable,           // low: held in reset state, program may be (re)loaded
+
+    WritePortIf.target  prog,             // program memory write port
+    PioConfigIf.user    cfg,              // settings, clock divider, pin mapping, shift control
+    PioPinsIf.engine    pins,             // pads
+    TxPortIf.fifo       tx,               // CPU side of the TX FIFO
+    RxPortIf.fifo       rx,               // CPU side of the RX FIFO
+
+    // IRQ flags
+    output logic [7:0]  irqFlags,
+    input  logic [7:0]  irqClear
+);
+    logic [4:0]  instrAddr;
+    logic [15:0] instr;
+
+    PioProgramRam programRam (.clk(clk), .wr(prog), .rdAddr(instrAddr), .rdData(instr));
+
+    PioEngine #(.SM_ID(SM_ID), .FIFO_DEPTH(FIFO_DEPTH)) engine (
+        .clk(clk), .rstN(rstN), .enable(enable),
+        .clkDivInt(cfg.clkDivInt), .clkDivFrac(cfg.clkDivFrac),
+        .instrAddr(instrAddr), .instr(instr),
+        .wrapBottom(cfg.wrapBottom), .wrapTop(cfg.wrapTop),
+        .sideSetCount(cfg.sideSetCount), .sideSetOpt(cfg.sideSetOpt), .sideSetPindirs(cfg.sideSetPindirs),
+        .inBase(cfg.inBase), .outBase(cfg.outBase), .outCount(cfg.outCount),
+        .setBase(cfg.setBase), .setCount(cfg.setCount), .sideBase(cfg.sideBase), .jmpPin(cfg.jmpPin),
+        .inShiftRight(cfg.inShiftRight), .outShiftRight(cfg.outShiftRight),
+        .autoPush(cfg.autoPush), .autoPull(cfg.autoPull),
+        .pushThresh(cfg.pushThresh), .pullThresh(cfg.pullThresh),
+        .statusSel(cfg.statusSel), .statusN(cfg.statusN),
+        .pinsIn(pins.pinsIn), .pinsOutInit(cfg.pinsOutInit), .pinsDirInit(cfg.pinsDirInit),
+        .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir),
+        .txWrEn(tx.wrEn), .txWrData(tx.wrData), .txFull(tx.full), .txLevel(tx.level),
+        .rxRdEn(rx.rdEn), .rxRdData(rx.rdData), .rxEmpty(rx.empty), .rxLevel(rx.level),
+        .irqFlags(irqFlags), .irqClear(irqClear)
+    );
+endmodule</code></pre></div></details>
+<h3 id="programRam">PioProgramRam</h3>
+<p>32 &times; 16-bit memory written by the host and read combinationally by the engine. Unwritten words are <code>jmp 0</code> (<code>0x0000</code>). The array is written by an ordinary <code>always</code> block and initialised in an <code>initial</code> block; a declaration initializer would make <code>sv2v</code> flatten the array into one wide register that synthesis cannot map to RAM.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioProgramRam.sv &middot; lines 5-20 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PioProgramRam (
+    input  logic        clk,
+    WritePortIf.target  wr,
+    input  logic [4:0]  rdAddr,
+    output logic [15:0] rdData
+);
+    logic [15:0] mem [0:31];
+
+    // Plain `always`, not always_ff: the initial block below also writes mem, which
+    // always_ff forbids. (A declaration initializer would avoid that but makes
+    // sv2v flatten the array into one wide register that synthesis cannot map to RAM.)
+    initial for (int i = 0; i &lt; 32; i++) mem[i] = 16&#x27;h0000;
+    always @(posedge clk) if (wr.wrEn) mem[wr.addr] &lt;= wr.data;
+
+    assign rdData = mem[rdAddr];
+endmodule</code></pre></div></details>
+
+<h2 id="pioPads">PioPads: tri-state pads</h2>
+<p>A pin whose direction bit is set drives its output level; otherwise it is released (high impedance) and the pad level is read back. Open-drain falls out naturally: keep the output at 0 and toggle the direction. <code>oeInvert[n]</code> swaps the meaning for pad <code>n</code> (the RP2040 GPIO <code>oeover = invert</code>): the pad drives when the direction bit is 0. The I2C program relies on it: output 0, direction 1 releases the line (the pull-up takes it high), direction 0 pulls it low. Pins above <code>N_PADS</code> read as 0.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioPads.sv &middot; lines 18-35 (18)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="18">module PioPads #(
+    parameter int N_PADS = 8
+) (
+    inout  wire  [N_PADS-1:0] pad,
+    input  logic [N_PADS-1:0] oeInvert,
+    input  logic [31:0]       pinsOut,
+    input  logic [31:0]       pinsDir,
+    output logic [31:0]       pinsIn
+);
+    genvar i;
+    generate
+        for (i = 0; i &lt; N_PADS; i = i + 1) begin : padDrive
+            assign pad[i] = (pinsDir[i] ^ oeInvert[i]) ? pinsOut[i] : 1&#x27;bz;
+        end
+    endgenerate
+
+    assign pinsIn = 32&#x27;(pad);
+endmodule</code></pre></div></details>
+
+<h2 id="pioLoadCore">PioLoadCore: everything but the pads</h2>
+<p>Instantiates the whole chain from the diagram above and routes statuses to the outputs. One acknowledgement is requested per host frame: <code>frame.endBad || frameOk || dataDone</code>.</p>
+<details class="detail" data-level="1"><summary>Parameters and status outputs</summary><div class="detailBody">
+<table>
+<tr><th>Name</th><th>Meaning</th></tr>
+<tr><td><code>CLK_HZ</code>, <code>BAUD</code></td><td>27 MHz, 115200</td></tr>
+<tr><td><code>TIMEOUT_CLKS</code></td><td>Frame abandon time, 270 000 (10 ms)</td></tr>
+<tr><td><code>FIFO_DEPTH</code></td><td>Words in each engine FIFO (power of two, at most 8)</td></tr>
+<tr><td><code>run</code>, <code>byteValid</code>, <code>frameOk</code>, <code>frameError</code>, <code>uartFrameError</code></td><td>Status pulses for LEDs</td></tr>
+</table></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioLoadCore.sv &middot; lines 15-85 (71)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module PioLoadCore #(
+    parameter int CLK_HZ       = 27_000_000,
+    parameter int BAUD         = 115_200,
+    parameter int TIMEOUT_CLKS = 270_000,      // abandon a frame that stalls this long
+    parameter int FIFO_DEPTH   = 8             // engine FIFO depth, words (power of 2, at most 8)
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        uartRx,
+    output logic        uartTx,
+
+    PioPinsIf.engine    pins,              // pads
+    output logic [7:0]  padOeInvert,       // pad n drives its output when pinsDir[n] is 0 (open drain)
+
+    // status
+    output logic        run,               // engine is running a loaded program
+    output logic        byteValid,         // pulse: a byte arrived on uartRx
+    output logic        frameOk,           // pulse: program loaded and started
+    output logic        frameError,        // pulse: frame rejected (checksum, type, length, timeout)
+    output logic        uartFrameError     // pulse: UART stop bit was low
+);
+    // ---------------------------------------------------------------- receive
+    ByteStreamIf rxBytes ();
+    HostUartRx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) uart (
+        .clk(clk), .rstN(rstN), .rx(uartRx), .bytes(rxBytes), .frameError(uartFrameError));
+    assign byteValid = rxBytes.valid;
+
+    FrameIf frame ();
+    FrameParser #(.TIMEOUT_CLKS(TIMEOUT_CLKS), .MAX_DATA_WORDS(FIFO_DEPTH)) parser (
+        .clk(clk), .rstN(rstN), .bytes(rxBytes), .frame(frame));
+    assign frameError = frame.endBad;
+
+    // ---------------------------------------------------------------- program loading
+    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
+    ProgramLoader loader (
+        .clk(clk), .rstN(rstN), .frame(frame), .cfg(cfgWr), .ram(progWr),
+        .run(run), .loadOk(frameOk));
+
+    PioConfigIf cfg ();
+    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr), .cfg(cfg));
+    assign padOeInvert = cfg.padOeInvert;
+
+    // ---------------------------------------------------------------- engine and its data path
+    TxPortIf txPort ();
+    RxPortIf rxPort ();
+    logic       dataDone;
+    logic [2:0] dataStatus;
+    DataPush #(.DEPTH(FIFO_DEPTH)) push (
+        .clk(clk), .rstN(rstN), .frame(frame), .run(run), .tx(txPort),
+        .done(dataDone), .status(dataStatus));
+
+    PioBlock #(.FIFO_DEPTH(FIFO_DEPTH)) block (
+        .clk(clk), .rstN(rstN), .enable(run), .prog(progWr), .cfg(cfg), .pins(pins),
+        .tx(txPort), .rx(rxPort), .irqFlags(), .irqClear(8&#x27;d0));
+
+    // ---------------------------------------------------------------- transmit
+    // one acknowledgement per host frame: a rejected frame, a loaded program, or a data frame result
+    logic       ackValid;
+    logic [2:0] ackStatus;
+    assign ackValid  = frame.endBad || frameOk || dataDone;
+    assign ackStatus = frame.endBad ? frame.status : (dataDone ? dataStatus : 0);
+
+    ByteStreamIf txBytes ();
+    HostResponder #(.MAX_WORDS(FIFO_DEPTH)) responder (
+        .clk(clk), .rstN(rstN), .ackValid(ackValid), .ackStatus(ackStatus),
+        .rx(rxPort), .out(txBytes));
+
+    HostUartTx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) uartOut (
+        .clk(clk), .rstN(rstN), .bytes(txBytes), .tx(uartTx));
+endmodule</code></pre></div></details>
+
+<h2 id="pioLoadTop">PioLoadTop: the board top level</h2>
+<p>Adds a power-on reset, a synchronised reset key, five tri-state pads on PMOD J5 (pins 5..9) and the status LEDs: LED2 = a program runs, LED3 = last frame rejected, LED4 = UART framing error seen, LED5 = serial activity (stretched by <code>PulseStretch</code> to about 155 ms so it is visible).</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/PioLoadTop.sv &middot; lines 14-63 (50)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module PioLoadTop #(
+    parameter int LED_STRETCH_BITS = 22      // activity LED hold time, 2^22 clocks = 155 ms
+) (
+    input  logic       clk,        // 27 MHz
+    input  logic       keyRstN,    // key2, idle high, low = reset
+    input  logic       uartRx,     // from BL702 USB-UART bridge
+    output logic       uartTx,     // to BL702 USB-UART bridge
+    inout  wire  [4:0] pad,        // PMOD J5 pins 5..9
+    output logic [3:0] ledN        // led2..led5, active low
+);
+    // reset: a few clocks after configuration, and while the key is down
+    logic [3:0] porCnt = 0;
+    logic       keySync0 = 1&#x27;b1, keySync = 1&#x27;b1;
+    always_ff @(posedge clk) begin
+        if (porCnt != 4&#x27;hF) porCnt &lt;= porCnt + 1;
+        keySync0 &lt;= keyRstN;
+        keySync  &lt;= keySync0;
+    end
+    logic rstN;
+    assign rstN = (porCnt == 4&#x27;hF) &amp;&amp; keySync;
+
+    PioPinsIf    pins ();
+    logic [7:0]  padOeInvert;
+    logic        run, byteValid, frameOk, frameError, uartFrameError;
+    PioLoadCore core (
+        .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
+        .pins(pins), .padOeInvert(padOeInvert),
+        .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
+        .uartFrameError(uartFrameError));
+
+    PioPads #(.N_PADS(5)) pads (
+        .pad(pad), .oeInvert(padOeInvert[4:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
+
+    // status LEDs
+    logic rejected = 1&#x27;b0, uartError = 1&#x27;b0, activity;
+    always_ff @(posedge clk) begin
+        if (!rstN) begin
+            rejected  &lt;= 1&#x27;b0;
+            uartError &lt;= 1&#x27;b0;
+        end else begin
+            if (frameOk)         rejected  &lt;= 1&#x27;b0;
+            else if (frameError) rejected  &lt;= 1&#x27;b1;
+            if (uartFrameError)  uartError &lt;= 1&#x27;b1;
+        end
+    end
+    PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
+        .clk(clk), .rstN(rstN), .pulse(byteValid || !uartTx), .stretched(activity));
+
+    assign ledN = ~{activity, uartError, rejected, run};
+endmodule</code></pre></div></details>
+<h3 id="pulseStretch">PulseStretch</h3>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PulseStretch.sv &middot; lines 5-21 (17)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PulseStretch #(
+    parameter int BITS = 22
+) (
+    input  logic clk,
+    input  logic rstN,
+    input  logic pulse,
+    output logic stretched
+);
+    logic [BITS-1:0] cnt;
+    assign stretched = (cnt != &#x27;0);
+
+    always_ff @(posedge clk) begin
+        if (!rstN)       cnt &lt;= &#x27;0;
+        else if (pulse)  cnt &lt;= &#x27;1;
+        else if (cnt != &#x27;0) cnt &lt;= cnt - 1&#x27;b1;
+    end
+endmodule</code></pre></div></details>
+
+    <div class="pager"><a class="pagerPrev" href="Interfaces.html"><small>Previous</small>SystemVerilog interfaces</a><a class="pagerNext" href="Demos.html"><small>Next</small>Echo and HDMI demos</a></div>
+  </main>
+  <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#protocol">The frame protocol</a>
+<a class="toc2" href="#dataFlow">Module chain</a>
+<a class="toc2" href="#hostUartRx">HostUartRx</a>
+<a class="toc2" href="#hostUartTx">HostUartTx</a>
+<a class="toc2" href="#frameParser">FrameParser</a>
+<a class="toc2" href="#programLoader">ProgramLoader</a>
+<a class="toc2" href="#configRegs">PioConfigRegs: the 26 settings</a>
+<a class="toc2" href="#dataPush">DataPush</a>
+<a class="toc2" href="#hostResponder">HostResponder</a>
+<a class="toc2" href="#pioBlock">PioBlock: the generic engine</a>
+<a class="toc3" href="#programRam">PioProgramRam</a>
+<a class="toc2" href="#pioPads">PioPads: tri-state pads</a>
+<a class="toc2" href="#pioLoadCore">PioLoadCore: everything but the pads</a>
+<a class="toc2" href="#pioLoadTop">PioLoadTop: the board top level</a>
+<a class="toc3" href="#pulseStretch">PulseStretch</a>
+  </aside>
+</div>
+<script src="Assets/SearchIndex.js"></script>
+<script src="Assets/App.js"></script>
+</body>
+</html>

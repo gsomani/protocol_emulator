@@ -1,7 +1,7 @@
 // Receives host frames from a byte stream and hands out their pieces:
 //   A5 5A  type  len  payload  checksum
 // type 01 = load program: len = 1..MAX_LOAD_WORDS instruction words, payload =
-//           25 configuration bytes + 2 bytes per word;
+//           26 configuration bytes + 2 bytes per word;
 // type 02 = push data:    len = 1..MAX_DATA_WORDS words, payload = 4 bytes per word.
 // The checksum makes the sum of every byte from the type through the checksum
 // 0 modulo 256. Payload bytes are passed on as they arrive, before the checksum
@@ -36,7 +36,7 @@ module FrameParser #(
     localparam logic [7:0] MAGIC1       = 8'h5A;
     localparam logic [7:0] TYPE_LOAD    = 8'h01;
     localparam logic [7:0] TYPE_DATA    = 8'h02;
-    localparam int         HEADER_BYTES = 25;     // configuration bytes of a load frame
+    localparam int         HEADER_BYTES = 26;     // configuration bytes of a load frame
 
     localparam logic [2:0] STATUS_BAD_CHECKSUM = 1;
     localparam logic [2:0] STATUS_BAD_TYPE     = 2;

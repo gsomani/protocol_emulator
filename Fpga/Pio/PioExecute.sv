@@ -89,7 +89,7 @@ module PioExecute #(
     assign setData  = cur[4:0];
     assign sideData = sideRaw;
     // side-set applies on the first cycle of an instruction, even while it stalls
-    assign sideWr   = tick && (delayCnt == 0) && sideEn && !execValid;
+    assign sideWr   = tick && (delayCnt == 0) && sideEn;
 
     // ---------------------------------------------------------------- next state
     logic       stall, jumpTaken, cond;
@@ -233,7 +233,7 @@ module PioExecute #(
                 endcase
 
                 if (!stall) begin
-                    nDelay = execValid ? 0 : delayVal;
+                    nDelay = delayVal;
                     if (execValid) nExecValid = 1'b0;
                     if (jumpTaken)        nPc = jumpTarget;
                     else if (!execValid)  nPc = (pc == wrapTop) ? wrapBottom : pc + 1;

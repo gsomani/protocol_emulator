@@ -1,0 +1,70 @@
+<p class="lead">Two demos use the engine with fixed programs: a UART echo built from two PIO engines, and HDMI output (colour bars and a UART text terminal).</p>
+
+<h2 id="uartEcho">UartEcho: a UART echo from two engines <span class="tag">Fpga/UartEcho.sv</span></h2>
+<p>The receive engine runs <code>UartRx.pio</code>, the transmit engine runs <code>UartTx.pio</code>, and a single line of glue moves bytes between them. This is the original FPGA demo and shows that the engine really runs the Pico programs.</p>
+<div class="flow">
+  <div class="node sw"><b>PC (USB serial)</b></div><span class="arrow">&rarr;</span>
+  <div class="node hw"><b>PioEngine</b><small>UartRxRom</small></div><span class="arrow">&rarr; RX FIFO &rarr;</span>
+  <div class="node hw"><b>echo glue</b><small>!rxEmpty &amp;&amp; !txFull</small></div><span class="arrow">&rarr; TX FIFO &rarr;</span>
+  <div class="node hw"><b>PioEngine</b><small>UartTxRom</small></div><span class="arrow">&rarr;</span>
+  <div class="node sw"><b>PC</b></div>
+</div>
+<details class="detail" data-level="1"><summary>How it is wired</summary><div class="detailBody">
+<ul>
+<li><b>Divider:</b> 27 MHz / (8 &times; 115200) = 29.296875, so <code>CLK_DIV_INT = 29</code> and <code>CLK_DIV_FRAC = 76</code>.</li>
+<li><b>RX engine:</b> the in and jmp pin is bit 0 of <code>pinsIn</code>; autopush is off because the program issues an explicit <code>push</code>.</li>
+<li><b>TX engine:</b> set and out pin is bit 0 of <code>pinsOut</code>; both init values are 1, so the line idles high. The transmit line is <code>pinsDir[0] ? pinsOut[0] : 1</code>.</li>
+<li><b>Echo glue:</b> <code>echo = !rxFifoEmpty &amp;&amp; !txFifoFull</code> pops one RX word and pushes <code>word[31:24]</code> into the TX FIFO in the same cycle.</li>
+<li><b>Two serial ports:</b> the RX line is <code>uartRx &amp; pmodRx</code> (both idle high), and the echo drives both <code>uartTx</code> and <code>pmodTx</code>. Use one port at a time.</li>
+<li><b>Reset:</b> a 4-bit power-on counter holds the engines in reset for 15 cycles, and the synchronised reset key holds them while pressed.</li>
+<li><b>LEDs:</b> the low nibble of the last echoed byte (active low).</li>
+</ul></div></details>
+<snip src="Fpga/UartEcho.sv" from="^module" title="Source"></snip>
+<h3 id="fpgaTop">FpgaTop</h3>
+<p>The board top level: <code>UartEcho</code> with only the board pins. The HDMI text demo instantiates <code>UartEcho</code> directly to use its <code>rxData</code>/<code>rxValid</code> outputs.</p>
+<snip src="Fpga/FpgaTop.sv" from="^module" title="Source"></snip>
+
+<h2 id="hdmi">HDMI output <span class="tag">Fpga/Hdmi/</span></h2>
+<p>The Dock's HDMI connector is driven straight from the FPGA: DVI-style, 640&times;480 at 60 Hz, no audio. The 27 MHz clock goes through a PLL to a 126 MHz serial clock, divided by 5 to a 25.2 MHz pixel clock.</p>
+<div class="flow">
+  <div class="node hw"><b>HdmiClocks</b><small>rPLL, CLKDIV</small></div>
+  <div class="node hw"><b>VideoTiming</b><small>de, hSync, vSync, x, y</small></div>
+  <div class="node hw"><b>pattern source</b><small>bars or TextDisplay</small></div><span class="arrow">&rarr;</span>
+  <div class="node hw"><b>HdmiTmdsTx</b><small>3 &times; TmdsEncoder + 4 &times; Tmds10</small></div><span class="arrow">&rarr;</span>
+  <div class="node sw"><b>HDMI connector</b></div>
+</div>
+<div class="cards">
+  <div class="card"><h4>HdmiClocks</h4><p>27 MHz &times; 14 / 3 = 126 MHz serial clock (VCO 1008 MHz) and a 25.2 MHz pixel clock; reports <code>locked</code>.</p></div>
+  <div class="card"><h4>VideoTiming</h4><p>VESA 640&times;480@60: 800 total columns (16 front, 96 sync, 48 back) and 525 lines (10, 2, 33). Sync pulses active low.</p></div>
+  <div class="card"><h4>TmdsEncoder</h4><p>DVI 8b/10b encoder per channel: transition minimisation then DC balancing, or one of four control symbols when <code>de</code> is low. One clock of latency.</p></div>
+  <div class="card"><h4>Tmds10</h4><p>10:1 DDR serialiser using the Gowin <code>OSER10</code> primitive, bit 0 first.</p></div>
+  <div class="card"><h4>HdmiTmdsTx</h4><p>Three encoders, four serialisers (three data lanes plus the clock lane) and TLVDS output buffers.</p></div>
+  <div class="card"><h4>HdmiPins.cst</h4><p>Pin constraints shared by both demos.</p></div>
+</div>
+<snip src="Fpga/Hdmi/VideoTiming.sv" from="^module" title="VideoTiming"></snip>
+<snip src="Fpga/Hdmi/TmdsEncoder.sv" from="^module" title="TmdsEncoder"></snip>
+<snip src="Fpga/Hdmi/HdmiClocks.sv" from="^module" title="HdmiClocks"></snip>
+<snip src="Fpga/Hdmi/HdmiTmdsTx.sv" from="^module" title="HdmiTmdsTx"></snip>
+<snip src="Fpga/Hdmi/Tmds10.sv" from="^module" title="Tmds10"></snip>
+
+<h3 id="hdmiBars">HdmiBarTop: colour bars</h3>
+<p>Eight vertical bars (white, yellow, cyan, green, magenta, red, blue, black) to check that the monitor syncs. LED2 lights when the PLL is locked and key 2 restarts the video timing.</p>
+<snip src="Fpga/Hdmi/HdmiBarTop.sv" from="^module" title="Source"></snip>
+
+<h3 id="hdmiText">HdmiTextTop and TextDisplay: UART text terminal</h3>
+<p>An 80&times;30 text screen with an 8&times;16 font, green on black and a blinking block cursor. It runs the same PIO UART engines as the echo demo and shows every received byte, while still echoing it back. Printable ASCII is drawn; CR and LF start a new line, backspace deletes and the screen scrolls. A banner is drawn at start-up.</p>
+<details class="detail" data-level="1"><summary>Crossing from the 27 MHz clock to the pixel clock</summary><div class="detailBody">
+<p>Received bytes live in the 27 MHz domain; <code>TextDisplay</code> runs on the 25.2 MHz pixel clock. Bytes are at least one UART frame (87 &micro;s) apart, so a <b>held byte plus a toggle</b> is safe: on every byte the 27 MHz side latches <code>rxHold</code> and flips <code>rxToggle</code>. The pixel side runs the toggle through two synchroniser flops, detects a change against a third, and uses it as a one-clock <code>newByte</code> strobe while <code>rxHold</code> is stable.</p></div></details>
+<details class="detail" data-level="1"><summary>TextDisplay internals</summary><div class="detailBody">
+<ul>
+<li><b>Character RAM:</b> 80&times;30 characters.</li>
+<li><b>Font ROM:</b> <code>Font8x16.hex</code>, 128 glyphs of 16 bytes (one byte per pixel row, bit 7 leftmost). It was generated from a Linux console font by <code>Tools/FontToHex.py</code>, which reads PSF1/PSF2 fonts. Check the font's license before redistributing it.</li>
+<li><b>Terminal state machine:</b> printable ASCII, CR, LF, backspace and scrolling. After reset it clears the screen and writes a banner through the same path.</li>
+<li><b>Output alignment:</b> <code>de</code>, syncs and colour all lag the timing by 4 clocks so they stay aligned.</li>
+</ul></div></details>
+<snip src="Fpga/Hdmi/HdmiTextTop.sv" from="^module" title="HdmiTextTop"></snip>
+<snip src="Fpga/Hdmi/TextDisplay.sv" from="^module" title="TextDisplay"></snip>
+<pre class="plain">make hdmiSim            # simulate video timing and TMDS encoder
+make hdmiProg           # colour bars to SRAM
+make hdmiTextSim        # render one text frame to Build/TextFrame.ppm
+make hdmiTextProg       # UART text terminal; open the board's second /dev/ttyUSB* port at 115200 8N1</pre>

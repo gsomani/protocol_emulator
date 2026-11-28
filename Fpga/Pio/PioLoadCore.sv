@@ -27,6 +27,7 @@ module PioLoadCore #(
     input  logic [31:0] pinsIn,
     output logic [31:0] pinsOut,
     output logic [31:0] pinsDir,
+    output logic [7:0]  padOeInvert,       // pad n drives its output when pinsDir[n] is 0 (open drain)
 
     // status
     output logic        run,               // engine is running a loaded program
@@ -81,7 +82,8 @@ module PioLoadCore #(
         .outCount(outCount), .setBase(setBase), .setCount(setCount), .sideBase(sideBase),
         .jmpPin(jmpPin), .inShiftRight(inShiftRight), .outShiftRight(outShiftRight),
         .autoPush(autoPush), .autoPull(autoPull), .pushThresh(pushThresh), .pullThresh(pullThresh),
-        .statusSel(statusSel), .statusN(statusN), .pinsOutInit(pinsOutInit), .pinsDirInit(pinsDirInit));
+        .statusSel(statusSel), .statusN(statusN), .pinsOutInit(pinsOutInit), .pinsDirInit(pinsDirInit),
+        .padOeInvert(padOeInvert));
 
     // ---------------------------------------------------------------- engine and its data path
     logic        txWrEn, rxRdEn, rxEmpty, dataDone;

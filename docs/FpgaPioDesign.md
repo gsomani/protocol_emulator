@@ -346,7 +346,6 @@ None of these affect the UART programs; they matter if you port other programs.
   instruction earlier than on silicon.
 * An `IN` that would autopush into a full RX FIFO stalls **before** shifting;
   silicon shifts and then stalls.
-* The delay of an EXEC'd instruction is ignored.
 * IRQ index bit 3 (previous/next state machine) is not supported; there is one
   state machine per `PioEngine` instance and flags are not shared between
   instances.
@@ -422,7 +421,7 @@ stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
 
 | Direction | Type | Layout after `A5 5A type` | Meaning |
 |---|---|---|---|
-| host to FPGA | `01` | `len`, 25 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
+| host to FPGA | `01` | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
 | host to FPGA | `02` | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..8 words into the TX FIFO |
 | FPGA to host | `81` | `01`, `status`, checksum | acknowledgement, one per host frame |
 | FPGA to host | `82` | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
@@ -457,7 +456,7 @@ the engine has been restarted (led2 lit). Any other status means the load was
 rejected: the engine stays stopped and led3 lights until the next good load.
 `Tools/PioLoad.py` waits for the acknowledgement and prints the status.
 
-**Settings bytes** (offset from the start of the 25; `PioConfigRegs` is the
+**Settings bytes** (offset from the start of the 26; `PioConfigRegs` is the
 reference):
 
 | Index | Field | Index | Field |
@@ -473,7 +472,7 @@ reference):
 | 9 | setBase | | |
 | 10 | setCount | | |
 | 11 | sideBase | | |
-| 12 | jmpPin | | |
+| 12 | jmpPin | 25 | padOeInvert: bit n inverts the output enable of pad n (open drain, see 6.8) |
 
 **Host tools** (Python, pyserial for the serial port):
 
@@ -488,6 +487,7 @@ reference):
           --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
   ```
 
+  `--oeInvert MASK` inverts the output enable of the pads in MASK (bit n = pad n).
   Out-of-range values (pin numbers, thresholds, divider below 1, more than 32
   words, a non-zero `.origin`) are rejected before anything is sent. `--dry-run
   FILE` writes the frame as hex text instead of sending it.
@@ -495,8 +495,11 @@ reference):
   what comes back (`xfer`), or checks a MOSI-to-MISO loopback (`loopback`). Bytes
   are sent left-justified (`byte << 24`) in groups of at most 8, each group
   acknowledged.
+* `Tools/PioI2c.py` runs I2C transactions through a loaded I2C program (6.8).
 * `Tools/PioFrame.py` builds and parses the frames and `Tools/PioLink.py` wraps
-  the serial port; both are unit-tested without hardware.
+  the serial port; both are unit-tested without hardware. `PioLink` keeps RX data
+  frames that arrive while it waits for an acknowledgement, so a program that
+  answers late (I2C) never loses a word.
 
 ### 6.7 Board top level: `PioLoadTop`
 
@@ -549,6 +552,81 @@ variable indices; with the program in RAM (not a constant ROM) nothing folds
 away. Writing it as a rotate plus a mask, and the input rotate as five mux
 stages, took it to about 40 MHz and saved about 1,000 LUTs, with no change in
 cycle behaviour (every simulation finishes at the same time).
+
+### 6.8 I2C
+
+`Pico/src/PioPrograms/I2c.pio` is the Pico SDK's `pio_i2c` master program with a
+one-instruction start-up stub (`jmp entry_point` at address 0, because the engine
+starts at 0 and the SDK starts the program with an `exec`'d jump). It is 19 words
+and 32 PIO cycles per bit. It needs three things from the engine and the pads,
+all of which now exist:
+
+* **EXEC'd instructions keep their delay and side-set.** Start, stop and repeated
+  start are not in the program: the host sends 16-bit instructions in the TX
+  FIFO (`out exec, 16`), each with `[7]` of delay and a side-set value for SCL.
+  `PioExecute` used to ignore both for an EXEC'd instruction; it now applies them
+  like any other instruction.
+* **Open-drain pads with inverted output enable** (`PioPads`, setting 25 of the
+  load frame). The program holds every pin value at 0 and moves only the
+  *direction*: 1 releases the line (the pull-up takes it high), 0 pulls it low.
+  That is the RP2040's "GPIO output-enable override = invert", so a pad with its
+  bit set in `padOeInvert` drives when its direction bit is 0. The pad's PULL_MODE=UP
+  is a weak internal pull-up; for a real bus at 100 kHz fit external 2.2-4.7 kohm
+  pull-ups to 3.3 V.
+* **Side-set on the direction (`.side_set 1 opt pindirs`)**, `wait 1 pin, 1` on SCL
+  for clock stretching, `jmp pin` on SDA for the ACK, and `irq wait 0 rel` on an
+  unexpected NAK. All of these already ran.
+
+Pins: SDA is the OUT/SET/IN/JMP pin and SCL is SDA + 1 (the side-set pin and `in`
+pin 1). On the board that is pad 0 = SDA (FPGA pin L9, J5 pin 5) and pad 1 = SCL (FPGA pin N8, J5 pin 6).
+
+```
+python3 Tools/PioLoad.py Pico/src/PioPrograms/I2c.pio --port /dev/ttyUSB1 \
+        --clkDiv 8.4 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
+        --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
+python3 Tools/PioI2c.py write 50 10ABCD --port /dev/ttyUSB1       # device at 0x50: register 10 = AB CD
+python3 Tools/PioI2c.py writeread 50 10 2 --port /dev/ttyUSB1     # read them back
+python3 Tools/PioI2c.py probe 50 --port /dev/ttyUSB1
+```
+
+`--clkDiv 8.4` gives about 100 kHz (27 MHz / 8.4 / 32). `Tools/I2cTransaction.py`
+holds the encoding. Each TX word is a 16-bit record left-justified in the 32-bit
+word (the program shifts left and autopulls at 16):
+
+| 15:10 | 9 | 8:1 | 0 |
+|---|---|---|---|
+| Instr | Final | Data | NAK |
+
+`Instr = n > 0` means "no data: the next n + 1 words are instructions". Otherwise
+the 8 data bits go out MSB first and bit 0 is the ACK slot (1 = release SDA, so
+the slave can answer; for a read, 0 = ACK the byte and 1 = NAK the last one).
+`Final` makes a NAK acceptable. Start, stop and repeated start use the four
+instructions `set pindirs, <sda> side <scl> [7]` (`F780`, `F781`, `FF80`, `FF81`).
+A read byte is sent as all ones so that SDA stays released.
+
+**Echo words.** Autopush is on, so every byte put on the bus also comes back as
+one RX word (the master reads SDA as it writes). `PioI2c.py` checks each echo
+against what it sent (a mismatch means the bus disagrees: a stuck line or
+arbitration loss) and returns only the bytes of the reads.
+
+**End marker.** The echo of a byte arrives before its ACK slot, so a NAK cannot be
+seen from the echoes. Every transaction therefore ends with an EXEC'd NOP and
+`in null, 8` (an escape needs two instructions), which pushes one zero word once
+everything before it has run. A NAK halts the program before that, so a missing
+marker means "no acknowledge". (An earlier version counted only echoes and reported
+`probe` of an absent device as an acknowledge; the board test found it.)
+
+**NAK handling.** A NAK for a byte that is not `Final` (an unanswered address, say)
+makes the program raise IRQ 0 and wait; SCL is left low and no stop is sent. The
+host sees the echo of that byte and then no end marker, and reports "no acknowledge".
+The engine has no way to clear the flag from the host, so load the program again:
+a load restarts the engine and releases both lines. `probe` uses this and leaves
+the bus released only if the device answered.
+
+Frames are chunked (8 words per data frame). A chunk the TX FIFO cannot take is
+refused with status 6 and `PioI2c.py` retries it.
+
+**Status.** Simulated (`PioI2cTb`, 9.5) and run on the board against the Pico as an I2C slave (T8, 10.10).
 
 ## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
 
@@ -614,10 +692,13 @@ Everything lives in `Pico/` (see `Pico/README.md`).
 | `src/CustomPioUartRx.rs` | loads `UartRx.pio`, pin pull-up, in/jmp pin, shift right, RX FIFO joined, `read()` returns `word >> 24` |
 | `src/bin/PioUartLoopback.rs` | PIO TX on GP2 -> PIO RX on GP3 (jumper, FPGA, or laptop adapter); each round sends a 4-byte frame and checks the echo; LED shows pass/fail (T2, T4) |
 | `src/bin/HwUartFpgaLink.rs` | hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same frames and LED indication (T3) |
+| `src/bin/SpiSlaveCounter.rs` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low), the partner of the FPGA's SPI master (T9, 10.11) |
+| `src/bin/I2cSlaveRegisters.rs` | I2C0 slave at 0x50 (SDA GP4, SCL GP5) with a 256-byte register file, the partner of the FPGA's I2C master (T8, 10.10) |
 | `src/StatusLed.rs` | onboard LED (GP25): off = idle, steady = all pass, blinking = failure seen |
 | `src/bin/PioUartCustom.rs`, `UartCompare.rs`, `PicoUart.rs` | earlier comparison binaries (hardware UART vs PIO UART) |
 
-Pin map (Pico 2): GP0/GP1 hardware UART0 TX/RX, GP2 PIO UART TX, GP3 PIO UART RX.
+Pin map (Pico 2): GP0/GP1 hardware UART0 TX/RX, GP2 PIO UART TX, GP3 PIO UART RX,
+GP4/GP5 I2C0 SDA/SCL (`I2cSlaveRegisters`), GP16-GP19 SPI0 RX/CSn/SCK/TX (`SpiSlaveCounter`).
 Baud rate 115200, payload `AU`, 10 ms interval (`src/Board.rs`).
 
 ## 9. Tests
@@ -706,12 +787,13 @@ Tests build up from one module to the board top level:
 |---|---|---|
 | `HostUartRxTb` | receiver, 27 MHz / 115200 | back-to-back bytes; transmitters 3 % slow and 3 % fast; a bad stop bit (one error, no byte, next byte fine); a 20-bit break (one error); a quarter-bit glitch (ignored) |
 | `HostUartTxTb` | transmitter | start/data/stop levels at 234 clocks per bit, `ready` low while a byte is on the wire, back-to-back bytes decoded by an independent receiver |
-| `ProgramLoaderTb` | `FrameParser` + `ProgramLoader` + `PioConfigRegs` + `PioProgramRam`, bytes fed directly, frames built by hand (`FrameBuild.svh`) | a good load frame (all 25 settings and the words); reload while running (run drops when the load type arrives); status 1 bad checksum, 2 bad type, 3 bad length, 4 timeout; noise and a stray magic byte before a frame; a 32-word program |
+| `ProgramLoaderTb` | `FrameParser` + `ProgramLoader` + `PioConfigRegs` + `PioProgramRam`, bytes fed directly, frames built by hand (`FrameBuild.svh`) | a good load frame (all 26 settings and the words); reload while running (run drops when the load type arrives); status 1 bad checksum, 2 bad type, 3 bad length, 4 timeout; noise and a stray magic byte before a frame; a 32-word program |
 | `DataPushTb` | `FrameParser` + `ProgramLoader` + `DataPush` | refused with status 5 while stopped; pushed words and order; a data frame leaves the running program alone; status 6 when the FIFO is too full (and the exact-fit case); nothing pushed for a bad checksum, length or timeout; the largest frame (8 words) |
 | `HostResponderTb` | `HostResponder` with a stub FIFO | exact acknowledgement and data frame bytes and checksums; the cap on words per frame; acknowledgement before waiting data; a slow transmitter loses nothing |
 | `PioLoadTb` | `PioLoadCore` end to end, real UART timing, nothing but the two serial lines | frames made by `PioLoad.py` and `PioSpi.py` go in bit by bit; data before any program (status 5); `SpiCpha0` loads and a 4-byte transfer matches the slave both ways; `SpiCpha1` loads over it; a corrupted load frame (status 1, engine stopped, data refused); bad type and bad length; a slow program makes a second data frame fail with status 6; reload and transfer again |
+| `PioI2cTb` | `PioLoadCore` + `PioPads` (inverted output enables) + two `I2cSlaveModel`s on a `tri1` open-drain bus, real UART timing | the I2c program and every transaction come from `PioLoad.py` and `PioI2c.py`; write 0x50 `[10 AB CD]` (every byte echoes, registers hold the data, one start and one stop); write the pointer, repeated start, read 3 (echoes and data, the master's NAK ends the read); every transaction ends with the zero end marker word; an unanswered address (the echo arrives, then the program halts with SCL low, no stop and no end marker); reload recovers; the same against 0x51, which stretches SCL after every byte; the lines are released between transactions; the start hold and stop setup times are at least 500 ns (8 PIO cycles, so an EXEC'd instruction's delay is really applied) |
 | `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T7 loopback); a released pad floats high; the status LEDs |
-| `PioFrameTest.py`, `PioLinkTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port |
+| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO |
 
 The hand-built frames (`ProgramLoaderTb`, `DataPushTb`) and the tool-built frames
 (`PioLoadTb`) are independent, so a layout or byte-order mismatch between the
@@ -1019,13 +1101,121 @@ SCK is about 1.7 MHz at `--clkDiv 4` (27 MHz / (4 x 4)). A divider of 1 is not
 used: the input synchroniser delays MISO by two clocks, so SPI reads one bit late
 (see 6.4).
 
+### 10.10 T8: FPGA I2C master against the Pico as an I2C slave
+
+Passed on 2026-11-27 (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C
+device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`.
+The FPGA runs `PioLoadTop` with the `I2c.pio` program (6.8) and the laptop drives it with
+`PioI2c.py`.
+
+Wiring (all 3.3 V):
+
+| Pico | FPGA (PMOD J5) |
+|---|---|
+| GP4 (pin 6) SDA | pin L9 (J5 pin 5, PIO pad 0) |
+| GP5 (pin 7) SCL | pin N8 (J5 pin 6, PIO pad 1) |
+| GND | GND |
+
+Both sides have weak internal pull-ups (about 50 kohm each), so start at 20 kHz. For 100 kHz fit
+4.7 kohm pull-ups from each line to 3.3 V.
+
+1. FPGA: `make loadTop`, then `make loadTopProg`.
+2. Pico: hold BOOTSEL while plugging in USB, then `make -C Pico flash BIN=I2cSlaveRegisters`.
+   Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50 ...` and a counter line every second.
+3. Load the I2C program at 20 kHz (`--clkDiv 42` = 27 MHz / 42 / 32 PIO cycles per bit):
+   ```
+   python3 Tools/PioLoad.py Pico/src/PioPrograms/I2c.pio --port /dev/ttyUSB1 \
+           --clkDiv 42 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
+           --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
+   ```
+   led2 lights (running).
+4. Checks, each from the laptop:
+
+| Command | Expected |
+|---|---|
+| `PioI2c.py probe 50 --port /dev/ttyUSB1` | `50: ack` |
+| `PioI2c.py writeread 50 10 4 --port /dev/ttyUSB1` | `737a8188` (registers 0x10..0x13 as initialised) |
+| `PioI2c.py write 50 20AABBCC --port /dev/ttyUSB1`, then `writeread 50 20 3` | `aabbcc` |
+| `PioI2c.py roundtrip 50 --reg 20 --bytes 32 --port /dev/ttyUSB1` | `PASS: 32 byte(s) ... read back unchanged` |
+| the Pico's USB serial log | `writes` and `reads` counters rise, `errors 0` |
+| `PioI2c.py probe 52 --port /dev/ttyUSB1` | `52: no answer (reload the program to recover)`; SCL stays low; led2 stays on; any further command says the TX FIFO stayed full |
+| load the program again (step 3), then `probe 50` | `50: ack`: the reload recovered the bus |
+
+5. Repeat steps 3 and 4 with `--clkDiv 16` (about 53 kHz) and `--clkDiv 8.4` (about 100 kHz).
+
+**Result.** At `--clkDiv 42` (20 kHz): `probe 50` ack; `writeread 50 10 4` returned
+`737a8188`; `write 50 20AABBCC` then `writeread 50 20 3` returned `aabbcc`; round trips of
+32 bytes (register 0x20) and of 40 and 60 bytes (register 0x40, seeds 2 to 4) passed; `probe 52`
+reported no answer and left the engine halted; loading the program again recovered it
+(`probe 50` ack, round trips pass); the Pico log showed `errors 0`. At `--clkDiv 16` and
+`--clkDiv 8.4` `probe 50`, `writeread 50 10 4` and a 48-byte round trip passed with only the
+internal pull-ups. SCL and SDA were not measured with a logic analyser.
+
+**Known limit of the Pico firmware.** A plain `read` (no write before it) does not continue
+exactly where the previous read stopped: the slave driver cannot tell how many bytes the
+master took out of its TX FIFO, so after `writeread 50 20 3` a `read 50 2` returned
+`a8af` (registers 0xF3, 0xF4) instead of the registers after 0x22. Use `writeread`, as
+the tests do.
+
+What it shows beyond simulation: the open-drain pads with the inverted output enable on real
+pins, and clock stretching by silicon (the RP2350's I2C slave holds SCL low while it prepares
+each answer, which the program's `wait 1 pin, 1` has to ride out). If `probe 50` gets no answer,
+check SDA/SCL are not swapped and that both boards share ground; a logic analyser on the two
+lines shows the start condition, the address byte `A0` (write) or `A1` (read), and the ACK.
+
+### 10.11 T9: FPGA SPI master against the Pico as an SPI slave
+
+Not run yet. The Pico runs `SpiSlaveCounter` (`Pico/src/bin/SpiSlaveCounter.rs`): its hardware SPI0
+in slave mode, mode 1 (CPOL 0, CPHA 1). The FPGA runs `PioLoadTop` with `SpiCpha1.pio`.
+It is mode 1 only: the FPGA's SPI programs do not drive a chip select (section 11) and the Pico's
+PL022 in mode 0 needs CSn to rise between words, so CSn stays asserted (GP17 has its internal
+pull-down on) and the stream is continuous, which mode 1 allows.
+
+Without a chip select the slave finds byte boundaries only by counting clock edges, so a single stray
+edge (a program load, a pin test) shifts every later byte. The first board run showed exactly that
+(MISO read 3 bits out of step, MOSI 5). The firmware therefore resets SPI0 whenever SCK has been idle
+for 2 ms, which realigns it, and restarts its counter at 0x80; a burst must not pause longer than 2 ms
+between clock edges. The host sends the data in chunks of 8 with a gap between them.
+
+The Pico returns a counter on MISO (80 81 82 ... in every burst) and counts every byte received on MOSI,
+keeping the last 16. Its USB serial log prints
+`SpiSlaveCounter: rx=<count> last=<16 bytes oldest first> tx=<next byte> pins=<levels> resync=<n>` five times a second.
+
+Wiring (all 3.3 V; take off the I2C wires first):
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| MOSI | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
+| SCK | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| MISO | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) |
+| GND | GND | GND |
+| CSn | not connected | GP17 (pin 22), left open |
+
+1. FPGA: `make loadTopProg` (the bitstream from `make loadTop`).
+2. Pico: BOOTSEL, then `make -C Pico flash BIN=SpiSlaveCounter`; `/dev/ttyACM0` prints the line above.
+3. Load the SPI program (mode 1, 1.7 MHz):
+   ```
+   python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha1.pio --port /dev/ttyUSB1 \
+           --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+           --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+   ```
+4. `python3 Tools/SpiPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --bytes 64` sends random
+   bytes and checks both directions. Expected: `PASS: 64 byte(s) both ways ...`. MISO: each chunk of 8
+   bytes read is 80 81 ... 87. MOSI: the Pico's count rose by exactly 64 and its last 16 bytes equal
+   the last 16 sent. Repeat with other `--bytes` and `--seed`, and with `--clkDiv 2` (about 3.4 MHz)
+   and `--clkDiv 20`.
+5. A mode 0 program (`SpiCpha0.pio`) is not expected to work with this slave.
+
 ## 11. Limitations and future work
 
 * One state machine per engine, no FIFO joining. The UART host link (6.6) loads
   one program and its settings; there is no run-time register read-back.
-* **I2C is not done.** The stock I2C program needs two engine fixes (EXEC'd
-  instructions must keep their delay and side-set, `PioEngine.sv`); the pad cells
-  already support open-drain (hold the output at 0 and toggle the direction).
+* **I2C** (6.8) passed on the board against the Pico as a slave (T8, 10.10), at up to about
+  100 kHz with only the weak internal pull-ups, but no real I2C device other than that and no
+  logic-analyser capture yet. A NAK halts the program and only a reload recovers (the host
+  cannot clear IRQ flags). The program is the SDK's, so there is no 10-bit
+  addressing and no multi-master arbitration beyond the echo check. Long
+  transactions are sent as 8-word frames, so the host has to keep the FIFO fed.
 * **SPI chip select** is not driven by the SPI programs. The T7 loopback needs
   none; a real device needs CS from a program variant (for example a second
   side-set bit) or another PIO pin.

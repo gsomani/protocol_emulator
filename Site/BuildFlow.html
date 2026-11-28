@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build flow - PIO on FPGA and Pico</title>
+<link rel="stylesheet" href="Assets/Style.css">
+<script>window.siteTheme = localStorage.getItem("siteTheme") || "";
+if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;</script>
+</head>
+<body>
+<header class="topBar">
+  <button id="navToggle" class="iconButton" type="button" aria-label="Toggle navigation">&#9776;</button>
+  <a class="brand" href="Index.html">PIO on <span>FPGA</span> + Pico</a>
+  <div class="searchBox"><input id="searchInput" type="search" placeholder="Search the docs ( / )" autocomplete="off"><div id="searchResults" hidden></div></div>
+  <div class="levelControl" role="group" aria-label="Level of detail">
+    <span class="levelLabel">Detail</span>
+    <button type="button" data-level="0">Concepts</button>
+    <button type="button" data-level="1">Walkthroughs</button>
+    <button type="button" data-level="2">Source</button>
+  </div>
+  <button id="themeToggle" class="iconButton" type="button" aria-label="Toggle dark mode">&#9680;</button>
+</header>
+<div class="layout">
+  <nav class="sideNav" id="sideNav">
+<div class="navGroup">Start</div><ul>
+<li><a href="Index.html">Overview</a></li>
+<li><a href="BuildFlow.html" class="current">Build flow</a></li>
+</ul>
+<div class="navGroup">Protocols</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
+</ul>
+<div class="navGroup">Hardware</div><ul>
+<li><a href="Engine.html">The PIO engine</a></li>
+<li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
+<li><a href="Demos.html">Echo and HDMI demos</a></li>
+</ul>
+<div class="navGroup">Software</div><ul>
+<li><a href="HostTools.html">Host tools (Python)</a></li>
+<li><a href="PicoFirmware.html">Pico firmware</a></li>
+</ul>
+<div class="navGroup">Verification</div><ul>
+<li><a href="Testing.html">Tests</a></li>
+</ul>
+  </nav>
+  <main class="content">
+    <h1>Build flow</h1>
+<p class="lead">Everything starts from a <code>.pio</code> file. This page follows it through the assembler, the SystemVerilog conversion and the FPGA tools.</p>
+
+<h2 id="pipeline">The pipeline</h2>
+<div class="flow col">
+  <div class="lane"><div class="node sw"><b>Pico/src/PioPrograms/Name.pio</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>Tools/PioToHex</b><small>pio-parser</small></div>
+   <span class="arrow">&rarr;</span><div class="node gen"><b>Build/Name.hex</b><small>one instruction per line</small></div>
+   <div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin</small></div>
+   <div class="node gen"><b>Build/Name.v</b><small>module NameRom</small></div></div>
+  <div class="lane"><div class="node hw"><b>Fpga/**/*.sv</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>sv2v</b></div><span class="arrow">&rarr;</span><div class="node gen"><b>Build/Sv/**/*.v</b><small>Verilog-2005</small></div>
+   <span class="arrow">&rarr;</span><div class="node sw"><b>yosys</b><small>synth_gowin</small></div><span class="arrow">&rarr;</span><div class="node sw"><b>nextpnr-himbaechel</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>gowin_pack</b></div><span class="arrow">&rarr;</span><div class="node gen"><b>Build/Top.fs</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>openFPGALoader</b></div></div>
+</div>
+
+<h2 id="pioToHex">PioToHex: the assembler front end</h2>
+<p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes three files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
+<table>
+<tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
+<tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
+<tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
+<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td><code>UartEcho</code> (fixed ROMs)</td></tr>
+</table>
+<p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a top level for the echo demo, or the host over UART for <code>PioLoadTop</code>.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-15 (15)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
+
+//! Usage: PioToHex &lt;file.pio&gt; &lt;outPrefix&gt; [programName]
+//!
+//! `programName` may be omitted when the file holds exactly one program.
+//! Writes, with `&lt;Name&gt;` = file name of `&lt;outPrefix&gt;`:
+//!   &lt;outPrefix&gt;.hex  one 16-bit instruction per line (for `$readmemh`)
+//!   &lt;outPrefix&gt;.v    Verilog module `&lt;Name&gt;Rom`: asynchronous instruction ROM
+//!                    plus the program&#x27;s wrap points and side-set settings
+//!   &lt;outPrefix&gt;.json the same settings as data (Tools/PioLoad.py reads it):
+//!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
+//!                    sideSetCount (includes the enable bit when optional),
+//!                    sideSetOpt, sideSetPindirs
+
+use pio_parser::Parser;</code></pre></div></details>
+
+<h2 id="makefiles">The Makefiles</h2>
+<div class="cards">
+  <div class="card"><h4>Makefile</h4><p>Top-level settings, the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests.</p></div>
+  <div class="card"><h4>Pio.mk</h4><p>Builds PioToHex with cargo and assembles each program; Pico <code>picoBuild</code>/<code>picoFlash</code>.</p></div>
+  <div class="card"><h4>Fpga.mk</h4><p>Generic flow: <code>synth</code>, <code>pnr</code>, <code>pack</code>, <code>prog</code>, <code>flash</code>, <code>clean</code>.</p></div>
+</div>
+
+<details class="detail" data-level="1"><summary>Why sv2v?</summary><div class="detailBody">
+<p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). The open tools used here (iverilog, yosys) only take Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is simulated or synthesised, and it must not be edited.</p>
+<p>Modules with an interface port (such as <code>FooIf.modport name</code>) cannot be converted alone: <code>sv2v</code> inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface files and the interface-using modules as extra inputs; their own <code>.v</code> outputs are empty. <code>sv2v</code> also drops <code>`timescale</code>, so simulations compile a generated <code>Build/Sv/Timescale.v</code> (1 ns / 1 ps) first.</p>
+</div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 37-58 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="37">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
+svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
+svSrc        := $(filter-out Fpga/Interfaces/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
+# Modules with an interface port (`FooIf.modport name`): sv2v cannot convert them on
+# their own, it inlines each into the module that instantiates it. Every conversion
+# therefore gets the interfaces and these modules as extra inputs (they produce no
+# output of their own, so their .v files are empty).
+svIfaceMods  := $(shell grep -lE &#x27;If\.[a-z][A-Za-z]* +[a-z]&#x27; $(svSrc))
+svHeaders    := $(wildcard Fpga/Sim/*.svh)
+
+pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
+pioTestSrc   := $(call svOut,Fpga/Sim/PioEngineTb.sv $(wildcard Fpga/Sim/Pio*Test.sv) $(wildcard Fpga/Sim/*Model.sv))
+uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
+src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
+include Fpga.mk
+
+$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders) $(svIfaces) $(svIfaceMods)
+	@mkdir -p $(dir $@)
+	$(fpgaEnv) sv2v -I Fpga/Sim $(sort $(svIfaces) $(svIfaceMods) $&lt;) -w $@ 2&gt; $@.log || { cat $@.log &gt;&amp;2; rm -f $@ $@.log; exit 1; }
+	@grep -v &#x27;output is empty&#x27; $@.log &gt;&amp;2 || true; rm -f $@.log
+
+.PHONY: sv2v</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">FPGA flow: synth, place and route, pack</span><span class="snipMeta">Fpga.mk &middot; lines 30-45 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="make" data-start="30"># Step 1: synthesis (Yosys): Verilog -&gt; netlist JSON
+synth: $(synthOut)
+$(synthOut): $(src) | $(buildDir)
+	$(fpgaEnv) yosys -q -p &quot;read_verilog $(verilogFlags) $(src); synth_gowin -top $(top) -json $@&quot;
+
+# Step 2: place and route (nextpnr-himbaechel): netlist -&gt; routed JSON
+pnr: $(pnrOut)
+$(pnrOut): $(synthOut) $(cst)
+	$(fpgaEnv) nextpnr-himbaechel --json $&lt; --write $@ \
+		--device $(DEVICE) \
+		--vopt family=$(FAMILY) --vopt cst=$(cst) \
+		--freq $(FREQ_MHZ)
+
+# Step 3: bitstream (gowin_pack): routed JSON -&gt; .fs
+pack: $(bitstream)
+$(bitstream): $(pnrOut)</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Assembling programs (grouped target)</span><span class="snipMeta">Pio.mk &middot; lines 25-33 (9)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="make" data-start="25">pioHex: $(pioHexes) $(pioRoms)
+
+$(pioTool): $(wildcard Tools/PioToHex/src/*.rs) Tools/PioToHex/Cargo.toml
+	cargo build --release --manifest-path Tools/PioToHex/Cargo.toml
+
+# One assembler run writes all three files of a program.
+$(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pioTool) | $(buildDir)
+	$(pioTool) $&lt; $(buildDir)/$*
+	@touch $(buildDir)/$*.hex $(buildDir)/$*.v $(buildDir)/$*.json</code></pre></div></details>
+
+<h2 id="targets">Make targets</h2>
+<table>
+<tr><th>Target</th><th>What it does</th></tr>
+<tr><td><code>make sim</code></td><td>Python tool tests, UART loader simulations, the FpgaTop echo and the PIO engine testbench</td></tr>
+<tr><td><code>make loaderSim</code></td><td>UART link testbenches from one module up to the board top level</td></tr>
+<tr><td><code>make toolsTest</code></td><td>Unit tests of the Python frame builder, serial link and I2C words</td></tr>
+<tr><td><code>make</code> / <code>prog</code> / <code>flash</code></td><td>Bitstream for <code>FpgaTop</code> (UART echo); load to SRAM or flash</td></tr>
+<tr><td><code>make loadTop</code>, <code>loadTopProg</code>, <code>loadTopFlash</code></td><td>The UART-programmed engine <code>PioLoadTop</code></td></tr>
+<tr><td><code>make hdmiSim</code>, <code>hdmiBar</code>, <code>hdmiText</code>, <code>hdmiTextSim</code></td><td>HDMI demos</td></tr>
+<tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
+<tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
+<tr><td><code>make docSite</code></td><td>Rebuild this website with <code>Tools/BuildSite.py</code></td></tr>
+</table>
+<details class="detail" data-level="1"><summary>Useful overrides</summary><div class="detailBody">
+<table>
+<tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
+<tr><td><code>pioNames</code></td><td><code>UartTx UartRx</code></td><td>Programs to assemble</td></tr>
+<tr><td><code>top</code></td><td><code>FpgaTop</code></td><td>Top module; also names <code>Build/&lt;top&gt;.fs</code> and <code>Fpga/&lt;top&gt;.cst</code></td></tr>
+<tr><td><code>FREQ_MHZ</code></td><td><code>27</code></td><td>Timing target for nextpnr</td></tr>
+<tr><td><code>OSS_CAD_SUITE</code></td><td><code>~/oss-cad-suite</code></td><td>Tool suite whose <code>environment</code> is sourced before every tool command</td></tr>
+</table></div></details>
+
+    <div class="pager"><a class="pagerPrev" href="Index.html"><small>Previous</small>Overview</a><a class="pagerNext" href="PioPrograms.html"><small>Next</small>PIO programs</a></div>
+  </main>
+  <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#pipeline">The pipeline</a>
+<a class="toc2" href="#pioToHex">PioToHex: the assembler front end</a>
+<a class="toc2" href="#makefiles">The Makefiles</a>
+<a class="toc2" href="#targets">Make targets</a>
+  </aside>
+</div>
+<script src="Assets/SearchIndex.js"></script>
+<script src="Assets/App.js"></script>
+</body>
+</html>

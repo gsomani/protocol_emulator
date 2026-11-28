@@ -33,14 +33,16 @@ module PioLoadTop #(
     assign rstN = (porCnt == 4'hF) && keySync;
 
     logic [31:0] pinsIn, pinsOut, pinsDir;
+    logic [7:0]  padOeInvert;
     logic        run, byteValid, frameOk, frameError, uartFrameError;
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pinsIn(pinsIn), .pinsOut(pinsOut), .pinsDir(pinsDir),
+        .pinsIn(pinsIn), .pinsOut(pinsOut), .pinsDir(pinsDir), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
-    PioPads #(.N_PADS(5)) pads (.pad(pad), .pinsOut(pinsOut), .pinsDir(pinsDir), .pinsIn(pinsIn));
+    PioPads #(.N_PADS(5)) pads (
+        .pad(pad), .oeInvert(padOeInvert[4:0]), .pinsOut(pinsOut), .pinsDir(pinsDir), .pinsIn(pinsIn));
 
     // status LEDs
     logic rejected = 1'b0, uartError = 1'b0, activity;

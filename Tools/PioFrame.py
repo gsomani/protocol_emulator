@@ -1,7 +1,7 @@
 """Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
 
 Host to FPGA, one byte per field unless noted:
-  A5 5A  01  len  <25 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
+  A5 5A  01  len  <26 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
   A5 5A  02  n    <n x 4 bytes, little endian>                              checksum   push n words to the TX FIFO
 FPGA to host:
   A5 5A  81  01   status                                                   checksum   acknowledgement
@@ -21,7 +21,7 @@ RESP_ACK = 0x81
 RESP_DATA = 0x82
 MAX_WORDS = 32          # instruction words in a load frame
 MAX_DATA_WORDS = 8      # words in a data frame (the FPGA's FIFO depth)
-HEADER_BYTES = 25
+HEADER_BYTES = 26
 
 STATUS_NAMES = {0: "ok", 1: "bad checksum", 2: "bad frame type", 3: "bad length",
                 4: "timeout", 5: "engine not running", 6: "TX FIFO full"}
@@ -58,6 +58,7 @@ class LoadConfig:
     statusN: int = 0
     pinsOutInit: int = 0
     pinsDirInit: int = 0
+    padOeInvert: int = 0        # bit n = 1: pad n drives when its direction bit is 0 (open drain)
 
 
 def loadMeta(prefix):
@@ -96,7 +97,7 @@ def thresholdField(name, bits):
 
 
 def configBytes(meta, cfg):
-    """The 25 configuration bytes, in the order of PioConfigRegs."""
+    """The 26 configuration bytes, in the order of PioConfigRegs."""
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
     pushOn, pushField = thresholdField("autoPush", cfg.autoPush)
     pullOn, pullField = thresholdField("autoPull", cfg.autoPull)
@@ -122,6 +123,7 @@ def configBytes(meta, cfg):
     for name, value in (("pinsOutInit", cfg.pinsOutInit), ("pinsDirInit", cfg.pinsDirInit)):
         out += list(checkRange(name, value, 0, 0xFFFFFFFF).to_bytes(4, "little"))
     out.append(status)
+    out.append(checkRange("padOeInvert", cfg.padOeInvert, 0, 0xFF))
     assert len(out) == HEADER_BYTES
     return bytes(out)
 

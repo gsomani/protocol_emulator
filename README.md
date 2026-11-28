@@ -44,6 +44,8 @@ serial port (`/dev/ttyACM0`).
 port, and `Tools/PioSpi.py` sends data through it (sections 6.6-6.7 of
 `docs/FpgaPioDesign.md`; `make loadTop` builds the bitstream; verified in simulation
 and on the board with the T7 SPI loopback).
+`Tools/PioI2c.py` does the same for the I2C master program (`I2c.pio`, section 6.8;
+verified in simulation against a slave model and on the board against the Pico as an I2C slave, `Pico/src/bin/I2cSlaveRegisters.rs`).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
 (six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
 
@@ -87,6 +89,8 @@ for the Pico, picotool.
 
 Documentation:
 
+* [Site/Index.html](Site/Index.html): the documentation website (open it in a browser;
+  collapsible walkthroughs and source for every module; `make docSite` rebuilds it)
 * [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation,
   tests and how to run on hardware
 * [Pico/README.md](Pico/README.md): the Pico firmware

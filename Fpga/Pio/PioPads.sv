@@ -2,12 +2,22 @@
 // its output level, otherwise it is released (high impedance) and the pad level
 // is read back through pinsIn. Open-drain falls out of this: a program keeps the
 // output at 0 and toggles the direction. Pins N_PADS and up read as 0.
+//
+// oeInvert[n] = 1 inverts the output enable of pad n (the RP2040 GPIO
+// "oeover = invert"): the pad drives its output when the direction bit is 0 and
+// is released when it is 1. The stock I2C program relies on it: with the output
+// at 0, a 1 written to the direction releases the line (it floats high through
+// the pull-up) and a 0 pulls it low.
 `default_nettype none
 
 module PioPads #(
     parameter int N_PADS = 8
 ) (
+
     inout  wire  [N_PADS-1:0] pad,
+
+
+    input  logic [N_PADS-1:0] oeInvert,
     input  logic [31:0]       pinsOut,
     input  logic [31:0]       pinsDir,
     output logic [31:0]       pinsIn
@@ -15,7 +25,7 @@ module PioPads #(
     genvar i;
     generate
         for (i = 0; i < N_PADS; i = i + 1) begin : padDrive
-            assign pad[i] = pinsDir[i] ? pinsOut[i] : 1'bz;
+            assign pad[i] = (pinsDir[i] ^ oeInvert[i]) ? pinsOut[i] : 1'bz;
         end
     endgenerate
 
