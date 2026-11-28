@@ -17,10 +17,15 @@ module PioBlock #(
     input  logic        enable,           // low: held in reset state, program may be (re)loaded
 
     WritePortIf.target  prog,             // program memory write port
-    PioConfigIf.user    cfg,              // settings, clock divider, pin mapping, shift control
-    PioPinsIf.engine    pins,             // pads
-    TxPortIf.fifo       tx,               // CPU side of the TX FIFO
-    RxPortIf.fifo       rx,               // CPU side of the RX FIFO
+    // settings
+    PioProgramCfgIf.user progCfg,         // wrap, side-set
+    PioClockCfgIf.user   clkCfg,          // clock divider
+    PioPinCfgIf.user     pinCfg,          // pin mapping, initial pin values
+    PioShiftCfgIf.user   shiftCfg,        // shift control, STATUS source
+
+    PioPinsIf.engine     pins,            // pads
+    TxPortIf.fifo        tx,              // CPU side of the TX FIFO
+    RxPortIf.fifo        rx,              // CPU side of the RX FIFO
 
     // IRQ flags
     output logic [7:0]  irqFlags,
@@ -32,21 +37,8 @@ module PioBlock #(
     PioProgramRam programRam (.clk(clk), .wr(prog), .rdAddr(instrAddr), .rdData(instr));
 
     PioEngine #(.SM_ID(SM_ID), .FIFO_DEPTH(FIFO_DEPTH)) engine (
-        .clk(clk), .rstN(rstN), .enable(enable),
-        .clkDivInt(cfg.clkDivInt), .clkDivFrac(cfg.clkDivFrac),
-        .instrAddr(instrAddr), .instr(instr),
-        .wrapBottom(cfg.wrapBottom), .wrapTop(cfg.wrapTop),
-        .sideSetCount(cfg.sideSetCount), .sideSetOpt(cfg.sideSetOpt), .sideSetPindirs(cfg.sideSetPindirs),
-        .inBase(cfg.inBase), .outBase(cfg.outBase), .outCount(cfg.outCount),
-        .setBase(cfg.setBase), .setCount(cfg.setCount), .sideBase(cfg.sideBase), .jmpPin(cfg.jmpPin),
-        .inShiftRight(cfg.inShiftRight), .outShiftRight(cfg.outShiftRight),
-        .autoPush(cfg.autoPush), .autoPull(cfg.autoPull),
-        .pushThresh(cfg.pushThresh), .pullThresh(cfg.pullThresh),
-        .statusSel(cfg.statusSel), .statusN(cfg.statusN),
-        .pinsIn(pins.pinsIn), .pinsOutInit(cfg.pinsOutInit), .pinsDirInit(cfg.pinsDirInit),
-        .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir),
-        .txWrEn(tx.wrEn), .txWrData(tx.wrData), .txFull(tx.full), .txLevel(tx.level),
-        .rxRdEn(rx.rdEn), .rxRdData(rx.rdData), .rxEmpty(rx.empty), .rxLevel(rx.level),
-        .irqFlags(irqFlags), .irqClear(irqClear)
+        .clk(clk), .rstN(rstN), .enable(enable), .instrAddr(instrAddr), .instr(instr),
+
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(irqClear)
     );
 endmodule

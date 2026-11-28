@@ -31,39 +31,54 @@ module PioUartLoopTest (
                             .sideSetCount(txSc), .sideSetOpt(txSo), .sideSetPindirs(txSp));
             UartRxRom rxRom(.addr(rxAddr), .instr(rxInstr), .wrapBottom(rxWb), .wrapTop(rxWt),
                             .sideSetCount(rxSc), .sideSetOpt(rxSo), .sideSetPindirs(rxSp));
-            logic [31:0] txPins, txDirs, rxPinsOut, rxDirs;
-            logic [3:0]  txLvl, rxLvl, rxTxLvl;
             logic [7:0]  txIrq;
-            logic [31:0] unusedTxRx; logic unusedTxEmpty; logic rxTxFull;
             localparam [7:0] FRAC = (g == 0) ? 8'd0 : 8'd76;
             localparam [15:0] INTD = (g == 0) ? 16'd1 : 16'd29;
+
+            // transmitter: output idles high, fed from txWr/txByteReg
+            PioProgramCfgIf txProgCfg ();
+            PioClockCfgIf txClkCfg ();
+            PioPinCfgIf txPinCfg ();
+            PioShiftCfgIf txShiftCfg ();
+            PioRomConfig #(.CLK_DIV_INT(INTD), .CLK_DIV_FRAC(FRAC), .OUT_COUNT(6'd1), .SET_COUNT(3'd1),
+                           .PINS_OUT_INIT(32'd1), .PINS_DIR_INIT(32'd1)) txCfgGen (
+                .wrapBottom(txWb), .wrapTop(txWt), .sideSetCount(txSc), .sideSetOpt(txSo), .sideSetPindirs(txSp),
+                .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg));
+            PioPinsIf txPins ();
+            TxPortIf  txFifoIn ();
+            RxPortIf  txFifoOut ();
+            assign txPins.pinsIn    = 32'd0;
+            assign txFifoIn.wrEn    = txWr[g];
+            assign txFifoIn.wrData  = {24'd0, txByteReg[g]};
+            assign txFullW[g]       = txFifoIn.full;
+            assign txFifoOut.rdEn   = 1'b0;
             PioEngine #(.SM_ID(0)) tx (
-                .clk(clk), .rstN(rstN), .enable(uartEn[g]), .clkDivInt(INTD), .clkDivFrac(FRAC),
-                .instrAddr(txAddr), .instr(txInstr), .wrapBottom(txWb), .wrapTop(txWt),
-                .sideSetCount(txSc), .sideSetOpt(txSo), .sideSetPindirs(txSp),
-                .inBase(5'd0), .outBase(5'd0), .outCount(6'd1), .setBase(5'd0), .setCount(3'd1),
-                .sideBase(5'd0), .jmpPin(5'd0),
-                .inShiftRight(1'b1), .outShiftRight(1'b1), .autoPush(1'b0), .autoPull(1'b0),
-                .pushThresh(5'd0), .pullThresh(5'd0), .statusSel(1'b0), .statusN(4'd0),
-                .pinsIn(32'd0), .pinsOutInit(32'd1), .pinsDirInit(32'd1),
-                .pinsOut(txPins), .pinsDir(txDirs),
-                .txWrEn(txWr[g]), .txWrData({24'd0, txByteReg[g]}), .txFull(txFullW[g]), .txLevel(txLvl),
-                .rxRdEn(1'b0), .rxRdData(unusedTxRx), .rxEmpty(unusedTxEmpty), .rxLevel(),
-                .irqFlags(txIrq), .irqClear(8'd0));
-            assign lineW[g] = txPins[0];
+                .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(txAddr), .instr(txInstr),
+
+                .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg), .pins(txPins), .tx(txFifoIn), .rx(txFifoOut), .irqFlags(txIrq), .irqClear(8'd0));
+            assign lineW[g] = txPins.pinsOut[0];
+
+            // receiver: reads the transmitter's output level
+            PioProgramCfgIf rxProgCfg ();
+            PioClockCfgIf rxClkCfg ();
+            PioPinCfgIf rxPinCfg ();
+            PioShiftCfgIf rxShiftCfg ();
+            PioRomConfig #(.CLK_DIV_INT(INTD), .CLK_DIV_FRAC(FRAC), .OUT_COUNT(6'd1), .SET_COUNT(3'd1)) rxCfgGen (
+                .wrapBottom(rxWb), .wrapTop(rxWt), .sideSetCount(rxSc), .sideSetOpt(rxSo), .sideSetPindirs(rxSp),
+                .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg));
+            PioPinsIf rxPins ();
+            TxPortIf  rxFifoIn ();
+            RxPortIf  rxFifoOut ();
+            assign rxPins.pinsIn    = {31'd0, txPins.pinsOut[0]};
+            assign rxFifoIn.wrEn    = 1'b0;
+            assign rxFifoIn.wrData  = 32'd0;
+            assign rxFifoOut.rdEn   = rxRd[g];
+            assign rxWord[g]        = rxFifoOut.rdData;
+            assign rxEmptyW[g]      = rxFifoOut.empty;
             PioEngine #(.SM_ID(0)) rx (
-                .clk(clk), .rstN(rstN), .enable(uartEn[g]), .clkDivInt(INTD), .clkDivFrac(FRAC),
-                .instrAddr(rxAddr), .instr(rxInstr), .wrapBottom(rxWb), .wrapTop(rxWt),
-                .sideSetCount(rxSc), .sideSetOpt(rxSo), .sideSetPindirs(rxSp),
-                .inBase(5'd0), .outBase(5'd0), .outCount(6'd1), .setBase(5'd0), .setCount(3'd1),
-                .sideBase(5'd0), .jmpPin(5'd0),
-                .inShiftRight(1'b1), .outShiftRight(1'b1), .autoPush(1'b0), .autoPull(1'b0),
-                .pushThresh(5'd0), .pullThresh(5'd0), .statusSel(1'b0), .statusN(4'd0),
-                .pinsIn({31'd0, txPins[0]}), .pinsOutInit(32'd0), .pinsDirInit(32'd0),
-                .pinsOut(rxPinsOut), .pinsDir(rxDirs),
-                .txWrEn(1'b0), .txWrData(32'd0), .txFull(rxTxFull), .txLevel(rxTxLvl),
-                .rxRdEn(rxRd[g]), .rxRdData(rxWord[g]), .rxEmpty(rxEmptyW[g]), .rxLevel(rxLvl),
-                .irqFlags(rxIrq[g]), .irqClear(8'd0));
+                .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(rxAddr), .instr(rxInstr),
+
+                .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg), .pins(rxPins), .tx(rxFifoIn), .rx(rxFifoOut), .irqFlags(rxIrq[g]), .irqClear(8'd0));
         end
     endgenerate
 

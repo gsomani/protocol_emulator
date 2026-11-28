@@ -30,8 +30,15 @@ module ProgramLoaderTb;
     ProgramLoader loader (
         .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
 
-    PioConfigIf cfg ();
-    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr), .cfg(cfg));
+    PioProgramCfgIf progCfg ();
+
+    PioClockCfgIf clkCfg ();
+
+    PioPinCfgIf pinCfg ();
+
+    PioShiftCfgIf shiftCfg ();
+    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr),
+    .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
 
     logic [4:0]  rdAddr = 0;
     logic [15:0] rdData;
@@ -48,21 +55,21 @@ module ProgramLoaderTb;
         integer i;
         begin
             check({name, " run"}, run, 1);
-            check({name, " wrapBottom"}, cfg.wrapBottom, 3);   check({name, " wrapTop"}, cfg.wrapTop, 9);
-            check({name, " sideSetCount"}, cfg.sideSetCount, 3);
-            check({name, " sideSetOpt"}, cfg.sideSetOpt, 1);   check({name, " sideSetPindirs"}, cfg.sideSetPindirs, 1);
-            check({name, " clkDivInt"}, cfg.clkDivInt, 16'h1234);  check({name, " clkDivFrac"}, cfg.clkDivFrac, 8'h56);
-            check({name, " inBase"}, cfg.inBase, 7);           check({name, " outBase"}, cfg.outBase, 8);
-            check({name, " outCount"}, cfg.outCount, 31);      check({name, " setBase"}, cfg.setBase, 10);
-            check({name, " setCount"}, cfg.setCount, 5);       check({name, " sideBase"}, cfg.sideBase, 12);
-            check({name, " jmpPin"}, cfg.jmpPin, 13);
-            check({name, " inShiftRight"}, cfg.inShiftRight, 0);   check({name, " outShiftRight"}, cfg.outShiftRight, 1);
-            check({name, " autoPush"}, cfg.autoPush, 0);       check({name, " autoPull"}, cfg.autoPull, 1);
-            check({name, " pushThresh"}, cfg.pushThresh, 17);  check({name, " pullThresh"}, cfg.pullThresh, 18);
-            check({name, " pinsOutInit"}, cfg.pinsOutInit, 32'h44332211);
-            check({name, " pinsDirInit"}, cfg.pinsDirInit, 32'h88776655);
-            check({name, " statusSel"}, cfg.statusSel, 1);     check({name, " statusN"}, cfg.statusN, 10);
-            check({name, " padOeInvert"}, cfg.padOeInvert, 8'h13);
+            check({name, " wrapBottom"}, progCfg.wrapBottom, 3);   check({name, " wrapTop"}, progCfg.wrapTop, 9);
+            check({name, " sideSetCount"}, progCfg.sideSetCount, 3);
+            check({name, " sideSetOpt"}, progCfg.sideSetOpt, 1);   check({name, " sideSetPindirs"}, progCfg.sideSetPindirs, 1);
+            check({name, " clkDivInt"}, clkCfg.clkDivInt, 16'h1234);  check({name, " clkDivFrac"}, clkCfg.clkDivFrac, 8'h56);
+            check({name, " inBase"}, pinCfg.inBase, 7);           check({name, " outBase"}, pinCfg.outBase, 8);
+            check({name, " outCount"}, pinCfg.outCount, 31);      check({name, " setBase"}, pinCfg.setBase, 10);
+            check({name, " setCount"}, pinCfg.setCount, 5);       check({name, " sideBase"}, pinCfg.sideBase, 12);
+            check({name, " jmpPin"}, pinCfg.jmpPin, 13);
+            check({name, " inShiftRight"}, shiftCfg.inShiftRight, 0);   check({name, " outShiftRight"}, shiftCfg.outShiftRight, 1);
+            check({name, " autoPush"}, shiftCfg.autoPush, 0);       check({name, " autoPull"}, shiftCfg.autoPull, 1);
+            check({name, " pushThresh"}, shiftCfg.pushThresh, 17);  check({name, " pullThresh"}, shiftCfg.pullThresh, 18);
+            check({name, " pinsOutInit"}, pinCfg.pinsOutInit, 32'h44332211);
+            check({name, " pinsDirInit"}, pinCfg.pinsDirInit, 32'h88776655);
+            check({name, " statusSel"}, shiftCfg.statusSel, 1);     check({name, " statusN"}, shiftCfg.statusN, 10);
+            check({name, " padOeInvert"}, pinCfg.padOeInvert, 8'h13);
             for (i = 0; i < nWords; i = i + 1) begin
                 rdAddr = i;  #1;
                 check({name, " word"}, rdData, wordOf(i));

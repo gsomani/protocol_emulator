@@ -32,7 +32,10 @@ module PioSpiTest (
     logic        enable = 0;
     logic [7:0]  irqFlags;
     WritePortIf #(.ADDR_W(5), .DATA_W(16)) prog ();
-    PioConfigIf  cfg ();
+    PioProgramCfgIf progCfg ();
+    PioClockCfgIf clkCfg ();
+    PioPinCfgIf pinCfg ();
+    PioShiftCfgIf shiftCfg ();
     PioPinsIf    pins ();
     TxPortIf     tx ();
     RxPortIf     rx ();
@@ -40,14 +43,14 @@ module PioSpiTest (
     // fixed settings of the SPI programs; wrap and side-set come from the loaded ROM
     initial begin
         prog.wrEn = 0;  prog.addr = 0;  prog.data = 0;
-        cfg.wrapBottom = 0;  cfg.wrapTop = 0;
-        cfg.sideSetCount = 0;  cfg.sideSetOpt = 0;  cfg.sideSetPindirs = 0;
-        cfg.clkDivInt = 16'd4;  cfg.clkDivFrac = 0;
-        cfg.inBase = 2;  cfg.outBase = 0;  cfg.outCount = 1;  cfg.setBase = 0;  cfg.setCount = 0;
-        cfg.sideBase = 1;  cfg.jmpPin = 0;
-        cfg.inShiftRight = 0;  cfg.outShiftRight = 0;  cfg.autoPush = 1;  cfg.autoPull = 1;
-        cfg.pushThresh = 8;  cfg.pullThresh = 8;  cfg.statusSel = 0;  cfg.statusN = 0;
-        cfg.pinsOutInit = 0;  cfg.pinsDirInit = 3;  cfg.padOeInvert = 0;
+        progCfg.wrapBottom = 0;  progCfg.wrapTop = 0;
+        progCfg.sideSetCount = 0;  progCfg.sideSetOpt = 0;  progCfg.sideSetPindirs = 0;
+        clkCfg.clkDivInt = 16'd4;  clkCfg.clkDivFrac = 0;
+        pinCfg.inBase = 2;  pinCfg.outBase = 0;  pinCfg.outCount = 1;  pinCfg.setBase = 0;  pinCfg.setCount = 0;
+        pinCfg.sideBase = 1;  pinCfg.jmpPin = 0;
+        shiftCfg.inShiftRight = 0;  shiftCfg.outShiftRight = 0;  shiftCfg.autoPush = 1;  shiftCfg.autoPull = 1;
+        shiftCfg.pushThresh = 8;  shiftCfg.pullThresh = 8;  shiftCfg.statusSel = 0;  shiftCfg.statusN = 0;
+        pinCfg.pinsOutInit = 0;  pinCfg.pinsDirInit = 3;  pinCfg.padOeInvert = 0;
         tx.wrEn = 0;  tx.wrData = 0;  rx.rdEn = 0;
     end
 
@@ -62,7 +65,8 @@ module PioSpiTest (
     assign pins.pinsIn = {29'd0, miso, sck, mosi};
 
     PioBlock block (
-        .clk(clk), .rstN(rstN), .enable(enable), .prog(prog), .cfg(cfg), .pins(pins),
+        .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
         .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'd0));
 
     // ---------------------------------------------------------------- slaves
@@ -98,10 +102,10 @@ module PioSpiTest (
                 prog.wrEn = 1;  @(posedge clk);
             end
             prog.wrEn = 0;
-            cfg.wrapBottom     = mode ? wrapB1 : wrapB0;    cfg.wrapTop        = mode ? wrapT1 : wrapT0;
-            cfg.sideSetCount   = mode ? sideCount1 : sideCount0;
-            cfg.sideSetOpt     = mode ? sideOpt1 : sideOpt0;
-            cfg.sideSetPindirs = mode ? sidePin1 : sidePin0;
+            progCfg.wrapBottom     = mode ? wrapB1 : wrapB0;    progCfg.wrapTop        = mode ? wrapT1 : wrapT0;
+            progCfg.sideSetCount   = mode ? sideCount1 : sideCount0;
+            progCfg.sideSetOpt     = mode ? sideOpt1 : sideOpt0;
+            progCfg.sideSetPindirs = mode ? sidePin1 : sidePin0;
         end
     endtask
 
@@ -109,7 +113,7 @@ module PioSpiTest (
     task runTransfer(input integer mode, input logic [15:0] divider, input logic [31:0] txWord);
         begin
             loadProgram(mode);
-            cfg.clkDivInt = divider;
+            clkCfg.clkDivInt = divider;
             masterTx = txWord;
             csN = mode ? 2'b01 : 2'b10;
             enable = 1;

@@ -51,9 +51,16 @@ module PioLoadCore #(
         .clk(clk), .rstN(rstN), .frame(frame), .cfg(cfgWr), .ram(progWr),
         .run(run), .loadOk(frameOk));
 
-    PioConfigIf cfg ();
-    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr), .cfg(cfg));
-    assign padOeInvert = cfg.padOeInvert;
+    PioProgramCfgIf progCfg ();
+
+    PioClockCfgIf clkCfg ();
+
+    PioPinCfgIf pinCfg ();
+
+    PioShiftCfgIf shiftCfg ();
+    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr),
+    .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
+    assign padOeInvert = pinCfg.padOeInvert;
 
     // ---------------------------------------------------------------- engine and its data path
     TxPortIf txPort ();
@@ -65,7 +72,8 @@ module PioLoadCore #(
         .done(dataDone), .status(dataStatus));
 
     PioBlock #(.FIFO_DEPTH(FIFO_DEPTH)) block (
-        .clk(clk), .rstN(rstN), .enable(run), .prog(progWr), .cfg(cfg), .pins(pins),
+        .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
         .tx(txPort), .rx(rxPort), .irqFlags(), .irqClear(8'd0));
 
     // ---------------------------------------------------------------- transmit

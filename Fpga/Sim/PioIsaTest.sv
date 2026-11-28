@@ -33,20 +33,29 @@ module PioIsaTest (
                 TestIsaBRom rom(.addr(addr), .instr(instr), .wrapBottom(wb), .wrapTop(wt),
                                 .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp));
             end
-            logic [3:0] txLvl, rxLvl;
+            PioProgramCfgIf progCfg ();
+            PioClockCfgIf clkCfg ();
+            PioPinCfgIf pinCfg ();
+            PioShiftCfgIf shiftCfg ();
+            PioRomConfig #(.OUT_COUNT(6'd8), .SET_COUNT(3'd5), .SIDE_BASE(5'd8)) romCfg (
+                .wrapBottom(wb), .wrapTop(wt), .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp),
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
+            PioPinsIf pins ();
+            TxPortIf  tx ();
+            RxPortIf  rx ();
+            assign pins.pinsIn = 32'h0000_00A5;
+            assign isaOut[g]   = pins.pinsOut;
+            assign isaDir[g]   = pins.pinsDir;
+            assign tx.wrEn     = isaTxWr[g];
+            assign tx.wrData   = isaTxData[g];
+            assign isaTxFull[g] = tx.full;
+            assign rx.rdEn     = isaRxRd[g];
+            assign isaRxData[g] = rx.rdData;
+            assign isaRxEmpty[g] = rx.empty;
             PioEngine #(.SM_ID(0)) eng (
-                .clk(clk), .rstN(rstN), .enable(isaEn[g]), .clkDivInt(16'd1), .clkDivFrac(8'd0),
-                .instrAddr(addr), .instr(instr), .wrapBottom(wb), .wrapTop(wt),
-                .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp),
-                .inBase(5'd0), .outBase(5'd0), .outCount(6'd8), .setBase(5'd0), .setCount(3'd5),
-                .sideBase(5'd8), .jmpPin(5'd0),
-                .inShiftRight(1'b1), .outShiftRight(1'b1), .autoPush(1'b0), .autoPull(1'b0),
-                .pushThresh(5'd0), .pullThresh(5'd0), .statusSel(1'b0), .statusN(4'd0),
-                .pinsIn(32'h0000_00A5), .pinsOutInit(32'd0), .pinsDirInit(32'd0),
-                .pinsOut(isaOut[g]), .pinsDir(isaDir[g]),
-                .txWrEn(isaTxWr[g]), .txWrData(isaTxData[g]), .txFull(isaTxFull[g]), .txLevel(txLvl),
-                .rxRdEn(isaRxRd[g]), .rxRdData(isaRxData[g]), .rxEmpty(isaRxEmpty[g]), .rxLevel(rxLvl),
-                .irqFlags(isaIrq[g]), .irqClear(8'd0));
+                .clk(clk), .rstN(rstN), .enable(isaEn[g]), .instrAddr(addr), .instr(instr),
+
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(8'd0));
         end
     endgenerate
 
