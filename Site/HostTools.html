@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,6 +51,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Host tools (Python)</h1>
 <p class="lead">Python tools (pyserial only) assemble programs, build frames, drive the link and run the protocol tests from the laptop.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> The laptop side of the <a href="HostLink.html#protocol">frame protocol</a>. The tool map below goes from frame building up to the command-line tools.</p>
 
 <h2 id="toolMap">Tool map</h2>
 <table>
@@ -62,6 +67,9 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
 <tr><td><code>*Test.py</code></td><td>Unit tests of the above</td><td>&mdash;</td></tr>
 </table>
+
+<div class="why"><b class="whyTitle">Why the layers are separate files</b>
+<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
 
 <h2 id="pioFrame">PioFrame.py: the frame builder</h2>
 <p>Single source of truth for the byte layout on the Python side. It is deliberately independent of the SystemVerilog testbenches' hand-built frames, so a layout or byte-order mismatch fails the end-to-end simulation.</p>

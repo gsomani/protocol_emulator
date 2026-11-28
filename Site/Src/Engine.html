@@ -1,4 +1,5 @@
 <p class="lead"><code>PioEngine</code> is a SystemVerilog implementation of one PIO state machine. It runs the unmodified RP2040/RP2350 instruction set from a single clock.</p>
+<p class="crumb"><b>Level 3 &middot; Generic block.</b> Part of the <a href="TopLevel.html#pioBlock">PioBlock</a> and <a href="Demos.html">UartEcho</a> designs. Opens into level 4: the clock divider, input synchroniser, FIFOs, <code>PioExecute</code> and its helpers, and the pin logic.</p>
 
 <h2 id="engineOverview">Overview</h2>
 <p>The engine splits into <b>registers</b> (in <code>PioEngine</code>), <b>next-state logic</b> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <b>tick</b>. Only on a tick does the machine advance one instruction.</p>
@@ -71,6 +72,15 @@
 </figure>
 <div class="callout"><p><b>Mental model.</b> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes the next state <code>nst</code>, and on the clock edge copies it into <code>st</code>. All the registers of the state machine are one packed struct, <code>pioState_t</code> (<a href="Interfaces.html#pioStatePkg">PioStatePkg</a>), so the next-state logic is written as <code>nst.pc</code>, <code>nst.x</code>, and so on.</p><p>The engine and <code>PioExecute</code> take their settings and pins as interfaces (<a href="Interfaces.html">interfaces page</a>): four configuration interfaces, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code>.</p></div>
 
+<h3 id="engineStates">The engine&rsquo;s states</h3>
+<figure class="diagram">
+<svg viewBox="0 0 820 345" role="img" aria-label="States of the PIO engine">
+<defs><marker id="arrFsm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrFsmBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
+<rect class="dState" x="30" y="140" width="110" height="50" rx="8"/><text class="dText dMid" x="85" y="162">RESET</text><text class="dSub dMid" x="85" y="177">enable low</text><rect class="dState" x="250" y="140" width="130" height="50" rx="8"/><text class="dText dMid" x="315" y="162">RUN</text><text class="dSub dMid" x="315" y="177">fetch instr at pc</text><rect class="dState" x="250" y="30" width="130" height="50" rx="8"/><text class="dText dMid" x="315" y="52">DELAY</text><text class="dSub dMid" x="315" y="67">delayCnt &#8800; 0</text><rect class="dState" x="250" y="250" width="130" height="50" rx="8"/><text class="dText dMid" x="315" y="272">IRQ WAIT</text><text class="dSub dMid" x="315" y="287">irqWaitActive</text><rect class="dState" x="500" y="140" width="130" height="50" rx="8"/><text class="dText dMid" x="565" y="162">EXEC'D</text><text class="dSub dMid" x="565" y="177">execValid: run execInstr</text><line class="dLine" x1="140" y1="165" x2="248" y2="165" marker-end="url(#arrFsm)"/><text class="dLabel dMid" x="194" y="159">enable high</text><line class="dLine" x1="285" y1="140" x2="285" y2="82" marker-end="url(#arrFsm)"/><text class="dLabel dEnd" x="277" y="116">done, delay &gt; 0</text><line class="dLine" x1="345" y1="80" x2="345" y2="138" marker-end="url(#arrFsm)"/><text class="dLabel" x="353" y="116">delay counted down</text><path class="dLine" d="M382 45 C432 25 432 85 383 68" marker-end="url(#arrFsm)"/><text class="dLabel" x="432" y="60">tick: delayCnt &#8722; 1</text><line class="dLine" x1="285" y1="190" x2="285" y2="248" marker-end="url(#arrFsm)"/><text class="dLabel dEnd" x="277" y="225">IRQ wait, flag set</text><line class="dLine" x1="345" y1="250" x2="345" y2="192" marker-end="url(#arrFsm)"/><text class="dLabel" x="353" y="225">flag cleared</text><path class="dLine" d="M382 265 C432 245 432 305 383 288" marker-end="url(#arrFsm)"/><text class="dLabel" x="432" y="280">flag still set</text><line class="dLine" x1="380" y1="155" x2="498" y2="155" marker-end="url(#arrFsm)"/><text class="dLabel dMid" x="439" y="149">OUT / MOV EXEC</text><line class="dLine" x1="498" y1="178" x2="382" y2="178" marker-end="url(#arrFsm)"/><text class="dLabel dMid" x="439" y="194">done, execValid = 0</text><path class="dLine" d="M632 150 C682 130 682 195 633 178" marker-end="url(#arrFsm)"/><text class="dLabel" x="686" y="168">stall: stay</text><text class="dLabel" x="30" y="330">Any state goes to RESET when enable is low. A stall in RUN keeps the same instruction and retries it on the next tick.</text>
+</svg>
+<figcaption>The modes the engine moves between. Every transition happens on a tick. A completed instruction loads its own delay, so an EXEC'd instruction can lead into DELAY as well. An EXEC'd instruction moves <code>pc</code> only if it is a jump.</figcaption>
+</figure>
+
 <h2 id="pioEngine">PioEngine <span class="tag">Fpga/Pio/PioEngine.sv</span></h2>
 <p>Holds the architectural state and wires everything together.</p>
 <details class="detail" data-level="1"><summary>State registers (the fields of <code>pioState_t</code>)</summary><div class="detailBody">
@@ -93,6 +103,8 @@
 
 <h2 id="clockDivider">PioClockDivider <span class="tag">16.8 fractional divider</span></h2>
 <p>Produces <code>tick</code> once every <code>clkDivInt + clkDivFrac/256</code> clocks. The period alternates between N and N + 1 so the average matches the fraction (like the silicon).</p>
+<div class="why"><b class="whyTitle">Why a fractional divider</b>
+<p>Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FPGA clocks. A divider with an 8-bit fraction reproduces the silicon&rsquo;s, so the same <code>clock_divider_x256</code> value gives the same rate on both targets, and UART at 27&nbsp;MHz is exact (29 + 76/256 clocks per PIO cycle for 115200 baud).</p></div>
 <figure class="diagram">
 <svg viewBox="0 0 760 205" role="img" aria-label="Fractional clock divider timeline">
 <defs><marker id="arrDiv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrDivBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
@@ -107,14 +119,20 @@
 
 <h2 id="inputSync">PioInputSync <span class="tag">two flops</span></h2>
 <p>Every input pin passes through two flip-flops, as on silicon, protecting the engine from metastability. The price is a latency of two clocks, which is why SPI at divider 1 reads MISO one bit late.</p>
+<div class="why"><b class="whyTitle">Why two flops</b>
+<p>The pins are asynchronous to the FPGA clock. Two flops give a metastable first stage time to settle, as on silicon. The cost is a fixed delay of two clocks, which is why SPI needs a divider of 2 or more.</p></div>
 <snip src="Fpga/Pio/PioInputSync.sv" from="^module" title="Source"></snip>
 
 <h2 id="fifo">PioFifo</h2>
 <p>A synchronous FIFO of 32-bit words. The read is <em>asynchronous</em>: <code>rdData</code> always shows the oldest word, so the engine can use it in the same cycle it pops. <code>level</code> is a counter, so <code>full</code> and <code>empty</code> are simple compares. <code>DEPTH</code> must be a power of two. The engine has one FIFO per direction and neither can be joined with the other.</p>
+<div class="why"><b class="whyTitle">Why the read is asynchronous</b>
+<p>An instruction such as <code>OUT</code> or <code>PULL</code> has to consume the oldest word in the same cycle it completes. With a registered read the engine would need an extra cycle per pop, or a prefetch stage. The price is that the FIFO memory is built from distributed RAM, which is why the depth stays small.</p></div>
 <snip src="Fpga/Pio/PioFifo.sv" from="^module" title="Source"></snip>
 
 <h2 id="execute">PioExecute: the instruction core</h2>
 <p>A big <code>always_comb</code> that, given the current state and the instruction, computes the next state <code>nst</code>, the FIFO strobes and the pin write requests. It contains no registers.</p>
+<div class="why"><b class="whyTitle">Why one combinational block and no registers</b>
+<p>Everything that can change in a tick is decided in one place, from the current state and the instruction. A stall is then simply &ldquo;nothing is written&rdquo;, and autopush and autopull become ordinary branches. The registers stay in <code>PioEngine</code>. The helpers (<code>PioOperands</code> and friends) exist to keep each file small, not because they are reused.</p></div>
 <figure class="diagram">
 <svg viewBox="0 0 700 470" role="img" aria-label="What PioExecute does on each clock">
 <defs><marker id="arrTick" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker></defs>
@@ -240,6 +258,8 @@
 
 <h2 id="pinLogic">Pin logic: PioPinUpdate and PioPinMerge</h2>
 <p>Three kinds of instruction write pins: OUT/MOV (at <code>outBase</code>, <code>outCount</code>), SET (<code>setBase</code>, <code>setCount</code>) and side-set (<code>sideBase</code>, <code>sideCount</code>). <code>PioPinUpdate</code> chains three <code>PioPinMerge</code> blocks, so later writers override earlier ones. One <code>PioPinUpdate</code> handles levels and one handles directions; side-set goes to the one selected by <code>sideSetPindirs</code>.</p>
+<div class="why"><b class="whyTitle">Why three writers in a fixed order</b>
+<p>One instruction can write the same pin through more than one path, for example an <code>OUT</code> with a side-set. The chain defines the result: OUT/MOV first, then SET, then side-set, so the later writer wins. Levels and directions use the same logic, which is why there are two copies.</p></div>
 <figure class="diagram">
 <svg viewBox="0 0 880 270" role="img" aria-label="PioPinUpdate chain">
 <defs><marker id="arrMerge" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrMergeBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
@@ -264,7 +284,9 @@
 <snip src="Fpga/Pio/PioRomConfig.sv" from="^module" title="Source"></snip>
 
 <h2 id="differences">Differences from silicon</h2>
-<div class="callout warn"><p>None of these affect the UART, SPI or I2C programs, but they matter if you port other programs.</p></div>
+<div class="callout warn"><p>None of these affect the UART, SPI or I2C programs, but they matter if you port other programs.</p>
+<div class="why"><b class="whyTitle">Why these differences are acceptable</b>
+<p>None of them affects the UART programs, and the SPI and I2C programs run with them (SPI needs a divider of 2 or more because of the input synchroniser). They matter if you port other programs, which is why they are listed here, and why the stall-before-shift case has its own regression test.</p></div></div>
 <ul>
 <li>FIFOs cannot be joined; each is <code>FIFO_DEPTH</code> words (the Pico's <code>FifoJoin</code> gives 8).</li>
 <li>Autopull refills <b>lazily</b> (when an OUT needs data), so <code>jmp !osre</code> can read "empty" one instruction early.</li>

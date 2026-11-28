@@ -1,4 +1,5 @@
 <p class="lead">One PIO assembly source runs on a Raspberry Pi Pico 2 and on a Tang Primer 20K FPGA. This site explains every part of the code, from the one-line idea down to the source, and you choose how deep to go.</p>
+<p class="crumb"><b>Level 0 &middot; Why.</b> Start here, then read <a href="Design.html">Design and reasoning</a>. The site then descends: programs and build flow, the board top level, the host link and the engine, down to the source.</p>
 
 <div class="callout">
 <p><b>How to read this site.</b> Each topic has a short explanation that is always visible. Blue <i>Walkthrough</i> panels explain how it works. Green <i>Source</i> panels hold the real code, pulled from the repository when the site is built. Use the <b>Detail</b> switch in the top bar to open all walkthroughs or all source at once, or click a single panel. Press <code>/</code> to search.</p>
@@ -21,6 +22,7 @@
 <figcaption>One <code>.pio</code> file takes two routes. Green boxes are software on the host, orange is a generated file, blue is hardware, dashed boxes are pins.</figcaption>
 </figure>
 <p>The same <code>.pio</code> file also goes to the Pico build through embassy's <code>pio_file!</code> macro. Both builds use the same assembler crate, <code>pio-parser</code>, so the instruction words on the FPGA are bit-identical to the ones on the Pico.</p>
+<p>For the reasons behind each choice, and a map that opens the design one level at a time, read <a href="Design.html">Design and reasoning</a>.</p>
 
 <details class="detail" data-level="1"><summary>Three layers of the design</summary><div class="detailBody">
 <ol>
@@ -47,7 +49,7 @@
 <tr><td><code>Pico/src/PioPrograms/</code></td><td>The shared <code>.pio</code> programs</td><td><a href="PioPrograms.html">PIO programs</a></td></tr>
 <tr><td><code>Fpga/Pio/</code></td><td>The engine, host-link modules and generic block</td><td><a href="Engine.html">Engine</a>, <a href="HostLink.html">Host link</a></td></tr>
 <tr><td><code>Fpga/Interfaces/</code></td><td>SystemVerilog interfaces that carry signals between modules, plus two packages (frame constants, state-machine struct)</td><td><a href="Interfaces.html">Interfaces</a></td></tr>
-<tr><td><code>Fpga/UartEcho.sv</code>, <code>FpgaTop.sv</code>, <code>PioLoadTop.sv</code></td><td>Board top levels</td><td><a href="Demos.html">Demos</a>, <a href="HostLink.html#pioLoadTop">PioLoadTop</a></td></tr>
+<tr><td><code>Fpga/UartEcho.sv</code>, <code>FpgaTop.sv</code>, <code>PioLoadTop.sv</code></td><td>Board top levels</td><td><a href="Demos.html">Demos</a>, <a href="TopLevel.html#pioLoadTop">PioLoadTop</a></td></tr>
 <tr><td><code>Fpga/Hdmi/</code></td><td>HDMI colour bars and text terminal</td><td><a href="Demos.html">Demos</a></td></tr>
 <tr><td><code>Fpga/Sim/</code></td><td>Testbenches, slave models, test programs</td><td><a href="Testing.html">Tests</a></td></tr>
 <tr><td><code>Tools/</code></td><td>Python host tools and the Rust assembler front end <code>PioToHex</code></td><td><a href="HostTools.html">Host tools</a>, <a href="BuildFlow.html">Build flow</a></td></tr>

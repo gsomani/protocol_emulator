@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html" class="current">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,6 +51,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>SystemVerilog interfaces</h1>
 <p class="lead">SystemVerilog interfaces bundle related signals into one port, so a module with thirty wires needs one line to connect it. Each has two <b>modports</b> that fix the direction of every signal for each side.</p>
+<p class="crumb"><b>Level 4 &middot; Supporting.</b> Used by the <a href="HostLink.html">host link</a>, the <a href="Engine.html">engine</a> and the <a href="TopLevel.html">top level</a>. Read it when a port list in the source looks unfamiliar.</p>
 
 <h2 id="why">Why interfaces?</h2>
 <p>The host-link modules pass frames, byte streams, FIFO ports and 26 configuration values to each other. Without interfaces every instantiation would list each signal by hand. Here, a connection looks like <code>.frame(frame)</code>, and the modport (<code>FrameIf.parser</code> vs <code>FrameIf.sink</code>) lets the compiler check directions.</p>
@@ -282,7 +287,7 @@ endpackage</code></pre></div></details>
     };
 endpackage</code></pre></div></details>
 
-    <div class="pager"><a class="pagerPrev" href="Engine.html"><small>Previous</small>The PIO engine</a><a class="pagerNext" href="HostLink.html"><small>Next</small>UART host link</a></div>
+    <div class="pager"><a class="pagerPrev" href="Engine.html"><small>Previous</small>The PIO engine</a><a class="pagerNext" href="Demos.html"><small>Next</small>Echo and HDMI demos</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#why">Why interfaces?</a>

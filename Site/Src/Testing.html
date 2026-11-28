@@ -1,4 +1,5 @@
 <p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests (T1&ndash;T9) check the design against real UARTs, a Pico and a laptop.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board against a Pico.</p>
 
 <h2 id="simOverview">Simulation overview</h2>
 <div class="flow">
@@ -10,6 +11,9 @@
 </div>
 <p>Everything is compiled with iverilog (<code>-g2005</code>) from the <code>sv2v</code> output. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code> and a <code>FAILED: n error(s)</code> summary.</p>
 <snip src="Fpga/Sim/TbCheck.svh" title="TbCheck.svh: the shared check task"></snip>
+
+<div class="why"><b class="whyTitle">Why layers</b>
+<p>A failure in a big test says little. The link modules have their own testbenches, from a single module up to the board top level, so a fault is localised before the engine is blamed. The engine is then checked against behavioural SPI and I2C slaves, the echo runs at real timing, and only the hardware tests use real devices, with the Pico as the reference.</p></div>
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>

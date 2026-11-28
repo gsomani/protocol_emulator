@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html" class="current">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,9 +51,12 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Echo and HDMI demos</h1>
 <p class="lead">Two demos use the engine with fixed programs: a UART echo built from two PIO engines, and HDMI output (colour bars and a UART text terminal).</p>
+<p class="crumb"><b>Other designs.</b> Two further top levels beside <a href="TopLevel.html">PioLoadTop</a>. They use the same engine with a fixed program.</p>
 
 <h2 id="uartEcho">UartEcho: a UART echo from two engines <span class="tag">Fpga/UartEcho.sv</span></h2>
 <p>The receive engine runs <code>UartRx.pio</code>, the transmit engine runs <code>UartTx.pio</code>, and a single line of glue moves bytes between them. This is the original FPGA demo and shows that the engine really runs the Pico programs.</p>
+<div class="why"><b class="whyTitle">Why an echo from two engines</b>
+<p>It runs the Pico&rsquo;s own UART programs on the engine at a real baud rate and needs nothing else, so it is the simplest end-to-end check that the engine behaves like silicon. Serving the USB-UART bridge and a PMOD port with the same engines lets a laptop and a Pico use it in turn.</p></div>
 <div class="flow">
   <div class="node sw"><b>PC (USB serial)</b></div><span class="arrow">&rarr;</span>
   <div class="node hw"><b>PioEngine</b><small>UartRxRom</small></div><span class="arrow">&rarr; RX FIFO &rarr;</span>
@@ -722,7 +729,7 @@ make hdmiProg           # colour bars to SRAM
 make hdmiTextSim        # render one text frame to Build/TextFrame.ppm
 make hdmiTextProg       # UART text terminal; open the board's second /dev/ttyUSB* port at 115200 8N1</pre>
 
-    <div class="pager"><a class="pagerPrev" href="HostLink.html"><small>Previous</small>UART host link</a><a class="pagerNext" href="HostTools.html"><small>Next</small>Host tools (Python)</a></div>
+    <div class="pager"><a class="pagerPrev" href="Interfaces.html"><small>Previous</small>SystemVerilog interfaces</a><a class="pagerNext" href="HostTools.html"><small>Next</small>Host tools (Python)</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#uartEcho">UartEcho: a UART echo from two engines</a>

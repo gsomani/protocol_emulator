@@ -25,15 +25,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <nav class="sideNav" id="sideNav">
 <div class="navGroup">Start</div><ul>
 <li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html" class="current">PIO programs</a></li>
 <li><a href="BuildFlow.html">Build flow</a></li>
 </ul>
-<div class="navGroup">Protocols</div><ul>
-<li><a href="PioPrograms.html" class="current">PIO programs</a></li>
-</ul>
-<div class="navGroup">Hardware</div><ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
-<li><a href="HostLink.html">UART host link</a></li>
+</ul>
+<div class="navGroup">Other designs</div><ul>
 <li><a href="Demos.html">Echo and HDMI demos</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
@@ -47,9 +51,12 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>PIO programs</h1>
 <p class="lead">Five protocols, each only a handful of PIO instructions. The same files run on the Pico and on the FPGA engine.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> The workload of the design: <a href="Design.html#goals">the same program on two targets</a>. Each program section explains the protocol first, then the instructions.</p>
 
 <h2 id="pioBasics">PIO in two minutes</h2>
 <p>A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a <b>delay</b> (extra idle cycles) and a <b>side-set</b> value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is eight cycles, so every instruction's cost plus its delay adds up to eight.</p>
+<div class="why"><b class="whyTitle">Why these five programs</b>
+<p>They stress the engine in different ways. UART needs exact timing from the divider, the FIFO handshake and a framing-error IRQ. SPI shifts in and out at the same time and exists in two clock phases. I2C needs open-drain pins, which the engine gets from the direction bit, instructions injected through the FIFO with <code>out exec</code>, clock stretching and an acknowledge check.</p></div>
 <table>
 <tr><th>Resource</th><th>Role</th></tr>
 <tr><td><code>X</code>, <code>Y</code></td><td>32-bit scratch registers, used as loop counters (<code>jmp x--</code>)</td></tr>
@@ -182,7 +189,7 @@ goodStop:
 <li><b>Instr = 0:</b> send the 8 data bits MSB first, then the ACK slot. <b>NAK</b> = 1 releases SDA in the ACK slot (reads); <b>Final</b> makes a NAK acceptable. Without it, a NAK raises IRQ 0 and the program stops.</li>
 </ul>
 <details class="detail" data-level="1"><summary>Pin conventions and the open-drain trick</summary><div class="detailBody">
-<p>SDA is the OUT, SET, IN and JMP pin and SCL is SDA + 1 (side-set pin, and IN pin 1 for clock stretching). The pad output enables are inverted (<code>--oeInvert 3</code>) and the output levels held at 0: a pin <em>direction</em> of 1 releases the line (the pull-up takes it high) and 0 pulls it low. All writes therefore use <code>out pindirs</code>, <code>set pindirs</code> and side-set with <code>pindirs</code>. See <a href="HostLink.html#pioPads">PioPads</a> for the inversion in hardware.</p>
+<p>SDA is the OUT, SET, IN and JMP pin and SCL is SDA + 1 (side-set pin, and IN pin 1 for clock stretching). The pad output enables are inverted (<code>--oeInvert 3</code>) and the output levels held at 0: a pin <em>direction</em> of 1 releases the line (the pull-up takes it high) and 0 pulls it low. All writes therefore use <code>out pindirs</code>, <code>set pindirs</code> and side-set with <code>pindirs</code>. See <a href="TopLevel.html#pioPads">PioPads</a> for the inversion in hardware.</p>
 <p>Timing is 32 PIO cycles per bit. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
 <p>Address 0 holds <code>jmp entry_point</code>, because the program counter starts at 0 while the wrapped loop begins later.</p></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">I2c.pio</span><span class="snipMeta">Pico/src/PioPrograms/I2c.pio &middot; lines 1-53 (53)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="pio" data-start="1">; I2C master (the Pico SDK pio_i2c program, plus a one-instruction start-up stub).
@@ -252,7 +259,7 @@ do_exec:
 </table>
 <p>The Python side of this encoding is in <a href="HostTools.html#i2cTransaction">I2cTransaction.py</a>.</p></div></details>
 
-    <div class="pager"><a class="pagerPrev" href="BuildFlow.html"><small>Previous</small>Build flow</a><a class="pagerNext" href="Engine.html"><small>Next</small>The PIO engine</a></div>
+    <div class="pager"><a class="pagerPrev" href="Design.html"><small>Previous</small>Design and reasoning</a><a class="pagerNext" href="BuildFlow.html"><small>Next</small>Build flow</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#pioBasics">PIO in two minutes</a>
