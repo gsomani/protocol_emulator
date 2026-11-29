@@ -1,0 +1,20 @@
+; Logic-analyzer for an SWD bus: records SWDIO once per SWCLK cycle.
+;
+; Pins (both must be PIO inputs): SWCLK = GPIO 16 (read with `wait ... gpio 16`), SWDIO = the
+; IN base pin (GPIO 18). A sample is taken about 90 ns after each falling edge of SWCLK, i.e. in the
+; low phase: a bit the host writes has been put on the line by then (the host changes it as the clock
+; falls) and a bit the target drives has settled (it changed after the previous rising edge), so each
+; sample is the bit as the receiver sees it. One sample per cycle, shifted in from the right so
+; the first one ends up in bit 31 of the pushed word, 32 samples per word (autopush 32).
+;
+; Run it at the system clock (divider 1, 6.7 ns per cycle at 150 MHz). It is only meant for an SWCLK
+; whose low phase is at least about 150 ns, which is the case up to a few MHz.
+
+.program swdCapture
+
+.wrap_target
+    wait 1 gpio 16             ; SWCLK high
+    wait 0 gpio 16             ; falling edge
+    nop            [10]        ; let the line settle (about 90 ns)
+    in pins, 1                 ; sample SWDIO
+.wrap

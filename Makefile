@@ -146,7 +146,17 @@ $(frameDir)/Ps2Tx_55Bad.hex: $(loaderTools) Tools/PioPs2.py
 	@mkdir -p $(frameDir)
 	python3 Tools/PioPs2.py send 55 --bad-parity --dry-run $@
 ps2FrameFiles := Ps2Load.hex Ps2Tx_FF.hex Ps2Tx_ED.hex Ps2Tx_02.hex Ps2Tx_EE.hex Ps2Tx_F2.hex Ps2Tx_F4.hex Ps2Tx_55Bad.hex
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles))
+# SWD: the load frame (settings in Tools/PioSwd.py) and the script the testbench replays (Swd_<n>.hex, Swd_rx.txt)
+swdLoadArgs := --clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 \
+               --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x1
+$(frameDir)/SwdLoad.hex: $(buildDir)/Swd.hex $(buildDir)/Swd.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/Swd --dry-run $@ $(swdLoadArgs)
+$(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,$(frameDir)/Swd_$(i).hex) $(frameDir)/Swd_rx.txt &: $(loaderTools) Tools/PioSwd.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioSwd.py script --dry-run $(frameDir)/Swd_
+swdFrameFiles := SwdLoad.hex Swd_rx.txt $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,Swd_$(i).hex)
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles))
 
 .PHONY: toolsTest loaderSim
 toolsTest:
@@ -155,10 +165,13 @@ toolsTest:
 	python3 Tools/PioI2cTest.py
 	python3 Tools/PioPs2Test.py
 	python3 Tools/Ps2PicoCheckTest.py
+	python3 Tools/PioSwdTest.py
+	python3 Tools/SwdCaptureTest.py
+	python3 Tools/SwdPicoCheckTest.py
 	python3 Tools/SpiPicoCheckTest.py
 
 # one entry per testbench: <top> = its sources; each is compiled and run in turn
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioLoadTopTb
 src_HostUartRxTb     := $(call svOut,Fpga/Sim/HostUartRxTb.sv Fpga/Pio/HostUartRx.sv)
 src_HostUartTxTb     := $(call svOut,Fpga/Sim/HostUartTxTb.sv Fpga/Pio/HostUartTx.sv Fpga/Pio/HostUartRx.sv)
 src_ProgramLoaderTb  := $(call svOut,Fpga/Sim/ProgramLoaderTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv)
@@ -167,6 +180,7 @@ src_HostResponderTb  := $(call svOut,Fpga/Sim/HostResponderTb.sv Fpga/Pio/HostRe
 src_PioLoadTb        := $(call svOut,Fpga/Sim/PioLoadTb.sv Fpga/Sim/SpiSlaveModel.sv) $(pioEngineSrc)
 src_PioI2cTb         := $(call svOut,Fpga/Sim/PioI2cTb.sv Fpga/Sim/I2cSlaveModel.sv) $(pioEngineSrc)
 src_PioPs2Tb         := $(call svOut,Fpga/Sim/PioPs2Tb.sv Fpga/Sim/Ps2DeviceModel.sv) $(pioEngineSrc)
+src_PioSwdTb         := $(call svOut,Fpga/Sim/PioSwdTb.sv Fpga/Sim/SwdTargetModel.sv) $(pioEngineSrc)
 src_PioLoadTopTb     := $(call svOut,Fpga/Sim/PioLoadTopTb.sv Fpga/PioLoadTop.sv) $(pioEngineSrc)
 loaderSimSrc := $(sort $(foreach t,$(tbName),$(src_$(t))))
 
@@ -179,6 +193,7 @@ endef
 
 loaderSim: $(simTimescale) $(loaderSimSrc) $(loaderFrames)
 	$(foreach t,$(tbName),$(call runTb,$(t),$(src_$(t))))
+	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
 
 # ---- PIO engine programmed over the USB-serial port (the board top level for the loader) ----
 loadTopSrc  := $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
