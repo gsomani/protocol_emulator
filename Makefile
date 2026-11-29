@@ -6,6 +6,7 @@
 #   make sv2v             convert every Fpga/**/*.sv to Verilog under Build/Sv/
 #   make sim              run every simulation: tool tests, UART loader, PIO engine (iverilog)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
+#   make lint             Verilator lint of the synthesisable SystemVerilog (Fpga/**/*.sv except Sim)
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
 #   make loadTop          build Build/PioLoadTop.fs (PIO engine programmed over UART)  loadTopProg / loadTopFlash to load
@@ -101,6 +102,13 @@ $(frameDir)/Spi%.hex: $(buildDir)/Spi%.hex $(buildDir)/Spi%.json $(loaderTools)
 	@mkdir -p $(frameDir)
 	python3 Tools/PioLoad.py $(buildDir)/Spi$* --dry-run $@ $(spiLoadArgs)
 
+# the frame that loads a program: <Name>.hex/.json from the assembler, settings as PioLoad.py arguments
+define loadFrame
+$(frameDir)/$(1)Load.hex: $(buildDir)/$(1).hex $(buildDir)/$(1).json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/$(1) --dry-run $$@ $(2)
+endef
+
 # data frames: SPI bytes sent as left-justified words
 define dataFrame
 $(frameDir)/$(1).hex: $(loaderTools)
@@ -117,9 +125,7 @@ $(eval $(call dataFrame,DataFour,11223344))
 # (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...)
 i2cLoadArgs  := --clkDiv 2 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
-$(frameDir)/I2cLoad.hex: $(buildDir)/I2c.hex $(buildDir)/I2c.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/I2c --dry-run $@ $(i2cLoadArgs)
+$(eval $(call loadFrame,I2c,$(i2cLoadArgs)))
 # one command per transaction writes all its chunks (grouped targets)
 define i2cFrames
 $(foreach c,$(3),$(frameDir)/I2c$(1)_$(c).hex) &: $(loaderTools) Tools/PioI2c.py Tools/I2cTransaction.py
@@ -136,9 +142,7 @@ i2cFrameFiles := I2cLoad.hex I2cW50_0.hex I2cW50_1.hex I2cR50_0.hex I2cR50_1.hex
 # PS/2: the load frame (settings in Tools/PioPs2.py) and the bytes the testbench sends
 ps2LoadArgs := --clkDiv 27 --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 --jmpPin 0 \
                --inShift right --outShift right --pinsDirInit 0x3 --oeInvert 3
-$(frameDir)/Ps2Load.hex: $(buildDir)/Ps2.hex $(buildDir)/Ps2.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/Ps2 --dry-run $@ $(ps2LoadArgs)
+$(eval $(call loadFrame,Ps2,$(ps2LoadArgs)))
 $(frameDir)/Ps2Tx_%.hex: $(loaderTools) Tools/PioPs2.py
 	@mkdir -p $(frameDir)
 	python3 Tools/PioPs2.py send $* --dry-run $@
@@ -149,14 +153,21 @@ ps2FrameFiles := Ps2Load.hex Ps2Tx_FF.hex Ps2Tx_ED.hex Ps2Tx_02.hex Ps2Tx_EE.hex
 # SWD: the load frame (settings in Tools/PioSwd.py) and the script the testbench replays (Swd_<n>.hex, Swd_rx.txt)
 swdLoadArgs := --clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 \
                --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x1
-$(frameDir)/SwdLoad.hex: $(buildDir)/Swd.hex $(buildDir)/Swd.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/Swd --dry-run $@ $(swdLoadArgs)
+$(eval $(call loadFrame,Swd,$(swdLoadArgs)))
 $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,$(frameDir)/Swd_$(i).hex) $(frameDir)/Swd_rx.txt &: $(loaderTools) Tools/PioSwd.py
 	@mkdir -p $(frameDir)
 	python3 Tools/PioSwd.py script --dry-run $(frameDir)/Swd_
 swdFrameFiles := SwdLoad.hex Swd_rx.txt $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,Swd_$(i).hex)
 loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles))
+
+# Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
+# primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
+# both are given with -v (library files), so only our own files are reported.
+.PHONY: lint
+lintSrc      := $(svIfaces) $(filter-out Fpga/Sim/%,$(svSrc))
+gowinCells   := $(if $(OSS_CAD_SUITE),$(OSS_CAD_SUITE),$(dir $(shell command -v yosys)).. )/share/yosys/gowin/cells_sim.v
+lint: $(pioRoms)
+	verilator --lint-only -Wall -Wno-fatal -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME $(lintSrc) $(foreach f,$(pioRoms) $(gowinCells) Fpga/Lint/GowinStubs.v,-v $(f))
 
 .PHONY: toolsTest loaderSim
 toolsTest:
@@ -251,6 +262,11 @@ docSite:
 
 # The timing diagrams of the website are made from the simulation (they need the generated Verilog
 # of `make sim`). The result, Site/Src/Figures/, is committed, so docSite does not need this.
-.PHONY: timingFigures
+.PHONY: timingFigures timingCheck
 timingFigures: sim
 	python3 Tools/PioTimingFigures.py
+
+# Fails when the committed timing diagrams no longer match what the simulation gives
+# (for example after a change to the RTL or to a program).
+timingCheck: sim
+	python3 Tools/PioTimingFigures.py --check

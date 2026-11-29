@@ -7,8 +7,15 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import (LoadConfig, ProgramMeta, buildDataFrame, buildFrame, encodeClkDiv, frameToHex,
-                      parseResponses)
+from PioFrame import (
+    LoadConfig,
+    ProgramMeta,
+    buildDataFrame,
+    buildFrame,
+    encodeClkDiv,
+    frameToHex,
+    parseResponses,
+)
 
 
 def spiCfg():
@@ -118,7 +125,7 @@ class ParseTest(unittest.TestCase):
 
     def testNoiseAndBadChecksumAreSkipped(self):
         bad = bytearray(ack(0));  bad[-1] ^= 1
-        frames, rest = parseResponses(b"\x00\xA5\xFF" + bytes(bad) + ack(3))
+        frames, _ = parseResponses(b"\x00\xA5\xFF" + bytes(bad) + ack(3))
         self.assertEqual(frames, [(0x81, [3])])
 
     def testMagicHalfAtEndIsKept(self):

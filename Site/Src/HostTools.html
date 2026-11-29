@@ -10,6 +10,10 @@
 <tr><td><code>PioSpi.py</code></td><td>SPI transfers and the T7 loopback</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioI2c.py</code></td><td>I2C command line: write, read, writeread, probe, roundtrip</td><td><code>I2cTransaction</code></td></tr>
 <tr><td><code>I2cTransaction.py</code></td><td>Builds I2C transactions as FIFO words and runs them</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioPs2.py</code></td><td>PS/2 host: send a byte, receive frames, decode and check parity and stop bits</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioSwd.py</code></td><td>SWD master: builds line reset, JTAG-to-SWD, dormant wake-up, TARGETSEL and register reads and writes out of two primitives</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>SwdCapture.py</code></td><td>Decodes an SWD capture (from the Pico's <code>SwdCapture</code> firmware, a VCD or a CSV) into requests, acknowledges and data</td><td>&mdash;</td></tr>
+<tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T10), the SWD master against a Pico or Arduino Due debug port (T11)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
 <tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
 <tr><td><code>SerialTest.py</code>, <code>StreamCompare.py</code></td><td>Laptop-side tests of the UART echo (loop, serve, list)</td><td>pyserial</td></tr>
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
@@ -17,7 +21,7 @@
 </table>
 
 <div class="why"><b class="whyTitle">Why the layers are separate files</b>
-<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
+<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C, PS/2, SWD) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
 
 <h2 id="pioFrame">PioFrame.py: the frame builder</h2>
 <p>Single source of truth for the byte layout on the Python side. It is deliberately independent of the SystemVerilog testbenches' hand-built frames, so a layout or byte-order mismatch fails the end-to-end simulation.</p>
@@ -75,3 +79,19 @@ PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ... # write random bytes, read
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>
 <snip src="Tools/SpiPicoCheck.py" from="^def firstCounterBreak" to="^class PicoLog" title="The two checks"></snip>
+
+<h2 id="pioPs2">PioPs2.py: a PS/2 host</h2>
+<p>The word layouts of <code>Ps2.pio</code> (the send word with its parity bit, the 11-bit frame at bits 31:21) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.</p>
+<pre class="plain">PioPs2.py send FF --expect 2 --port /dev/ttyUSB1   # reset the keyboard, expect FA AA
+PioPs2.py recv 8 --port /dev/ttyUSB1               # take 8 frames from the keyboard
+PioPs2.py send 55 --bad-parity --dry-run out.hex   # write the frame instead of sending it</pre>
+<snip src="Tools/PioPs2.py" from="^def oddParityBit" to="^def sendByte" title="Word layout and decoding"></snip>
+
+<h2 id="pioSwd">PioSwd.py: an SWD master</h2>
+<p>Because the program only shifts bits, everything about SWD is here: the request packet and its parity, the sequences that bring a debug port to SWD mode, and the retry on WAIT. <code>exchange</code> runs one group of primitives and returns the words that came back; <code>readRegister</code> and <code>writeRegister</code> do the request/acknowledge exchange and then, only after OK, the data exchange.</p>
+<pre class="plain">PioSwd.py dpidr --port /dev/ttyUSB1                  # read the IDCODE
+PioSwd.py read dp 4 --port /dev/ttyUSB1              # read DP register at address 4
+PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
+<snip src="Tools/PioSwd.py" from="^def packet" to="^def idle" title="The request packet"></snip>
+<snip src="Tools/PioSwd.py" from="^def lineReset" to="^def targetSel" title="Line reset and the mode-select sequences"></snip>
+<snip src="Tools/PioSwd.py" from="^def readRegister" to="^def writeRegister" title="Reading a register: request, then data after OK"></snip>

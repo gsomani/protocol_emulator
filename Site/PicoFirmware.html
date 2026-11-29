@@ -175,6 +175,8 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <tr><td><code>PioUartVsHwUart</code></td><td>Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed.</td></tr>
 <tr><td><code>HwUartFpgaLink</code></td><td>Hardware UART0 against the FPGA's PIO UART (test T3).</td></tr>
 <tr><td><code>SpiSlaveCounter</code></td><td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T9).</td></tr>
+<tr><td><code>Ps2Device</code></td><td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T10).</td></tr>
+<tr><td><code>SwdCapture</code></td><td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test T11).</td></tr>
 <tr><td><code>I2cSlaveRegisters</code></td><td>I2C0 slave at 0x50 with a 256-byte register file (test T8).</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>SpiSlaveCounter and the missing chip select</summary><div class="detailBody">
@@ -183,7 +185,7 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <p>The Pico answers at address 0x50 like a small register EEPROM. <code>write [reg, data...]</code> stores data from <code>reg</code> with the pointer advancing. <code>write [reg], restart, read n</code> returns n registers. Register <i>i</i> starts as <code>(7 i + 3) mod 256</code>, the same file <code>I2cSlaveModel</code> has in simulation. Internal pull-ups are weak; for a bus faster than about 20 kHz fit 4.7 k&Omega; pull-ups to 3.3 V on both lines.</p></div></details>
 
 <h2 id="shared">Shared helpers</h2>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-68 (68)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-70 (70)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
 //!
 //! Pin map (Pico 2):
 //!
@@ -195,6 +197,8 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 //! | PIO UART RX         | GP3  | 5            |
 //! | I2C0 SDA (slave)    | GP4  | 6            |
 //! | I2C0 SCL (slave)    | GP5  | 7            |
+//! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
+//! | PS/2 DATA (Ps2Device) | GP18 | 24           |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;

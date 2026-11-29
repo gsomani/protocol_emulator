@@ -23,6 +23,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from PicoSupport import openPicoPort
+
 JTAG_TO_SWD = 0xE79E
 ACK_NAMES = {(1, 0, 0): "OK", (0, 1, 0): "WAIT", (0, 0, 1): "FAULT",
              (1, 1, 1): "none (SWDIO stayed high: the target did not drive it)",
@@ -264,8 +266,7 @@ def verdict(counts):
 
 
 def readPico(portName, timeout):
-    import serial
-    port = serial.serial_for_url(portName, baudrate=115200, timeout=0.2)
+    port = openPicoPort(portName)
     text, deadline = "", time.monotonic() + timeout
     try:
         while time.monotonic() < deadline:

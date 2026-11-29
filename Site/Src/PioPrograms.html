@@ -1,11 +1,11 @@
-<p class="lead">Five protocols, each only a handful of PIO instructions. The same files run on the Pico and on the FPGA engine.</p>
+<p class="lead">Seven programs, each only a handful of PIO instructions. The same files run on the Pico and on the FPGA engine.</p>
 <p class="crumb"><b>Level 1 &middot; System.</b> The workload of the design: <a href="Design.html#goals">the same program on two targets</a>. Each program section explains the protocol first, then the instructions.</p>
 
 <h2 id="pioBasics">PIO in two minutes</h2>
 <p>A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a <b>delay</b> (extra idle cycles) and a <b>side-set</b> value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is eight cycles, so every instruction's cost plus its delay adds up to eight.</p>
 <div class="callout"><p><b>Reading the timing diagrams.</b> The diagrams on this page are made from the simulation of the engine (<code>Tools/PioTimingFigures.py</code>), not drawn by hand. Time runs to the right and one column is one PIO cycle. The <b>instruction</b> lane shows what executes: a box is one instruction and as wide as 1 + its delay, and a dashed box is a cycle in which the instruction stalled. A pin changes at the <em>end</em> of the cycle in which its instruction executes. Green triangles mark the cycles in which a read or write happens.</p></div>
-<div class="why"><b class="whyTitle">Why these five programs</b>
-<p>They stress the engine in different ways. UART needs exact timing from the divider, the FIFO handshake and a framing-error IRQ. SPI shifts in and out at the same time and exists in two clock phases. I2C needs open-drain pins, which the engine gets from the direction bit, instructions injected through the FIFO with <code>out exec</code>, clock stretching and an acknowledge check.</p></div>
+<div class="why"><b class="whyTitle">Why these seven programs</b>
+<p>They stress the engine in different ways. UART needs exact timing from the divider, the FIFO handshake and a framing-error IRQ. SPI shifts in and out at the same time and exists in two clock phases. I2C needs open-drain pins, which the engine gets from the direction bit, instructions injected through the FIFO with <code>out exec</code>, clock stretching and an acknowledge check. PS/2 has a clock the device generates, so the program follows edges instead of keeping time, and it receives and sends in one polling loop. SWD changes the direction of one pin in the middle of a transaction and is built from two primitives, with the protocol decisions made on the host.</p></div>
 <table>
 <tr><th>Resource</th><th>Role</th></tr>
 <tr><td><code>X</code>, <code>Y</code></td><td>32-bit scratch registers, used as loop counters (<code>jmp x--</code>)</td></tr>
@@ -27,7 +27,7 @@
 <p>The engine implements all of them: see <a href="Engine.html#execute">PioExecute</a>.</p></div></details>
 
 <h2 id="uartTx">UartTx.pio: UART transmitter <span class="tag">8N1, LSB first</span></h2>
-<p>Idles high, blocks on <code>pull</code> until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly 8 cycles.</p>
+<p>Idles high, blocks on <code>pull</code> until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly {{uartTx.bitCycles}} cycles.</p>
 <include src="Figures/UartTxTiming.html"></include>
 <details class="detail" data-level="1"><summary>Cycle accounting</summary><div class="detailBody">
 <ol>
@@ -42,16 +42,16 @@
 <snip src="Pico/src/PioPrograms/UartTx.pio" title="UartTx.pio"></snip>
 
 <h2 id="uartRx">UartRx.pio: UART receiver <span class="tag">8N1, framing-error IRQ</span></h2>
-<p>Waits for the start bit, jumps to the middle of bit 0, samples one bit per 8 cycles, then checks the stop bit. A low stop bit raises IRQ flag <code>4 + SM</code> and the byte is dropped.</p>
+<p>Waits for the start bit, jumps to the middle of bit 0, samples one bit per {{uartRx.bitCycles}} cycles, then checks the stop bit. A low stop bit raises IRQ flag <code>4 + SM</code> and the byte is dropped.</p>
 <include src="Figures/UartRxTiming.html"></include>
 <details class="detail" data-level="1"><summary>Why 11 cycles to the first sample?</summary><div class="detailBody">
-<p>Let cycle 0 be the cycle in which <code>wait 0 pin 0</code> first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). <code>set x, 7 [10]</code> takes 1 + 10 = 11 cycles. The first <code>in pins, 1</code> therefore runs at cycle 12, which is <b>1.5 bit times</b> after the engine saw the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes 8 cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
-<p>After the 8th bit, <code>jmp pin goodStop</code> checks the stop bit through the jmp pin. On a framing error <code>irq 4 rel</code> sets a sticky flag, <code>wait 1 pin 0</code> waits for the line to go idle and the program restarts without pushing. <code>jmp pin</code> runs at cycle 76, 9.5 bit times in (the middle of the stop bit). <code>push</code> on the good path has no delay, so the next <code>wait 0 pin 0</code> is already armed even if the sender's clock is slightly fast.</p>
+<p>Let cycle 0 be the cycle in which <code>wait 0 pin 0</code> first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). <code>set x, 7 [10]</code> takes 1 + 10 = {{uartRx.setLength}} cycles. The first <code>in pins, 1</code> therefore runs at cycle {{uartRx.firstSample}}, which is <b>{{uartRx.firstSampleBits}} bit times</b> after the engine saw the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes {{uartRx.bitCycles}} cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
+<p>After the 8th bit, <code>jmp pin goodStop</code> checks the stop bit through the jmp pin. On a framing error <code>irq 4 rel</code> sets a sticky flag, <code>wait 1 pin 0</code> waits for the line to go idle and the program restarts without pushing. <code>jmp pin</code> runs at cycle {{uartRx.stopCheck}}, {{uartRx.stopCheckBits}} bit times in (the middle of the stop bit). <code>push</code> on the good path has no delay, so the next <code>wait 0 pin 0</code> is already armed even if the sender's clock is slightly fast.</p>
 <p>With shift right, the received byte ends in ISR bits 31:24: software reads the RX word and shifts it right by 24. See <code>Pico/Docs/PioUartRxExplained.md</code>.</p></div></details>
 <snip src="Pico/src/PioPrograms/UartRx.pio" title="UartRx.pio"></snip>
 
 <h2 id="spi">SpiCpha0.pio and SpiCpha1.pio: SPI master</h2>
-<p>Both take 4 PIO cycles per bit with SCK on the side-set pin. Set the divider to <code>sysclk / (4 * sckHz)</code>. Chip select is the caller's job. Autopush and autopull at the frame size (8) keep the programs tiny: they stall with SCK low when the TX FIFO is empty.</p>
+<p>Both take {{spi.bitCycles}} PIO cycles per bit with SCK on the side-set pin. Set the divider to <code>sysclk / ({{spi.bitCycles}} * sckHz)</code>. Chip select is the caller's job. Autopush and autopull at the frame size (8) keep the programs tiny: they stall with SCK low when the TX FIFO is empty.</p>
 <div class="cards">
   <div class="card"><h4>Mode 0 (CPOL 0, CPHA 0)</h4><p>Data changes while SCK is low; the slave samples on the rising edge. Two instructions, each with delay 1.</p></div>
   <div class="card"><h4>Mode 1 (CPOL 0, CPHA 1)</h4><p>Data changes on the rising edge; the slave samples on the falling edge. Three instructions, using <code>out x</code> then <code>mov pins, x</code>.</p></div>
@@ -80,7 +80,7 @@
 </ul>
 <details class="detail" data-level="1"><summary>Pin conventions and the open-drain trick</summary><div class="detailBody">
 <p>SDA is the OUT, SET, IN and JMP pin and SCL is SDA + 1 (side-set pin, and IN pin 1 for clock stretching). The pad output enables are inverted (<code>--oeInvert 3</code>) and the output levels held at 0: a pin <em>direction</em> of 1 releases the line (the pull-up takes it high) and 0 pulls it low. All writes therefore use <code>out pindirs</code>, <code>set pindirs</code> and side-set with <code>pindirs</code>. See <a href="TopLevel.html#pioPads">PioPads</a> for the inversion in hardware.</p>
-<p>Timing is 32 PIO cycles per bit. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
+<p>Timing is {{i2c.bitCycles}} PIO cycles per data bit and per ACK slot. The first bit of the next byte follows the ACK's SCL rise after {{i2c.ackGapCycles}} cycles, because the program has to unpack the next record first. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
 <p>Address 0 holds <code>jmp entry_point</code>, because the program counter starts at 0 while the wrapped loop begins later.</p></div></details>
 <snip src="Pico/src/PioPrograms/I2c.pio" title="I2c.pio"></snip>
 <details class="detail" data-level="1"><summary>The main loop, line by line</summary><div class="detailBody">
@@ -96,3 +96,36 @@
 <tr><td><code>do_nack</code></td><td>If Final was set the program continues, otherwise <code>irq wait 0 rel</code> stops and asks for help</td></tr>
 </table>
 <p>The Python side of this encoding is in <a href="HostTools.html#i2cTransaction">I2cTransaction.py</a>.</p></div></details>
+
+<h2 id="ps2">Ps2.pio: PS/2 host <span class="tag">device-generated clock, open drain</span></h2>
+<p>PS/2 is two open-drain lines with pull-ups, CLK and DATA. The <b>device</b> (keyboard or mouse) generates the clock, so the host program is driven by the clock's edges, not by its own timing. It uses the same pad setup as I2C (inverted output enables, both directions starting at 1 = released), with CLK on pad 0 and DATA on pad 1. One PIO cycle is 1 &micro;s (<code>--clkDiv 27</code> at 27&nbsp;MHz).</p>
+<div class="why"><b class="whyTitle">Why one polling program for both directions</b>
+<p>There is one state machine, so receive and send share a 32-word program. With CLK idle high it looks at the TX FIFO (<code>pull noblock</code> copies X, which is 0, when the FIFO is empty, then <code>mov x, osr</code> and <code>jmp !x</code>); with CLK low it takes a frame. A clock that goes low is noticed within about 6 PIO cycles, well inside the 20 &micro;s that the first bit's data stays valid.</p></div>
+<ul>
+<li><b>Receive:</b> 11 bits (start, 8 data LSB first, odd parity, stop), each sampled while CLK is low (<code>wait 0 gpio 0</code>, <code>in pins, 1</code>, <code>wait 1 gpio 0</code>). The frame is pushed as one word, so it sits in bits 31:21. The program does not check parity or the stop bit; <code>PioPs2.py</code> does.</li>
+<li><b>Send:</b> the host pushes one word (bits 0..7 data, bit 8 odd parity, bit 9 = 1 for the stop bit). The program holds CLK low, pulls DATA low while it releases CLK, puts each bit on DATA (<code>out pindirs, 1</code>: 1 releases, 0 pulls low) as the device clocks it, waits for the device's acknowledge and pushes <code>0xFFFFFFFF</code>. A received frame can never be <code>0xFFFFFFFF</code> (its low 21 bits are zero), so the host can tell the marker from a device frame.</li>
+<li><b>Start-up:</b> the program first waits for 64 &micro;s of continuous idle clock, longer than the high phase of a bit, so it joins a frame boundary and not the middle of a frame. It does no further re-synchronisation: a spurious clock pulse shifts every later frame, and a reload is the recovery.</li>
+</ul>
+<include src="Figures/Ps2SendTiming.html"></include>
+<details class="detail" data-level="1"><summary>Numbers and the 5 V warning</summary><div class="detailBody">
+<p>The simulated keyboard clocks at {{ps2.clockPeriodUs}} &micro;s per bit (12.5 kHz) and sees CLK held low for {{ps2.inhibitUs}} &micro;s before the request to send; the spec asks for at least 100 &micro;s. PS/2 is normally 5 V, but the FPGA pads are 3.3 V and <b>not</b> 5 V tolerant: use a 3.3 V device or level shifting, and never pull the lines up to 5 V.</p></div></details>
+<snip src="Pico/src/PioPrograms/Ps2.pio" title="Ps2.pio"></snip>
+
+<h2 id="swd">Swd.pio: SWD master <span class="tag">a bit shifter, the protocol is on the host</span></h2>
+<p>Serial Wire Debug is a synchronous two-wire protocol: SWCLK from the host and SWDIO, which both sides drive in turn. Every SWD transaction is built from two primitives, so the program is 16 words and the protocol lives in <code>Tools/PioSwd.py</code>. Each primitive is one TX word (the command), optionally followed by a data word:</p>
+<table class="bytes">
+<tr><th>Command word</th><td>bit 5</td><td>bits 4:0</td></tr>
+<tr><th>Field</th><td>1 = WRITE, 0 = READ</td><td>n &minus; 1 (1 to 32 bits)</td></tr>
+</table>
+<ul>
+<li><b>WRITE n</b> drives SWDIO and sends the n bits of the next TX word, LSB first. Each bit is set while SWCLK goes low and the target samples on the rising edge.</li>
+<li><b>READ n</b> releases SWDIO (the pad's pull-up holds it high) and samples n bits at the end of each low phase of SWCLK, just before the rising edge, as CMSIS-DAP does. One word comes back, with the first bit at bit 0 of <code>word &gt;&gt; (32 &minus; n)</code>.</li>
+</ul>
+<div class="why"><b class="whyTitle">Why the host decides, not the program</b>
+<p>A transaction is request, turnaround, a 3-bit acknowledge, then data only if the target said OK. The program cannot branch on the acknowledge without growing, so the host does it: one exchange sends the request and reads the turnaround and acknowledge (<code>READ 4</code>), and only after OK a second exchange moves the data. WAIT is retried by the host. That costs two round trips on the 115200-baud link per register access (about 7 ms each), which is slow but keeps the program tiny and lets <code>PioSwd.py</code> build the line reset, the JTAG-to-SWD sequence, the RP2040 multidrop TARGETSEL and the RP2350's dormant wake-up without changing the bitstream or the program.</p></div>
+<p>The pads are push-pull (no output-enable inversion). SWCLK is the side-set pin (pad 0), SWDIO the OUT, SET and IN pin (pad 1). A bit takes {{swd.bitCycles}} PIO cycles, so <code>--clkDiv 2</code> at 27&nbsp;MHz gives a {{swd.clockMHz}}&nbsp;MHz SWCLK.</p>
+<include src="Figures/SwdRequestTiming.html"></include>
+<details class="detail" data-level="1"><summary>SwdCapture.pio: a logic analyser for the same bus (Pico only)</summary><div class="detailBody">
+<p><code>SwdCapture.pio</code> runs on the Pico, not the FPGA. It waits for the falling edge of SWCLK, lets the line settle for about 90 ns and samples SWDIO once per SWCLK cycle, 32 samples per word (autopush 32). The firmware <code>SwdCapture.rs</code> sends the words as text over USB and <code>Tools/SwdCapture.py</code> decodes the traffic. The design doc (10.13) describes how this found the real bug in the first board runs: eight idle zeros between the line reset and the select sequence, which keeps a Cortex-M debug port in JTAG mode.</p></div></details>
+<snip src="Pico/src/PioPrograms/Swd.pio" title="Swd.pio"></snip>
+<snip src="Pico/src/PioPrograms/SwdCapture.pio" title="SwdCapture.pio"></snip>

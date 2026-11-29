@@ -26,7 +26,7 @@
 <li><b>The program</b> is assembled on the laptop (<a href="BuildFlow.html">Build flow</a>) and written into the engine's program RAM in a <em>load frame</em>, together with 26 settings (clock divider, pin mapping, shift configuration).</li>
 <li><b>The data</b> the program works on travels in <em>data frames</em> into the TX FIFO and comes back through the RX FIFO.</li>
 </ul>
-<p>The FPGA bitstream contains no protocol at all. That is why one bitstream, <code>PioLoadTop</code>, can run UART, SPI and I2C in turn.</p>
+<p>The FPGA bitstream contains no protocol at all. That is why one bitstream, <code>PioLoadTop</code>, can run UART, SPI, I2C, PS/2 and SWD in turn.</p>
 
 <h2 id="decisions">Decisions and the reasons for them</h2>
 <table class="decisions">
@@ -45,6 +45,8 @@
 <tr><td>Every host frame is acknowledged, and acknowledgements go out before data</td><td>The host always learns the outcome of the frame it just sent. One acknowledgement can wait while another is being sent, so a host that waits for each acknowledgement never loses one.</td><td>A host that sends without waiting can lose an acknowledgement.</td><td><a href="HostLink.html#hostResponder">HostResponder</a></td></tr>
 <tr><td>Pads can invert their output enable</td><td>The Pico SDK's I2C program holds every pin value at 0 and only moves the direction. The RP2040 does this with an output-enable override, and <code>padOeInvert</code> is the same switch.</td><td>One more setting (number 25) in the load frame.</td><td><a href="TopLevel.html#pioPads">PioPads</a></td></tr>
 <tr><td>SystemVerilog source, converted with <code>sv2v</code> to Verilog-2005</td><td>Interfaces, structs and enums keep the source readable, while iverilog and yosys get plain Verilog (the engine uses no vendor primitives).</td><td><code>sv2v</code> inlines modules with interface ports, so the Makefile has to pass those along.</td><td><a href="Interfaces.html">Interfaces</a>, <a href="BuildFlow.html#makefiles">Makefiles</a></td></tr>
+<tr><td>Pads are released while the engine is stopped</td><td>A program load stops the engine, and a half-loaded configuration must not pull a bus low.</td><td>One more input on <code>PioPads</code>; a stopped engine cannot drive a pad, even on purpose.</td><td><a href="TopLevel.html#pioPads">PioPads</a></td></tr>
+<tr><td>SWD is two primitives (write n bits, read n bits) and the host decides</td><td>The program cannot branch on the acknowledge without growing, and the sequence differs by target (single-drop, multidrop, dormant start).</td><td>Two round trips on the serial link per register access, about 7 ms each.</td><td><a href="PioPrograms.html#swd">Swd.pio</a></td></tr>
 <tr><td>Test in layers, then against the Pico on the board</td><td>Small testbenches localise a fault. The engine is checked against behavioural SPI and I2C slaves, and the board is checked against a real Pico.</td><td>Hardware tests need wiring and are not part of <code>make sim</code>.</td><td><a href="Testing.html">Tests</a></td></tr>
 </table>
 

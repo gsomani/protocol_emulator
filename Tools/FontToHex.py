@@ -15,7 +15,8 @@ HEIGHT = 16
 
 
 def loadFont(path):
-    raw = open(path, "rb").read()
+    with open(path, "rb") as fontFile:
+        raw = fontFile.read()
     if raw[:2] == b"\x1f\x8b":
         raw = gzip.decompress(raw)
     if raw[:2] == b"\x36\x04":                    # PSF1
@@ -32,14 +33,13 @@ def main():
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
     info = loadFont(sys.argv[1])
-    data, count, charSize, width = info[:4]
+    data, _, charSize, width = info[:4]
     height = info[4] if len(info) > 4 else charSize
     if width != 8 or height != HEIGHT:
         raise SystemExit(f"need an 8x16 font, got {width}x{height}")
     with open(sys.argv[2], "w") as out:
         for ch in range(GLYPHS):
-            for row in data[ch * charSize:ch * charSize + HEIGHT]:
-                out.write(f"{row:02x}\n")
+            out.writelines(f"{row:02x}\n" for row in data[ch * charSize:ch * charSize + HEIGHT])
 
 
 main()
