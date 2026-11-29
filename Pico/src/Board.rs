@@ -10,6 +10,8 @@
 //! | PIO UART RX         | GP3  | 5            |
 //! | I2C0 SDA (slave)    | GP4  | 6            |
 //! | I2C0 SCL (slave)    | GP5  | 7            |
+//! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
+//! | PS/2 DATA (Ps2Device) | GP18 | 24           |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;

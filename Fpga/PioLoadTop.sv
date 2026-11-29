@@ -42,7 +42,7 @@ module PioLoadTop #(
         .uartFrameError(uartFrameError));
 
     PioPads #(.N_PADS(5)) pads (
-        .pad(pad), .oeInvert(padOeInvert[4:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
+        .pad(pad), .enable(run), .oeInvert(padOeInvert[4:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
     // status LEDs
     logic rejected = 1'b0, uartError = 1'b0, activity;

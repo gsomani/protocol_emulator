@@ -4,9 +4,10 @@
   SpiPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --bytes 64
 
 The FPGA runs SpiCpha1 (load it first, see docs/FpgaPioDesign.md 10.11). The Pico returns a
-counter (80 81 82 ..., restarting after every idle gap) on MISO and reports what it received on MOSI over its USB serial port.
+counter on MISO (00 80 81 82 ... in every burst, restarting after every idle gap; the leading 00
+is its empty shift register) and reports what it received on MOSI over its USB serial port.
 Two checks, one per direction:
-  MISO: each chunk of 8 bytes the FPGA reads is 80 81 82 83 84 85 86 87
+  MISO: each chunk of 8 bytes the FPGA reads is 00 80 81 82 83 84 85 86
   MOSI: the Pico's count rose by exactly the bytes sent and its last 16 received bytes
         equal the last 16 sent
 """
@@ -34,13 +35,22 @@ def parsePicoLine(text):
     return int(found.group(1)), bytes.fromhex(found.group(2)), int(found.group(3), 16)
 
 
-def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
-    """Index of the first byte that is not 80 + its position in its chunk, or None.
+def expectedMiso(position):
+    """The byte the Pico shifts out at `position` within a chunk: 00, then 80 81 82 ...
 
-    The Pico restarts its counter at 0x80 after every idle gap, and the host sends the
-    bytes in chunks of `chunk` with a gap between them."""
+    The PL022 slave starts every burst (after an idle reset) with its empty shift register,
+    because without a chip select edge it never sees a frame start and takes the first FIFO
+    byte only for the second word; the counter follows."""
+    return 0x00 if position == 0 else FIRST_TX_BYTE + position - 1
+
+
+def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
+    """Index of the first byte that is not what expectedMiso gives for its place, or None.
+
+    The Pico restarts at the start of every burst, and the host sends the bytes in
+    chunks of `chunk` with a gap between them."""
     for i, value in enumerate(miso):
-        if value != FIRST_TX_BYTE + (i % chunk):
+        if value != expectedMiso(i % chunk):
             return i
     return None
 
@@ -111,7 +121,7 @@ def main():
     problems = []
     breakAt = firstCounterBreak(miso)
     if breakAt is not None:
-        problems.append(f"MISO is not the 80, 81, ... counter at byte {breakAt}: {miso[max(0, breakAt - 2):breakAt + 2].hex()}")
+        problems.append(f"MISO is not the 00, 80, 81, ... counter at byte {breakAt}: {miso[max(0, breakAt - 2):breakAt + 2].hex()}")
     if after is None:
         problems.append("no report line from the Pico after the transfer")
     else:
@@ -120,7 +130,7 @@ def main():
         print("FAIL: " + "; ".join(problems))
         print(f"MISO read: {miso.hex()}")
         return 1
-    print(f"PASS: {len(sent)} byte(s) both ways: MISO counted 80 81 ... in every chunk, "
+    print(f"PASS: {len(sent)} byte(s) both ways: MISO counted 00 80 81 ... in every chunk, "
           f"and the Pico received exactly the bytes sent")
     return 0
 

@@ -17,8 +17,9 @@
 //! at 0x80. A burst therefore must not pause longer than 2 ms between clock edges.
 //!
 //! What it does: every byte it receives goes into a counter and a window of the last 16
-//! bytes; every byte it sends is a counter that starts at 0x80 and counts up by one, so the
-//! FPGA must read 80 81 82 ... on MISO in every burst. A summary line goes out over USB serial
+//! bytes; every byte it sends is a counter that starts at 0x80 and counts up by one. The FPGA reads
+//! 00 80 81 82 ... on MISO in every burst: the leading 00 is the peripheral's empty shift register
+//! (without a chip select edge it never sees a frame start). A summary line goes out over USB serial
 //! (`/dev/ttyACM0`) five times a second:
 //!   SpiSlaveCounter: rx=<bytes received> last=<hex of the last 16, oldest first> tx=<next byte>
 //!                    pins=<levels> resync=<idle resets so far>

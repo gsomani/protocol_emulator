@@ -133,17 +133,32 @@ $(eval $(call i2cFrames,W51,write 51 2077,0 1))
 $(eval $(call i2cFrames,R51,writeread 51 20 2,0 1 2))
 i2cFrameFiles := I2cLoad.hex I2cW50_0.hex I2cW50_1.hex I2cR50_0.hex I2cR50_1.hex I2cR50_2.hex I2cP52_0.hex I2cP52_1.hex \
                  I2cW51_0.hex I2cW51_1.hex I2cR51_0.hex I2cR51_1.hex I2cR51_2.hex
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles))
+# PS/2: the load frame (settings in Tools/PioPs2.py) and the bytes the testbench sends
+ps2LoadArgs := --clkDiv 27 --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 --jmpPin 0 \
+               --inShift right --outShift right --pinsDirInit 0x3 --oeInvert 3
+$(frameDir)/Ps2Load.hex: $(buildDir)/Ps2.hex $(buildDir)/Ps2.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/Ps2 --dry-run $@ $(ps2LoadArgs)
+$(frameDir)/Ps2Tx_%.hex: $(loaderTools) Tools/PioPs2.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioPs2.py send $* --dry-run $@
+$(frameDir)/Ps2Tx_55Bad.hex: $(loaderTools) Tools/PioPs2.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioPs2.py send 55 --bad-parity --dry-run $@
+ps2FrameFiles := Ps2Load.hex Ps2Tx_FF.hex Ps2Tx_ED.hex Ps2Tx_02.hex Ps2Tx_EE.hex Ps2Tx_F2.hex Ps2Tx_F4.hex Ps2Tx_55Bad.hex
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles))
 
 .PHONY: toolsTest loaderSim
 toolsTest:
 	python3 Tools/PioFrameTest.py
 	python3 Tools/PioLinkTest.py
 	python3 Tools/PioI2cTest.py
+	python3 Tools/PioPs2Test.py
+	python3 Tools/Ps2PicoCheckTest.py
 	python3 Tools/SpiPicoCheckTest.py
 
 # one entry per testbench: <top> = its sources; each is compiled and run in turn
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioLoadTopTb
 src_HostUartRxTb     := $(call svOut,Fpga/Sim/HostUartRxTb.sv Fpga/Pio/HostUartRx.sv)
 src_HostUartTxTb     := $(call svOut,Fpga/Sim/HostUartTxTb.sv Fpga/Pio/HostUartTx.sv Fpga/Pio/HostUartRx.sv)
 src_ProgramLoaderTb  := $(call svOut,Fpga/Sim/ProgramLoaderTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv)
@@ -151,6 +166,7 @@ src_DataPushTb       := $(call svOut,Fpga/Sim/DataPushTb.sv Fpga/Pio/FrameParser
 src_HostResponderTb  := $(call svOut,Fpga/Sim/HostResponderTb.sv Fpga/Pio/HostResponder.sv)
 src_PioLoadTb        := $(call svOut,Fpga/Sim/PioLoadTb.sv Fpga/Sim/SpiSlaveModel.sv) $(pioEngineSrc)
 src_PioI2cTb         := $(call svOut,Fpga/Sim/PioI2cTb.sv Fpga/Sim/I2cSlaveModel.sv) $(pioEngineSrc)
+src_PioPs2Tb         := $(call svOut,Fpga/Sim/PioPs2Tb.sv Fpga/Sim/Ps2DeviceModel.sv) $(pioEngineSrc)
 src_PioLoadTopTb     := $(call svOut,Fpga/Sim/PioLoadTopTb.sv Fpga/PioLoadTop.sv) $(pioEngineSrc)
 loaderSimSrc := $(sort $(foreach t,$(tbName),$(src_$(t))))
 

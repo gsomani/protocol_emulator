@@ -3,6 +3,9 @@
 // is read back through pinsIn. Open-drain falls out of this: a program keeps the
 // output at 0 and toggles the direction. Pins N_PADS and up read as 0.
 //
+// While `enable` is low (the engine is stopped, for instance while a new program
+// loads) every pad is released, so a half-loaded configuration cannot pull a bus low.
+//
 // oeInvert[n] = 1 inverts the output enable of pad n (the RP2040 GPIO
 // "oeover = invert"): the pad drives its output when the direction bit is 0 and
 // is released when it is 1. The stock I2C program relies on it: with the output
@@ -19,6 +22,7 @@ module PioPads #(
     parameter int N_PADS = 8
 ) (
     inout  wire  [N_PADS-1:0] pad,
+    input  logic              enable,         // low (engine stopped, e.g. while a program loads): every pad is released
     input  logic [N_PADS-1:0] oeInvert,
     input  logic [31:0]       pinsOut,
     input  logic [31:0]       pinsDir,
@@ -27,7 +31,7 @@ module PioPads #(
     genvar i;
     generate
         for (i = 0; i < N_PADS; i = i + 1) begin : padDrive
-            assign pad[i] = (pinsDir[i] ^ oeInvert[i]) ? pinsOut[i] : 1'bz;
+            assign pad[i] = (enable && (pinsDir[i] ^ oeInvert[i])) ? pinsOut[i] : 1'bz;
         end
     endgenerate
 

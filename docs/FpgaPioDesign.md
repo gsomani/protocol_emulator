@@ -8,7 +8,7 @@ This project runs the **same PIO programs** on two targets:
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
-Five programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, and an I2C master.
+Six programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master and a PS/2 host.
 
 Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
 [3 Repository layout](#3-repository-layout) | [4 Build flow](#4-build-flow) |
@@ -109,7 +109,7 @@ Fpga/
     FpgaTopTb.sv         FpgaTop echo testbench at real timing
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio  <- shared with the FPGA
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
@@ -630,6 +630,12 @@ all of which now exist:
   FIFO (`out exec, 16`), each with `[7]` of delay and a side-set value for SCL.
   `PioExecute` used to ignore both for an EXEC'd instruction; it now applies them
   like any other instruction.
+* **Pads are released while the engine is stopped.** `PioPads` takes the engine's
+  `run` signal and lets go of every pad when it is low. A load frame writes the
+  initial pin directions before the pad inversion setting, so without this the pads
+  were driven low for about 430 us in the middle of every load (the PS/2 testbench
+  counted it as a spurious clock inhibit). Reloading a program now also releases the
+  lines for as long as the load takes.
 * **Open-drain pads with inverted output enable** (`PioPads`, setting 25 of the
   load frame). The program holds every pin value at 0 and moves only the
   *direction*: 1 releases the line (the pull-up takes it high), 0 pulls it low.
@@ -691,6 +697,48 @@ Frames are chunked (8 words per data frame). A chunk the TX FIFO cannot take is
 refused with status 6 and `PioI2c.py` retries it.
 
 **Status.** Simulated (`PioI2cTb`, 9.5) and run on the board against the Pico as an I2C slave (T8, 10.10).
+
+### 6.9 PS/2 host
+
+`Pico/src/PioPrograms/Ps2.pio` is a PS/2 host: it receives bytes from a keyboard or
+mouse and sends commands to it (31 words, one state machine). PS/2 is two open-drain
+lines with pull-ups, CLK and DATA; the **device** generates the clock (10 to 16.7 kHz).
+It needs the same pad setup as I2C (inverted output enables, `--oeInvert 3`, both
+directions starting at 1 = released). Pad 0 is CLK and pad 1 is DATA. One PIO cycle is
+1 us (`--clkDiv 27` at 27 MHz); `Tools/PioPs2.py` holds the load arguments
+(`LOAD_ARGS`).
+
+* **Receive.** A frame is 11 bits: start (0), 8 data bits LSB first, odd parity, stop (1),
+  each sampled while the clock is low (`wait 0 gpio 0`, `in pins, 1`, `wait 1 gpio 0`).
+  The program pushes the frame as one word with the shift to the right, so it sits in
+  bits 31:21 (`word >> 21`: bit 0 = start, 1..8 = data, 9 = parity, 10 = stop). It does
+  not check parity or the stop bit; `PioPs2.py` does.
+* **Send.** The host pushes one word: bits 0..7 = data, bit 8 = odd parity, bit 9 = 1
+  (stop). The program holds CLK low for 132 us, pulls DATA low (the start bit) while it
+  releases CLK, then puts each bit on DATA (`out pindirs, 1`: 1 releases, 0 pulls low) as
+  the device clocks it, releases DATA for the stop bit, waits for the device's
+  acknowledge (DATA low, then released, and CLK released) and pushes `0xFFFFFFFF`. A
+  received frame cannot be `0xFFFFFFFF` (its low 21 bits are zero), so the host can
+  tell the marker from a device frame.
+* **Polling.** One program does both. With CLK idle high it checks the TX FIFO
+  (`pull noblock`, which copies X (0) when the FIFO is empty, then `mov x, osr` and
+  `jmp !x`); with CLK low it takes a frame. A clock that goes low is noticed within
+  about 6 PIO cycles, well inside the 20 us the first bit's data stays valid.
+* **Start-up.** The program first waits for 64 us of continuous idle clock
+  (`jmp pin` / `jmp x--`), longer than the high phase of a bit (at most about 50 us), so
+  it joins a frame boundary instead of the middle of a frame. The program does no
+  further re-synchronisation: a spurious clock pulse shifts every later frame, and a
+  reload is the recovery (as with the SPI slave in 10.11).
+* **Hazard: loading while a device is attached.** Before the pad release (6.8) the load
+  drove the lines low; with it, the lines stay released until the program runs.
+* **Electrical.** PS/2 is normally 5 V. The pads are 3.3 V and **not** 5 V tolerant. Use a
+  3.3 V device, or level shifting, and power the device separately; do not pull the lines up
+  to 5 V.
+
+`Tools/PioPs2.py` sends and receives (`send FF --expect 2`, `recv 8`, `--bad-parity`) and
+decodes frames; `Fpga/Sim/Ps2DeviceModel.sv` and the Pico's `Ps2Device.rs` are keyboard
+emulators with the same behaviour (reset, LED command, echo, identify, enable reporting
+with scan codes, a resend request for bad parity).
 
 ## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
 
@@ -858,8 +906,9 @@ Tests build up from one module to the board top level:
 | `HostResponderTb` | `HostResponder` with a stub FIFO | exact acknowledgement and data frame bytes and checksums; the cap on words per frame; acknowledgement before waiting data; a slow transmitter loses nothing |
 | `PioLoadTb` | `PioLoadCore` end to end, real UART timing, nothing but the two serial lines | frames made by `PioLoad.py` and `PioSpi.py` go in bit by bit; data before any program (status 5); `SpiCpha0` loads and a 4-byte transfer matches the slave both ways; `SpiCpha1` loads over it; a corrupted load frame (status 1, engine stopped, data refused); bad type and bad length; a slow program makes a second data frame fail with status 6; reload and transfer again |
 | `PioI2cTb` | `PioLoadCore` + `PioPads` (inverted output enables) + two `I2cSlaveModel`s on a `tri1` open-drain bus, real UART timing | the I2c program and every transaction come from `PioLoad.py` and `PioI2c.py`; write 0x50 `[10 AB CD]` (every byte echoes, registers hold the data, one start and one stop); write the pointer, repeated start, read 3 (echoes and data, the master's NAK ends the read); every transaction ends with the zero end marker word; an unanswered address (the echo arrives, then the program halts with SCL low, no stop and no end marker); reload recovers; the same against 0x51, which stretches SCL after every byte; the lines are released between transactions; the start hold and stop setup times are at least 500 ns (8 PIO cycles, so an EXEC'd instruction's delay is really applied) |
+| `PioPs2Tb` | `PioLoadCore` + `PioPads` + a `Ps2DeviceModel` keyboard on a `tri1` open-drain bus, real UART timing | the Ps2 program and every byte come from `PioLoad.py` and `PioPs2.py`; FF -> FA AA; ED then 02 -> FA, FA (the LED command takes a second byte); EE -> EE; F2 -> FA AB 83; F4 -> FA and eight scan codes (1C F0 1C E0 75 E0 F0 75); a byte with bad parity -> FE; every device frame has start 0, odd parity and stop 1 and the low 21 bits clear; the keyboard receives each byte intact (the host's clock inhibit, start bit, data, parity and stop bit), the inhibit lasts at least 100 us, and there is exactly one clock inhibit per byte sent, so no glitch while the program loads; the lines are released between transactions |
 | `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T7 loopback); a released pad floats high; the status LEDs |
-| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO |
+| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py`, `PioPs2Test.py`, `Ps2PicoCheckTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO; the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator |
 
 The hand-built frames (`ProgramLoaderTb`, `DataPushTb`) and the tool-built frames
 (`PioLoadTb`) are independent, so a layout or byte-order mismatch between the
@@ -1231,7 +1280,7 @@ lines shows the start condition, the address byte `A0` (write) or `A1` (read), a
 
 ### 10.11 T9: FPGA SPI master against the Pico as an SPI slave
 
-Not run yet. The Pico runs `SpiSlaveCounter` (`Pico/src/bin/SpiSlaveCounter.rs`): its hardware SPI0
+**Passed on the board on 2026-11-29** (results below). The Pico runs `SpiSlaveCounter` (`Pico/src/bin/SpiSlaveCounter.rs`): its hardware SPI0
 in slave mode, mode 1 (CPOL 0, CPHA 1). The FPGA runs `PioLoadTop` with `SpiCpha1.pio`.
 It is mode 1 only: the FPGA's SPI programs do not drive a chip select (section 11) and the Pico's
 PL022 in mode 0 needs CSn to rise between words, so CSn stays asserted (GP17 has its internal
@@ -1243,7 +1292,7 @@ edge (a program load, a pin test) shifts every later byte. The first board run s
 for 2 ms, which realigns it, and restarts its counter at 0x80; a burst must not pause longer than 2 ms
 between clock edges. The host sends the data in chunks of 8 with a gap between them.
 
-The Pico returns a counter on MISO (80 81 82 ... in every burst) and counts every byte received on MOSI,
+The Pico returns a counter on MISO (00 80 81 82 ... in every burst: see Results) and counts every byte received on MOSI,
 keeping the last 16. Its USB serial log prints
 `SpiSlaveCounter: rx=<count> last=<16 bytes oldest first> tx=<next byte> pins=<levels> resync=<n>` five times a second.
 
@@ -1267,10 +1316,86 @@ Wiring (all 3.3 V; take off the I2C wires first):
    ```
 4. `python3 Tools/SpiPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --bytes 64` sends random
    bytes and checks both directions. Expected: `PASS: 64 byte(s) both ways ...`. MISO: each chunk of 8
-   bytes read is 80 81 ... 87. MOSI: the Pico's count rose by exactly 64 and its last 16 bytes equal
+   bytes read is 00 80 81 ... 86. MOSI: the Pico's count rose by exactly 64 and its last 16 bytes equal
    the last 16 sent. Repeat with other `--bytes` and `--seed`, and with `--clkDiv 2` (about 3.4 MHz)
    and `--clkDiv 20`.
 5. A mode 0 program (`SpiCpha0.pio`) is not expected to work with this slave.
+
+**Results (2026-11-29).** `SpiPicoCheck.py` passed, both directions, in every case below
+(program `SpiCpha1.pio` at the given `--clkDiv`, which is the number of system clocks per PIO cycle, so
+SCK = 27 MHz / (4 x clkDiv)):
+
+| clkDiv | SCK | bytes (seed) | result |
+|---|---|---|---|
+| 2 | about 3.4 MHz | 64 (5), 200 (6) | pass |
+| 3 | 2.25 MHz | 64 (11) | pass |
+| 4 | 1.7 MHz | 1 (1), 8 (2), 64, 100 (3), 256 (4) | pass |
+| 8 | 0.84 MHz | 33 (9) | pass |
+| 20 | 340 kHz | 64 (7), 100 (8) | pass |
+| 1 | 6.75 MHz | 64 (11) | **fails as documented**: MISO reads one bit late (`80` comes back as `40`; 6.4 and 11) |
+
+* **The Pico's first byte of every burst is 00.** A PL022 slave with CSn held low never sees a frame
+  start, so after each idle reset it shifts out its empty shift register first and the FIFO's counter
+  follows: every 8-byte chunk reads `00 80 81 82 83 84 85 86`. The check expects exactly that.
+  A chip select edge would avoid it (the chip-select item in section 11).
+* **MOSI** was exact every time: the Pico's received count rose by the bytes sent and its last 16 bytes
+  equalled the last 16 sent.
+* **Divider 1** confirms the limit in 6.4: the always-on input synchroniser puts MISO one bit late at
+  that speed. Use 2 or more.
+* **Earlier run, before the idle resync** (2026-11-28): MISO read 3 bits out of step and MOSI 5, which is
+  what the resync and the per-chunk restart fixed.
+
+### 10.12 T10: FPGA PS/2 host against the Pico as a PS/2 keyboard
+
+**Passed on the board on 2026-11-29** (results below). The Pico runs `Ps2Device` (`Pico/src/bin/Ps2Device.rs`), a keyboard emulator
+bit-banged on two GPIOs, and the FPGA runs `PioLoadTop` with `Ps2.pio` (6.9). It needs the
+bitstream with the pad release (6.8): rebuild with `make loadTop`.
+
+The clock is 12.5 kHz (40 us low, 40 us high). The Pico's report line, five times a second on
+`/dev/ttyACM0`:
+`Ps2Device: rx=<bytes received> last=<16 bytes oldest first> parityErrors=<n> sent=<n> inhibits=<n>`.
+
+Wiring (all 3.3 V). These are the same two wires as T9 (MOSI and SCK), so the SPI wiring can stay
+as it is; the MISO wire (pad 2, GP19) is simply unused:
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| CLK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
+| DATA | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| GND | GND | GND |
+
+Both sides have weak internal pull-ups, enough at 12.5 kHz. The emulator bit-bangs plain GPIOs, so it
+could use any pins; GP16 and GP18 are only chosen to avoid rewiring.
+
+1. FPGA: `make loadTopProg`.
+2. Pico: BOOTSEL, then `make -C Pico flash BIN=Ps2Device`.
+3. `python3 Tools/Ps2PicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Ps2.pio` (the
+   same as `python3 Tools/PioLoad.py Pico/src/PioPrograms/Ps2.pio --port /dev/ttyUSB1` followed by the
+   arguments in `LOAD_ARGS` of `Tools/PioPs2.py`) and sends FF, ED, 02, EE, F2, F4, 55 (wrong parity),
+   10 and A7. Expected: `PASS: 9 command(s) sent, every reply correct, and the Pico saw exactly those
+   bytes`. Each reply is checked (FA AA / FA / FA / EE / FA AB 83 / FA and eight scan codes / FE / FA / FA),
+   with start, parity and stop bits, and the Pico's counters must show nine bytes received, the last
+   16 equal to those sent, one parity error, 25 bytes sent back and nine clock inhibits.
+4. By hand: `python3 Tools/PioPs2.py send F2 --port /dev/ttyUSB1 --expect 3` prints `faab83`;
+   `send F4 --expect 9` prints `fa1cf01ce075e0f075`.
+5. Loading a new program while the Pico is connected must not make the Pico count an extra
+   clock inhibit (the pad release, 6.8): the `inhibits` counter changes only when a byte is sent.
+   (One exception: a *previous* program that was driving CLK low, such as the SPI program's idle
+   MOSI, leaves the Pico waiting out one long inhibit that ends at the load. `Ps2PicoCheck.py --load`
+   therefore loads first and takes its starting counters afterwards.)
+
+**Results (2026-11-29).** The Pico was wired as in the table (GP16 and GP18, the SPI wires).
+* `Ps2PicoCheck.py --load` passed on the first full run, and again five more times without
+  `--load`: nine commands, every reply correct (including the eight scan codes of F4 and the FE
+  resend for the byte with wrong parity), every frame with the right start, parity and stop bits, and the
+  Pico's counters exactly as expected (nine bytes received, one parity error, 25 bytes sent, nine inhibits).
+* 100 random bytes that are not commands were each sent and answered FA: no wrong reply, the Pico
+  received exactly 100 bytes, no parity error, one inhibit per byte, and its last 16 bytes equalled the last 16 sent.
+* Three reloads of the program on an idle bus added no inhibit and no byte on the Pico: the pad release
+  works on the board.
+* By hand: `PioPs2.py send F2 --expect 3` printed `faab83`.
+* The first run, straight after the SPI test, showed 10 inhibits for 9 bytes sent. That was the
+  stale CLK-low state of the SPI program (above), not the PS/2 program; the check now avoids it.
 
 ## 11. Limitations and future work
 
