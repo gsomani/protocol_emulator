@@ -8,11 +8,13 @@
 //!   GND to GND. All 3.3 V. The first three are the wires of the SPI test (T9: MOSI, SCK, MISO)
 //!   and the PS/2 test (T10), so that wiring can stay; TDO is one extra wire.
 //!
-//! The TAP is the one in `Fpga/Sim/JtagTapModel.sv`: the 16-state controller, a 4-bit instruction
+//! The TAP is `src/JtagTapCore.rs`, the one in `Fpga/Sim/JtagTapModel.sv`: the 16-state controller, a 4-bit instruction
 //! register that captures 0001, and IR 1 IDCODE (0x1BA00477, selected by reset), IR 2 USER (a 32-bit
 //! scratch register that captures its value and takes the shifted-in value on Update-DR), any
 //! other IR BYPASS (1 bit, captures 0). TDI and TMS are sampled when TCK is seen high, TDO is set when
 //! TCK is seen low and released outside the shift states (the FPGA pad's pull-up reads it as 1).
+//!
+//! (`JtagTapPio.rs` is the same TAP with the pins handled by a PIO program, for a fast TCK.)
 //!
 //! It is bit-banged with level waits, so the FPGA's TCK has to be slow: the master samples TDO two
 //! PIO cycles after the falling edge, which leaves the Pico about two cycles to answer. Load the
@@ -37,6 +39,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
+use PicoPio::JtagTapCore::{Stats, Tap};
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
@@ -44,162 +47,9 @@ bind_interrupts!(struct Irqs {
     IO_IRQ_BANK0 => gpio::InterruptHandler<PIN_16>;
 });
 
-const IDCODE: u32 = 0x1BA0_0477;
-const INSTR_IDCODE: u8 = 0x1;
-const INSTR_USER: u8 = 0x2;
 const REPORT_INTERVAL_MS: u64 = 200;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
-    Reset,
-    Idle,
-    DrSelect,
-    DrCapture,
-    DrShift,
-    DrExit1,
-    DrPause,
-    DrExit2,
-    DrUpdate,
-    IrSelect,
-    IrCapture,
-    IrShift,
-    IrExit1,
-    IrPause,
-    IrExit2,
-    IrUpdate,
-}
-
-fn nextState(state: State, tms: bool) -> State {
-    use State::*;
-    match (state, tms) {
-        (Reset, false) => Idle,
-        (Reset, true) => Reset,
-        (Idle, false) => Idle,
-        (Idle, true) => DrSelect,
-        (DrSelect, false) => DrCapture,
-        (DrSelect, true) => IrSelect,
-        (DrCapture, false) | (DrShift, false) | (DrExit2, false) => DrShift,
-        (DrCapture, true) | (DrShift, true) => DrExit1,
-        (DrExit1, false) | (DrPause, false) => DrPause,
-        (DrExit1, true) | (DrExit2, true) => DrUpdate,
-        (DrPause, true) => DrExit2,
-        (IrSelect, false) => IrCapture,
-        (IrSelect, true) => Reset,
-        (IrCapture, false) | (IrShift, false) | (IrExit2, false) => IrShift,
-        (IrCapture, true) | (IrShift, true) => IrExit1,
-        (IrExit1, false) | (IrPause, false) => IrPause,
-        (IrExit1, true) | (IrExit2, true) => IrUpdate,
-        (IrPause, true) => IrExit2,
-        (DrUpdate, false) | (IrUpdate, false) => Idle,
-        (DrUpdate, true) | (IrUpdate, true) => DrSelect,
-    }
-}
-
-/// What the report task prints.
-#[derive(Clone, Copy)]
-struct Stats {
-    clocks: u32,
-    resets: u32,
-    irScans: u32,
-    drScans: u32,
-    irBits: u32,
-    drBits: u32,
-    lastIr: u8,
-    user: u32,
-    lastUserWrite: u32,
-}
-
-static STATS: Mutex<CriticalSectionRawMutex, RefCell<Stats>> = Mutex::new(RefCell::new(Stats {
-    clocks: 0,
-    resets: 0,
-    irScans: 0,
-    drScans: 0,
-    irBits: 0,
-    drBits: 0,
-    lastIr: INSTR_IDCODE,
-    user: 0,
-    lastUserWrite: 0,
-}));
-
-struct Tap {
-    state: State,
-    ir: u8,
-    irShift: u8,
-    drShift: u32,
-    bypass: bool,
-}
-
-impl Tap {
-    fn new() -> Self {
-        Tap { state: State::Reset, ir: INSTR_IDCODE, irShift: 0, drShift: 0, bypass: false }
-    }
-
-    fn drIs32(&self) -> bool {
-        self.ir == INSTR_IDCODE || self.ir == INSTR_USER
-    }
-
-    /// The TDO level for the current state, or None when TDO is released.
-    fn tdo(&self) -> Option<bool> {
-        match self.state {
-            State::DrShift => Some(if self.drIs32() { self.drShift & 1 == 1 } else { self.bypass }),
-            State::IrShift => Some(self.irShift & 1 == 1),
-            _ => None,
-        }
-    }
-
-    /// One rising edge of TCK: the actions of the state the TAP is in, then the move.
-    fn clock(&mut self, tdi: bool, tms: bool) {
-        STATS.lock(|stats| {
-            let mut stats = stats.borrow_mut();
-            stats.clocks += 1;
-            match self.state {
-                State::DrCapture => {
-                    if self.ir == INSTR_IDCODE {
-                        self.drShift = IDCODE;
-                    } else if self.ir == INSTR_USER {
-                        self.drShift = stats.user;
-                    } else {
-                        self.bypass = false;
-                    }
-                }
-                State::DrShift => {
-                    stats.drBits += 1;
-                    if self.drIs32() {
-                        self.drShift = (self.drShift >> 1) | ((tdi as u32) << 31);
-                    } else {
-                        self.bypass = tdi;
-                    }
-                }
-                State::DrUpdate => {
-                    stats.drScans += 1;
-                    if self.ir == INSTR_USER {
-                        stats.user = self.drShift;
-                        stats.lastUserWrite = self.drShift;
-                    }
-                }
-                State::IrCapture => self.irShift = 0b0001,
-                State::IrShift => {
-                    stats.irBits += 1;
-                    self.irShift = (self.irShift >> 1) | ((tdi as u8) << 3);
-                }
-                State::IrUpdate => {
-                    stats.irScans += 1;
-                    self.ir = self.irShift;
-                    stats.lastIr = self.irShift;
-                }
-                _ => {}
-            }
-            let previous = self.state;
-            self.state = nextState(self.state, tms);
-            if self.state == State::Reset {
-                self.ir = INSTR_IDCODE; // reset selects IDCODE
-                if previous != State::Reset {
-                    stats.resets += 1;
-                }
-            }
-        });
-    }
-}
+static STATS: Mutex<CriticalSectionRawMutex, RefCell<Stats>> = Mutex::new(RefCell::new(Stats::new()));
 
 /// Prints the counters five times a second.
 #[embassy_executor::task]
@@ -251,5 +101,6 @@ async fn main(spawner: Spawner) {
         }
         tck.wait_for_high().await;
         tap.clock(tdi.is_high(), tms.is_high());
+        STATS.lock(|stats| *stats.borrow_mut() = tap.stats);
     }
 }

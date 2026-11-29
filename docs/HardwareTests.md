@@ -599,7 +599,7 @@ after the power-up request through DPACC, SELECT `00000010` read back, and `PASS
   `fffffffe` (a captured 0, then ones, as if TDI were not arriving), and a DPACC write got acknowledge `110`; with divider 8 the
   same wiring passed everything. The cause of those slow-clock results is not known.
 
-#### Variant B: the Pico as a JTAG device
+#### Variant B: the Pico as a JTAG device (the pins in software, `JtagTap`)
 
 **Not run on the board yet** (written 2026-11-30; it passes in simulation against `JtagTapModel`, the same script and
 counts, and the firmware builds). The Pico runs `JtagTap` (`Pico/src/bin/JtagTap.rs`), a TAP emulator bit-banged on four
@@ -642,3 +642,43 @@ If it fails, in the order to look at things: all scans read `ffffffff` (TDO not 
 the pad's pull-up reads 1), scans shifted by a bit or wrong only in some bits (the Pico answered a falling edge too
 late: raise `--clkDiv`, or look at TCK and TDO on a logic analyser), counters that are too high by a few clocks (noise
 on TCK: check the ground wire).
+
+#### Variant C: the Pico with the pins in PIO (`JtagTapPio`)
+
+The same TAP and the same wires and report line as variant B, but a PIO state machine (`Pico/src/PioPrograms/JtagTap.pio`) puts
+TDO on the pin at every falling edge of TCK and samples TDI and TMS at every rising edge, and core 1 runs the TAP
+(`Pico/src/JtagTapCore.rs`) in a tight loop, so TCK can be a hundred times faster than variant B's. Core 0 only prints the
+report. **Passed on the board on 2026-11-30** (results below); it also passes host-side unit tests of the TAP core and the
+PIO program runs against the real master in simulation (`PioJtagTapPioTb`).
+
+1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=JtagTapPio`.
+2. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load --pio` loads `Jtag.pio` with a divider of 8
+   (TCK 0.42 MHz, the setting the Due passed with) and runs the same script and checks as variant B.
+3. Expected: the same `PASS: 7 scan(s) ...` line. The report line starts `JtagTap:` as in variant B.
+
+The CPU has the high phase of TCK to answer (1.2 us at divider 8, 0.3 us at divider 2). Core 1 also reports its own step time
+(a second report line, from the cycle counter): `JtagTapPio: step cycles max=46 avg=39 over <n> clocks`.
+
+**Results (2026-11-30, a Pico 2 at 150 MHz, the FPGA at 27 MHz; the wiring of the table above, jumper wires).** Each divider:
+`JtagPicoCheck.py --load --clkDiv <d>` and then runs without reloading, every result counted.
+
+| Master divider | TCK | `JtagTapPio` (loop in RAM) | First version (loop in flash, counters published every clock) |
+|---|---|---|---|
+| 8 | 422 kHz | 30 of 30 | 10 of 10 (47 of 48 over all runs: one bad first scan after the load, one bad bit) |
+| 6 | 562 kHz | 30 of 30 | 6 of 10 |
+| 4 | 844 kHz | 30 of 30 | 0 of 10 |
+| 3 | 1.13 MHz | 30 of 30 | 0 of 10 |
+| 2 | 1.69 MHz | 30 of 30 | 0 of 10 |
+| 1 | 3.4 MHz | 0 of 20 | not run |
+
+* The slow version failed the same way at every divider that failed: the first shift bit wrong and one clock missing. Its steps took
+  about 1 us or more: it ran from flash (XIP) and published nine counters on every clock.
+* The step time of the fast version is 46 cycles at most (0.31 us), 39 on average, over 22,882 clocks. At divider 2 the
+  high phase is 0.30 us, about the same as the step, and it still passed 30 of 30: the master samples TDO late in the low phase
+  (4 of its cycles after the falling edge, minus 2 for its input synchroniser), which gives the Pico about twice the high phase.
+  The simulation (`PioJtagTapPioTb`) had the same shape: scans correct up to 1.6 high phases of latency.
+* **Divider 4 is the speed to use if you want margin** (high phase 0.59 us, twice the step time); 2 works but with no spare.
+  Divider 1 fails: the step is longer than the whole clock.
+* The check script itself had two faults that the first runs showed, both fixed: it assumed the Pico's USER register started at
+  0 (the Pico keeps it between runs, so the second run failed), and it could compare against a stale report line (the serial
+  buffer fills with lines while a scan runs: counters that went *down* between before and after).

@@ -23,7 +23,8 @@ from PioLink import Link, LinkError
 LINE = re.compile(r"JtagTap: clocks=(\d+) resets=(\d+) irScans=(\d+) drScans=(\d+) irBits=(\d+) drBits=(\d+) "
                   r"lastIr=([0-9a-f]+) user=([0-9a-f]{8}) lastUserWrite=([0-9a-f]{8})")
 FIELDS = ("clocks", "resets", "irScans", "drScans", "irBits", "drBits", "lastIr", "user", "lastUserWrite")
-DEFAULT_CLK_DIV = 512                   # TCK about 6.6 kHz: the Pico answers a falling edge within about two PIO cycles
+DEFAULT_CLK_DIV = 512                   # TCK about 6.6 kHz: the software emulator (JtagTap) answers a falling edge within about two PIO cycles
+PIO_CLK_DIV = 8                         # TCK about 0.42 MHz: the PIO emulator (JtagTapPio) answers within nanoseconds
 
 
 def parsePicoLine(text):
@@ -55,12 +56,16 @@ def checkPico(expected, before, after):
     return problems
 
 
-def runScript(link, phases):
-    """Runs the script; returns (problems, number of scans checked)."""
+def runScript(link, phases, userBefore=0):
+    """Runs the script; returns (problems, number of scans checked). The script expects the first USER scan to capture
+    0, the value of a fresh TAP; `userBefore` is what the USER register holds when the run starts (the Pico keeps it
+    between runs), which is what that scan must return instead."""
     problems, checked = [], 0
     for clocks, scans in phases:
         samples = exchange(link, toPrims(clocks))
         for first, length, want in scans:
+            if length == 32 and want == 0:
+                want = userBefore
             got = bitsToInt(samples[first:first + length])
             checked += 1
             print(f"scan of {length} bit(s): got {got:x} (expected {want:x})")
@@ -73,7 +78,11 @@ class PicoLog(PicoSerial):
     """Reads the Pico's report lines from its USB serial port."""
 
     def latest(self, settleSeconds=0.6):
-        """The newest report line after waiting `settleSeconds` for the Pico to print one."""
+        """The newest report line, from lines the Pico printed after this call: the input buffer holds the lines printed
+        while nobody was reading (a scan takes seconds, five lines a second pile up), and the newest of those can be older
+        than the counters it must be compared with, so it is thrown away first."""
+        self.port.reset_input_buffer()
+        self.text = ""
         deadline = time.monotonic() + settleSeconds
         while time.monotonic() < deadline:
             self.readMore()
@@ -91,21 +100,25 @@ def main():
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--load", action="store_true", help="load Jtag.pio into the FPGA first")
-    parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
-                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 6.6 kHz; the Pico bit-bangs the TAP)")
+    parser.add_argument("--pio", action="store_true",
+                        help=f"the Pico runs JtagTapPio (the pins in PIO): load with divider {PIO_CLK_DIV} (TCK about 0.42 MHz) instead of {DEFAULT_CLK_DIV}")
+    parser.add_argument("--clkDiv", type=int, default=None,
+                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 6.6 kHz, for JtagTap, which bit-bangs the TAP; "
+                             f"{PIO_CLK_DIV} with --pio)")
     args = parser.parse_args()
 
     log = PicoLog(args.pico)
     try:
         if args.load:
-            loadProgram("Jtag.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {args.clkDiv}"))
+            clkDiv = args.clkDiv or (PIO_CLK_DIV if args.pio else DEFAULT_CLK_DIV)
+            loadProgram("Jtag.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {clkDiv}"))
         before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
         if before is None:
             sys.exit("no report line from the Pico: is JtagTap running and the port right?")
         phases = scriptPhases()
         try:
             with Link.open(args.port, args.baud) as link:
-                problems, checked = runScript(link, phases)
+                problems, checked = runScript(link, phases, before["user"])
         except (LinkError, JtagError) as error:
             sys.exit(f"error: {error}")
         after = log.latest()

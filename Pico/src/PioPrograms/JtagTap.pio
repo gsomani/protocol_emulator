@@ -1,0 +1,35 @@
+; JTAG TAP pin interface for the Pico (the target side, the counterpart of Jtag.pio, which is the master).
+; The program does the timing-critical part of a TAP and nothing else: it puts TDO on the pin on every
+; falling edge of TCK and hands TDI and TMS to the CPU on every rising edge. The TAP itself (the 16-state
+; controller and the registers, src/JtagTapCore.rs) runs on the CPU, one clock behind the pins.
+;
+; Pins: TCK = GPIO 16 (read with `wait ... gpio 16`), TDI and TMS = the IN pins (GPIO 18 and 19, in that order),
+; TDO = the OUT pin (GPIO 20), which the program also drives as an output or releases (pin direction).
+;
+; Per TCK clock, one word each way:
+;   TX word (CPU -> program): bit 0 = TDO level, bit 1 = 1 to drive TDO, 0 to release it (the pull-up reads 1).
+;                             It is consumed at the falling edge, so the CPU must push the word for the next
+;                             edge as soon as it has the TDI/TMS of the clock before.
+;   RX word (program -> CPU): TDI and TMS sampled at the rising edge, autopushed in the top two bits
+;                             (word >> 30: bit 0 = TDI, bit 1 = TMS).
+;
+; Timing: the state machine runs at the system clock (divider 1). TDO changes about 4 cycles (about 27 ns at
+; 150 MHz) after the falling edge of TCK plus the 2 cycles of the input synchroniser, so a master that samples
+; TDO late in the low phase (Jtag.pio does, 4 of its cycles after the edge) sees it settled at any TCK it
+; produces. The CPU has the high phase of TCK, from the rising edge to the next falling edge, to answer. If it
+; is late the program waits at `pull` and TDO is late.
+;
+; The program starts at the rising edge, so that a TCK that is low when the state machine starts is not
+; mistaken for a falling edge.
+
+.program jtagTap
+
+    wait 1 gpio 16             ; start with TCK high
+.wrap_target
+    wait 0 gpio 16             ; falling edge of TCK
+    pull block                 ; the TDO word for this edge
+    out pins, 1                ; level
+    out pindirs, 1             ; drive or release
+    wait 1 gpio 16             ; rising edge
+    in pins, 2                 ; TDI, TMS; autopush at 2 bits
+.wrap

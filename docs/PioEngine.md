@@ -531,3 +531,8 @@ next is sent.
 captures `0001`, an IDCODE register (IR 1, selected by reset), a 32-bit scratch register (IR 2) and a
 1-bit BYPASS register (any other IR), with TDO changing on the falling edge and released outside the
 shift states.
+
+The Pico's TAP emulator that tests it on a board has a PIO variant (`JtagTapPio`): `Pico/src/PioPrograms/JtagTap.pio` is the
+target-side counterpart, 7 words that put TDO on the pin at every falling edge of TCK and hand TDI and TMS to the CPU at
+every rising edge; the TAP (`Pico/src/JtagTapCore.rs`) runs on core 1, one clock behind. `PioJtagTapPioTb` runs that program
+on the FPGA's engine against this master (section 6 of `docs/FpgaPioDesign.md`).

@@ -52,6 +52,15 @@ class JtagPicoCheckTest(unittest.TestCase):
         after = dict(parsePicoLine(LINE), user=0, lastIr=1)
         self.assertEqual(len(checkPico(expectedCounts(scriptPhases()), ZERO, after)), 2)
 
+    def testARerunOnATapThatKeepsItsUserRegisterPasses(self):
+        tap = FakeTap()
+        tap.user = 0x12345678                       # what the previous run left in the Pico
+        self.assertEqual(runScript(FakeLink(tap), scriptPhases(), 0x12345678), ([], 7))
+        tap = FakeTap()
+        tap.user = 0x12345678
+        problems, _ = runScript(FakeLink(tap), scriptPhases(), 0)     # assuming a fresh TAP would be reported
+        self.assertEqual(len(problems), 1)
+
     def testScriptPassesAgainstTheFakeTapAndFailsWithAStuckTdo(self):
         problems, checked = runScript(FakeLink(FakeTap()), scriptPhases())
         self.assertEqual((problems, checked), ([], 7))
