@@ -2,8 +2,8 @@
 // instruction and the FIFO/pin status, computes the next state for one clock
 // divider tick. All registers live in PioEngine; this module has none.
 //
-// Pin writes are not applied here: the engine gets write requests (pinWr/dirWr
-// for OUT and MOV, setPinWr/setDirWr for SET, sideWr for side-set) and merges
+// Pin writes are not applied here: the engine gets write requests (a PinWriteIf each
+// for the levels and the directions: OUT/MOV, SET and side-set) and merges
 // them into the pin vectors with PioPinUpdate.
 `default_nettype none
 
@@ -36,13 +36,9 @@ module PioExecute
     output logic        txPop, rxPush,
     output logic [31:0] rxPushData,
 
-    // pin write requests
-    output logic        pinWr, dirWr, setPinWr, setDirWr,
-    output logic [31:0] pinData, dirData,
-    output logic [4:0]  setData,
-    output logic        sideWr,
-    output logic [4:0]  sideData,
-    output logic [2:0]  sideCount
+    // pin write requests: one set for the output levels, one for the directions
+    PinWriteIf.requester levelReq,
+    PinWriteIf.requester dirReq
 );
     // IRQ/WAIT flag number: bit 4 = relative (add SM_ID to the low 2 bits)
     function automatic logic [2:0] irqIndex(input logic [4:0] idx);
@@ -56,6 +52,7 @@ module PioExecute
     assign opcode = opcode_t'(cur[15:13]);
 
     logic [4:0]  delayVal, sideRaw;
+    logic [2:0]  sideCount;
     logic        sideEn, pullNow;
     logic [5:0]  bitCnt, pushThr, pullThr, inCount, outCount;
     logic [31:0] movData, inIsr, outData, outOsr;
@@ -71,10 +68,17 @@ module PioExecute
         .outData(outData), .outOsr(outOsr), .outCount(outCount)
     );
 
-    assign setData  = cur[4:0];
-    assign sideData = sideRaw;
+    assign levelReq.setData  = cur[4:0];
+    assign dirReq.setData    = cur[4:0];
+    assign levelReq.sideData = sideRaw;
+    assign dirReq.sideData   = sideRaw;
+    assign levelReq.sideCount = sideCount;
+    assign dirReq.sideCount   = sideCount;
     // side-set applies on the first cycle of an instruction, even while it stalls
-    assign sideWr   = tick && (st.delayCnt == 0) && sideEn;
+    logic sideWr;
+    assign sideWr = tick && (st.delayCnt == 0) && sideEn;
+    assign levelReq.sideEn = sideWr && !progCfg.sideSetPindirs;     // side-set goes to the levels or the directions
+    assign dirReq.sideEn   = sideWr &&  progCfg.sideSetPindirs;
 
     // ---------------------------------------------------------------- next state
     logic       stall, jumpTaken, cond;
@@ -85,8 +89,8 @@ module PioExecute
         nst = st;
         nIrq = irqFlags & ~irqClear;
         txPop = 1'b0;  rxPush = 1'b0;  rxPushData = st.isr;
-        pinWr = 1'b0;  dirWr = 1'b0;  setPinWr = 1'b0;  setDirWr = 1'b0;
-        pinData = 0;  dirData = 0;
+        levelReq.outEn = 1'b0;  dirReq.outEn = 1'b0;  levelReq.setEn = 1'b0;  dirReq.setEn = 1'b0;
+        levelReq.outData = 0;  dirReq.outData = 0;
         stall = 1'b0;  jumpTaken = 1'b0;  jumpTarget = 0;
         cond = 1'b0;  flag = 0;
 
@@ -127,11 +131,8 @@ module PioExecute
                 OP_IN: begin
                     nst.isr = inIsr;  nst.isrCount = inCount;
                     if (shiftCfg.autoPush && inCount >= pushThr) begin
-                        if (rxFull) begin
-                            // stall without shifting: the retry shifts once, when the push can happen
-                            stall = 1'b1;
-                            nst.isr = st.isr;  nst.isrCount = st.isrCount;
-                        end else begin
+                        if (rxFull) stall = 1'b1;
+                        else begin
                             rxPush = 1'b1;  rxPushData = inIsr;
                             nst.isr = 0;   nst.isrCount = 0;
                         end
@@ -145,10 +146,10 @@ module PioExecute
                         txPop = pullNow;
                         nst.osr = outOsr;  nst.osrCount = outCount;
                         case (outDest_t'(cur[7:5]))
-                            OUT_PINS: begin pinWr = 1'b1; pinData = outData; end
+                            OUT_PINS: begin levelReq.outEn = 1'b1; levelReq.outData = outData; end
                             OUT_X: nst.x = outData;
                             OUT_Y: nst.y = outData;
-                            OUT_PINDIRS: begin dirWr = 1'b1; dirData = outData; end
+                            OUT_PINDIRS: begin dirReq.outEn = 1'b1; dirReq.outData = outData; end
                             OUT_PC: begin jumpTaken = 1'b1; jumpTarget = outData[4:0]; end
                             OUT_ISR: begin nst.isr = outData; nst.isrCount = bitCnt; end
                             OUT_EXEC: begin nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
@@ -182,10 +183,10 @@ module PioExecute
                 // ---------------------------------------------------- MOV
                 OP_MOV: begin
                     case (movDest_t'(cur[7:5]))
-                        MOV_PINS: begin pinWr = 1'b1; pinData = movData; end
+                        MOV_PINS: begin levelReq.outEn = 1'b1; levelReq.outData = movData; end
                         MOV_X: nst.x = movData;
                         MOV_Y: nst.y = movData;
-                        MOV_PINDIRS: begin dirWr = 1'b1; dirData = movData; end
+                        MOV_PINDIRS: begin dirReq.outEn = 1'b1; dirReq.outData = movData; end
                         MOV_EXEC: begin nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
                         MOV_PC: begin jumpTaken = 1'b1; jumpTarget = movData[4:0]; end
                         MOV_ISR: begin nst.isr = movData; nst.isrCount = 0; end
@@ -208,15 +209,20 @@ module PioExecute
                 // ---------------------------------------------------- SET
                 OP_SET: begin
                     case (setDest_t'(cur[7:5]))
-                        SET_PINS: setPinWr = 1'b1;
+                        SET_PINS: levelReq.setEn = 1'b1;
                         SET_X: nst.x = {27'd0, cur[4:0]};
                         SET_Y: nst.y = {27'd0, cur[4:0]};
-                        SET_PINDIRS: setDirWr = 1'b1;
+                        SET_PINDIRS: dirReq.setEn = 1'b1;
                         default: ;
                     endcase
                 end
                 endcase
 
+                // a stalled autopush IN does not shift: the retry shifts once, when the push can happen
+                // (written as one override after the case: much smaller than inside the IN branch)
+                if (stall && opcode == OP_IN) begin
+                    nst.isr = st.isr;  nst.isrCount = st.isrCount;
+                end
                 if (!stall) begin
                     nst.delayCnt = delayVal;
                     if (st.execValid) nst.execValid = 1'b0;
