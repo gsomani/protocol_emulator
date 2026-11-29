@@ -527,8 +527,8 @@ endmodule</code></pre></div></details>
     logic [31:0]          mem [DEPTH];
     logic [ADDR_BITS-1:0] wrPtr, rdPtr;
 
-    assign full   = (level == DEPTH);
-    assign empty  = (level == 0);
+    assign full   = (32&#x27;(level) == DEPTH);
+    assign empty  = (level == 4&#x27;d0);
     assign rdData = mem[rdPtr];
 
     logic doWr, doRd;
@@ -609,10 +609,10 @@ endmodule</code></pre></div></details>
 <li><b>If not stalled:</b> load the new delay, clear <code>execValid</code> if it was an exec'd instruction, and set <code>nst.pc</code> to the jump target, or wrap/increment.</li>
 </ol>
 <p><b>Side-set</b> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; st.delayCnt == 0 &amp;&amp; sideEn</code>. <b>Exec'd instructions</b> keep their own delay and side-set field and do not advance <code>pc</code>.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Relative IRQ index</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 44-46 (3)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="44">    function automatic logic [2:0] irqIndex(input logic [4:0] idx);
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Relative IRQ index</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 45-47 (3)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="45">    function automatic logic [2:0] irqIndex(input logic [4:0] idx);
         irqIndex = idx[4] ? {idx[2], idx[1:0] + SM_ID[1:0]} : idx[2:0];
     endfunction</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Tick, delay and the opcode dispatch</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 97-101 (5)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="97">        if (tick) begin
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Tick, delay and the opcode dispatch</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 99-103 (5)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="99">        if (tick) begin
             if (st.delayCnt != 0) begin
                 nst.delayCnt = st.delayCnt - 5&#x27;d1;
             end else begin
@@ -621,7 +621,7 @@ endmodule</code></pre></div></details>
 <h3 id="opcodes">The instructions, one by one</h3>
 <details class="detail" data-level="1"><summary>JMP: eight conditions</summary><div class="detailBody">
 <p>Conditions are always, <code>!x</code>, <code>x--</code>, <code>!y</code>, <code>y--</code>, <code>x!=y</code>, jmp-pin and <code>!osre</code> (OSR not empty). <code>x--</code> and <code>y--</code> decrement even when the jump is not taken, matching hardware. <code>!osre</code> compares <code>osrCount &lt; pullThr</code>.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">JMP</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 102-115 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="102">                // ---------------------------------------------------- JMP
+<details class="snippet" data-level="2"><summary><span class="snipTitle">JMP</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 104-117 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="104">                // ---------------------------------------------------- JMP
                 OP_JMP: begin
                     case (jmpCond_t&#x27;(cur[7:5]))
                         JMP_ALWAYS: cond = 1&#x27;b1;
@@ -637,7 +637,7 @@ endmodule</code></pre></div></details>
                 end</code></pre></div></details>
 <details class="detail" data-level="1"><summary>WAIT: pin, input pin, IRQ, jmp pin</summary><div class="detailBody">
 <p>WAIT stalls until its condition holds. Sources: absolute GPIO, an <code>inBase</code>-relative pin, an IRQ flag (waiting for 1 clears the flag), or <code>jmpPin + n</code>. Pin reads use the synchronised pins.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">WAIT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 116-129 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="116">                // ---------------------------------------------------- WAIT
+<details class="snippet" data-level="2"><summary><span class="snipTitle">WAIT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 118-131 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="118">                // ---------------------------------------------------- WAIT
                 OP_WAIT: begin
                     flag = irqIndex(cur[4:0]);
                     case (waitSrc_t&#x27;(cur[6:5]))
@@ -859,7 +859,7 @@ endmodule</code></pre></div></details>
 <details class="detail" data-level="1"><summary>IN and OUT: shifting, autopush, autopull</summary><div class="detailBody">
 <p><code>IN</code> shifts <code>bitCnt</code> bits from the source mux into the ISR (<a href="#shifters">PioShiftIn</a>). With autopush, once the count reaches the threshold the ISR is pushed to the RX FIFO and cleared. If the RX FIFO is full the instruction stalls <em>before</em> shifting.</p>
 <p><code>OUT</code> first autopulls when the OSR is exhausted (<code>pullNow</code>) and stalls if the TX FIFO is empty, then shifts bits out to a destination: pins, X, Y, PINDIRS, PC, ISR or EXEC (which stores the low 16 bits as the next instruction).</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">IN and OUT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 130-159 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="130">                // ---------------------------------------------------- IN
+<details class="snippet" data-level="2"><summary><span class="snipTitle">IN and OUT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 132-161 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="132">                // ---------------------------------------------------- IN
                 OP_IN: begin
                     nst.isr = inIsr;  nst.isrCount = inCount;
                     if (shiftCfg.autoPush &amp;&amp; inCount &gt;= pushThr) begin
@@ -891,7 +891,7 @@ endmodule</code></pre></div></details>
                 end</code></pre></div></details>
 <details class="detail" data-level="1"><summary>PUSH and PULL</summary><div class="detailBody">
 <p>Bit 6 is IfFull / IfEmpty and bit 5 is Block. A blocking PUSH on a full FIFO stalls; a non-blocking one discards the ISR. A non-blocking PULL on an empty FIFO copies X into the OSR, which is what silicon does.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PUSH / PULL</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 160-182 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="160">                // ---------------------------------------------------- PUSH / PULL
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PUSH / PULL</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 162-184 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="162">                // ---------------------------------------------------- PUSH / PULL
                 OP_PUSH_PULL: begin
                     if (!cur[7]) begin // PUSH
                         if (cur[6] &amp;&amp; st.isrCount &lt; pushThr) begin
@@ -916,7 +916,7 @@ endmodule</code></pre></div></details>
                 end</code></pre></div></details>
 <details class="detail" data-level="1"><summary>MOV, IRQ and SET</summary><div class="detailBody">
 <p><code>MOV</code> writes the transformed source (none, invert, bit-reverse) to pins, X, Y, PINDIRS, EXEC, PC, ISR or OSR. <code>IRQ</code> sets, clears or sets-and-waits flag <code>flag</code>; the <i>relative</i> form adds <code>SM_ID</code> to the low two bits (used by the framing error flag <code>4 + SM</code>). <code>SET</code> writes a 5-bit immediate to pins, PINDIRS, X or Y.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">MOV, IRQ, SET</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 183-218 (36)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="183">                // ---------------------------------------------------- MOV
+<details class="snippet" data-level="2"><summary><span class="snipTitle">MOV, IRQ, SET</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 185-220 (36)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="185">                // ---------------------------------------------------- MOV
                 OP_MOV: begin
                     case (movDest_t&#x27;(cur[7:5]))
                         MOV_PINS: begin levelReq.outEn = 1&#x27;b1; levelReq.outData = movData; end
@@ -952,7 +952,7 @@ endmodule</code></pre></div></details>
                         default: ;
                     endcase
                 end</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 1-235 (235)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Combinational core of a PIO state machine: given the current state, the
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 1-237 (237)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Combinational core of a PIO state machine: given the current state, the
 // instruction and the FIFO/pin status, computes the next state for one clock
 // divider tick. All registers live in PioEngine; this module has none.
 //
@@ -995,9 +995,11 @@ module PioExecute
     PinWriteIf.requester dirReq
 );
     // IRQ/WAIT flag number: bit 4 = relative (add SM_ID to the low 2 bits)
+    /* verilator lint_off UNUSEDSIGNAL */  // idx[3] is reserved in the IRQ/WAIT index field
     function automatic logic [2:0] irqIndex(input logic [4:0] idx);
         irqIndex = idx[4] ? {idx[2], idx[1:0] + SM_ID[1:0]} : idx[2:0];
     endfunction
+    /* verilator lint_on UNUSEDSIGNAL */
 
     // ---------------------------------------------------------------- operands
     logic [15:0] cur;
@@ -1307,8 +1309,10 @@ endmodule</code></pre></div></details>
 
 <h3 id="decode">PioDecode</h3>
 <p>The delay/side-set field <code>cur[12:8]</code> is shared: with <code>sideSetCount</code> side-set bits, the top bits are the side-set value and the remaining <code>5 - sideSetCount</code> bits are the delay. With <code>opt</code>, the top bit is an enable flag. Thresholds and bit counts of 0 mean 32.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioDecode.sv &middot; lines 6-32 (27)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioDecode (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioDecode.sv &middot; lines 6-34 (29)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioDecode (
+    /* verilator lint_off UNUSEDSIGNAL */  // bits 13-15 (opcode) and 5-7 (operand fields) are decoded elsewhere
     input  logic [15:0] cur,
+    /* verilator lint_on UNUSEDSIGNAL */
     input  logic [2:0]  sideSetCount,   // includes the enable bit when optional
     input  logic        sideSetOpt,
     input  logic [4:0]  pushThresh,

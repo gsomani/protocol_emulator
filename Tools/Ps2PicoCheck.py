@@ -3,7 +3,7 @@
 
   Ps2PicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load
 
-The FPGA runs Ps2.pio (--load loads it first; see docs/FpgaPioDesign.md 10.12). The test
+The FPGA runs Ps2.pio (--load loads it first; see docs/HardwareTests.md 10.12). The test
 sends the commands below to the Pico and checks every reply byte (and its parity and stop
 bits) that comes back, then checks from the Pico's own report line that it received exactly
 the bytes sent, with the one wrong parity bit counted and one clock inhibit per byte.

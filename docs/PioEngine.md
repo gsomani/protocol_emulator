@@ -1,0 +1,503 @@
+# PioEngine: design and implementation
+
+Part of the design document: [FpgaPioDesign.md](FpgaPioDesign.md). Section numbers keep the numbering of that document.
+
+## 6. PioEngine (`Fpga/Pio/PioEngine.sv`)
+
+One PIO state machine, single clock domain, parameters `SM_ID` (used by
+relative IRQ indices) and `FIFO_DEPTH` (power of two, default 4).
+
+### 6.1 Structure
+
+`PioEngine` holds the registers and wires the pieces together; everything
+else is combinational or a small helper, one module per file in `Fpga/Pio/`:
+
+| Module | Role |
+|---|---|
+| `PioEngine` | registers (pc, X, Y, OSR, ISR, counts, delay, EXEC, pins, IRQ flags) and wiring |
+| `PioExecute` | next-state logic for one tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET |
+| `PioOperands` | field decode, IN/MOV source, MOV transform, IN/OUT shift results and autopull decision |
+| `PioDecode`, `PioSourceMux`, `PioShiftIn`, `PioShiftOut` | pieces of `PioOperands` |
+| `PioPinUpdate`, `PioPinMerge` | apply OUT/MOV, SET and side-set writes to the pin level and direction vectors |
+| `PioClockDivider` | 16.8 fractional divider producing `tick` |
+| `PioInputSync` | two-flop input synchroniser |
+| `PioFifo` | TX and RX FIFOs |
+| `PioProgramRam` | 32 x 16-bit program memory with a host write port |
+| `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (`UartEcho`, testbenches) |
+| `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
+| `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
+| `PioPads`, `PulseStretch` | pad cells for the low PIO pins; LED pulse stretcher |
+
+
+```
+ pinsIn -> 2-flop sync -> pinsSync
+ clk -> clock divider ---- tick --------------------------+
+                                                           v
+ instrAddr = pc -> ROM (async) -> instr      +-------------------------------+
+                  (or execInstr if EXEC)  -> | always @*  next-state logic   | -> nst (next state)
+ TX FIFO <- CPU     TX FIFO -> OSR  ------>  | decode, execute, stall, side- |
+ RX FIFO -> CPU     ISR -> RX FIFO  <------  | set, pc/wrap, FIFO push/pop   |
+                                             +-------------------------------+
+                                                           | registered on clk
+                                                           v
+                              pc x y osr isr osrCount isrCount delayCnt execValid
+                              irqFlags pinsOut pinsDir ...
+```
+
+* **Fetch** is combinational: `instrAddr = pc`, and the ROM answers in the same
+  cycle, so one instruction completes per tick.
+* **Tick.** A fractional divider generates `tick`; the state machine advances
+  only on ticks. With `clkDivInt`/`clkDivFrac` the divide ratio is
+  `clkDivInt + clkDivFrac/256`; the period alternates between `int` and `int+1`
+  using an 8-bit phase accumulator. Between ticks nothing changes except the
+  input synchroniser and FIFOs.
+* **Next-state logic** is one `always @*` block that computes the next state `nst`
+  (the `pioState_t` struct held as `st` in `PioEngine`) and the FIFO push/pop strobes from the current state; one clocked block
+  registers them. Keeping all state updates in one place makes stalls and
+  autopush/pull easy to reason about.
+* **Stall.** A stalled instruction changes nothing (PC, delay and registers stay)
+  and is retried on the next tick. Side-set is still applied every cycle the
+  instruction is active, as on silicon.
+* **Delay.** When an instruction completes, `delayCnt` is loaded from the delay
+  field and the following ticks are spent counting it down. Delay bits are
+  `5 - sideSetCount` wide.
+* **PC.** After a completed instruction: taken jump -> target; otherwise
+  `wrapTop` -> `wrapBottom`, else `pc + 1`.
+* **Disabled / reset.** While `enable` is low the engine holds `pc = 0`, clears
+  X, Y, OSR, ISR and both FIFOs, marks the OSR empty (`osrCount = 32`) and drives
+  `pinsOut`/`pinsDir` from `pinsOutInit`/`pinsDirInit`. This stands in for the
+  Pico's `set_pins`/`set_pin_dirs` calls before `set_enable(true)`.
+
+### 6.2 Instruction set
+
+Encoding is the RP2040/RP2350 one: `[15:13]` opcode, `[12:8]` delay/side-set,
+`[7:0]` operands.
+
+| Opcode | Instruction | Behaviour in the engine |
+|---|---|---|
+| `000` | `JMP` | conditions: always, `!x`, `x--` (decrements even when not taken), `!y`, `y--`, `x!=y`, `pin` (via `jmpPin`), `!osre` |
+| `001` | `WAIT` | polarity + source: GPIO (absolute), PIN (`inBase`-relative), IRQ (waiting for 1 clears the flag), JMPPIN. Stalls until satisfied |
+| `010` | `IN` | sources pins (rotated by `inBase`), X, Y, NULL, ISR, OSR; shifts into ISR left or right; autopush at `pushThresh` |
+| `011` | `OUT` | destinations pins, X, Y, NULL, PINDIRS, PC, ISR, EXEC; shifts from OSR; autopull at `pullThresh` |
+| `100` | `PUSH` / `PULL` | `IfFull` / `IfEmpty`, block / noblock. Non-blocking PULL on an empty FIFO copies X into OSR; non-blocking PUSH on a full FIFO discards and clears ISR |
+| `101` | `MOV` | destinations pins, X, Y, PINDIRS, EXEC, PC, ISR, OSR; sources pins, X, Y, NULL, STATUS, ISR, OSR; operations none, invert, bit-reverse |
+| `110` | `IRQ` | set / clear / wait, index 0-7, bit 4 = relative (adds `SM_ID` to the low 2 bits) |
+| `111` | `SET` | destinations pins, X, Y, PINDIRS (5-bit immediate) |
+
+Bit counts of 0 mean 32. `MOV STATUS` compares the TX or RX FIFO level
+(`statusSel`) against `statusN`.
+
+### 6.3 Ports and the matching Pico `Config`
+
+The ports below are grouped as the engine sees them. In the SystemVerilog the settings arrive through
+`PioProgramCfgIf`, `PioClockCfgIf`, `PioPinCfgIf` and `PioShiftCfgIf`, the pads through `PioPinsIf` and the
+FIFOs through `TxPortIf` / `RxPortIf`; the signal names are the same.
+
+| Group | Ports | Pico (embassy) equivalent |
+|---|---|---|
+| Run | `clk`, `rstN`, `enable` | `set_enable` |
+| Divider | `clkDivInt[15:0]`, `clkDivFrac[7:0]` | `clock_divider_x256` = `int << 8 \| frac` |
+| ROM | `instrAddr`, `instr`, `wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs` | `use_program` (from the generated ROM) |
+| Pin mapping | `inBase`, `outBase`+`outCount`, `setBase`+`setCount`, `sideBase`, `jmpPin` | `set_in_pins`, `set_out_pins`, `set_set_pins`, side-set pins, `set_jmp_pin` |
+| Shifting | `inShiftRight`, `outShiftRight`, `autoPush`, `autoPull`, `pushThresh`, `pullThresh` | `shift_in` / `shift_out` (direction, auto_fill, threshold); thresholds of 0 mean 32 |
+| Status | `statusSel`, `statusN` | `status_sel`, `status_n` |
+| Pads | `pinsIn[31:0]`, `pinsOut`, `pinsDir`, `pinsOutInit`, `pinsDirInit` | GPIO function select, `set_pins`, `set_pin_dirs` |
+| CPU FIFOs | `txWrEn/txWrData/txFull/txLevel`, `rxRdEn/rxRdData/rxEmpty/rxLevel` | `sm.tx().push`, `sm.rx().pull` |
+| IRQ | `irqFlags[7:0]`, `irqClear[7:0]` | PIO IRQ flags, `irq_clear` |
+
+### 6.4 Differences from silicon
+
+None of these affect the UART programs; they matter if you port other programs.
+
+* TX/RX FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4, the Pico's
+  `FifoJoin::TxOnly` gives 8).
+* Autopull refills **lazily**, when an `OUT` needs data, rather than right after
+  the `OUT` that emptied the OSR. `jmp !osre` can therefore read "empty" one
+  instruction earlier than on silicon.
+* An `IN` that would autopush into a full RX FIFO stalls **before** shifting
+  and leaves the ISR and its count untouched, so the retry shifts exactly once,
+  when the push can happen. Silicon shifts and then stalls; the pushed word is the
+  same. (Until this was fixed the stalled `IN` shifted the ISR on every clock and
+  pushed a corrupted word; `PioAutopushStallTest` guards it.)
+* IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode:
+  direct, previous PIO block, relative, or next PIO block. Only direct and relative
+  (bit 4) are implemented, so an index with bit 3 set behaves as if it were clear.
+  There is one state machine per `PioEngine` instance, its flags are not shared with
+  any other instance, and there is no neighbouring PIO block for the previous and
+  next modes to address.
+* `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
+  program memory. The UART demo top levels still use generated ROMs.
+* The input synchroniser (two flops, always on) has no bypass, so a program that
+  samples a pin in the same cycle the slave reacts to its own clock sees the
+  data one bit late at divider 1. Silicon has the same latency unless input sync
+  bypass is set; use a divider of 2 or more for SPI (see 9.4).
+
+### 6.5 PioBlock: the generic module
+
+`PioBlock` is `PioEngine` plus `PioProgramRam`. It has no protocol in it:
+
+1. With `enable` low, write the 32-word program through `progWrEn` /
+   `progWrAddr` / `progWrData`.
+2. Set the program-dependent inputs (`wrapBottom`, `wrapTop`, `sideSetCount`,
+   `sideSetOpt`, `sideSetPindirs`), which a generated ROM module would otherwise
+   supply, plus the clock divider, pin mapping, shift and threshold settings, and
+   the initial pin levels and directions (`pinsOutInit` / `pinsDirInit`).
+3. Raise `enable`, push TX words, read RX words.
+
+Dropping `enable` resets the state machine and clears both FIFOs, after which a
+different program can be loaded. There is one state machine; the ports match
+`PioEngine`, so more can be added behind the same interface. The host interface
+that fills it from a laptop is the UART loader (6.6).
+
+### 6.6 The UART host link: load a program, feed it data, read results
+
+`PioLoadCore` is `PioBlock` with a UART front end, so a laptop controls the whole
+engine over one serial line. No protocol is built in.
+
+```
+uartRx -> HostUartRx -> FrameParser -+-> ProgramLoader -> program memory + PioConfigRegs + run
+                                     +-> DataPush      -> engine TX FIFO
+uartTx <- HostUartTx <- HostResponder <- acknowledgements, engine RX FIFO
+```
+
+* `HostUartRx` / `HostUartTx` are plain RTL UARTs (8N1, 115200 baud at 27 MHz =
+  234 clocks per bit, 0.16 % off), not PIO programs, so they work before
+  anything is loaded. The receiver rejects start-bit glitches shorter than half a
+  bit, samples mid-bit, and after a bad stop bit waits for the line to go high, so
+  a break reports one error rather than a stream of bytes.
+* `FrameParser` splits the byte stream into frames and checks them; the two
+  frame handlers below consume the pieces.
+* `ProgramLoader` handles load frames: the engine stops as soon as a load frame's
+  type arrives, the settings and instruction words are written as they come, and
+  it restarts only when the checksum is good. A bad or truncated frame leaves it
+  stopped. Words after the program keep their old contents.
+* `DataPush` handles data frames: the words are held until the checksum is good,
+  then pushed into the TX FIFO one per clock. A frame is refused whole when the
+  engine is not running or the FIFO cannot take all of it.
+* `HostResponder` sends the replies and the engine's RX words.
+* `PioConfigRegs` holds the settings; reset values are the RP2040 defaults.
+
+**Which pins carry what.** The host link uses both UART pins of the BL702
+USB-serial bridge. They are independent lines (UART is full duplex):
+
+| Pin | Direction | Carries |
+|---|---|---|
+| `uartRx` (T13) | host to FPGA | load frames (`01`) and data frames (`02`), decoded by `HostUartRx` |
+| `uartTx` (M11) | FPGA to host | acknowledgements (`81`) and RX data frames (`82`), sent by `HostUartTx` |
+
+Loading alone would work over `uartRx` only. `uartTx` is needed for the load
+status, the error codes, and the words the program receives (for SPI, the bytes
+read on MISO). The SPI signals themselves (MOSI, SCK, MISO) are on the PMOD J5
+pins, not on the UART. In the T7 loopback the bytes go in over `uartRx`, out on
+MOSI, back in on MISO, and return to the laptop over `uartTx`.
+
+**Frames.** Every frame starts `A5 5A`; the checksum byte makes the sum of every
+byte from the type through the checksum 0 modulo 256. Noise before a magic, a
+stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
+
+| Direction | Type | Layout after `A5 5A type` | Meaning |
+|---|---|---|---|
+| host to FPGA | `01` | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
+| host to FPGA | `02` | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..8 words into the TX FIFO |
+| FPGA to host | `81` | `01`, `status`, checksum | acknowledgement, one per host frame |
+| FPGA to host | `82` | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
+
+**Acknowledgement status:** 0 ok, 1 bad checksum, 2 unknown frame type, 3 bad
+length, 4 timeout, 5 engine not running (data frame), 6 TX FIFO full (data frame,
+nothing pushed). The protocol is stop-and-wait: send a frame, read its
+acknowledgement, then send the next. `HostResponder` can hold one extra
+acknowledgement, so a host that does this never loses one. RX data frames carry
+whatever is in the RX FIFO when they start (at most 8 words), so one engine
+output can arrive split over several frames; the host counts words.
+
+**How the status reaches the host.** Each acknowledgement is the 6-byte frame
+`A5 5A 81 01 status checksum`, sent on `uartTx`.
+
+1. `FrameParser` checks the checksum, the type and the length of every host
+   frame. `ProgramLoader` checks that a load frame fits the program RAM.
+   `DataPush` reports 5 (engine not running) and 6 (TX FIFO full). A stalled
+   frame gives 4.
+2. When a frame ends, good or bad, the module that handled it raises `ackValid`
+   with the 3-bit `ackStatus`.
+3. `HostResponder` builds the frame and hands the bytes to `HostUartTx`. An
+   acknowledgement always goes out before any RX data frame, so data never
+   overtakes it.
+4. On the laptop `Tools/PioLink.py` reads the frame, checks its checksum and
+   returns the status. It raises an error if no acknowledgement arrives or if
+   another frame type comes first.
+
+**Knowing that a load is complete.** Status 0 in the acknowledgement of the load
+frame means the checksum was good, the program and settings are in place, and
+the engine has been restarted (led2 lit). Any other status means the load was
+rejected: the engine stays stopped and led3 lights until the next good load.
+`Tools/PioLoad.py` waits for the acknowledgement and prints the status.
+
+**Settings bytes** (offset from the start of the 26; `PioConfigRegs` is the
+reference):
+
+| Index | Field | Index | Field |
+|---|---|---|---|
+| 0 | wrapBottom | 13 | shift flags: bit 0 inShiftRight, 1 outShiftRight, 2 autoPush, 3 autoPull |
+| 1 | wrapTop | 14 | pushThresh (0 = 32) |
+| 2 | side-set: bits 2:0 count (includes the enable bit when optional), bit 3 optional, bit 4 pindirs | 15 | pullThresh (0 = 32) |
+| 3-4 | clkDivInt, little endian | 16-19 | pinsOutInit, little endian |
+| 5 | clkDivFrac | 20-23 | pinsDirInit, little endian |
+| 6 | inBase | 24 | status: bit 0 statusSel, bits 4:1 statusN |
+| 7 | outBase | | |
+| 8 | outCount | | |
+| 9 | setBase | | |
+| 10 | setCount | | |
+| 11 | sideBase | | |
+| 12 | jmpPin | 25 | padOeInvert: bit n inverts the output enable of pad n (open drain, see 6.8) |
+
+**Host tools** (Python, pyserial for the serial port):
+
+* `Tools/PioToHex` also writes `Build/<Name>.json` (wrap points, side-set, origin).
+* `Tools/PioLoad.py` assembles a `.pio` file (or takes a prebuilt `Build/<Name>`),
+  builds the load frame and sends it, then waits for the acknowledgement. It takes
+  the settings the Pico SDK would set in C:
+
+  ```
+  python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \
+          --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+          --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+  ```
+
+  `--oeInvert MASK` inverts the output enable of the pads in MASK (bit n = pad n).
+  Out-of-range values (pin numbers, thresholds, divider below 1, more than 32
+  words, a non-zero `.origin`) are rejected before anything is sent. `--dry-run
+  FILE` writes the frame as hex text instead of sending it.
+* `Tools/PioSpi.py` sends bytes through a loaded SPI master program and prints
+  what comes back (`xfer`), or checks a MOSI-to-MISO loopback (`loopback`). Bytes
+  are sent left-justified (`byte << 24`) in groups of at most 8, each group
+  acknowledged.
+* `Tools/PioI2c.py` runs I2C transactions through a loaded I2C program (6.8).
+* `Tools/PioFrame.py` builds and parses the frames and `Tools/PioLink.py` wraps
+  the serial port; both are unit-tested without hardware. `PioLink` keeps RX data
+  frames that arrive while it waits for an acknowledgement, so a program that
+  answers late (I2C) never loses a word.
+
+### 6.7 Board top level: `PioLoadTop`
+
+`Fpga/PioLoadTop.sv` (constraints `Fpga/PioLoadTop.cst`, `make loadTop`) is
+`PioLoadCore` on the Dock: the BL702 USB-serial pins as the host link, five pad
+cells (`PioPads`) on PMOD J5, and four status LEDs.
+
+| PIO pin | J5 pin | FPGA ball | With the SPI programs |
+|---|---|---|---|
+| 0 | 5 | L9 | MOSI |
+| 1 | 6 | N8 | SCK |
+| 2 | 7 | N9 | MISO |
+| 3, 4 | 8, 9 | N7, N6 | free |
+
+J5 pins 10-12 are in bank 7, whose VCCIO the pin reference does not confirm, so
+they are not used. J5 pins 1-2 are +3V3 (do not connect), 3-4 are GND. J5 is
+shared with the RGB LCD connector: leave the LCD unplugged. The pads have the
+FPGA pull-up enabled and are 3.3 V only.
+
+| LED (lit) | Meaning |
+|---|---|
+| led2 | a program is running |
+| led3 | the last frame was rejected (cleared by the next good load) |
+| led4 | a UART framing error was seen (until reset) |
+| led5 | serial activity (about 155 ms hold) |
+
+Key 2 resets everything. The synthesised design uses about 4,100 LUT4 (19 %) and
+reaches about 40 MHz against the 27 MHz clock.
+
+**Utilisation.** From the final nextpnr builds on the GW2A-18 (20,736 LUT4,
+15,552 FF, 46 BSRAM, 648 RAM16SDP4). The multipliers are unused in every design,
+and the HDMI designs use 1 of the 4 PLLs.
+
+| Design | LUT4 | ALU | FF | BSRAM | RAM16SDP4 | Max freq (target) |
+|---|---|---|---|---|---|---|
+| `PioLoadTop` | 4,078 (19 %) | 530 | 933 (5 %) | 0 | 40 (6 %) | ~40 MHz (27) |
+| `FpgaTop` | 4,138 (19 %) | 390 | 505 (3 %) | 0 | 10 | ~73-75 MHz (27) |
+| `HdmiTextTop` | 4,508 (21 %) | 696 | 762 | 3 (6 %) | 10 | ~76-86 MHz (25) |
+| `HdmiBarTop` | 324 (1 %) | 174 | 63 | 0 | 0 | ~140-166 MHz (25) |
+
+In `PioLoadTop` the program RAM, both FIFOs and the data buffer sit in
+distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run
+gives a rough ranking only (the per-module sum exceeds the flattened total):
+`PioPinMerge` is the largest block, then `PioExecute`, then `PioShiftIn`,
+`PioShiftOut` and `PioSourceMux`. The UART link modules are small by comparison.
+
+**Timing note.** The first version of the generic engine missed 27 MHz (25.5 MHz
+achieved) because `PioPinMerge` wrote pin bits through a 32-iteration loop with
+variable indices; with the program in RAM (not a constant ROM) nothing folds
+away. Writing it as a rotate plus a mask, and the input rotate as five mux
+stages, took it to about 40 MHz and saved about 1,000 LUTs, with no change in
+cycle behaviour (every simulation finishes at the same time).
+
+### 6.8 I2C
+
+`Pico/src/PioPrograms/I2c.pio` is the Pico SDK's `pio_i2c` master program with a
+one-instruction start-up stub (`jmp entry_point` at address 0, because the engine
+starts at 0 and the SDK starts the program with an `exec`'d jump). It is 19 words
+and 32 PIO cycles per bit. It needs three things from the engine and the pads,
+all of which now exist:
+
+* **EXEC'd instructions keep their delay and side-set.** Start, stop and repeated
+  start are not in the program: the host sends 16-bit instructions in the TX
+  FIFO (`out exec, 16`), each with `[7]` of delay and a side-set value for SCL.
+  `PioExecute` used to ignore both for an EXEC'd instruction; it now applies them
+  like any other instruction.
+* **Pads are released while the engine is stopped.** `PioPads` takes the engine's
+  `run` signal and lets go of every pad when it is low. A load frame writes the
+  initial pin directions before the pad inversion setting, so without this the pads
+  were driven low for about 430 us in the middle of every load (the PS/2 testbench
+  counted it as a spurious clock inhibit). Reloading a program now also releases the
+  lines for as long as the load takes.
+* **Open-drain pads with inverted output enable** (`PioPads`, setting 25 of the
+  load frame). The program holds every pin value at 0 and moves only the
+  *direction*: 1 releases the line (the pull-up takes it high), 0 pulls it low.
+  That is the RP2040's "GPIO output-enable override = invert", so a pad with its
+  bit set in `padOeInvert` drives when its direction bit is 0. The pad's PULL_MODE=UP
+  is a weak internal pull-up; for a real bus at 100 kHz fit external 2.2-4.7 kohm
+  pull-ups to 3.3 V.
+* **Side-set on the direction (`.side_set 1 opt pindirs`)**, `wait 1 pin, 1` on SCL
+  for clock stretching, `jmp pin` on SDA for the ACK, and `irq wait 0 rel` on an
+  unexpected NAK. All of these already ran.
+
+Pins: SDA is the OUT/SET/IN/JMP pin and SCL is SDA + 1 (the side-set pin and `in`
+pin 1). On the board that is pad 0 = SDA (FPGA pin L9, J5 pin 5) and pad 1 = SCL (FPGA pin N8, J5 pin 6).
+
+```
+python3 Tools/PioLoad.py Pico/src/PioPrograms/I2c.pio --port /dev/ttyUSB1 \
+        --clkDiv 8.4 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
+        --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
+python3 Tools/PioI2c.py write 50 10ABCD --port /dev/ttyUSB1       # device at 0x50: register 10 = AB CD
+python3 Tools/PioI2c.py writeread 50 10 2 --port /dev/ttyUSB1     # read them back
+python3 Tools/PioI2c.py probe 50 --port /dev/ttyUSB1
+```
+
+`--clkDiv 8.4` gives about 100 kHz (27 MHz / 8.4 / 32). `Tools/I2cTransaction.py`
+holds the encoding. Each TX word is a 16-bit record left-justified in the 32-bit
+word (the program shifts left and autopulls at 16):
+
+| 15:10 | 9 | 8:1 | 0 |
+|---|---|---|---|
+| Instr | Final | Data | NAK |
+
+`Instr = n > 0` means "no data: the next n + 1 words are instructions". Otherwise
+the 8 data bits go out MSB first and bit 0 is the ACK slot (1 = release SDA, so
+the slave can answer; for a read, 0 = ACK the byte and 1 = NAK the last one).
+`Final` makes a NAK acceptable. Start, stop and repeated start use the four
+instructions `set pindirs, <sda> side <scl> [7]` (`F780`, `F781`, `FF80`, `FF81`).
+A read byte is sent as all ones so that SDA stays released.
+
+**Echo words.** Autopush is on, so every byte put on the bus also comes back as
+one RX word (the master reads SDA as it writes). `PioI2c.py` checks each echo
+against what it sent (a mismatch means the bus disagrees: a stuck line or
+arbitration loss) and returns only the bytes of the reads.
+
+**End marker.** The echo of a byte arrives before its ACK slot, so a NAK cannot be
+seen from the echoes. Every transaction therefore ends with an EXEC'd NOP and
+`in null, 8` (an escape needs two instructions), which pushes one zero word once
+everything before it has run. A NAK halts the program before that, so a missing
+marker means "no acknowledge". (An earlier version counted only echoes and reported
+`probe` of an absent device as an acknowledge; the board test found it.)
+
+**NAK handling.** A NAK for a byte that is not `Final` (an unanswered address, say)
+makes the program raise IRQ 0 and wait; SCL is left low and no stop is sent. The
+host sees the echo of that byte and then no end marker, and reports "no acknowledge".
+The engine has no way to clear the flag from the host, so load the program again:
+a load restarts the engine and releases both lines. `probe` uses this and leaves
+the bus released only if the device answered.
+
+Frames are chunked (8 words per data frame). A chunk the TX FIFO cannot take is
+refused with status 6 and `PioI2c.py` retries it.
+
+**Status.** Simulated (`PioI2cTb`, 9.5) and run on the board against the Pico as an I2C slave (T8, 10.10).
+
+### 6.9 PS/2 host
+
+`Pico/src/PioPrograms/Ps2.pio` is a PS/2 host: it receives bytes from a keyboard or
+mouse and sends commands to it (31 words, one state machine). PS/2 is two open-drain
+lines with pull-ups, CLK and DATA; the **device** generates the clock (10 to 16.7 kHz).
+It needs the same pad setup as I2C (inverted output enables, `--oeInvert 3`, both
+directions starting at 1 = released). Pad 0 is CLK and pad 1 is DATA. One PIO cycle is
+1 us (`--clkDiv 27` at 27 MHz); `Tools/PioPs2.py` holds the load arguments
+(`LOAD_ARGS`).
+
+* **Receive.** A frame is 11 bits: start (0), 8 data bits LSB first, odd parity, stop (1),
+  each sampled while the clock is low (`wait 0 gpio 0`, `in pins, 1`, `wait 1 gpio 0`).
+  The program pushes the frame as one word with the shift to the right, so it sits in
+  bits 31:21 (`word >> 21`: bit 0 = start, 1..8 = data, 9 = parity, 10 = stop). It does
+  not check parity or the stop bit; `PioPs2.py` does.
+* **Send.** The host pushes one word: bits 0..7 = data, bit 8 = odd parity, bit 9 = 1
+  (stop). The program holds CLK low for 132 us, pulls DATA low (the start bit) while it
+  releases CLK, then puts each bit on DATA (`out pindirs, 1`: 1 releases, 0 pulls low) as
+  the device clocks it, releases DATA for the stop bit, waits for the device's
+  acknowledge (DATA low, then released, and CLK released) and pushes `0xFFFFFFFF`. A
+  received frame cannot be `0xFFFFFFFF` (its low 21 bits are zero), so the host can
+  tell the marker from a device frame.
+* **Polling.** One program does both. With CLK idle high it checks the TX FIFO
+  (`pull noblock`, which copies X (0) when the FIFO is empty, then `mov x, osr` and
+  `jmp !x`); with CLK low it takes a frame. A clock that goes low is noticed within
+  about 6 PIO cycles, well inside the 20 us the first bit's data stays valid.
+* **Start-up.** The program first waits for 64 us of continuous idle clock
+  (`jmp pin` / `jmp x--`), longer than the high phase of a bit (at most about 50 us), so
+  it joins a frame boundary instead of the middle of a frame. The program does no
+  further re-synchronisation: a spurious clock pulse shifts every later frame, and a
+  reload is the recovery (as with the SPI slave in 10.11).
+* **Hazard: loading while a device is attached.** Before the pad release (6.8) the load
+  drove the lines low; with it, the lines stay released until the program runs.
+* **Electrical.** PS/2 is normally 5 V. The pads are 3.3 V and **not** 5 V tolerant. Use a
+  3.3 V device, or level shifting, and power the device separately; do not pull the lines up
+  to 5 V.
+
+`Tools/PioPs2.py` sends and receives (`send FF --expect 2`, `recv 8`, `--bad-parity`) and
+decodes frames; `Fpga/Sim/Ps2DeviceModel.sv` and the Pico's `Ps2Device.rs` are keyboard
+emulators with the same behaviour (reset, LED command, echo, identify, enable reporting
+with scan codes, a resend request for bad parity).
+
+### 6.10 SWD master
+
+`Pico/src/PioPrograms/Swd.pio` is a bit shifter for Serial Wire Debug (16 words, one state machine). SWD
+is a synchronous two-wire protocol: SWCLK from the host, and SWDIO, bidirectional. Every SWD
+transaction is built from two primitives, so the program stays tiny and the protocol logic lives in
+`Tools/PioSwd.py`:
+
+* a **command word** in the TX FIFO: bits 4:0 = n - 1 (1 to 32 bits), bit 5 = 1 for WRITE, 0 for READ;
+* **WRITE n** is followed by a data word: SWDIO is driven and the n bits go out LSB first, each
+  with the clock low then high (the target samples on the rising edge);
+* **READ n** releases SWDIO (the pad's pull-up holds it high), samples n bits at the end of each
+  low phase of the clock, just before the rising edge (the CMSIS-DAP timing), and pushes one word
+  with the first bit read at bit 0 of `word >> (32 - n)`.
+
+The pads are push-pull (no output-enable inversion); SWCLK is the side-set pin (pad 0), SWDIO the
+OUT, SET and IN pin (pad 1). A bit takes 9 PIO cycles, so `--clkDiv 2` at 27 MHz gives a 1.5 MHz
+SWCLK. A divider of 1 gives 3 MHz; the `[3]` delays leave room for the input synchroniser's two
+cycles of latency, but going much faster than that would mean shorter delays in the program (the
+RP2040 allows up to 24 MHz on a good connection, 1 MHz on a poor one). SWCLK stays high and still while the
+program waits for the next primitive. After a WRITE, SWDIO stays driven (low is the idle level) until
+the next READ releases it.
+
+`PioSwd.py` builds the rest:
+
+* **Line reset** (64 clocks of ones, then idle clocks), the **JTAG-to-SWD select sequence**
+  (`0xE79E`, 16 bits, between two line resets) and the **dormant wake-up** (the 128-bit selection alert
+  and the SWD activation code).
+* **Multidrop selection (RP2040).** The RP2040's debug ports share one bus and each answers only
+  after a **TARGETSEL** write with its own ID (core 0: `0x01002927`, core 1 `0x11002927`, the rescue
+  DP `0xf1002927`; the instance ID is the top 4 bits). A TARGETSEL request has no acknowledge; the
+  data goes out after the usual turnaround.
+* **The RP2350 is a single debug port that starts dormant.** The Raspberry Pi OpenOCD configuration (sdk-2.2.0
+  `rp2350.cfg`) creates one ADIv6 DP with no TARGETSEL (multidrop, `-dp-id 0x0040927 -instance-id 0`, is only an
+  option there). On the board (T11) the sequence that worked was the dormant wake-up (the 128-bit selection alert and the
+  SWD activation code), a line reset, and a DPIDR read, with no TARGETSEL: `DPIDR 4c013477`, `TARGETID 00040927`. So the
+  first thing to send to a Pico 2 is the wake-up, which `SwdPicoCheck.py` tries after the plain attempts.
+* **A transaction** is the 8-bit request (start, APnDP, RnW, A[3:2], even parity, stop 0, park 1),
+  a turnaround, a 3-bit acknowledge (OK `001`, WAIT `010`, FAULT `100`, LSB first), the data and its
+  parity bit, and idle clocks. Because the program cannot branch on the acknowledge, the host does it:
+  one exchange sends the request and reads the turnaround and acknowledge (`READ(4)` returns them in one
+  word), and only after OK a second exchange moves the data (`READ(32)` and `READ(2)` for a read:
+  the second read is the parity bit and the turnaround; `READ(1)`, `WRITE(32)`, `WRITE(1)` for a
+  write). WAIT and FAULT get the turnaround and idle clocks, and WAIT is retried. That is two
+  round trips on the 115200-baud link (about 7 ms each) per register access.
+* `PioSwd.py dpidr`, `read dp|ap <address>` and `write dp|ap <address> <hex>` run it from a laptop.
+
+`Fpga/Sim/SwdTargetModel.sv` is a multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT,
+CTRL/STAT (the power-up requests are echoed as acknowledge bits), SELECT and RDBUFF, WAIT injection
+and the protocol's turnaround timing.

@@ -3,7 +3,7 @@
 
   SpiPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --bytes 64
 
-The FPGA runs SpiCpha1 (load it first, see docs/FpgaPioDesign.md 10.11). The Pico returns a
+The FPGA runs SpiCpha1 (load it first, see docs/HardwareTests.md 10.11). The Pico returns a
 counter on MISO (00 80 81 82 ... in every burst, restarting after every idle gap; the leading 00
 is its empty shift register) and reports what it received on MOSI over its USB serial port.
 Two checks, one per direction:
