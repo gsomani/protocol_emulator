@@ -1,19 +1,26 @@
 #!/usr/bin/env python3
 """Generates the timing diagrams of the documentation website from the simulation.
 
-  python3 Tools/PioTimingFigures.py [figure ...]     writes Site/Src/Figures/<Name>.html
+  python3 Tools/PioTimingFigures.py [figure ...]     writes Site/Src/Figures/<Name>.html and Facts.json
+  python3 Tools/PioTimingFigures.py --check          regenerates in memory and fails if a committed figure is stale
 
 The diagrams are not drawn by hand. The script runs the existing testbenches with a
 waveform dump, reads the real signals of the engine, and turns them into SVG, so a diagram
 shows what the RTL actually does. The text of each instruction comes from the `.pio` source.
-The result is committed, so building the site needs neither the simulator nor this script.
+Every number in a caption is measured from the trace too (bit lengths, sample positions, tick gaps,
+byte values, stall length), and the figure stops with an error when a measurement contradicts what the
+drawing assumes. The measured facts are also written to Facts.json; a page can use one as {{name}}
+(BuildSite.py substitutes it). The result is committed, so building the site needs neither the simulator
+nor this script, and --check shows when the committed figures no longer match the RTL.
 
 Needs the generated Verilog of `make sim` and `make loaderSim` (Build/Sv, Build/*.v).
 A page includes a figure with  <include src="Figures/UartTxTiming.html"></include>.
 """
 
 import bisect
+import json
 import re
+import statistics
 import subprocess
 import sys
 from pathlib import Path
@@ -161,12 +168,13 @@ class Engine:
         sig = lambda n, s=scope: waves.find(s, n)
         self.ids = {"clk": waves.find(clkScope, "clk"), "tick": sig("tick"), "st": sig("st"), "nst": sig("nst"),
                     "stall": waves.find(scope + ".execute", "stall"), "instr": sig("instr"),
-                    "txEmpty": sig("txEmpty"), "txPop": sig("txPop"), "rxPush": sig("rxPush"),
+                    "txEmpty": sig("txEmpty"), "txPop": sig("txPop"), "rxPush": sig("rxPush"), "rxPushData": sig("rxPushData"),
                     "pinsSync": sig("pinsSync")}
         for key, (s, n) in (extra or {}).items():
             self.ids[key] = waves.find(s, n)
         clk = waves.edges(self.ids["clk"], "1")
         self.edgesPs = clk
+        self.periodPs = statistics.median(b - a for a, b in zip(clk[:200], clk[1:200]))
 
     def cycles(self, start, stop, ticksOnly):
         """Samples between two times, each a dict of the signals just before the clock edge."""
@@ -323,10 +331,58 @@ def figure(diagram, label, caption):
     return f'<figure class="diagram timing">\n{diagram.svg(label)}\n<figcaption>{caption}</figcaption>\n</figure>\n'
 
 
+facts = {}               # measured numbers, written to Facts.json
+stale = []               # figures whose committed text differs from what the trace gives (--check)
+checkOnly = False
+
+
+def fact(key, value):
+    facts[key] = value
+    return value
+
+
 def writeFigure(name, html):
+    path = outDir / f"{name}.html"
+    if checkOnly:
+        if not path.is_file() or path.read_text() != html:
+            stale.append(name)
+        return
     outDir.mkdir(parents=True, exist_ok=True)
-    (outDir / f"{name}.html").write_text(html)
+    path.write_text(html)
     print(f"wrote Site/Src/Figures/{name}.html")
+
+
+def plural(n, word):
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+def hexByte(bitList):
+    """A byte from its bits, least significant first."""
+    return sum(b << i for i, b in enumerate(bitList))
+
+
+def clocksPerCycle(eng, cycles):
+    gaps = [(b["t"] - a["t"]) / eng.periodPs for a, b in zip(cycles, cycles[1:]) if a["tick"] and b["tick"]]
+    return statistics.median(gaps) if gaps else 1
+
+
+def pick(segs, text, prefix, after=0, stalled=False):
+    """The first instruction segment whose text starts with `prefix`."""
+    for s in segs:
+        if s[0] >= after and text[s[2]].startswith(prefix) and s[3] == stalled:
+            return s
+    sys.exit(f"no {'stalled ' if stalled else ''}instruction starting with '{prefix}' in the window")
+
+
+def sliceWindow(origin, length, *lists):
+    for values in lists:
+        if origin + length > len(values):
+            sys.exit(f"the window ({origin}+{length}) is longer than the trace ({len(values)} samples)")
+    return [values[origin:origin + length] for values in lists]
+
+
+def whole(x):
+    return int(x) if float(x) == int(x) else x
 
 
 # ------------------------------------------------------------------------- the traces
@@ -347,42 +403,70 @@ def uartLine(w, pair, t):
     return int(value.rjust(2, "0")[-1 - pair])
 
 
+def firstFall(line, after=1):
+    return next(k for k in range(max(after, 1), len(line)) if line[k - 1] == 1 and line[k] == 0)
+
+
+def meanTickGap(w, scope, clkScope):
+    """Average number of clocks between ticks over a whole run."""
+    eng = Engine(w, scope, clkScope)
+    ticks = w.edges(eng.ids["tick"], "1")
+    return (ticks[-1] - ticks[0]) / (len(ticks) - 1) / eng.periodPs, ticks, eng
+
+
+# ----------------------------------------------------------------------------- UartTx
+
+
 def uartTxFigure(w):
     scope = "PioEngineTb.uart.pair[0].tx"
     eng = Engine(w, scope, "PioEngineTb.uart")
-    pops = w.edges(w.find(scope, "txPop"), "1")
-    pop = pops[0]
-    cycles = eng.cycles(pop - 5 * 10000, pop + 100 * 10000, ticksOnly=True)
-    first = next(k for k, c in enumerate(cycles) if c["txPop"])
-    line = [uartLine(w, 0, c["t"]) for c in cycles]
-    startEdge = next(k for k, v in enumerate(line) if k > first and v == 0)
-    origin = max(0, first - 4)
-    n = startEdge + 80 + 8 - origin
-    cycles, line = cycles[origin:origin + n], line[origin:origin + n]
-    first, startEdge = first - origin, startEdge - origin
+    pop = w.edges(w.find(scope, "txPop"), "1")[0]
+    cycles = eng.cycles(pop - 5 * 10000, pop + 150 * 10000, ticksOnly=True)
     text = programLines("UartTx")
-    d = Diagram(n, None, rulerEvery=8, rulerOrigin=startEdge)
+    line = [uartLine(w, 0, c["t"]) for c in cycles]
+    first = next(k for k, c in enumerate(cycles) if c["txPop"])
+    segs = segments(cycles, text)
+    setLow, setX = pick(segs, text, "set pins, 0", first), pick(segs, text, "set x", first)
+    out, jmp = pick(segs, text, "out pins", first), pick(segs, text, "jmp x--", first)
+    setHigh = pick(segs, text, "set pins, 1", first)
+    pull = next(s for s in segs if s[0] > setHigh[0] and text[s[2]].startswith("pull"))
+    startBit, bit, stopBit = setLow[1] + setX[1], out[1] + jmp[1], setHigh[1] + pull[1]
+    assert startBit == bit == stopBit, f"start {startBit}, data {bit} and stop {stopBit} bits differ"
+    startEdge = setLow[0] + 1                       # a pin changes at the end of the cycle that wrote it
+    assert line[startEdge - 1] == 1 and line[startEdge] == 0, "the start bit does not begin where the program says"
+    cells = [(startEdge, startEdge + startBit, "start")]
+    for i in range(8):
+        a = startEdge + startBit + bit * i
+        assert len(set(line[a:a + bit])) == 1, f"data bit {i} is not constant: {line[a:a + bit]}"
+        cells.append((a, a + bit, f"D{i}={line[a]}"))
+    stop = startEdge + startBit + 8 * bit
+    assert set(line[stop:stop + stopBit]) == {1}, "the stop bit is not high"
+    cells.append((stop, stop + stopBit, "stop"))
+    byte = hexByte([line[startEdge + startBit + bit * i] for i in range(8)])
+    origin = max(0, first - 4)
+    n = stop + stopBit + 8 - origin
+    cycles, line = sliceWindow(origin, n, cycles, line)
+    shift = lambda k: k - origin
+    divider = whole(clocksPerCycle(eng, cycles))
+    d = Diagram(n, None, rulerEvery=bit, rulerOrigin=shift(startEdge))
     d.segments("instruction", segments(cycles, text))
     d.wave("tx pin", line)
     d.bus("x", [c["st"]["x"] for c in cycles], lambda v: str(v - (1 << 32) if v >= 1 << 31 else v))
     d.wave("TX FIFO empty", [1 if c["txEmpty"] else 0 for c in cycles])
-    bitsText = []
-    for i in range(8):
-        a = startEdge + 8 * (i + 1)
-        values = set(line[a:a + 8])
-        assert len(values) == 1, f"bit {i} is not constant: {line[a:a + 8]}"
-        bitsText.append((a, a + 8, f"D{i}={line[a]}"))
-    d.spans("frame", [(startEdge, startEdge + 8, "start")] + bitsText + [(startEdge + 72, startEdge + 80, "stop")])
-    d.vlines([startEdge, startEdge + 80])
-    return figure(d, "UartTx timing", "One byte sent by <code>UartTx.pio</code> (engine at divider 1, so a PIO cycle is a clock). "
-                  "Cycle 0 is the first cycle of the start bit. The <code>pull</code> that takes the byte from the FIFO executes two cycles earlier, and "
-                  "the line falls one cell after <code>set pins, 0</code>, because a pin changes at the <em>end</em> of the cycle in which "
-                  "its instruction executes. Dashed boxes are cycles in which <code>pull</code> stalled on an empty FIFO. The byte is 0x48; "
-                  "the 7 cycles of delay on <code>out</code> plus the cycle of <code>jmp</code> make 8 cycles per bit.")
+    d.spans("frame", [(shift(a), shift(b), label) for a, b, label in cells])
+    d.vlines([shift(startEdge), shift(stop + stopBit)])
+    fact("uartTx.bitCycles", bit)
+    return figure(d, "UartTx timing",
+                  f"One byte (0x{byte:02X}) sent by <code>UartTx.pio</code> (engine at divider {divider}, so a PIO cycle is "
+                  f"{'a clock' if divider == 1 else plural(divider, 'clock')}). Cycle 0 is the first cycle of the start bit. The <code>pull</code> "
+                  f"that takes the byte from the FIFO executes {plural(startEdge - first, 'cycle')} earlier, and the line falls one cell after "
+                  f"<code>{text[setLow[2]]}</code>, because a pin changes at the <em>end</em> of the cycle in which its instruction executes. "
+                  f"Dashed boxes are cycles in which <code>pull</code> stalled on an empty FIFO. Each bit is {bit} cycles: the delay of {out[1] - 1} on "
+                  f"<code>out</code> plus {plural(jmp[1], 'cycle')} of <code>jmp</code>; the start bit is {setLow[1]} + {setX[1]} and the stop bit is "
+                  f"{setHigh[1]} + the {pull[1]} of the next <code>pull</code>.")
 
 
-def firstFall(cycles, line, after=0):
-    return next(k for k in range(max(after, 1), len(cycles)) if line[k - 1] == 1 and line[k] == 0)
+# ----------------------------------------------------------------------------- UartRx
 
 
 def uartRxFigure(w):
@@ -390,54 +474,100 @@ def uartRxFigure(w):
     eng = Engine(w, scope, "PioEngineTb.uart")
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     line = [uartLine(w, 0, c["t"]) for c in cycles]
-    # the first frame that the receiver sees
-    fall = firstFall(cycles, line, 1)
-    lead = min(6, fall)
-    origin, n = fall - lead, lead + 80 + 14
-    cycles, line = cycles[origin:origin + n], line[origin:origin + n]
-    fall = lead
+    fall = firstFall(line)
     text = programLines("UartRx")
-    segs = segments(cycles, text)
+    ahead = cycles[fall:fall + 200]
+    segs = segments(ahead, text)
+    wait = pick(segs, text, "wait 0 pin 0")
+    setX = pick(segs, text, "set x")
+    samples = [s[0] for s in segs if text[s[2]].startswith("in ") and not s[3]][:8]
+    assert len(samples) == 8, "fewer than eight samples in the window"
+    gaps = {b - a for a, b in zip(samples, samples[1:])}
+    assert len(gaps) == 1, f"the samples are not evenly spaced: {sorted(gaps)}"
+    bit = gaps.pop()
+    jmpPin = pick(segs, text, "jmp pin")
+    push = next(k for k, c in enumerate(ahead) if c["rxPush"])
+    seen = wait[0]                                   # the cycle in which the engine first sees the line low
+    clk = whole(clocksPerCycle(eng, cycles))
+    lead = min(6, fall)
+    origin, n = fall - lead, lead + 10 * bit + 14
+    cycles, line = sliceWindow(origin, n, cycles, line)
+    fall = lead
     sync = [int(c["pinsSync"][-1]) for c in cycles]
-    sampled = [s[0] for s in segs if text[s[2]].startswith("in ") and not s[3]]
-    pushes = [k for k, c in enumerate(cycles) if c["rxPush"]]
-    d = Diagram(n, None, rulerEvery=8, rulerOrigin=fall)
-    d.segments("instruction", segs)
+    sampled = [fall + s for s in samples]
+    byte = hexByte([sync[k] for k in sampled])
+    d = Diagram(n, None, rulerEvery=bit, rulerOrigin=fall)
+    d.segments("instruction", segments(cycles, text))
     d.wave("rx pin", line)
     d.wave("after 2 flops", sync)
     d.bus("x", [c["st"]["x"] for c in cycles], lambda v: str(v - (1 << 32) if v >= 1 << 31 else v))
     d.bus("ISR [31:24]", [c["st"]["isr"] >> 24 for c in cycles], lambda v: f"{v:02X}")
     d.marks("sample (in pins)", sampled)
-    d.marks("push to RX FIFO", pushes)
-    cells = [(fall, fall + 8, "start")] + [(fall + 8 * (i + 1), fall + 8 * (i + 2), f"D{i}={line[fall + 8 * (i + 1)]}") for i in range(8)] + [(fall + 72, fall + 80, "stop")]
-    d.spans("frame", cells)
-    d.vlines([fall, fall + 80])
-    return figure(d, "UartRx timing", "<code>UartRx.pio</code> receiving the byte sent above, with the engine at divider 1. The line falls in cycle 0. The synchroniser delays it by two clocks, "
-                  "so <code>wait 0 pin 0</code> completes in cycle 2; <code>set x, 7 [10]</code> takes the next 11 cycles and the first <code>in pins, 1</code> runs in cycle 14, "
-                  "twelve cycles after the engine saw the edge (a bit and a half). After that each bit is 8 cycles, so the samples (green) are 8 cycles apart. "
-                  "The program is written as if the engine saw the edge at once, which would put the samples in the middle of the bits. At divider 1 the two flops cost two <em>whole</em> PIO cycles, "
-                  "so the samples land 6 cycles into each 8-cycle bit. At a real baud divider (29 clocks per PIO cycle) the same two clocks are less than a tenth of a cycle. "
-                  "The byte appears in ISR bits 31:24 and is pushed after the stop bit has been checked (<code>jmp pin goodStop</code>).")
+    d.marks("push to RX FIFO", [k for k, c in enumerate(cycles) if c["rxPush"]])
+    cellList = [(fall, fall + bit, "start")] + [(fall + bit * (i + 1), fall + bit * (i + 2), f"D{i}={sync[sampled[i]]}") for i in range(8)] + [(fall + 9 * bit, fall + 10 * bit, "stop")]
+    d.spans("frame", cellList)
+    d.vlines([fall, fall + 10 * bit])
+    firstSample = samples[0] - seen
+    stopCheck = jmpPin[0] - seen
+    fact("uartRx.firstSample", firstSample)
+    fact("uartRx.firstSampleBits", whole(firstSample / bit))
+    fact("uartRx.stopCheck", stopCheck)
+    fact("uartRx.stopCheckBits", whole(stopCheck / bit + 0))
+    fact("uartRx.bitCycles", bit)
+    fact("uartRx.setLength", setX[1])
+    realGap, _, _ = meanTickGap(w, "PioEngineTb.uart.pair[1].tx", "PioEngineTb.uart")
+    syncClocks = int(round(seen * clk))
+    inBit = samples[0] - bit                       # how far into its bit the first sample lands
+    fact("uartRx.sampleIntoBit", inBit)
+    return figure(d, "UartRx timing",
+                  f"<code>UartRx.pio</code> receiving the byte sent above (0x{byte:02X}), with the engine at divider {clk}. The line falls in cycle 0. "
+                  f"The synchroniser delays it by {plural(syncClocks, 'clock')}, so <code>wait 0 pin 0</code> completes in cycle {seen}; "
+                  f"<code>{text[setX[2]]}</code> takes the next {setX[1]} cycles and the first <code>in pins, 1</code> runs in cycle {samples[0]}, "
+                  f"{plural(firstSample, 'cycle')} after the engine saw the edge ({firstSample / bit:g} bit times). After that each bit is {bit} cycles, "
+                  f"so the samples (green) are {bit} cycles apart. The program is written as if the engine saw the edge at once, which would put the samples in the middle "
+                  f"of the bits. At divider {clk} the two flops cost {plural(seen, 'whole PIO cycle')}, so the samples land {inBit} cycles into each {bit}-cycle bit. "
+                  f"At a real baud divider ({realGap:.1f} clocks per PIO cycle) the same {syncClocks} clocks are {syncClocks / realGap:.2f} of a cycle. "
+                  f"The byte appears in ISR bits 31:24 and is pushed in cycle {push} after the stop bit has been checked by <code>{text[jmpPin[2]]}</code> in cycle {jmpPin[0]}.")
+
+
+# ----------------------------------------------------------------------------- ticks
 
 
 def tickFigure(w):
     scope = "PioEngineTb.uart.pair[1].tx"
     eng = Engine(w, scope, "PioEngineTb.uart")
+    avgGap, tickTimes, _ = meanTickGap(w, scope, "PioEngineTb.uart")
+    gaps = [round((b - a) / eng.periodPs) for a, b in zip(tickTimes, tickTimes[1:])]
+    short, long_ = min(gaps), max(gaps)
+    assert long_ == short + 1, f"tick gaps are {sorted(set(gaps))}, expected two neighbouring values"
+    longShare = gaps.count(long_) / len(gaps)
+    fracEstimate = round((avgGap - short) * 256)
     pop = w.edges(w.find(scope, "txPop"), "1")[0]
-    cycles = eng.cycles(pop - 6 * 10000, pop + 330 * 10000, ticksOnly=False)
+    cycles = eng.cycles(pop - 6 * 10000, pop + int(10.5 * long_) * 10000, ticksOnly=False)
     line = [uartLine(w, 1, c["t"]) for c in cycles]
     first = next(k for k, c in enumerate(cycles) if c["txPop"])
     text = programLines("UartTx")
-    d = Diagram(len(cycles), None, unit="clock", rulerEvery=30, rulerOrigin=first)
-    d.segments("instruction", segments(cycles, text))
+    segs = segments(cycles, text)
+    setLow = pick(segs, text, "set pins, 0", first)
+    delay = max(c["st"]["delayCnt"] for c in cycles)
+    d = Diagram(len(cycles), None, unit="clock", rulerEvery=short, rulerOrigin=first)
+    d.segments("instruction", segs)
     d.wave("tick", [1 if c["tick"] else 0 for c in cycles])
     d.bus("delayCnt", [c["st"]["delayCnt"] for c in cycles])
     d.wave("tx pin", line)
     ticks = [k for k, c in enumerate(cycles) if c["tick"] and k >= first]
     d.spans("PIO cycles", [(a, b, str(b - a)) for a, b in zip(ticks, ticks[1:])][:9])
-    return figure(d, "Ticks and delays", "The same engine at the real UART divider, 29 + 76/256, drawn per clock. The engine does something only on a <em>tick</em>; between ticks "
-                  "nothing changes. The ticks are 29 or 30 clocks apart, and 76 in every 256 gaps are the long ones. An instruction with a delay, such as <code>set pins, 0 [6]</code>, "
-                  "issues on one tick and then waits while <code>delayCnt</code> counts 6, 5, &#8230; 0, one step per tick. Cycle 0 is the <code>pull</code>.")
+    fact("tick.shortGap", short)
+    fact("tick.longGap", long_)
+    fact("tick.averageGap", round(avgGap, 3))
+    return figure(d, "Ticks and delays",
+                  f"The same engine at the real UART divider, drawn per clock. The engine does something only on a <em>tick</em>; between ticks nothing changes. "
+                  f"The ticks are {short} or {long_} clocks apart: over the whole run {longShare:.1%} of the gaps are the long ones and the average gap is {avgGap:.3f} clocks, "
+                  f"which is {short} + {fracEstimate}/256 as set in the divider. An instruction with a delay, such as <code>{text[setLow[2]]}</code>, issues on one tick "
+                  f"and then waits while <code>delayCnt</code> counts {delay}, {delay - 1}, &#8230; 0, one step per tick ({plural(setLow[1], 'tick')} in all). Cycle 0 is the <code>pull</code>.")
+
+
+# ----------------------------------------------------------------------------- SPI
 
 
 def spiFigure(w, mode):
@@ -447,56 +577,66 @@ def spiFigure(w, mode):
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     sck = [int(w.at(ids["sck"], c["t"])) for c in cycles]
     csn = [w.at(ids["csN"], c["t"]).rjust(2, "0") for c in cycles]
-    select = "10" if mode == 0 else "01"        # chip select of the divider-4 run that uses this mode
+    select = "10" if mode == 0 else "01"            # the chip select of the run that uses this mode (divider 4)
     rises = [k for k in range(1, len(cycles)) if sck[k - 1] == 0 and sck[k] == 1 and csn[k] == select]
-    lead = min(6, rises[0] - (2 if mode == 0 else 0))
-    origin = rises[0] - (2 if mode == 0 else 0) - lead
-    n = lead + 8 * 4 + 6
-    cycles, sck = cycles[origin:origin + n], sck[origin:origin + n]
+    period = {b - a for a, b in zip(rises[:8], rises[1:8])}
+    assert len(period) == 1, f"SCK period is not constant: {sorted(period)}"
+    period = period.pop()
+    r0 = rises[0]
+    high = next(k for k in range(r0, len(sck)) if sck[k] == 0) - r0
+    low = period - high
+    cellStart = r0 - (low if mode == 0 else 0)     # the bit is on MOSI from the SCK fall (mode 0) or rise (mode 1)
+    lead = min(6, cellStart)
+    origin = cellStart - lead
+    n = lead + 8 * period + 6
+    cycles, sck = sliceWindow(origin, n, cycles, sck)
     mosi = [int(w.at(ids["mosi"], c["t"])) for c in cycles]
     miso = [int(w.at(ids["miso"], c["t"])) for c in cycles]
     text = programLines("SpiCpha0" if mode == 0 else "SpiCpha1")
     segs = segments(cycles, text)
     writes = [s[0] for s in segs if text[s[2]].split(" ")[0] in ("out", "mov") and "x," not in text[s[2]] and not s[3]]
     reads = [s[0] for s in segs if text[s[2]].startswith("in ") and not s[3]]
-    d = Diagram(n, 20, rulerEvery=4, rulerOrigin=lead)
+    cells = []
+    for i in range(8):
+        a = lead + period * i
+        assert len(set(mosi[a:a + period])) == 1, f"mode {mode} bit {i} is not constant: {mosi[a:a + period]}"
+        cells.append((a, a + period, mosi[a]))
+    byte = hexByte([c[2] for c in reversed(cells)])
+    divider = whole(clocksPerCycle(eng, cycles))
+    d = Diagram(n, None, rulerEvery=period, rulerOrigin=lead)
     d.segments("instruction", segs)
     d.wave("SCK", sck)
     d.wave("MOSI", mosi)
     d.wave("MISO", miso)
     d.marks("MOSI written" if mode == 0 else "MOSI written (mov)", writes)
     d.marks("MISO read (in)", reads)
-    cells = []
-    for i in range(8):
-        a = lead + 4 * i
-        values = set(mosi[a:a + 4])
-        assert len(values) == 1, f"mode {mode} bit {i} not constant: {mosi[a:a + 4]}"
-        cells.append((a, a + 4, f"D{7 - i}={mosi[a]}"))
-    d.spans("MOSI bit", cells)
-    d.vlines([lead, lead + 32])
+    d.spans("MOSI bit", [(a, b, f"D{7 - i}={v}") for i, (a, b, v) in enumerate(cells)])
+    d.vlines([lead, lead + 8 * period])
+    fact(f"spi{mode}.bitCycles", period)
+    fact(f"spi{mode}.sckHigh", high)
+    fact(f"spi{mode}.sckLow", low)
+    common = f"at divider {divider}, so each PIO cycle is {plural(divider, 'clock')} and each bit takes {period} PIO cycles ({low} with SCK low, {high} high). "
     if mode == 0:
-        caption = ("<code>SpiCpha0.pio</code> at divider 4, so each PIO cycle is four clocks and each bit takes four PIO cycles (two low, two high). "
-                   "<code>out pins, 1 side 0 [1]</code> puts the next MOSI bit on the pin <em>while SCK goes low</em>; two cycles later "
-                   "<code>in pins, 1 side 1 [1]</code> raises SCK and reads MISO. The slave samples MOSI on the rising edge, which is two cycles after the bit appeared, "
-                   "so the bit is stable when it is sampled. The data is 0xA5.")
+        caption = (f"<code>SpiCpha0.pio</code> {common}<code>{text[0]}</code> puts the next MOSI bit on the pin <em>while SCK goes low</em>; "
+                   f"{plural(low, 'cycle')} later <code>{text[1]}</code> raises SCK and reads MISO. The slave samples MOSI on the rising edge, which is "
+                   f"{plural(low, 'cycle')} after the bit appeared, so the bit is stable when it is sampled. The data is 0x{byte:02X}.")
     else:
-        caption = ("<code>SpiCpha1.pio</code> at divider 4. <code>out x, 1 side 0</code> takes the next bit from the OSR (this is where an empty FIFO stalls, with SCK low). "
-                   "<code>mov pins, x side 1 [1]</code> then raises SCK and presents the bit in the same cycle, so data changes on the rising edge, "
-                   "and <code>in pins, 1 side 0</code> lowers SCK and reads MISO. The slave samples MOSI on the falling edge, half a bit after it appeared. The data is 0x12.")
+        caption = (f"<code>SpiCpha1.pio</code> {common}<code>{text[0]}</code> takes the next bit from the OSR (this is where an empty FIFO stalls, with SCK low). "
+                   f"<code>{text[1]}</code> then raises SCK and presents the bit in the same cycle, so data changes on the rising edge, and "
+                   f"<code>{text[2]}</code> lowers SCK and reads MISO. The slave samples MOSI on the falling edge, {plural(high, 'cycle')} "
+                   f"({high / period:.0%} of a bit) after it appeared. The data is 0x{byte:02X}.")
     return figure(d, f"SPI mode {mode} timing", caption)
 
 
-def hostRxTrace():
-    sv = buildDir / "Sv"
-    sources = [sv / "Sim" / "HostUartRxTb.v"] + sorted((sv / "Pio").glob("*.v"))
-    return Waves(simulate("HostRx", [("HostUartRxTb", 1), ("HostUartRxTb.dut", 1)], sources))
+# ----------------------------------------------------------------------------- I2C
 
 
 def i2cTrace():
     sv = buildDir / "Sv"
     sources = [sv / "Sim" / "PioI2cTb.v", sv / "Sim" / "I2cSlaveModel.v"] + sorted((sv / "Pio").glob("*.v"))
-    # the first transaction of PioI2cTb (write 0x50 [10 AB CD]) starts at about 9.711 ms
-    vcd = simulate("I2cWin", [("PioI2cTb.core.block.engine", 1), ("PioI2cTb.core.block.engine.execute", 1), ("PioI2cTb.bus", 0)], sources, window=(9690000, 90000))
+    # the first transaction of PioI2cTb starts at about 9.711 ms
+    vcd = simulate("I2cWin", [("PioI2cTb.core.block.engine", 1), ("PioI2cTb.core.block.engine.execute", 1), ("PioI2cTb.bus", 0)],
+                   sources, window=(9690000, 90000))
     return Waves(vcd)
 
 
@@ -517,14 +657,24 @@ def i2cData(w):
     return eng, cycles, list(scl), list(sda), start, rises, falls
 
 
+def i2cBitCycles(rises):
+    """(data bit period, SCL-rise gap from an ACK slot to the next byte), both measured and checked for constancy."""
+    gaps = [b - a for a, b in zip(rises[:18], rises[1:18])]
+    data = {g for j, g in enumerate(gaps) if j % 9 != 8}
+    ack = {g for j, g in enumerate(gaps) if j % 9 == 8}
+    assert len(data) == 1 and len(ack) == 1, f"I2C SCL rise gaps are not regular: data {sorted(data)}, after ACK {sorted(ack)}"
+    return data.pop(), ack.pop()
+
+
 def i2cOverviewFigure(w):
     eng, cycles, scl, sda, start, rises, falls = i2cData(w)
-    lead, bitsShown = 8, 18
+    bitsShown, lead = 18, 8
+    bit, ackGap = i2cBitCycles(rises)
     origin = start - lead
     n = lead + (falls[bitsShown] - start) + 14
-    c, s1, s2 = cycles[origin:origin + n], scl[origin:origin + n], sda[origin:origin + n]
+    c, s1, s2 = sliceWindow(origin, n, cycles, scl, sda)
     rel = lambda k: k - origin
-    d = Diagram(n, None, rulerEvery=32, rulerOrigin=rel(start))
+    d = Diagram(n, None, rulerEvery=bit, rulerOrigin=rel(start))
     d.wave("SCL", s1)
     d.wave("SDA", s2)
     cells, bytesShown, bound = [], [], [rel(start)]
@@ -533,48 +683,77 @@ def i2cOverviewFigure(w):
         b = rel(falls[j + 1]) + 1
         bound.append(b)
         value = s2[rel(rises[j])]
-        label = (("ACK" if value == 0 else "NAK") if j % 9 == 8 else str(value))
+        if j % 9 == 8:
+            assert value == 0, f"byte {j // 9} was not acknowledged"
+            label = "ACK"
+        else:
+            label = str(value)
         cells.append((a, b, label))
+    values = []
     for byte in range(bitsShown // 9):
-        value = 0
-        for j in range(8):
-            value = value * 2 + s2[rel(rises[byte * 9 + j])]
+        value = hexByte([s2[rel(rises[byte * 9 + j])] for j in range(7, -1, -1)])
+        values.append(value)
         text = f"address 0x{value >> 1:02X}, {'read' if value & 1 else 'write'} (0x{value:02X})" if byte == 0 else f"data 0x{value:02X}"
         bytesShown.append((bound[byte * 9], bound[byte * 9 + 9], text))
     d.spans("bit", [(rel(start), rel(start) + 1, "")] + cells)
     d.spans("byte", bytesShown)
     d.marks("START", [rel(start)])
     d.vlines([rel(start)])
-    return figure(d, "I2C write transaction", "The first transaction of the I2C test: the master writes the register pointer 0x10 to the device at address 0x50 "
-                  "(<code>Tools/PioI2c.py write 50 10ABCD</code>; the same program produces every byte). A START is SDA falling while SCL is high. Each byte is eight bits, "
-                  "most significant first, plus a ninth ACK slot in which the slave pulls SDA low. SDA only changes while SCL is low. Every bit is 32 PIO cycles, "
-                  "which is what the delays in <code>I2c.pio</code> add up to.")
+    fact("i2c.bitCycles", bit)
+    fact("i2c.ackGapCycles", ackGap)
+    addr = values[0] >> 1
+    return figure(d, "I2C write transaction",
+                  f"The first transaction of the I2C test: the master writes the byte 0x{values[1]:02X} to the device at address 0x{addr:02X} "
+                  f"(in this test the byte is a register pointer). A START is SDA falling while SCL is high. Each byte is eight bits, most significant first, "
+                  f"plus a ninth ACK slot in which the slave pulls SDA low (it did, both times). SDA only changes while SCL is low. The eight data bits and the ACK slot follow each other every {bit} PIO cycles, "
+                  f"which is what the delays in <code>I2c.pio</code> add up to. After the ACK slot the program has to unpack the next record, so the first SCL rise of the next byte "
+                  f"comes {ackGap} cycles after the ACK's, not {bit}.")
 
 
 def i2cZoomFigure(w):
     eng, cycles, scl, sda, start, rises, falls = i2cData(w)
+    bit, _ = i2cBitCycles(rises)
     text = programLines("I2c")
-    # start at the `out pindirs, 1` that begins the third bit of the first byte
-    issues = [s for s in segments(cycles, text) if s[2] == 4 and s[0] > falls[2]]
-    first = issues[0][0]
-    n = 64 + 4
-    c = cycles[first:first + n]
-    s1, s2 = scl[first:first + n], sda[first:first + n]
+    allSegs = segments(cycles, text)
+    first = next(s[0] for s in allSegs if text[s[2]].startswith("out pindirs") and not s[3] and s[0] > falls[2])
+    n = 2 * bit + 4
+    c, s1, s2 = sliceWindow(first, n, cycles, scl, sda)
     sync = [int(x["pinsSync"].rjust(2, "0")[-2]) for x in c]       # SCL (pin 1) after the two flops
     segs = segments(c, text)
     reads = [s[0] for s in segs if text[s[2]].startswith("in ")]
-    d = Diagram(n, 13, rulerEvery=8, rulerOrigin=0)
+    d = Diagram(n, None, rulerEvery=8, rulerOrigin=0)
     d.segments("instruction", segs)
     d.wave("SCL", s1)
     d.wave("SCL after 2 flops", sync)
     d.wave("SDA", s2)
     d.marks("SDA read (in)", reads)
-    d.spans("bit", [(0, 32, f"bit with SDA = {s2[16]}"), (32, 64, f"bit with SDA = {s2[48]}")])
-    d.vlines([0, 32, 64])
-    return figure(d, "One I2C bit", "Two bits of the address byte at cycle resolution. One bit is five instructions that add up to 32 cycles: "
-                  "<code>out pindirs, 1 [7]</code> (8 cycles) sets SDA, <code>nop side 1 [2]</code> (3) raises SCL, <code>wait 1 pin, 1 [4]</code> (5) waits until SCL "
-                  "really is high, which is what lets a slave stretch the clock, <code>in pins, 1 [7]</code> (8) reads SDA in the middle of the SCL pulse, and "
-                  "<code>jmp x-- bitloop side 0 [7]</code> (8) lowers SCL. SDA changes while SCL is low, and the clock the engine sees is two clocks late because of the synchroniser, which at this divider is one PIO cycle.")
+    d.spans("bit", [(0, bit, f"bit with SDA = {s2[bit // 2]}"), (bit, 2 * bit, f"bit with SDA = {s2[bit + bit // 2]}")])
+    d.vlines([0, bit, 2 * bit])
+    # the five instructions of the first bit, with their measured lengths
+    role = {"out": "sets SDA", "nop": "raises SCL", "wait": "waits until SCL really is high, which is what lets a slave stretch the clock",
+            "in": "reads SDA in the middle of the SCL pulse", "jmp": "lowers SCL"}
+    parts, total = [], 0
+    for s in segs:
+        if s[0] >= bit:
+            break
+        word = text[s[2]].split(" ")[0]
+        assert word in role, f"unexpected instruction in the bit loop: {text[s[2]]}"
+        parts.append(f"<code>{text[s[2]]}</code> ({plural(s[1], 'cycle')}) {role[word]}")
+        total += s[1]
+    assert total == bit, f"the instructions add up to {total} cycles, a bit is {bit}"
+    sclRise = next(k for k in range(n) if s1[k] == 1)
+    sclHigh = next(k for k in range(sclRise, n) if s1[k] == 0) - sclRise
+    readAt = reads[0]
+    lag = next(k for k in range(n) if sync[k] == 1) - sclRise
+    cpc = whole(clocksPerCycle(eng, cycles))
+    fact("i2c.highCycles", sclHigh)
+    return figure(d, "One I2C bit",
+                  f"Two bits of the address byte at cycle resolution. One bit is {len(parts)} instructions that add up to {total} cycles: " + ", ".join(parts[:-1]) +
+                  f", and {parts[-1]}. SCL stays high for {sclHigh} cycles and the read happens {readAt - sclRise} cycles after it rose. SDA changes while SCL is low, "
+                  f"and the clock the engine sees is {plural(int(lag * cpc), 'clock')} late because of the synchroniser, which at this divider is {plural(lag, 'PIO cycle')}.")
+
+
+# ----------------------------------------------------------------------------- autopush stall
 
 
 def stallFigures(w):
@@ -584,7 +763,22 @@ def stallFigures(w):
     text = ["in pins, 8", "jmp 0"]
     stalls = [k for k, c in enumerate(cycles) if c["stall"]]
     k0 = stalls[0]
-    release = next(k for k, c in enumerate(cycles) if c["rxPush"] and k > k0 + 100)
+    runEnd = next(k for k in range(k0, len(cycles)) if not cycles[k]["stall"])
+    release = next(k for k, c in enumerate(cycles) if c["rxPush"] and k > k0 + 20)
+    assert release >= runEnd, "the first stall run does not end in a push"
+    stalledFor = runEnd - k0
+    pushesBefore = sum(1 for c in cycles[:k0] if c["rxPush"])
+    levels = [int(c["rxLevel"], 2) for c in cycles[:release + 2]]
+    capacity = max(levels)
+    heldIsr, heldCount = cycles[k0 + 1]["st"]["isr"], cycles[k0 + 1]["st"]["isrCount"]
+    assert all(cycles[k]["st"]["isr"] == heldIsr and cycles[k]["st"]["isrCount"] == heldCount for k in range(k0 + 1, runEnd)), \
+        "the ISR changes while the IN is stalled"
+    pushed = int(cycles[release]["rxPushData"], 2) if cycles[release]["rxPushData"] != "x" else -1
+    bitsPerIn = cycles[k0]["instr"] & 0x1F or 32
+    pushIndices = [k for k, c in enumerate(cycles[:k0]) if c["rxPush"]]
+    insBetween = (pushIndices[1] - pushIndices[0]) // len(text)
+    threshold = bitsPerIn * insBetween
+    levelAfterPop = int(cycles[release]["rxLevel"], 2)
 
     def diagram(a, b, origin):
         c = cycles[a:b]
@@ -599,12 +793,20 @@ def stallFigures(w):
     first = diagram(0, k0 + 10, 0)
     gap = release - 8
     second = diagram(gap, release + 8, gap)
-    return (figure(first, "Autopush filling the RX FIFO", "The test program is <code>in pins, 8</code> and <code>jmp 0</code> with autopush at 16 bits and the pins held at 0xA5, so every word pushed is 0x0000A5A5. "
-                   "Every second <code>IN</code> completes a 16-bit word and pushes it. Nobody reads the RX FIFO, so after four pushes it is full (level 4) and the next <code>IN</code> "
-                   "that would push <em>stalls</em> (dashed). Look at the ISR: it stays at 0x000000A5 and <code>isrCount</code> stays at 8. The stalled <code>IN</code> shifts nothing.")
-            + figure(second, "Autopush released", "About 270 cycles later (cycle 0 here is 8 cycles before the release) the CPU pops one word. "
-                     "The level drops to 3, the stalled <code>IN</code> is retried and now shifts once and pushes: the word is 0x0000A5A5 and the ISR is cleared. "
-                     "An engine that shifted on every stalled cycle would have pushed 0xA5A5A5A5; <code>PioAutopushStallTest</code> checks for that."))
+    fact("stall.cycles", stalledFor)
+    fact("stall.fifoDepth", capacity)
+    return (figure(first, "Autopush filling the RX FIFO",
+                   f"The test program is <code>{text[0]}</code> and <code>{text[1]}</code> with autopush at {threshold} bits, so every {plural(insBetween, '<code>IN</code>')} completes a word and pushes it "
+                   f"(the pins are held at one value, so every word is the same). Nobody reads the RX FIFO, so after {pushesBefore} pushes it is full (level {capacity}) and the next "
+                   f"<code>IN</code> that would push <em>stalls</em> (dashed). Look at the ISR: it stays at 0x{heldIsr:08X} and <code>isrCount</code> stays at {heldCount}. "
+                   f"The stalled <code>IN</code> shifts nothing.")
+            + figure(second, "Autopush released",
+                     f"After {stalledFor} cycles of stalling (cycle 0 here is 8 cycles before the release) the CPU pops one word. The level drops to {levelAfterPop}, "
+                     f"the stalled <code>IN</code> is retried and now shifts once and pushes: the word is 0x{pushed:08X} and the ISR is cleared. "
+                     f"An engine that shifted on every stalled cycle would push a corrupted word; <code>PioAutopushStallTest</code> checks every word."))
+
+
+# ----------------------------------------------------------------------------- synchroniser
 
 
 def syncFigure(w):
@@ -612,30 +814,52 @@ def syncFigure(w):
     eng = Engine(w, scope, "PioEngineTb.uart")
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     line = [uartLine(w, 0, c["t"]) for c in cycles]
-    fall = firstFall(cycles, line, 1)
+    fall = firstFall(line)
     lead = min(3, fall)
-    c, line = cycles[fall - lead:fall - lead + 14], line[fall - lead:fall - lead + 14]
     text = programLines("UartRx")
+    segs = segments(cycles[fall - lead:fall - lead + 14], text)
+    done = next(s[0] for s in segs if text[s[2]].startswith("wait 0") and not s[3]) - lead
+    flops = [int(c["pinsSync"][-1]) for c in cycles]
+    lag = next(k for k in range(fall, len(flops)) if flops[k] == 0) - fall
+    assert done == lag, f"the wait completes {done} cycles after the edge but the flops lag by {lag}"
+    cpc = whole(clocksPerCycle(eng, cycles))
+    c, line = sliceWindow(fall - lead, 14, cycles, line)
     d = Diagram(len(c), 44, unit="clock", rulerEvery=1, rulerOrigin=lead)
-    d.segments("instruction", segments(c, text))
+    d.segments("instruction", segs)
     d.wave("rx pin", line)
     d.wave("after 2 flops", [int(x["pinsSync"][-1]) for x in c])
-    return figure(d, "Input synchroniser", "The start bit of a UART frame reaches <code>wait 0 pin 0</code>. The pin goes through two flip-flops, so the engine sees the falling edge two clocks "
-                  "after it happened. The <code>wait</code> is stalled (dashed) until then and completes in the first clock in which the synchronised pin is low. "
-                  "Here the divider is 1, so a clock is a PIO cycle and the delay is two PIO cycles.")
+    fact("sync.lagClocks", int(lag * cpc))
+    return figure(d, "Input synchroniser",
+                  f"The start bit of a UART frame reaches <code>wait 0 pin 0</code>. The pin goes through two flip-flops, so the engine sees the falling edge "
+                  f"{plural(int(lag * cpc), 'clock')} after it happened. The <code>wait</code> is stalled (dashed) until then and completes in the first clock in which the synchronised "
+                  f"pin is low. Here the divider is {cpc}, so a clock is {'a' if cpc == 1 else plural(cpc, 'clock') + ' of a'} PIO cycle and the delay is {plural(lag, 'PIO cycle')}.")
+
+
+# ----------------------------------------------------------------------------- HostUartRx
+
+
+def hostRxTrace():
+    sv = buildDir / "Sv"
+    sources = [sv / "Sim" / "HostUartRxTb.v"] + sorted((sv / "Pio").glob("*.v"))
+    return Waves(simulate("HostRx", [("HostUartRxTb", 1), ("HostUartRxTb.dut", 1)], sources))
 
 
 def hostRxFigure(w):
     scope = "HostUartRxTb.dut"
     clk = w.find("HostUartRxTb", "clk")
-    ids = {k: w.find(scope, k) for k in ("state", "cnt", "rxSync", "bitIdx")}
+    ids = {k: w.find(scope, k) for k in ("state", "cnt", "rxSync")}
     rx = w.find("HostUartRxTb", "rx")
     got = w.find("HostUartRxTb", "gotCount")
+    bitClocks = int(w.changes[w.names[scope + ".CLKS_PER_BIT"][0]][1][0], 2)
     edges = w.edges(clk, "1")
+    clockPs = statistics.median(b - a for a, b in zip(edges[:200], edges[1:200]))
     fallsRx = [t for t, v in zip(*w.changes[rx]) if v == "0"]
-    start = fallsRx[0] + int(20 * 8680.5556 * 1000)          # third frame of the first test: 0x55
+    # the third frame of the first test is sent back to back with the first: its start bit is two frames after the first
+    firstEdge = fallsRx[0]
+    frameClocks = 10 * bitClocks
+    start = firstEdge + int(2 * frameClocks * clockPs)
     first = next(k for k, t in enumerate(edges) if t >= start) - 4
-    n = 4 + 10 * 234 + 40
+    n = 4 + frameClocks + 40
     samples = edges[first:first + n]
     names = {0: "IDLE", 1: "START", 2: "DATA", 3: "STOP", 4: "WAIT_HIGH"}
     state = [int(w.at(ids["state"], t), 2) for t in samples]
@@ -646,18 +870,31 @@ def hostRxFigure(w):
     shifts = [k for k in range(n) if state[k] == 2 and cnt[k] == 0]
     done = [k for k in range(1, n) if count[k] != count[k - 1]]
     edge = next(k for k in range(1, n) if line[k - 1] == 1 and line[k] == 0)
-    d = Diagram(n, None, unit="clock", rulerEvery=234, rulerOrigin=edge)
+    assert len(shifts) == 8 and {b - a for a, b in zip(shifts, shifts[1:])} == {bitClocks}, "the samples are not one bit apart"
+    startRun = next(k for k in range(n) if state[k] == 1)
+    startLen = next(k for k in range(startRun, n) if state[k] != 1) - startRun
+    stopCheck = next(k for k in range(n) if state[k] == 3 and cnt[k] == 0)
+    byte = hexByte([sync[k] for k in shifts])
+    d = Diagram(n, None, unit="clock", rulerEvery=bitClocks, rulerOrigin=edge)
     d.wave("rx pin", line)
     d.wave("after 2 flops", sync)
     d.bus("state", state, lambda v: names.get(v, "?"))
     d.marks("sample", shifts)
     d.marks("byte out", done)
-    cells = [(edge, edge + 234, "start")] + [(edge + 234 * (i + 1), edge + 234 * (i + 2), f"D{i}") for i in range(8)] + [(edge + 2106, edge + 2340, "stop")]
+    cells = [(edge, edge + bitClocks, "start")] + [(edge + bitClocks * (i + 1), edge + bitClocks * (i + 2), f"D{i}") for i in range(8)] + [(edge + 9 * bitClocks, edge + frameClocks, "stop")]
     d.spans("frame", cells)
-    d.vlines([edge, edge + 2340])
-    return figure(d, "HostUartRx timing", "<code>HostUartRx</code> receiving 0x55 at 27 MHz and 115200 baud: 234 clocks per bit. The falling edge reaches <code>ST_IDLE</code> through two flops, "
-                  "<code>ST_START</code> waits half a bit and checks that the line is still low (the glitch filter), and then <code>ST_DATA</code> samples every 234 clocks, "
-                  "which puts each sample near the middle of its bit. <code>ST_STOP</code> checks the stop bit and the byte leaves one clock later. The marks are drawn on the clock in which the sample is taken.")
+    d.vlines([edge, edge + frameClocks])
+    fact("hostRx.clocksPerBit", bitClocks)
+    fact("hostRx.startClocks", startLen)
+    return figure(d, "HostUartRx timing",
+                  f"<code>HostUartRx</code> receiving 0x{byte:02X} at 27 MHz and 115200 baud: {bitClocks} clocks per bit. The falling edge takes {startRun - edge} clocks to move the receiver out of "
+                  f"<code>ST_IDLE</code> (two flops), <code>ST_START</code> lasts {startLen} clocks (about half a bit) and checks that the line is still low (the glitch filter), and then "
+                  f"<code>ST_DATA</code> samples every {bitClocks} clocks. The first sample is {shifts[0] - edge} clocks after the edge, {shifts[0] - edge - bitClocks} clocks into its bit "
+                  f"(a bit is {bitClocks}), and every later sample sits at the same place. <code>ST_STOP</code> checks the stop bit in clock {stopCheck - edge} and the byte leaves "
+                  f"{plural(done[0] - stopCheck, 'clock')} later. The marks are drawn on the clock in which the sample is taken.")
+
+
+# ----------------------------------------------------------------------------- a session
 
 
 def decodeUart(w, name, window):
@@ -700,37 +937,60 @@ def sessionTrace():
 
 
 def sessionFigure(w):
-    lo, hi, step = 5.8e9, 13.5e9, 2.5e7                       # ps: a window of the I2C test, 25 us per sample
+    everything = (0, 10**15)
+    hostBytes = decodeUart(w, "uartRx", everything)
+    hostFrames, fpgaFrames = frames(hostBytes), frames(decodeUart(w, "uartTx", everything))
+    dataFrames = [f for f in hostFrames if f[2].startswith("data frame")]
+    acks = [f for f in fpgaFrames if f[2].startswith("ack")]
+    d1, d2 = dataFrames[0], dataFrames[1]
+    ackLoad = acks[0]
+    ack1 = next(a for a in acks if a[0] > d1[0])
+    ack2 = next(a for a in acks if a[0] > d2[0])
+    rxData = next(f for f in fpgaFrames if f[2].startswith("RX data") and f[0] > ack1[0])
+    step = 2.5e7                                                  # ps: one cell is 25 us
+    lo = ackLoad[0] - 2e8
+    hi = ack2[1] + 3e8
     n = int((hi - lo) / step)
-    hostFrames = frames(decodeUart(w, "uartRx", (0, 14e9)))
-    fpgaFrames = frames(decodeUart(w, "uartTx", (0, 14e9)))
     cell = lambda t: int((t - lo) / step)
 
     def lane(items):
         return [(cell(a), max(1, cell(b) - cell(a)), 0, False, label) for a, b, label in items if lo <= a < hi]
     bus = w.names["PioI2cTb.bus"][0]
-    times = w.changes[bus][0]
     busy = [0] * n
-    for t in times:
-        if lo <= t < hi:
-            busy[cell(t)] = 1
-    d = Diagram(n, None, unit="cell of 25 \u00b5s", rulerEvery=40, rulerOrigin=0)
+    busTimes = [t for t in w.changes[bus][0] if lo <= t < hi]
+    for t in busTimes:
+        busy[cell(t)] = 1
+    byteUs = statistics.median(b - a for (a, _), (b, _) in zip(hostBytes[10:40], hostBytes[11:41])) / 1e6
+    ackDelay = (ack1[0] - d1[1]) / 1e6
+    busStart = (min(t for t in busTimes if t >= d1[1]) - d1[1]) / 1e6
+    rxAfterAck = (rxData[0] - ack1[1]) / 1e6
+    overlap = min(rxData[1], d2[1]) - max(rxData[0], d2[0])
+    assert 0 <= busStart < 200, f"the I2C transaction starts {busStart} us after the frame, which is not right after it"
+    assert ack1[0] < rxData[0], "the acknowledgement is not sent before the RX data"
+    assert overlap > 0, "the RX data and the next data frame do not overlap in time"
+    d = Diagram(n, None, unit="cell of 25 µs", rulerEvery=40, rulerOrigin=0)
     d.segments("host to FPGA", lane(hostFrames))
     d.segments("FPGA to host", lane(fpgaFrames))
     d.wave("I2C bus active", busy)
-    return figure(d, "A session on the wire", "A stretch of the I2C test on the two UART wires of the host link (time runs left to right, one cell is 25 &micro;s, a byte takes 87 &micro;s). The host sends a data frame; "
-                  "the FPGA acknowledges it when the frame has arrived <em>and its checksum is good</em>, and the I2C transaction starts at once. The words that the engine pushes while the transaction runs "
-                  "come back as <em>RX data</em>. The next data frame (host to FPGA) and the RX data (FPGA to host) overlap, because the two wires are independent, "
-                  "but the acknowledgement of the first frame is always sent first.")
+    fact("session.byteMicroseconds", round(byteUs, 1))
+    return figure(d, "A session on the wire",
+                  f"A stretch of the I2C test on the two UART wires of the host link (time runs left to right, one cell is 25 &micro;s, a byte takes {byteUs:.0f} &micro;s). "
+                  f"The host sends a data frame; the FPGA acknowledges it {ackDelay:.0f} &micro;s after its last byte, when the frame has arrived <em>and its checksum is good</em>, and the I2C "
+                  f"transaction starts {busStart:.0f} &micro;s after the frame ends. The words that the engine pushes come back as <em>RX data</em>, which starts {rxAfterAck:.0f} &micro;s "
+                  f"after the acknowledgement ends. That RX data and the next data frame (host to FPGA) overlap for {overlap / 1e6:.0f} &micro;s, because the two wires are independent, "
+                  f"but the acknowledgement of the first frame is always sent first.")
+
+
+# ----------------------------------------------------------------------------- HDMI
 
 
 def hdmiFigure(_unused):
     src = (root / "Fpga" / "Hdmi" / "VideoTiming.sv").read_text()
-    consts = {k: int(v) for k, v in re.findall(r"(\w+)\s*=\s*(\d+)", src.split("localparam", 1)[1].split(";")[0] + ";" + src.split("localparam", 2)[2].split(";")[0] + ";")}
+    consts = {k: int(v) for k, v in re.findall(r"(H_\w+|V_\w+)\s*=\s*(\d+)", src)}
+    clockMhz = float(re.search(r"pixel clock ([\d.]+) MHz", src).group(1))
     ha, hf, hs, ht = (consts[k] for k in ("H_ACTIVE", "H_FRONT", "H_SYNC", "H_TOTAL"))
     va, vf, vs, vt = (consts[k] for k in ("V_ACTIVE", "V_FRONT", "V_SYNC", "V_TOTAL"))
-    hb = ht - ha - hf - hs
-    vb = vt - va - vf - vs
+    hb, vb = ht - ha - hf - hs, vt - va - vf - vs
     h = Diagram(ht, 1.1, unit="pixel clock", rulerEvery=100, rulerOrigin=0)
     h.wave("de", [1 if k < ha else 0 for k in range(ht)])
     h.wave("hSync", [0 if ha + hf <= k < ha + hf + hs else 1 for k in range(ht)])
@@ -739,27 +999,49 @@ def hdmiFigure(_unused):
     v.wave("de (rows)", [1 if k < va else 0 for k in range(vt)])
     v.wave("vSync", [0 if va + vf <= k < va + vf + vs else 1 for k in range(vt)])
     v.spans("one frame", [(0, va, f"active {va}"), (va, va + vf, ""), (va + vf, va + vf + vs, ""), (va + vf + vs, vt, f"back {vb}")])
+    fps = clockMhz * 1e6 / (ht * vt)
+    fact("hdmi.framesPerSecond", round(fps, 1))
     return (figure(h, "Horizontal video timing", f"One video line of <code>VideoTiming</code>: {ha} active pixels, a front porch of {hf}, a sync pulse of {hs} (active low) and a back porch of {hb}, "
                    f"{ht} pixel clocks in all. <code>de</code> is the data enable that tells the encoder a pixel is valid. The numbers are read from the constants in the source.")
             + figure(v, "Vertical video timing", f"One frame: {va} active lines, a front porch of {vf} lines, vertical sync for {vs} lines (active low) and a back porch of {vb}, {vt} lines in all. "
-                     f"At 25.2 MHz that is {ht} &times; {vt} = {ht * vt} clocks per frame, about 60 frames per second."))
+                     f"At {clockMhz} MHz that is {ht} &times; {vt} = {ht * vt} clocks per frame, {fps:.1f} frames per second."))
+
+
+# ----------------------------------------------------------------------------- main
+
+
+figureList = {"UartTxTiming": (engineTrace, uartTxFigure), "UartRxTiming": (engineTrace, uartRxFigure),
+              "TickDelayTiming": (engineTrace, tickFigure), "SyncTiming": (engineTrace, syncFigure),
+              "StallTiming": (engineTrace, stallFigures),
+              "SpiMode0Timing": (engineTrace, lambda w: spiFigure(w, 0)), "SpiMode1Timing": (engineTrace, lambda w: spiFigure(w, 1)),
+              "I2cOverviewTiming": (i2cTrace, i2cOverviewFigure), "I2cBitTiming": (i2cTrace, i2cZoomFigure),
+              "HostUartRxTiming": (hostRxTrace, hostRxFigure), "SessionTiming": (sessionTrace, sessionFigure),
+              "HdmiTiming": (lambda: None, hdmiFigure)}
 
 
 def main():
-    wanted = sys.argv[1:]
-    figures = {"StallTiming": (engineTrace, stallFigures), "SyncTiming": (engineTrace, syncFigure),
-               "HostUartRxTiming": (hostRxTrace, hostRxFigure), "SessionTiming": (sessionTrace, sessionFigure),
-               "HdmiTiming": (lambda: None, hdmiFigure),"UartTxTiming": (engineTrace, uartTxFigure), "UartRxTiming": (engineTrace, uartRxFigure),
-               "TickDelayTiming": (engineTrace, tickFigure),
-               "I2cOverviewTiming": (i2cTrace, i2cOverviewFigure), "I2cBitTiming": (i2cTrace, i2cZoomFigure),
-               "SpiMode0Timing": (engineTrace, lambda w: spiFigure(w, 0)), "SpiMode1Timing": (engineTrace, lambda w: spiFigure(w, 1))}
+    global checkOnly
+    args = sys.argv[1:]
+    checkOnly = "--check" in args
+    wanted = [a for a in args if not a.startswith("--")]
     traces = {}
-    for name, (trace, build) in figures.items():
+    for name, (trace, build) in figureList.items():
         if wanted and name not in wanted:
             continue
         if trace not in traces:
             traces[trace] = trace()
         writeFigure(name, build(traces[trace]))
+    if checkOnly:
+        factsText = json.dumps(facts, indent=1, sort_keys=True) + "\n"
+        factsPath = outDir / "Facts.json"
+        if not wanted and (not factsPath.is_file() or factsPath.read_text() != factsText):
+            stale.append("Facts.json")
+        if stale:
+            sys.exit("stale timing figures (run `make timingFigures`): " + ", ".join(stale))
+        print("timing figures are up to date")
+    elif not wanted:
+        (outDir / "Facts.json").write_text(json.dumps(facts, indent=1, sort_keys=True) + "\n")
+        print("wrote Site/Src/Figures/Facts.json")
 
 
 if __name__ == "__main__":
