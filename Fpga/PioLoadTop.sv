@@ -33,7 +33,9 @@ module PioLoadTop #(
     assign rstN = (porCnt == 4'hF) && keySync;
 
     PioPinsIf    pins ();
+    /* verilator lint_off UNUSEDSIGNAL */  // only the 5 pad bits are wired out
     logic [7:0]  padOeInvert;
+    /* verilator lint_on UNUSEDSIGNAL */
     logic        run, byteValid, frameOk, frameError, uartFrameError;
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),

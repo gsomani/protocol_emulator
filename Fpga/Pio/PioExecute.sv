@@ -41,9 +41,11 @@ module PioExecute
     PinWriteIf.requester dirReq
 );
     // IRQ/WAIT flag number: bit 4 = relative (add SM_ID to the low 2 bits)
+    /* verilator lint_off UNUSEDSIGNAL */  // idx[3] is reserved in the IRQ/WAIT index field
     function automatic logic [2:0] irqIndex(input logic [4:0] idx);
         irqIndex = idx[4] ? {idx[2], idx[1:0] + SM_ID[1:0]} : idx[2:0];
     endfunction
+    /* verilator lint_on UNUSEDSIGNAL */
 
     // ---------------------------------------------------------------- operands
     logic [15:0] cur;

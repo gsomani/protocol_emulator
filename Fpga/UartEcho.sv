@@ -49,7 +49,7 @@ module UartEcho (
         .sideSetCount(rxSideCount), .sideSetOpt(rxSideOpt), .sideSetPindirs(rxSidePindirs)
     );
 
-    logic [31:0] rxFifoData;
+    logic [7:0]  rxFifoData;            // the received byte sits in the top byte of the FIFO word
     logic        rxFifoEmpty;
     logic        txFifoFull;
     logic [7:0]  rxIrq;
@@ -74,7 +74,7 @@ module UartEcho (
     assign rxFifoIn.wrEn   = 1'b0;
     assign rxFifoIn.wrData = 32'd0;
     assign rxFifoOut.rdEn  = echo;
-    assign rxFifoData      = rxFifoOut.rdData;
+    assign rxFifoData      = rxFifoOut.rdData[31:24];
     assign rxFifoEmpty     = rxFifoOut.empty;
     PioEngine #(.SM_ID(0)) rxEngine (
         .clk(clk), .rstN(1'b1), .enable(run), .instrAddr(rxAddr), .instr(rxInstr),
@@ -108,7 +108,7 @@ module UartEcho (
     RxPortIf  txFifoOut ();
     assign txPins.pinsIn   = 32'd0;
     assign txFifoIn.wrEn   = echo;
-    assign txFifoIn.wrData = {24'd0, rxFifoData[31:24]};
+    assign txFifoIn.wrData = {24'd0, rxFifoData};
     assign txFifoFull      = txFifoIn.full;
     assign txFifoOut.rdEn  = 1'b0;
     PioEngine #(.SM_ID(0)) txEngine (
@@ -122,12 +122,12 @@ module UartEcho (
     assign uartTx = txLine;
     assign pmodTx = txLine;
 
-    assign rxData  = rxFifoData[31:24];
+    assign rxData  = rxFifoData;
     assign rxValid = echo;
 
     // ---------------------------------------------------------------- LEDs
     logic [3:0] lastByte = 0;
-    always_ff @(posedge clk) if (echo) lastByte <= rxFifoData[27:24];
+    always_ff @(posedge clk) if (echo) lastByte <= rxFifoData[3:0];
     assign ledN = ~lastByte;
 
     logic _unused;

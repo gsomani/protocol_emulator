@@ -20,9 +20,12 @@ module DataPush #(
 );
     import HostProtocolPkg::*;
 
+    localparam int BUF_BITS = $clog2(4*DEPTH);
     logic [7:0] dataBuf [0:4*DEPTH-1];
     logic       pushing;
     logic [5:0] count, idx;
+    logic [BUF_BITS-1:0] base;          // index of the first byte of word idx
+    assign base = BUF_BITS'({idx, 2'b00});
 
     always_ff @(posedge clk) begin
         tx.wrEn <= 1'b0;
@@ -31,12 +34,12 @@ module DataPush #(
         if (!rstN) begin
             pushing <= 1'b0;
         end else begin
-            if (frame.payloadValid && frame.frameType == TYPE_DATA) dataBuf[frame.payloadIdx] <= frame.payloadByte;
+            if (frame.payloadValid && frame.frameType == TYPE_DATA) dataBuf[BUF_BITS'(frame.payloadIdx)] <= frame.payloadByte;
 
             if (pushing) begin
                 tx.wrEn   <= 1'b1;
-                tx.wrData <= {dataBuf[idx * 6'd4 + 6'd3], dataBuf[idx * 6'd4 + 6'd2],
-                             dataBuf[idx * 6'd4 + 6'd1], dataBuf[idx * 6'd4]};
+                tx.wrData <= {dataBuf[base + BUF_BITS'(3)], dataBuf[base + BUF_BITS'(2)],
+                             dataBuf[base + BUF_BITS'(1)], dataBuf[base]};
                 idx      <= idx + 1;
                 if (idx + 1 == count) begin
                     pushing <= 1'b0;

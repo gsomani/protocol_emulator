@@ -19,10 +19,10 @@ module ProgramLoader (
     import HostProtocolPkg::*;
 
     logic       isLoad;
-    logic [6:0] wordByte;               // payload index counted from the first word byte
+    logic [5:0] wordByte;               // payload index counted from the first word byte
     logic [7:0] lowByte;
     assign isLoad   = (frame.frameType == TYPE_LOAD);
-    assign wordByte = frame.payloadIdx - 7'(HEADER_BYTES);
+    assign wordByte = 6'(frame.payloadIdx - 7'(HEADER_BYTES));
 
     always_ff @(posedge clk) begin
         cfg.wrEn <= 1'b0;

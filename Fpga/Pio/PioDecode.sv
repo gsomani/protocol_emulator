@@ -4,7 +4,9 @@
 `default_nettype none
 
 module PioDecode (
+    /* verilator lint_off UNUSEDSIGNAL */  // bits 13-15 (opcode) and 5-7 (operand fields) are decoded elsewhere
     input  logic [15:0] cur,
+    /* verilator lint_on UNUSEDSIGNAL */
     input  logic [2:0]  sideSetCount,   // includes the enable bit when optional
     input  logic        sideSetOpt,
     input  logic [4:0]  pushThresh,

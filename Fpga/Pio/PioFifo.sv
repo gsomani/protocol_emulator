@@ -22,8 +22,8 @@ module PioFifo #(
     logic [31:0]          mem [DEPTH];
     logic [ADDR_BITS-1:0] wrPtr, rdPtr;
 
-    assign full   = (level == DEPTH);
-    assign empty  = (level == 0);
+    assign full   = (32'(level) == DEPTH);
+    assign empty  = (level == 4'd0);
     assign rdData = mem[rdPtr];
 
     logic doWr, doRd;

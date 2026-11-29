@@ -167,7 +167,7 @@ loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex D
 lintSrc      := $(svIfaces) $(filter-out Fpga/Sim/%,$(svSrc))
 gowinCells   := $(if $(OSS_CAD_SUITE),$(OSS_CAD_SUITE),$(dir $(shell command -v yosys)).. )/share/yosys/gowin/cells_sim.v
 lint: $(pioRoms)
-	verilator --lint-only -Wall -Wno-fatal -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME $(lintSrc) $(foreach f,$(pioRoms) $(gowinCells) Fpga/Lint/GowinStubs.v,-v $(f))
+	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc) $(foreach f,$(pioRoms) $(gowinCells) Fpga/Lint/GowinStubs.v,-v $(f))
 
 .PHONY: toolsTest loaderSim
 toolsTest:

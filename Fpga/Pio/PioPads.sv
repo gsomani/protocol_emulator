@@ -24,8 +24,10 @@ module PioPads #(
     inout  wire  [N_PADS-1:0] pad,
     input  logic              enable,         // low (engine stopped, e.g. while a program loads): every pad is released
     input  logic [N_PADS-1:0] oeInvert,
+    /* verilator lint_off UNUSEDSIGNAL */  // the engine's 32-bit buses, only the pad-count low bits drive pads
     input  logic [31:0]       pinsOut,
     input  logic [31:0]       pinsDir,
+    /* verilator lint_on UNUSEDSIGNAL */
     output logic [31:0]       pinsIn
 );
     genvar i;

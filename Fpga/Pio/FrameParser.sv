@@ -102,7 +102,7 @@ module FrameParser #(
                 default: state <= ST_MAGIC0;
             endcase
         end else if (state != ST_MAGIC0) begin
-            if (idleCnt == TIMEOUT_CLKS) begin           // sender went quiet mid-frame
+            if (32'(idleCnt) == TIMEOUT_CLKS) begin           // sender went quiet mid-frame
                 if (state >= ST_TYPE) begin
                     frame.endBad <= 1'b1;
                     frame.status <= STATUS_TIMEOUT;

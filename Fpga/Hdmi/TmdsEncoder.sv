@@ -11,9 +11,15 @@ module TmdsEncoder (
     input  logic       de,
     output logic [9:0] q         // bit 0 is sent first
 );
+    // number of set bits in a byte
+    function automatic logic [3:0] popCount(input logic [7:0] v);
+        popCount = 4'd0;
+        for (int i = 0; i < 8; i++) popCount = popCount + 4'(v[i]);
+    endfunction
+
     // Stage 1: transition minimisation to 9 bits.
     logic [3:0] ones;
-    assign ones = data[0] + data[1] + data[2] + data[3] + data[4] + data[5] + data[6] + data[7];
+    assign ones = popCount(data);
     logic useXnor;
     assign useXnor = (ones > 4) || (ones == 4 && !data[0]);
 
@@ -30,7 +36,7 @@ module TmdsEncoder (
 
     // Stage 2: DC balancing with a running disparity counter.
     logic [3:0] qmOnes;
-    assign qmOnes = qm[0] + qm[1] + qm[2] + qm[3] + qm[4] + qm[5] + qm[6] + qm[7];
+    assign qmOnes = popCount(qm[7:0]);
     logic signed [4:0] diff;
     assign diff = $signed({1'b0, qmOnes}) - 5'sd4;     // ones - zeros = 2*(ones-4)
     logic signed [5:0] balance;

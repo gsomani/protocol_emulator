@@ -1,0 +1,11 @@
+// Config for make lint: warnings in vendor models, stubs and generated ROMs are not ours to fix.
+`verilator_config
+lint_off -file "*/gowin/cells_sim.v"
+lint_off -file "*/GowinStubs.v"
+lint_off -file "Build/*"
+
+// FPGA registers get their power-up value from the declaration (power-on-reset counters, synchronisers,
+// LEDs); the bitstream loads it, so there is no reset to write instead.
+lint_off -rule PROCASSINIT
+// An explicit empty connection, .port(), is how an unused output is marked.
+lint_off -rule PINCONNECTEMPTY

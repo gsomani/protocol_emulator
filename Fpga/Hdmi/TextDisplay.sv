@@ -57,12 +57,12 @@ module TextDisplay (
         logic [5:0] sum;
         begin
             sum = {1'b0, logicalRow} + {1'b0, top};
-            physOf = (sum >= {1'b0, ROWS}) ? sum - {1'b0, ROWS} : sum[4:0];
+            physOf = (sum >= {1'b0, ROWS}) ? 5'(sum - {1'b0, ROWS}) : sum[4:0];
         end
     endfunction
 
     function automatic logic [11:0] cellOf(input logic [4:0] physRow, input logic [6:0] column);
-        cellOf = {2'b00, physRow, 6'b0} + {4'b0, physRow, 4'b0} + {5'b0, column};   // physRow*80 + column
+        cellOf = {1'b0, physRow, 6'b0} + {3'b0, physRow, 4'b0} + {5'b0, column};   // physRow*80 + column
     endfunction
 
     logic [4:0] cursorPhys;
@@ -176,12 +176,12 @@ module TextDisplay (
     end
 
     // stage 2: character code
-    logic [7:0] charCode;
+    logic [6:0] charCode;               // 7-bit character code, bit 7 of the RAM byte is unused
     logic       de2, hs2, vs2, cur2;
     logic [2:0] xLow2;
     logic [3:0] yLow2;
     always_ff @(posedge clk) begin
-        charCode <= charRam[rdAddr];
+        charCode <= charRam[rdAddr][6:0];
         de2 <= de1; hs2 <= hs1; vs2 <= vs1; cur2 <= cur1;
         xLow2 <= xLow1; yLow2 <= yLow1;
     end
@@ -191,7 +191,7 @@ module TextDisplay (
     logic       de3, hs3, vs3, cur3;
     logic [2:0] xLow3;
     always_ff @(posedge clk) begin
-        fontBits <= fontRom[{charCode[6:0], yLow2}];
+        fontBits <= fontRom[{charCode, yLow2}];
         de3 <= de2; hs3 <= hs2; vs3 <= vs2; cur3 <= cur2;
         xLow3 <= xLow2;
     end

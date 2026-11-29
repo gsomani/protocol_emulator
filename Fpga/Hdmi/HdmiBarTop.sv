@@ -25,7 +25,9 @@ module HdmiBarTop (
     assign rstN = rstSync[3];
 
     logic       de, hSync, vSync;
+    /* verilator lint_off UNUSEDSIGNAL */  // colour bars depend on x only
     logic [9:0] x, y;
+    /* verilator lint_on UNUSEDSIGNAL */
     VideoTiming timing (.clk(pixelClk), .rstN(rstN), .de(de), .hSync(hSync), .vSync(vSync), .x(x), .y(y));
 
     // Eight vertical bars of 80 pixels: white yellow cyan green magenta red blue black.
