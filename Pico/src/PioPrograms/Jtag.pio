@@ -1,0 +1,34 @@
+; JTAG (IEEE 1149.1) master: a generic bit shifter. The host builds every TAP operation
+; (reset, the walk through the state machine, instruction and data register scans) out of one
+; primitive, so one tiny program covers the whole protocol.
+;
+; A primitive is two TX words and one RX word:
+;   command word: bits 4:0 = n - 1 (1 to 16 clocks)
+;   data word:    one bit pair per clock, first clock in the low bits: bit 2k = TDI, bit 2k + 1 = TMS
+;   RX word:      TDO sampled once per clock, first sample at bit 32 - n (shift right: the first
+;                 bit read is bit 0 of word >> (32 - n))
+;
+; Pins: TCK is the side-set pin (pad 0), TDI and TMS the OUT pins (pads 1 and 2, in that order, so
+; `out pins, 2` takes TDI from the first bit and TMS from the second), TDO the IN pin (pad 3). The
+; pads are push-pull. Initial values: TCK high, TDI and TMS low, directions TCK, TDI and TMS out and
+; TDO in (PioLoad.py --pinsOutInit 0x1 --pinsDirInit 0x7).
+;
+; Timing: a clock takes 8 PIO cycles. TDI and TMS change while TCK goes low and the target samples
+; them on the rising edge. A target changes TDO on the falling edge, and the host samples it in the
+; last cycles of the low phase, just before the rising edge, as OpenOCD does. With --clkDiv 2 at
+; 27 MHz TCK is 1.69 MHz. TCK is left high between primitives and stays still while the program
+; waits for the host; the TDI and TMS of the last clock stay on the pins.
+
+.program jtag
+.side_set 1 opt
+
+start:
+    pull                       ; command word
+    out y, 5                   ; y = n - 1
+    pull                       ; the TDI/TMS pairs
+clock:
+    out pins, 2   side 0 [3]   ; TDI and TMS out, clock low
+    in pins, 1    side 1 [3]   ; sample TDO, then the rising edge: the target samples TDI and TMS
+    jmp y-- clock
+    push
+    jmp start

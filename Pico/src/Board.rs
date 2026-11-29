@@ -12,6 +12,10 @@
 //! | I2C0 SCL (slave)    | GP5  | 7            |
 //! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
 //! | PS/2 DATA (Ps2Device) | GP18 | 24           |
+//! | JTAG TCK (JtagTap)    | GP16 | 21           |
+//! | JTAG TDI (JtagTap)    | GP18 | 24           |
+//! | JTAG TMS (JtagTap)    | GP19 | 25           |
+//! | JTAG TDO (JtagTap)    | GP20 | 26           |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;

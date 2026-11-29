@@ -498,3 +498,36 @@ the next READ releases it.
 `Fpga/Sim/SwdTargetModel.sv` is a multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT,
 CTRL/STAT (the power-up requests are echoed as acknowledge bits), SELECT and RDBUFF, WAIT injection
 and the protocol's turnaround timing.
+
+### 6.11 JTAG master
+
+`Pico/src/PioPrograms/Jtag.pio` is a bit shifter for JTAG (IEEE 1149.1; 8 words, one state machine).
+JTAG is a synchronous four-wire protocol (TCK, TMS and TDI from the host, TDO from the target), and
+the walk through the 16-state TAP controller is just a sequence of TMS values, so the program has one
+primitive and the protocol lives in `Tools/PioJtag.py`:
+
+* a **command word** in the TX FIFO: bits 4:0 = n - 1 (1 to 16 clocks);
+* a **data word** with one bit pair per clock, the first clock in the low bits: bit 2k is TDI and bit
+  2k + 1 is TMS for clock k (`out pins, 2` with TDI and TMS as the two OUT pins);
+* one **RX word** comes back with TDO sampled at every clock, the first sample at bit 32 - n
+  (`word >> (32 - n)` holds the samples with the first at bit 0, like the SWD reads).
+
+TCK is the side-set pin (pad 0), TDI and TMS the OUT pins (pads 1 and 2), TDO the IN pin (pad 3); the
+pads are push-pull. A clock takes 8 PIO cycles, so `--clkDiv 2` at 27 MHz gives a 1.69 MHz TCK. TDI and
+TMS change while TCK goes low and the target samples them on the rising edge; TDO is sampled in the last
+cycles of the low phase, just before the rising edge (OpenOCD's timing), so a target that changes TDO on
+the falling edge, as the standard says, has it settled, even with the input synchroniser's two cycles of
+latency. TCK stays high and still while the program waits for the host.
+
+`PioJtag.py` builds the rest: Test-Logic-Reset (five clocks of TMS high) and then Run-Test/Idle, and a
+**scan**, from Run-Test/Idle: TMS 1, (1 for the instruction register), 0, 0 to reach Shift, the bits with
+TMS high on the last one, then 1, 0 to Update and back to Idle. The first TDO sample that counts is the
+first clock in Shift, so a scan of n bits returns the n samples after the three or four walk clocks.
+`swd-to-jtag` sends an ARM debug port's SWD-to-JTAG select sequence (50 ones, `0xE73C`, a reset). `PioJtag.py idcode`, `ir <value> <bits>` and `dr <value> <bits>` run it from a laptop; a long scan is cut
+into primitives of 16 clocks and frames of four primitives, and each frame's RX words are read before the
+next is sent.
+
+`Fpga/Sim/JtagTapModel.sv` is a TAP with the full state machine, a 4-bit instruction register that
+captures `0001`, an IDCODE register (IR 1, selected by reset), a 32-bit scratch register (IR 2) and a
+1-bit BYPASS register (any other IR), with TDO changing on the falling edge and released outside the
+shift states.

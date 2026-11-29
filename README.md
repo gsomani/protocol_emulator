@@ -48,6 +48,7 @@ and on the board with the T7 SPI loopback).
 verified in simulation against a slave model and on the board against the Pico as an I2C slave, `Pico/src/bin/I2cSlaveRegisters.rs`).
 `Tools/PioPs2.py` is a PS/2 host on the FPGA (`Ps2.pio`, section 6.9; verified in simulation against a keyboard model; the Pico emulates a keyboard with `Pico/src/bin/Ps2Device.rs` for the board test T10).
 `Tools/PioSwd.py` is an SWD (Serial Wire Debug) master on the FPGA (`Swd.pio`, section 6.10 of `docs/PioEngine.md`; verified in simulation against a multidrop debug-port model; the board test T11 reads the Pico's own debug port).
+`Tools/PioJtag.py` is a JTAG master on the FPGA (`Jtag.pio`, section 6.11 of `docs/PioEngine.md`; verified in simulation against a TAP model; the board test T12 reads an Arduino Due's JTAG debug port (`Tools/JtagDueCheck.py`) or a TAP that the Pico emulates, `Pico/src/bin/JtagTap.rs`).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
 (six tests, wiring, expected results) is section 10, `docs/HardwareTests.md`.
 

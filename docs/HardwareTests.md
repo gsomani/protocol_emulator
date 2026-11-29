@@ -548,3 +548,97 @@ If a target does not answer, in the order to look at things: no answer at all (c
 multimeter, and that the Pico is powered; try a lower SWCLK with a larger `--clkDiv`), an answer only after the dormant
 wake-up (the RP2350 may start dormant), a DPIDR whose parity or fields are wrong (a sampling timing problem,
 the first thing to adjust is the `[3]` delay in `Swd.pio`).
+
+### 10.14 T12: FPGA JTAG master against an Arduino Due, or the Pico as a JTAG device
+
+Two targets, same FPGA program (`Jtag.pio`, 6.11): **an Arduino Due's debug port** (no firmware; the recommended one,
+a real ARM JTAG-DP) or **the Pico running a TAP emulator**. Neither has run on the board yet (written 2026-11-30); both
+pass in simulation and against fakes in the unit tests.
+
+#### Variant A: Arduino Due (SAM3X8E, Cortex-M3)
+
+The SAM3X8E's debug port is an ARM SWJ-DP, which starts in JTAG mode, so the Due's debug header carries JTAG. The FPGA
+runs `PioLoadTop` with `Jtag.pio`; it needs the bitstream with the pad release (6.8). The wires, on the Due's 10-pin
+Cortex debug header (1.27 mm pitch, usually unpopulated; the pin numbers are the standard Cortex Debug connector's, so check
+them against your board's silkscreen or schematic before connecting):
+
+| Signal | FPGA | Due header |
+|---|---|---|
+| TCK | pin L9 (J5 pin 5, pad 0) | pin 4 (SWCLK/TCK) |
+| TDI | pin N8 (J5 pin 6, pad 1) | pin 8 (TDI) |
+| TMS | pin N9 (J5 pin 7, pad 2) | pin 2 (SWDIO/TMS) |
+| TDO | pin N7 (J5 pin 8, pad 3) | pin 6 (SWO/TDO) |
+| GND | GND | pin 3 or 5 |
+
+This moves SWDIO from pad 1 (T11's wiring) to pad 2: TDI is the new signal on pad 1. Unlike the Pico emulator the Due
+answers within nanoseconds, so TCK can be fast: `--load` uses a divider of 8 (0.42 MHz; on jumper wires the IDCODE read correctly from 128 down to 8 and failed at 4); `--clkDiv 64` is about 53 kHz
+for poor wiring.
+
+1. FPGA: `make loadTopProg`.
+2. `python3 Tools/JtagDueCheck.py --port /dev/ttyUSB1 --load` loads `Jtag.pio` and runs: the SWD-to-JTAG sequence
+   (an earlier T11 run leaves the debug port in SWD mode), the IDCODE (bit 0 set, designer ARM `23b`; the SAM3
+   datasheets list `4ba00477`), Capture-IR (`0001`), BYPASS (`a5` returns `4a`: one TAP in the chain), the IDCODE again
+   without a reset, then the debug port itself: ABORT to clear errors, the power-up request written into CTRL/STAT
+   through DPACC, CTRL/STAT read back as `f0000000` (CDBGPWRUPACK and CSYSPWRUPACK), and a SELECT write and read-back.
+   Every DPACC acknowledge must be OK (WAIT is retried). Expected: `PASS: the debug port answered with IDCODE ...`.
+3. By hand: `python3 Tools/PioJtag.py swd-to-jtag --port /dev/ttyUSB1` then `PioJtag.py idcode --port /dev/ttyUSB1`.
+
+If it fails: all scans `ffffffff` or `00000000` (TDO not connected or wrong pin: the pad's pull-up reads 1; check the
+header's pin 6 and that the Due is powered), an IDCODE that is right only after a second run (the port was in SWD mode: the
+SWD-to-JTAG sequence is sent every run, so look at TMS and TCK on a logic analyser), IDCODE right but DPACC acknowledges
+`110` (a fault: the first transfer after power-up; run again) or bad bits (lower the clock with `--clkDiv`).
+
+**Result (2026-11-30): Variant A passed on an Arduino Due.** `python3 Tools/JtagDueCheck.py --port /dev/ttyUSB1 --load`:
+`IDCODE 4ba00477` (version 4, part ba00, designer 23b = ARM), Capture-IR `0001`, BYPASS `a5` -> `4a`, `CTRL/STAT f0000000`
+after the power-up request through DPACC, SELECT `00000010` read back, and `PASS`. What the first runs showed:
+* A one-jumper loopback (TDI pad 1 to TDO pad 3) returned all four test patterns exactly (`a5a5a5a5`, `12345678`, `0`,
+  `ffffffff`): the pads, the program and the sampling are right. `PioJtag.py dr <value> 32` is the quick way to run it.
+* **The first run, at divider 4 (0.84 MHz), read `ffffffff`** from the Due: too fast on these jumper wires. The IDCODE was
+  right from divider 128 down to 8 and failed at 4, so the default is now 8 (0.42 MHz). Soldered wires may allow faster.
+* In two slow-clock runs (divider 128, then the by-hand scans after it) BYPASS returned `fe` and a 32-bit zero scan
+  `fffffffe` (a captured 0, then ones, as if TDI were not arriving), and a DPACC write got acknowledge `110`; with divider 8 the
+  same wiring passed everything. The cause of those slow-clock results is not known.
+
+#### Variant B: the Pico as a JTAG device
+
+**Not run on the board yet** (written 2026-11-30; it passes in simulation against `JtagTapModel`, the same script and
+counts, and the firmware builds). The Pico runs `JtagTap` (`Pico/src/bin/JtagTap.rs`), a TAP emulator bit-banged on four
+GPIOs, and the FPGA runs `PioLoadTop` with `Jtag.pio` (6.11). It needs the bitstream with the pad release (6.8).
+There is no JTAG target on the Pico itself (the RP2040 and RP2350 debug ports are SWD only), hence the emulator.
+
+The TAP is the one of `Fpga/Sim/JtagTapModel.sv`: IR 1 IDCODE `1BA00477` (selected by reset), IR 2 a 32-bit scratch
+register, any other IR a 1-bit BYPASS, Capture-IR loads `0001`. The Pico's report line, five times a second on
+`/dev/ttyACM0`: `JtagTap: clocks=<n> resets=<n> irScans=<n> drScans=<n> irBits=<n> drBits=<n> lastIr=<hex> user=<hex>
+lastUserWrite=<hex>`.
+
+Wiring (all 3.3 V). The first three are the same wires as T9 (MOSI, SCK, MISO) and T10, so that wiring can stay;
+TDO is one new wire:
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| TCK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
+| TDI | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| TMS | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) |
+| TDO | pin N7 (J5 pin 8, pad 3) | GP20 (pin 26) |
+| GND | GND | GND |
+
+The Pico bit-bangs with level waits, so TCK has to be slow: the master samples TDO two PIO cycles after the falling
+edge, which is all the time the Pico has to answer. `--load` therefore uses a clock divider of 512 (TCK about 6.6 kHz,
+about 40 us to answer); a faster clock is for a hardware TAP.
+
+1. FPGA: `make loadTopProg`.
+2. Pico: BOOTSEL, then `make -C Pico flash BIN=JtagTap`.
+3. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Jtag.pio` (the same as
+   `python3 Tools/PioLoad.py Pico/src/PioPrograms/Jtag.pio --port /dev/ttyUSB1` with the arguments in `LOAD_ARGS` of
+   `Tools/PioJtag.py`) and runs the simulation script: reset and IDCODE (`1ba00477`), an instruction scan of 2 that
+   returns `1`, USER writes of `cafef00d` and `12345678` that return `0` and `cafef00d`, BYPASS with `a5` returning
+   `4a`, a second reset and IDCODE again. Expected: `PASS: 7 scan(s) returned the right bits, and the Pico counted
+   exactly those clocks, scans and register values`, with the Pico's counters changing by 196 clocks, 2 instruction scans
+   (8 bits), 5 data scans (136 bits) and one or two entries into Test-Logic-Reset, ending with `lastIr=f` and
+   `user=12345678`.
+4. By hand: `python3 Tools/PioJtag.py idcode --port /dev/ttyUSB1` prints `IDCODE 1ba00477`.
+
+If it fails, in the order to look at things: all scans read `ffffffff` (TDO not connected, or the Pico not running;
+the pad's pull-up reads 1), scans shifted by a bit or wrong only in some bits (the Pico answered a falling edge too
+late: raise `--clkDiv`, or look at TCK and TDO on a logic analyser), counters that are too high by a few clocks (noise
+on TCK: check the ground wire).

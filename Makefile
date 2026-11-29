@@ -168,7 +168,15 @@ $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,$(frameDir)/Swd_$(i).hex) $(frameDir)/S
 	@mkdir -p $(frameDir)
 	python3 Tools/PioSwd.py script --dry-run $(frameDir)/Swd_
 swdFrameFiles := SwdLoad.hex Swd_rx.txt $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,Swd_$(i).hex)
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles))
+# JTAG: the load frame (settings in Tools/PioJtag.py) and the script the testbench replays (Jtag_<n>.hex, Jtag_rx.txt, Jtag_prims.txt, Jtag_scan.txt)
+jtagLoadArgs := --clkDiv 2 --inBase 3 --outBase 1 --outCount 2 --sideBase 0 \
+                --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x7
+$(eval $(call loadFrame,Jtag,$(jtagLoadArgs)))
+$(foreach i,0 1 2 3 4 5 6 7 8,$(frameDir)/Jtag_$(i).hex) $(frameDir)/Jtag_rx.txt $(frameDir)/Jtag_prims.txt $(frameDir)/Jtag_scan.txt &: $(loaderTools) Tools/PioJtag.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioJtag.py script --dry-run $(frameDir)/Jtag_
+jtagFrameFiles := JtagLoad.hex Jtag_rx.txt Jtag_prims.txt Jtag_scan.txt $(foreach i,0 1 2 3 4 5 6 7 8,Jtag_$(i).hex)
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
 # primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
@@ -187,6 +195,9 @@ toolsTest:
 	python3 Tools/PioPs2Test.py
 	python3 Tools/Ps2PicoCheckTest.py
 	python3 Tools/PioSwdTest.py
+	python3 Tools/PioJtagTest.py
+	python3 Tools/JtagPicoCheckTest.py
+	python3 Tools/JtagDueCheckTest.py
 	python3 Tools/SwdCaptureTest.py
 	python3 Tools/SwdPicoCheckTest.py
 	python3 Tools/SpiPicoCheckTest.py
@@ -194,7 +205,7 @@ toolsTest:
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioLoadTopTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -214,6 +225,8 @@ top_PioPs2Tb         := PioPs2Dut
 src_PioPs2Tb         := Fpga/Sim/PioPs2Tb.cpp Fpga/Sim/PioPs2Dut.sv Fpga/Sim/Ps2DeviceModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioSwdTb         := PioSwdDut
 src_PioSwdTb         := Fpga/Sim/PioSwdTb.cpp Fpga/Sim/PioSwdDut.sv Fpga/Sim/SwdTargetModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioJtagTb        := PioJtagDut
+src_PioJtagTb        := Fpga/Sim/PioJtagTb.cpp Fpga/Sim/PioJtagDut.sv Fpga/Sim/JtagTapModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_FpgaTopTb        := FpgaTopDut

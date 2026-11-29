@@ -8,7 +8,7 @@ This project runs the **same PIO programs** on two targets:
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
-Six programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host and an SWD master.
+Seven programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host, an SWD master and a JTAG master.
 
 Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
 [3 Repository layout](#3-repository-layout) | [4 Build flow](#4-build-flow) |
@@ -101,13 +101,13 @@ Fpga/
     HostLink.h           host side of the UART link for the loader testbenches (frames, acks, RX words)
     FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
-    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
+    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     FpgaTopTb            FpgaTop echo testbench at real timing
     PioEngineTb          the engine tests (PioEngineDut.sv holds the six PioEngine<Test>Dut.sv wrappers)
-    SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv   behavioural device models
+    SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio  <- shared with the FPGA
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
@@ -292,7 +292,7 @@ the word in the RX FIFO (read it and shift right by 24). Sampling happens
 ## 6. PioEngine (`Fpga/Pio/PioEngine.sv`)
 
 The state machine itself (structure, instruction set, ports, differences from silicon, the UART host link,
-the SPI, I2C, PS/2 and SWD programs' engine-side details) is described in [PioEngine.md](PioEngine.md);
+the SPI, I2C, PS/2, SWD and JTAG programs' engine-side details) is described in [PioEngine.md](PioEngine.md);
 sections 6.1 to 6.10 keep their numbers there.
 
 ## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
@@ -473,7 +473,8 @@ Tests build up from one module to the board top level:
 | `PioPs2Tb` | `PioLoadCore` + `PioPads` + a `Ps2DeviceModel` keyboard on a `tri1` open-drain bus, real UART timing | the Ps2 program and every byte come from `PioLoad.py` and `PioPs2.py`; FF -> FA AA; ED then 02 -> FA, FA (the LED command takes a second byte); EE -> EE; F2 -> FA AB 83; F4 -> FA and eight scan codes (1C F0 1C E0 75 E0 F0 75); a byte with bad parity -> FE; every device frame has start 0, odd parity and stop 1 and the low 21 bits clear; the keyboard receives each byte intact (the host's clock inhibit, start bit, data, parity and stop bit), the inhibit lasts at least 100 us, and there is exactly one clock inhibit per byte sent, so no glitch while the program loads; the lines are released between transactions |
 | `PioSwdTb` | `PioLoadCore` + `PioPads` + a `SwdTargetModel` multidrop debug port on a pulled-up bus, real UART timing | the Swd program and the script (`PioSwd.py scriptPhases`, frames in `Build/Frames/Swd_*.hex` and `Swd_rx.txt`): line reset, JTAG-to-SWD, line reset and TARGETSEL (the target model ignores everything until it sees its ID); a DPIDR read that gets WAIT first (the model's first answer), the abort, then OK and the IDCODE `0BC12477` with its parity; a CTRL/STAT write of `50000000` and its read-back `F0000000`; a SELECT write; every word that comes back (14), the acknowledge codes, the target's counts (2 line resets, the select sequence read as one bad request, 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK, no data parity errors) and the values the debug port ended up with; SWCLK idles high, SWDIO is released (pulled up) after the load and driven low after the last write phase |
 | `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T7 loopback); a released pad floats high; the status LEDs |
-| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py`, `PioPs2Test.py`, `Ps2PicoCheckTest.py`, `PioSwdTest.py`, `SwdPicoCheckTest.py`, `SwdCaptureTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO; the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator; the SWD request bytes (`A5` DPIDR read, `81` ABORT write, `8D`/`A9` CTRL/STAT read/write, `B1` SELECT write, `BD` RDBUFF read, `99` TARGETSEL write), primitive words, the grouping into frames, WAIT retried and FAULT and parity errors reported against a fake multidrop target, a wrong TARGETSEL leaving the target silent, and the DPIDR decoding |
+| `PioJtagTb` | `PioLoadCore` + `PioPads` + a `JtagTapModel` TAP on a pulled-up bus, real UART timing | the Jtag program and the script (`PioJtag.py scriptPhases`, frames in `Build/Frames/Jtag_*.hex`, with the RX word counts, the clocks of each primitive and the scans to check in `Jtag_rx.txt`, `Jtag_prims.txt` and `Jtag_scan.txt`): reset, IDCODE read (`1BA00477`), an instruction scan that captures `0001`, USER register writes read back one scan later (`00000000`, `CAFEF00D`), BYPASS with a one-bit delay (`A5` -> `4A`), and a second reset that selects IDCODE again; the 196 TCK clocks, every scan result, the TAP's counts (1 entry into Test-Logic-Reset, 2 instruction scans of 8 bits, 5 data scans of 136 bits) and the register values it ended up with; TCK idles high, TDO is released |
+| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py`, `PioPs2Test.py`, `Ps2PicoCheckTest.py`, `PioSwdTest.py`, `PioJtagTest.py`, `JtagPicoCheckTest.py`, `JtagDueCheckTest.py`, `SwdPicoCheckTest.py`, `SwdCaptureTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO; the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator; the SWD request bytes (`A5` DPIDR read, `81` ABORT write, `8D`/`A9` CTRL/STAT read/write, `B1` SELECT write, `BD` RDBUFF read, `99` TARGETSEL write), primitive words, the grouping into frames, WAIT retried and FAULT and parity errors reported against a fake multidrop target, a wrong TARGETSEL leaving the target silent, and the DPIDR decoding |
 
 The hand-built frames (`ProgramLoaderTb`, `DataPushTb`) and the tool-built frames
 (`PioLoadTb`) are independent, so a layout or byte-order mismatch between the
@@ -482,8 +483,8 @@ Python tools and the Verilog fails the end-to-end test. `PioLoadTb` and
 
 ## 10. Hardware test plan
 
-The tests T1 to T11 (wiring, expected results, the Pico firmware each one uses) are in
-[HardwareTests.md](HardwareTests.md); sections 10.1 to 10.13 keep their numbers there.
+The tests T1 to T12 (wiring, expected results, the Pico firmware each one uses) are in
+[HardwareTests.md](HardwareTests.md); sections 10.1 to 10.14 keep their numbers there.
 
 ## 11. Limitations and future work
 
