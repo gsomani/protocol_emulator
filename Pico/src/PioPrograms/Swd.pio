@@ -1,0 +1,47 @@
+; SWD (Serial Wire Debug) master: a generic bit shifter. The host builds every SWD
+; transaction (line reset, the request packet, turnaround, acknowledge, data, parity)
+; out of two primitives, so one tiny program covers the whole protocol.
+;
+; Every primitive is one TX word, optionally followed by a data word:
+;   command word: bits 4:0 = n - 1 (1 to 32 bits), bit 5 = 1 to WRITE, 0 to READ
+;   WRITE n: the next TX word holds the data, sent LSB first, driving SWDIO
+;   READ n:  SWDIO is released and n bits are sampled; one RX word comes back with the
+;            bits LSB first from the top (shift right: the first bit read is bit 0 of
+;            word >> (32 - n))
+;
+; Pins: SWCLK is the side-set pin (pad 0), SWDIO the OUT, SET and IN pin (pad 1). The pads
+; are push-pull (no output-enable inversion); SWDIO is driven only while writing and
+; released (the pad's pull-up holds it high) while reading. After a write it stays driven (the
+; idle level, low) until the next read releases it. Initial values: SWCLK high,
+; directions SWCLK out, SWDIO in (PioLoad.py --pinsOutInit 0x1 --pinsDirInit 0x1).
+;
+; Timing: a bit takes 9 PIO cycles; the target samples SWDIO on the rising edge of
+; SWCLK (data is set while the clock goes low), and the host samples at the end of the
+; low phase, just before the rising edge, as CMSIS-DAP does. With --clkDiv 2 at 27 MHz
+; SWCLK is 1.5 MHz. SWCLK is left high between primitives and stays still while the
+; program waits for the host.
+
+.program swd
+.side_set 1 opt
+
+start:
+    pull                       ; command word
+    out y, 5                   ; y = n - 1
+    out x, 1                   ; x = 1 for a write
+    jmp !x read
+write:
+    set pindirs, 1             ; drive SWDIO
+    pull                       ; data word
+wbit:
+    out pins, 1   side 0 [3]   ; data out, clock low
+    nop           side 1 [3]   ; rising edge: the target samples
+    jmp y-- wbit
+    jmp start
+read:
+    set pindirs, 0             ; release SWDIO
+rbit:
+    nop           side 0 [3]   ; the target drives SWDIO after the previous rising edge
+    in pins, 1    side 1 [3]   ; sample, then the rising edge
+    jmp y-- rbit
+    push
+    jmp start

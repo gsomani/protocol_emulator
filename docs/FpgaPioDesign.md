@@ -8,7 +8,7 @@ This project runs the **same PIO programs** on two targets:
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
-Six programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master and a PS/2 host.
+Six programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host and an SWD master.
 
 Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
 [3 Repository layout](#3-repository-layout) | [4 Build flow](#4-build-flow) |
@@ -109,7 +109,7 @@ Fpga/
     FpgaTopTb.sv         FpgaTop echo testbench at real timing
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio  <- shared with the FPGA
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
@@ -740,6 +740,56 @@ decodes frames; `Fpga/Sim/Ps2DeviceModel.sv` and the Pico's `Ps2Device.rs` are k
 emulators with the same behaviour (reset, LED command, echo, identify, enable reporting
 with scan codes, a resend request for bad parity).
 
+### 6.10 SWD master
+
+`Pico/src/PioPrograms/Swd.pio` is a bit shifter for Serial Wire Debug (16 words, one state machine). SWD
+is a synchronous two-wire protocol: SWCLK from the host, and SWDIO, bidirectional. Every SWD
+transaction is built from two primitives, so the program stays tiny and the protocol logic lives in
+`Tools/PioSwd.py`:
+
+* a **command word** in the TX FIFO: bits 4:0 = n - 1 (1 to 32 bits), bit 5 = 1 for WRITE, 0 for READ;
+* **WRITE n** is followed by a data word: SWDIO is driven and the n bits go out LSB first, each
+  with the clock low then high (the target samples on the rising edge);
+* **READ n** releases SWDIO (the pad's pull-up holds it high), samples n bits at the end of each
+  low phase of the clock, just before the rising edge (the CMSIS-DAP timing), and pushes one word
+  with the first bit read at bit 0 of `word >> (32 - n)`.
+
+The pads are push-pull (no output-enable inversion); SWCLK is the side-set pin (pad 0), SWDIO the
+OUT, SET and IN pin (pad 1). A bit takes 9 PIO cycles, so `--clkDiv 2` at 27 MHz gives a 1.5 MHz
+SWCLK. A divider of 1 gives 3 MHz; the `[3]` delays leave room for the input synchroniser's two
+cycles of latency, but going much faster than that would mean shorter delays in the program (the
+RP2040 allows up to 24 MHz on a good connection, 1 MHz on a poor one). SWCLK stays high and still while the
+program waits for the next primitive. After a WRITE, SWDIO stays driven (low is the idle level) until
+the next READ releases it.
+
+`PioSwd.py` builds the rest:
+
+* **Line reset** (64 clocks of ones, then idle clocks), the **JTAG-to-SWD select sequence**
+  (`0xE79E`, 16 bits, between two line resets) and the **dormant wake-up** (the 128-bit selection alert
+  and the SWD activation code).
+* **Multidrop selection (RP2040).** The RP2040's debug ports share one bus and each answers only
+  after a **TARGETSEL** write with its own ID (core 0: `0x01002927`, core 1 `0x11002927`, the rescue
+  DP `0xf1002927`; the instance ID is the top 4 bits). A TARGETSEL request has no acknowledge; the
+  data goes out after the usual turnaround.
+* **The RP2350 is a single debug port that starts dormant.** The Raspberry Pi OpenOCD configuration (sdk-2.2.0
+  `rp2350.cfg`) creates one ADIv6 DP with no TARGETSEL (multidrop, `-dp-id 0x0040927 -instance-id 0`, is only an
+  option there). On the board (T11) the sequence that worked was the dormant wake-up (the 128-bit selection alert and the
+  SWD activation code), a line reset, and a DPIDR read, with no TARGETSEL: `DPIDR 4c013477`, `TARGETID 00040927`. So the
+  first thing to send to a Pico 2 is the wake-up, which `SwdPicoCheck.py` tries after the plain attempts.
+* **A transaction** is the 8-bit request (start, APnDP, RnW, A[3:2], even parity, stop 0, park 1),
+  a turnaround, a 3-bit acknowledge (OK `001`, WAIT `010`, FAULT `100`, LSB first), the data and its
+  parity bit, and idle clocks. Because the program cannot branch on the acknowledge, the host does it:
+  one exchange sends the request and reads the turnaround and acknowledge (`READ(4)` returns them in one
+  word), and only after OK a second exchange moves the data (`READ(32)` and `READ(2)` for a read:
+  the second read is the parity bit and the turnaround; `READ(1)`, `WRITE(32)`, `WRITE(1)` for a
+  write). WAIT and FAULT get the turnaround and idle clocks, and WAIT is retried. That is two
+  round trips on the 115200-baud link (about 7 ms each) per register access.
+* `PioSwd.py dpidr`, `read dp|ap <address>` and `write dp|ap <address> <hex>` run it from a laptop.
+
+`Fpga/Sim/SwdTargetModel.sv` is a multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT,
+CTRL/STAT (the power-up requests are echoed as acknowledge bits), SELECT and RDBUFF, WAIT injection
+and the protocol's turnaround timing.
+
 ## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
 
 A UART echo built from two engines running the Pico's programs. It serves two
@@ -907,8 +957,9 @@ Tests build up from one module to the board top level:
 | `PioLoadTb` | `PioLoadCore` end to end, real UART timing, nothing but the two serial lines | frames made by `PioLoad.py` and `PioSpi.py` go in bit by bit; data before any program (status 5); `SpiCpha0` loads and a 4-byte transfer matches the slave both ways; `SpiCpha1` loads over it; a corrupted load frame (status 1, engine stopped, data refused); bad type and bad length; a slow program makes a second data frame fail with status 6; reload and transfer again |
 | `PioI2cTb` | `PioLoadCore` + `PioPads` (inverted output enables) + two `I2cSlaveModel`s on a `tri1` open-drain bus, real UART timing | the I2c program and every transaction come from `PioLoad.py` and `PioI2c.py`; write 0x50 `[10 AB CD]` (every byte echoes, registers hold the data, one start and one stop); write the pointer, repeated start, read 3 (echoes and data, the master's NAK ends the read); every transaction ends with the zero end marker word; an unanswered address (the echo arrives, then the program halts with SCL low, no stop and no end marker); reload recovers; the same against 0x51, which stretches SCL after every byte; the lines are released between transactions; the start hold and stop setup times are at least 500 ns (8 PIO cycles, so an EXEC'd instruction's delay is really applied) |
 | `PioPs2Tb` | `PioLoadCore` + `PioPads` + a `Ps2DeviceModel` keyboard on a `tri1` open-drain bus, real UART timing | the Ps2 program and every byte come from `PioLoad.py` and `PioPs2.py`; FF -> FA AA; ED then 02 -> FA, FA (the LED command takes a second byte); EE -> EE; F2 -> FA AB 83; F4 -> FA and eight scan codes (1C F0 1C E0 75 E0 F0 75); a byte with bad parity -> FE; every device frame has start 0, odd parity and stop 1 and the low 21 bits clear; the keyboard receives each byte intact (the host's clock inhibit, start bit, data, parity and stop bit), the inhibit lasts at least 100 us, and there is exactly one clock inhibit per byte sent, so no glitch while the program loads; the lines are released between transactions |
+| `PioSwdTb` | `PioLoadCore` + `PioPads` + a `SwdTargetModel` multidrop debug port on a pulled-up bus, real UART timing | the Swd program and the script (`PioSwd.py scriptPhases`, frames in `Build/Frames/Swd_*.hex` and `Swd_rx.txt`): line reset, JTAG-to-SWD, line reset and TARGETSEL (the target model ignores everything until it sees its ID); a DPIDR read that gets WAIT first (the model's first answer), the abort, then OK and the IDCODE `0BC12477` with its parity; a CTRL/STAT write of `50000000` and its read-back `F0000000`; a SELECT write; every word that comes back (14), the acknowledge codes, the target's counts (2 line resets, the select sequence read as one bad request, 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK, no data parity errors) and the values the debug port ended up with; SWCLK idles high, SWDIO is released (pulled up) after the load and driven low after the last write phase |
 | `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T7 loopback); a released pad floats high; the status LEDs |
-| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py`, `PioPs2Test.py`, `Ps2PicoCheckTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO; the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator |
+| `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py`, `PioPs2Test.py`, `Ps2PicoCheckTest.py`, `PioSwdTest.py`, `SwdPicoCheckTest.py`, `SwdCaptureTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO; the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator; the SWD request bytes (`A5` DPIDR read, `81` ABORT write, `8D`/`A9` CTRL/STAT read/write, `B1` SELECT write, `BD` RDBUFF read, `99` TARGETSEL write), primitive words, the grouping into frames, WAIT retried and FAULT and parity errors reported against a fake multidrop target, a wrong TARGETSEL leaving the target silent, and the DPIDR decoding |
 
 The hand-built frames (`ProgramLoaderTb`, `DataPushTb`) and the tool-built frames
 (`PioLoadTb`) are independent, so a layout or byte-order mismatch between the
@@ -1396,6 +1447,71 @@ could use any pins; GP16 and GP18 are only chosen to avoid rewiring.
 * By hand: `PioPs2.py send F2 --expect 3` printed `faab83`.
 * The first run, straight after the SPI test, showed 10 inhibits for 9 bytes sent. That was the
   stale CLK-low state of the SPI program (above), not the PS/2 program; the check now avoids it.
+
+### 10.13 T11: FPGA SWD master against the Pico's debug port
+
+**Not working yet on the board** (2026-11-29): see Status below. The FPGA runs `PioLoadTop` with `Swd.pio` (6.10) and talks to the **Pico's SWD debug port**
+(the RP2350 on a Pico 2, or the RP2040): there is no firmware to flash, the debug port is always there.
+It needs the bitstream with the pad release (6.8).
+
+Wiring (all 3.3 V): the Pico's three debug pins, labelled SWCLK, GND and SWDIO (a 3-pin JST-SH footprint
+or three pads at the edge of the board, usually not populated; you may have to solder to them):
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| SWCLK | pin L9 (J5 pin 5, pad 0) | SWCLK debug pin |
+| SWDIO | pin N8 (J5 pin 6, pad 1) | SWDIO debug pin |
+| GND | GND | GND debug pin |
+
+SWDIO needs a pull-up; the pad has its internal one and the Pico's debug port has its own, which is
+enough at 1.5 MHz.
+
+1. FPGA: `make loadTopProg`.
+2. `python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1 --load` loads `Swd.pio` and tries, in order, no
+   TARGETSEL (the RP2350 is a single debug port) and the RP2040's core 0 TARGETSEL `01002927`, then, if
+   nothing answered, the same after the dormant wake-up. Expected: `DPIDR` printed (an RP2040 gives
+   `0bc12477`; the RP2350's is expected to be `00040927`), CTRL/STAT `f0000000` after the power-up
+   request, `PASS: the debug port answered ...`. `--clkDiv 64` loads a slower SWCLK (about 47 kHz) for
+   poor wiring.
+3. By hand: `python3 Tools/PioSwd.py dpidr --port /dev/ttyUSB1 --targetsel 0x01002927`.
+
+**Result (2026-11-29): passed on two targets. First an Arduino Due (SAM3X8E, Cortex-M3), TCK to pad 0 and TMS to pad 1.**
+`python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1` (no TARGETSEL, the Due's debug port is a plain single-drop SW-DP):
+`DPIDR 2ba01477` (version 1, part ba, revision 2, designer 23b = ARM), then after the ABORT write that clears the sticky
+errors and the power-up request in CTRL/STAT, `CTRL/STAT f0000000` (CDBGPWRUPACK and CSYSPWRUPACK set), and a second
+DPIDR read gives the same value. Three runs in a row passed.
+
+**Also passed on a Pico 2 (RP2350), its debug pins wired by hand: `DPIDR 4c013477`** (version 3, part c0, revision 4, designer
+23b = ARM), `CTRL/STAT f0000000` and `TARGETID 00040927` (the ID the Raspberry Pi OpenOCD configuration expects, so that
+value is the TARGETID and the DPIDR is `4c013477`). What it needed, found by trying the combinations:
+* **The dormant wake-up first.** The RP2350's debug port starts in the dormant state and ignores everything until it sees
+  the selection alert and the SWD activation code (`dormantToSwd()`); the attempt without it got no answer. After the wake-up
+  no TARGETSEL is needed: by default the RP2350 is a single debug port (the OpenOCD configuration makes multidrop an option).
+* **A slow SWCLK on these wires.** With the debug pins reached by hand-held leads the port answered at about 47 kHz and below
+  (`--clkDiv 64`: 47 kHz, 96: 31 kHz, 128: 23 kHz, three repeats, 256: 12 kHz) and not at 94 kHz and above (clkDiv 32, 16, 8, 4,
+  2). The Due, on ordinary jumper wires, worked at 1.5 MHz, so the limit is the contact and wiring (a poor contact and
+  the wire capacitance form an RC lowpass) and not the chip; soldered wires should allow the faster clock.
+  `SwdPicoCheck.py --load --clkDiv 128` loads that slower clock.
+
+**What was wrong, and how it was found.** The first board runs got no answer (acknowledge `111`: SWDIO stayed high) from a
+Pico 2 or from the Due, at 1.5 MHz and at about 47 kHz. The checks that narrowed it down: with pad 1 tied to GND every
+acknowledge read `000` (the FPGA releases SWDIO and reads it); and a logic analyser (a Saleae Logic captured with
+`sigrok-cli -d fx2lafw --config samplerate=12m --time 4s -O vcd`, decoded by `SwdCapture.py --vcd`, which finds SWCLK and
+SWDIO on its own) at the target's end of the wires showed a 1.50 MHz SWCLK and SWDIO changing exactly on the falling clock
+edge (about 250 ns before the rising edge where the target samples) with every field right, except the order: **the first
+line reset was followed by 8 idle zeros before the select sequence `E79E`**. The ones and `E79E` must follow each other
+directly: a Cortex-M debug port (an SWJ-DP) starts in JTAG mode and reads SWDIO as TMS, the ones put its TAP in
+Test-Logic-Reset and the pattern has to arrive from there; idle zeros in between move the TAP to Run-Test/Idle and the
+switch to SWD never happens. `jtagToSwd()` now sends ones, `E79E`, ones, idle, and a unit test pins the order. Two other fixes
+came from the first successful runs: a damaged frame on the USB serial link (status 1 bad checksum, 4 timeout, 6 FIFO
+full) is now resent, safe because the FPGA acts on a data frame only when its checksum is good; and the check writes
+`0x1E` to ABORT before the power-up request, since a debug port that has seen garbage answers FAULT until its sticky
+errors are cleared.
+
+If a target does not answer, in the order to look at things: no answer at all (check the wiring, continuity with a
+multimeter, and that the Pico is powered; try a lower SWCLK with a larger `--clkDiv`), an answer only after the dormant
+wake-up (the RP2350 may start dormant), a DPIDR whose parity or fields are wrong (a sampling timing problem,
+the first thing to adjust is the `[3]` delay in `Swd.pio`).
 
 ## 11. Limitations and future work
 
