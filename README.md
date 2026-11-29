@@ -47,9 +47,9 @@ and on the board with the T7 SPI loopback).
 `Tools/PioI2c.py` does the same for the I2C master program (`I2c.pio`, section 6.8;
 verified in simulation against a slave model and on the board against the Pico as an I2C slave, `Pico/src/bin/I2cSlaveRegisters.rs`).
 `Tools/PioPs2.py` is a PS/2 host on the FPGA (`Ps2.pio`, section 6.9; verified in simulation against a keyboard model; the Pico emulates a keyboard with `Pico/src/bin/Ps2Device.rs` for the board test T10).
-`Tools/PioSwd.py` is an SWD (Serial Wire Debug) master on the FPGA (`Swd.pio`, section 6.10; verified in simulation against a multidrop debug-port model; the board test T11 reads the Pico's own debug port).
+`Tools/PioSwd.py` is an SWD (Serial Wire Debug) master on the FPGA (`Swd.pio`, section 6.10 of `docs/PioEngine.md`; verified in simulation against a multidrop debug-port model; the board test T11 reads the Pico's own debug port).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
-(six tests, wiring, expected results) is section 10 of `docs/FpgaPioDesign.md`.
+(six tests, wiring, expected results) is section 10, `docs/HardwareTests.md`.
 
 ### HDMI demos
 
@@ -94,7 +94,7 @@ Documentation:
 * [Site/Index.html](Site/Index.html): the documentation website (open it in a browser;
   collapsible walkthroughs and source for every module; `make docSite` rebuilds it; the timing diagrams come from the simulation, `make timingFigures`)
 * [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation,
-  tests and how to run on hardware
+  tests; the engine ([docs/PioEngine.md](docs/PioEngine.md)) and the hardware test plan ([docs/HardwareTests.md](docs/HardwareTests.md)) have their own files
 * [Pico/README.md](Pico/README.md): the Pico firmware
 * [Pico/Docs/PioUartExplained.md](Pico/Docs/PioUartExplained.md),
   [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md):

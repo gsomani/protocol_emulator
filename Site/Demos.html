@@ -110,7 +110,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
         .sideSetCount(rxSideCount), .sideSetOpt(rxSideOpt), .sideSetPindirs(rxSidePindirs)
     );
 
-    logic [31:0] rxFifoData;
+    logic [7:0]  rxFifoData;            // the received byte sits in the top byte of the FIFO word
     logic        rxFifoEmpty;
     logic        txFifoFull;
     logic [7:0]  rxIrq;
@@ -135,7 +135,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     assign rxFifoIn.wrEn   = 1&#x27;b0;
     assign rxFifoIn.wrData = 32&#x27;d0;
     assign rxFifoOut.rdEn  = echo;
-    assign rxFifoData      = rxFifoOut.rdData;
+    assign rxFifoData      = rxFifoOut.rdData[31:24];
     assign rxFifoEmpty     = rxFifoOut.empty;
     PioEngine #(.SM_ID(0)) rxEngine (
         .clk(clk), .rstN(1&#x27;b1), .enable(run), .instrAddr(rxAddr), .instr(rxInstr),
@@ -169,7 +169,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     RxPortIf  txFifoOut ();
     assign txPins.pinsIn   = 32&#x27;d0;
     assign txFifoIn.wrEn   = echo;
-    assign txFifoIn.wrData = {24&#x27;d0, rxFifoData[31:24]};
+    assign txFifoIn.wrData = {24&#x27;d0, rxFifoData};
     assign txFifoFull      = txFifoIn.full;
     assign txFifoOut.rdEn  = 1&#x27;b0;
     PioEngine #(.SM_ID(0)) txEngine (
@@ -183,12 +183,12 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     assign uartTx = txLine;
     assign pmodTx = txLine;
 
-    assign rxData  = rxFifoData[31:24];
+    assign rxData  = rxFifoData;
     assign rxValid = echo;
 
     // ---------------------------------------------------------------- LEDs
     logic [3:0] lastByte = 0;
-    always_ff @(posedge clk) if (echo) lastByte &lt;= rxFifoData[27:24];
+    always_ff @(posedge clk) if (echo) lastByte &lt;= rxFifoData[3:0];
     assign ledN = ~lastByte;
 
     logic _unused;
@@ -342,7 +342,7 @@ endmodule</code></pre></div></details>
         y     &lt;= vCount;
     end
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">TmdsEncoder</span><span class="snipMeta">Fpga/Hdmi/TmdsEncoder.sv &middot; lines 6-70 (65)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module TmdsEncoder (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">TmdsEncoder</span><span class="snipMeta">Fpga/Hdmi/TmdsEncoder.sv &middot; lines 6-76 (71)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module TmdsEncoder (
     input  logic       clk,      // pixel clock
     input  logic       rstN,
     input  logic [7:0] data,
@@ -350,9 +350,15 @@ endmodule</code></pre></div></details>
     input  logic       de,
     output logic [9:0] q         // bit 0 is sent first
 );
+    // number of set bits in a byte
+    function automatic logic [3:0] popCount(input logic [7:0] v);
+        popCount = 4&#x27;d0;
+        for (int i = 0; i &lt; 8; i++) popCount = popCount + 4&#x27;(v[i]);
+    endfunction
+
     // Stage 1: transition minimisation to 9 bits.
     logic [3:0] ones;
-    assign ones = data[0] + data[1] + data[2] + data[3] + data[4] + data[5] + data[6] + data[7];
+    assign ones = popCount(data);
     logic useXnor;
     assign useXnor = (ones &gt; 4) || (ones == 4 &amp;&amp; !data[0]);
 
@@ -369,7 +375,7 @@ endmodule</code></pre></div></details>
 
     // Stage 2: DC balancing with a running disparity counter.
     logic [3:0] qmOnes;
-    assign qmOnes = qm[0] + qm[1] + qm[2] + qm[3] + qm[4] + qm[5] + qm[6] + qm[7];
+    assign qmOnes = popCount(qm[7:0]);
     logic signed [4:0] diff;
     assign diff = $signed({1&#x27;b0, qmOnes}) - 5&#x27;sd4;     // ones - zeros = 2*(ones-4)
     logic signed [5:0] balance;
@@ -478,7 +484,7 @@ endmodule</code></pre></div></details>
 
 <h3 id="hdmiBars">HdmiBarTop: colour bars</h3>
 <p>Eight vertical bars (white, yellow, cyan, green, magenta, red, blue, black) to check that the monitor syncs. LED2 lights when the PLL is locked and key 2 restarts the video timing.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Hdmi/HdmiBarTop.sv &middot; lines 7-51 (45)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module HdmiBarTop (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Hdmi/HdmiBarTop.sv &middot; lines 7-53 (47)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module HdmiBarTop (
     input  logic       clk,       // 27 MHz
     input  logic       keyRstN,
     output logic [3:0] ledN,
@@ -499,7 +505,9 @@ endmodule</code></pre></div></details>
     assign rstN = rstSync[3];
 
     logic       de, hSync, vSync;
+    /* verilator lint_off UNUSEDSIGNAL */  // colour bars depend on x only
     logic [9:0] x, y;
+    /* verilator lint_on UNUSEDSIGNAL */
     VideoTiming timing (.clk(pixelClk), .rstN(rstN), .de(de), .hSync(hSync), .vSync(vSync), .x(x), .y(y));
 
     // Eight vertical bars of 80 pixels: white yellow cyan green magenta red blue black.
@@ -651,12 +659,12 @@ endmodule</code></pre></div></details>
         logic [5:0] sum;
         begin
             sum = {1&#x27;b0, logicalRow} + {1&#x27;b0, top};
-            physOf = (sum &gt;= {1&#x27;b0, ROWS}) ? sum - {1&#x27;b0, ROWS} : sum[4:0];
+            physOf = (sum &gt;= {1&#x27;b0, ROWS}) ? 5&#x27;(sum - {1&#x27;b0, ROWS}) : sum[4:0];
         end
     endfunction
 
     function automatic logic [11:0] cellOf(input logic [4:0] physRow, input logic [6:0] column);
-        cellOf = {2&#x27;b00, physRow, 6&#x27;b0} + {4&#x27;b0, physRow, 4&#x27;b0} + {5&#x27;b0, column};   // physRow*80 + column
+        cellOf = {1&#x27;b0, physRow, 6&#x27;b0} + {3&#x27;b0, physRow, 4&#x27;b0} + {5&#x27;b0, column};   // physRow*80 + column
     endfunction
 
     logic [4:0] cursorPhys;
@@ -770,12 +778,12 @@ endmodule</code></pre></div></details>
     end
 
     // stage 2: character code
-    logic [7:0] charCode;
+    logic [6:0] charCode;               // 7-bit character code, bit 7 of the RAM byte is unused
     logic       de2, hs2, vs2, cur2;
     logic [2:0] xLow2;
     logic [3:0] yLow2;
     always_ff @(posedge clk) begin
-        charCode &lt;= charRam[rdAddr];
+        charCode &lt;= charRam[rdAddr][6:0];
         de2 &lt;= de1; hs2 &lt;= hs1; vs2 &lt;= vs1; cur2 &lt;= cur1;
         xLow2 &lt;= xLow1; yLow2 &lt;= yLow1;
     end
@@ -785,7 +793,7 @@ endmodule</code></pre></div></details>
     logic       de3, hs3, vs3, cur3;
     logic [2:0] xLow3;
     always_ff @(posedge clk) begin
-        fontBits &lt;= fontRom[{charCode[6:0], yLow2}];
+        fontBits &lt;= fontRom[{charCode, yLow2}];
         de3 &lt;= de2; hs3 &lt;= hs2; vs3 &lt;= vs2; cur3 &lt;= cur2;
         xLow3 &lt;= xLow2;
     end

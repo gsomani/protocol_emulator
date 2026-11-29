@@ -1,0 +1,550 @@
+# Hardware test plan
+
+Part of the design document: [FpgaPioDesign.md](FpgaPioDesign.md). Section numbers keep the numbering of that document.
+
+## 10. Hardware test plan
+
+Goals: (1) the same PIO programs run on the Pico and on the FPGA, (2) the Pico
+and the FPGA talk to each other, (3) the PIO UART behaves like a real hardware
+UART, (4) the FPGA talks to a laptop. The tests use **real UARTs as the far
+end** (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a
+pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
+
+| # | Test | Shows | Equipment |
+|---|---|---|---|
+| T1 | laptop <-> FPGA PIO | FPGA PIO UART works against a real UART | `make prog`, pyserial |
+| T2 | Pico PIO <-> FPGA PIO | the same programs on both targets interoperate | 3 wires |
+| T3 | Pico **hardware** UART0 <-> FPGA PIO | FPGA PIO is a normal UART as seen by UART silicon | 3 wires |
+| T4 | Pico PIO <-> laptop | Pico PIO is a normal UART too | 3.3 V USB-serial adapter |
+| T5 | waveform comparison | PIO frames look like hardware UART frames | scope or logic analyser |
+| T6 | block streaming | no drops or framing errors under load | pyserial |
+| T7 | UART-programmed SPI loopback | a program loaded over USB runs on the pins and SPI data comes back | one jumper wire, `make loadTop` |
+
+### 10.0 Setup
+
+* **Build everything first:** `make sim` (must print both PASS lines), `make`,
+  then `make picoBuild BIN=<name>` per test.
+* **Serial permission:** `sudo usermod -aG dialout $USER`, then log in again.
+* **Find ports:** `python3 Tools/SerialTest.py list`. With the Dock plugged in the
+  BL702 shows two USB serial ports; the first is normally JTAG (used by
+  `openFPGALoader`), the second the UART (for example `/dev/ttyUSB1`).
+* **Pico results over USB:** `PioUartLoopback` and `HwUartFpgaLink` also print a
+  summary line once a second on a USB serial port (`/dev/ttyACM0`):
+  `python3 -m serial.tools.miniterm /dev/ttyACM0 115200`. This works on a Pico 2 W,
+  whose LED is not on GP25. `PASS` means every round so far passed.
+* **Pico status LED:** the Pico test binaries drive the onboard LED (GP25 of a
+  Pico 2; a Pico 2 W has no such LED). **Off** = no round finished yet, **steady
+  on** = every round so far passed, **blinking 2 Hz** = at least one round
+  failed (sticky until reset). No debug probe is needed to read the result. With
+  a probe, change the runner in `Pico/.cargo/config.toml` to
+  `probe-rs run --chip RP235x` to also see the defmt log.
+* **Pico test frames:** each round sends `A`, `U`, a rotating printable character
+  and its mirror in the printable range (`Board::testFrame`: 0x20 with 0x7E, 0x21
+  with 0x7D, ...), so over 95 rounds every printable ASCII character crosses the
+  link in both roles. All bytes are printable so the traffic reads cleanly on the
+  HDMI text terminal. Non-printable byte values (and bit patterns such as 0x00 or
+  0xFF) are covered by the laptop tests T1 and T6 (`--pattern all`), not by the
+  Pico tests.
+* **Flash a Pico binary:** hold BOOTSEL while plugging in USB, then
+  `make picoFlash BIN=<name>`.
+* **Wiring conventions:** share ground between boards; power each board from its
+  own USB port; everything is 3.3 V logic.
+
+`Tools/SerialTest.py` has three commands: `list`, `loop` (send bytes, expect the
+same bytes back) and `serve` (echo everything). It exits 0 on pass, 1 on a
+failed test, 2 on a usage or port error, and reports lost, extra and corrupted
+bytes with their positions. `--port loop://` runs it against itself with no
+hardware (used to validate the script).
+
+### 10.1 T1: laptop to FPGA (PC to PIO UART)
+
+1. `make` then `make prog` (SRAM) or `make flash` (persistent).
+2. Interactive check: `python3 -m serial.tools.miniterm /dev/ttyUSB1 115200`,
+   type characters; each one is echoed back by PIO code on the FPGA and its low
+   4 bits light LEDs 2-5 (a lit LED is a 1). Key 2 restarts both engines.
+3. Automated check:
+
+```sh
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern all    --bytes 1024
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 8192 --block 64 --gapMs 5
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern aa55   --bytes 2048
+```
+
+Pass: `PASS: every byte came back unchanged` and exit status 0.
+
+If nothing comes back: confirm `make prog` loaded `Build/FpgaTop.fs`, that you
+opened the UART port and not the JTAG one, and that nothing else (for example
+ModemManager) holds the port. Remember that `pmodRx` is ANDed with `uartRx`, so
+leave the PMOD receive pin unconnected or idle high for this test.
+
+### 10.2 T2: Pico PIO to FPGA PIO
+
+Wiring (PMOD J5; pin 1 is marked on the board, check the silkscreen):
+
+```
+Pico 2                         Tang Primer 20K Dock (PMOD J5)
+GP2 (pin 4)  PIO UART TX  ---> pin 5  pmodRx   (FPGA L9)
+GP3 (pin 5)  PIO UART RX  <--- pin 6  pmodTx   (FPGA N8)
+GND (e.g. pin 3)          ---  pin 3 or 4  GND
+                               pins 1-2 are +3V3 outputs: leave unconnected
+```
+
+```
+J5 (pin 1 is marked on the board)
+ col A   col B
+  1 3V3   2 3V3      <- do not connect
+  3 GND   4 GND
+  5 RX    6 TX       <- pmodRx (from Pico GP2), pmodTx (to Pico GP3)
+  7 R2    8 R3
+  9 R4   10 G0
+ 11 G1   12 G2
+```
+
+Unplug any LCD from J7 (its nets are shared). Flash the FPGA (`make flash`),
+then the Pico: `make picoBuild BIN=PioUartLoopback` and
+`make picoFlash BIN=PioUartLoopback`.
+
+Pass: the Pico LED goes **steady on** and stays on. A scope shows a frame on GP2
+and the same frame on GP3 about one frame time (87 microseconds) later. If the
+FPGA is missing or not echoing the rounds time out and the LED blinks. Without
+the FPGA, a jumper from GP2 to GP3 runs the same binary Pico-only (a useful
+baseline that isolates the Pico side).
+
+Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
+`sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver
+samples mid-bit, so a small baud mismatch is tolerated.
+
+### 10.3 T3: Pico hardware UART to FPGA PIO
+
+Same FPGA bitstream as T2 and the same PMOD J5, but the Pico side uses the
+**hardware UART0** (no PIO on the Pico):
+
+```
+Pico 2                          Tang Primer 20K Dock (PMOD J5)
+GP0 (pin 1)  UART0 TX  -------> pin 5  pmodRx
+GP1 (pin 2)  UART0 RX  <------- pin 6  pmodTx
+GND                      -----  pin 3 or 4
+```
+
+Flash `make picoFlash BIN=HwUartFpgaLink`. Pass: LED steady on. This is the
+strongest equivalence check: real UART silicon sends frames that the FPGA's PIO
+receiver decodes correctly, and decodes the FPGA's PIO-transmitted frames
+correctly, in both directions, for all printable characters (rotating test
+character). A UART
+error (framing or overrun) on the Pico is counted as a failure.
+
+### 10.4 T4: Pico PIO to laptop
+
+Use a 3.3 V USB-serial adapter (FTDI, CP2102, CH340 at 3.3 V):
+
+```
+Pico 2                          USB-serial adapter
+GP2 (pin 4)  PIO UART TX  ----> RX
+GP3 (pin 5)  PIO UART RX  <---- TX
+GND                       ----- GND      (do not connect the adapter's 5 V or 3V3 pin)
+```
+
+Run the echo server on the laptop, then flash the Pico with the same binary as T2:
+
+```sh
+python3 Tools/SerialTest.py serve --port /dev/ttyUSB2        # the adapter's port
+make picoFlash BIN=PioUartLoopback
+```
+
+Pass: Pico LED steady on, and `serve` reports a growing `echoed N byte(s)`. This
+shows the Pico's PIO UART talks to an ordinary USB-serial UART in both directions.
+
+**T4 without an adapter.** Run the Pico's PIO UART against its own hardware UART0
+instead of a USB-serial adapter. Wire two jumpers on the Pico (no FPGA needed):
+
+```
+GP2 (pin 4)  PIO UART TX  ---->  GP1 (pin 2)  UART0 RX
+GP0 (pin 1)  UART0 TX     ---->  GP3 (pin 5)  PIO UART RX
+```
+
+Flash `make picoFlash BIN=PioUartVsHwUart` and read `/dev/ttyACM0`. Each round the
+PIO transmitter sends a frame, UART0 checks every byte and sends it back, and the
+PIO receiver checks the echo. Pass: `PioUartVsHwUart: PASS ... fail=0`. This shows
+the PIO UART's frames are decoded by real UART silicon and vice versa, but both
+ends share one chip and clock, so it does not test tolerance to a different baud
+clock (T3 does, against the FPGA's 27 MHz clock).
+
+### 10.5 T5: waveform comparison
+
+Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's `pmodTx`
+(J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends
+`AU` on GP0 and GP2 together; for the FPGA, send bytes from the laptop (T1) or
+the Pico (T2) while probing `pmodTx`.
+
+Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` =
+`0x41` = `1000 0010` as seen on the wire after the start bit, `U` = `0x55`
+alternating); a high stop bit; **bit time 8.68 microseconds** (115200 baud) and
+frame time 86.8 microseconds. The FPGA divider gives exactly 8.6806 microseconds
+per bit. A logic analyser with sigrok or PulseView can decode the UART directly:
+choose UART, 115200, 8N1, LSB first, and compare the decoded bytes.
+
+### 10.6 T6: block streaming
+
+```sh
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 5
+python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 0
+```
+
+The first must pass. `--gapMs` is a real idle gap on the line: the script first
+waits out each block's own transmit time (64 bytes = 5.56 ms at 115200), then
+the gap. The second run sends flat out and is informational: the echo path has
+only about 8 bytes of FIFO slack (4 RX plus 4 TX), so if the sender's clock is
+even slightly faster than the FPGA's transmit rate, a long unbroken stream
+eventually overflows it and the script reports lost and corrupted bytes. A
+hardware UART without flow control behaves the same way.
+
+Measured on the Dock: the BL702 bridge sends at about 115,430 baud (+0.2 %)
+while the FPGA echo transmits at 115,220 (PC clock, within 0.02 % of nominal; the
+FPGA divider is exact). The 0.18 % difference adds one byte of backlog per ~560
+bytes, so a continuous stream first fails near byte 4,800 and again every few
+hundred bytes. A bare `uartTx = uartRx` wire design passes the same stream, which
+shows the bridge and host are fine and the PIO engines are not at fault. An
+earlier version of the script slept only `gapMs` between blocks, which at 5 ms is
+less than a block's line time, so the "gapped" test was in fact continuous and
+failed this way.
+
+### 10.7 Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| `permission denied` opening the port | not in the `dialout` group (10.0) |
+| T1 silent | opened the JTAG port, bitstream not loaded, or another program holds the port |
+| T2/T3 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
+| T2/T3 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
+| Only some byte values fail | check wiring noise first; the rotating test character makes failures periodic every 95 rounds |
+| T4 `serve` shows no bytes | adapter TX/RX swapped, or adapter is 5 V (do not use) |
+| LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
+
+### 10.8 Results (measured on hardware)
+
+Run on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, and a Saleae Logic
+(8 channel) read with sigrok. All six tests passed.
+
+| # | Test | Result |
+|---|---|---|
+| T1 | laptop to FPGA | PASS: `all`, `random` (8192 bytes) and `aa55` loops return every byte |
+| T2 | Pico PIO to FPGA PIO | PASS: `PioUartLoopback`, 0 failures over more than 1,000 rounds |
+| T3 | Pico hardware UART to FPGA PIO | PASS: `HwUartFpgaLink`, 0 timeouts, mismatches or UART errors |
+| T4 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
+| T5 | waveform comparison | PASS, see below |
+| T6 | block streaming | PASS for 65,536 bytes with 5 ms gaps; the flat-out run fails as expected (10.6) |
+| T7 | UART-programmed SPI loopback | PASS, see 10.9 (run 2026-11-26, Dock only, one jumper wire) |
+
+T5 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
+
+| Transmitter | Bit time | `A` start to `U` start |
+|---|---|---|
+| Pico hardware UART | 8.681 us | 86.81 us |
+| Pico PIO UART | 8.681 us | 86.83 us |
+| FPGA PIO UART (`pmodTx`) | 8.684 us | 86.82 us |
+| ideal at 115200 baud | 8.681 us | 86.81 us |
+
+All three agree within 0.04 %, about the resolution of a 24 MS/s capture, so
+differences smaller than roughly 0.05 % cannot be excluded. The Pico and FPGA
+traces were captured separately, not in one trace, and the bytes were decoded by
+a script sampling mid-bit rather than by the sigrok UART decoder.
+
+Notes: T4 as originally specified (a USB-serial adapter) was not run; its
+adapter-free variant tests the same claim, that real UART silicon decodes the PIO
+transmitter's frames and the PIO receiver decodes real UART frames, but both ends
+share one chip and clock, so it does not test a different baud clock (T3 does).
+The Pico tests send printable ASCII only; full byte-value coverage comes from T1
+and T6 (`--pattern all`).
+
+### 10.9 T7: SPI loopback through a program loaded over USB
+
+Shows that a `.pio` program loaded from the laptop runs on real pins and that SPI
+data goes out through MOSI and comes back through MISO, using only the USB serial
+port and one wire. The simulation of the same flow (`PioLoadTopTb`) passes, and
+the test **passed on the board on 2026-11-26** (bitstream from `make loadTopProg`,
+UART on `/dev/ttyUSB1`, J5 pin 5 wired to J5 pin 7):
+
+| Step | Result |
+|---|---|
+| load `SpiCpha0` | acknowledged with status 0, program started |
+| `loopback --bytes 256` and `--bytes 512 --seed 7` | PASS, every byte unchanged |
+| load `SpiCpha1` (mode 1), `loopback --bytes 256` | PASS |
+| `xfer` of the bytes 00..07 and `a55a0ff0ff00` | returned unchanged |
+| MOSI moved to the unwired pin 3 (`--outBase 3 --pinsDirInit 0xA`) | FAIL as expected: `sent 44, got ff` (pull-up), so the test really depends on the pins |
+| corrupted load frame | status 1 (bad checksum), engine stopped |
+| data frame while stopped / bad type / bad length | status 5 / 2 / 3 |
+| reload `SpiCpha0`, `loopback --bytes 512` | PASS, recovered |
+
+Steps 6 and 7 below were done from software (moving MOSI to an unwired pin and
+sending bad frames) instead of removing the wire. The SPI clock was 1.7 MHz
+(`--clkDiv 4`); it was not measured with a logic analyser.
+
+1. `make loadTop`, then load the bitstream: `make loadTopProg` (SRAM; use
+   `loadTopFlash` to keep it).
+2. Wire **PMOD J5 pin 5 (MOSI) to J5 pin 7 (MISO)**. Leave the LCD unplugged.
+3. Find the UART port (10.0), then load the SPI program:
+
+   ```
+   python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \
+           --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+           --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+   ```
+
+   Expect `loaded: the FPGA accepted the program and started it`, led2 lit.
+4. Send data through the loop: `python3 Tools/PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256`.
+   Expect `PASS: 256 byte(s) came back unchanged through SPI`.
+5. Mode 1: load `SpiCpha1.pio` the same way and repeat step 4.
+6. Take the wire off MISO: `loopback` should now FAIL (the pad is pulled up, so
+   the bytes read back as `ff`), which shows the test really goes through the pins.
+7. Error paths: `PioSpi.py xfer 00 --port ...` before loading anything reports
+   `engine not running`; loading a corrupted frame lights led3.
+
+SCK is about 1.7 MHz at `--clkDiv 4` (27 MHz / (4 x 4)). A divider of 1 is not
+used: the input synchroniser delays MISO by two clocks, so SPI reads one bit late
+(see 6.4).
+
+### 10.10 T8: FPGA I2C master against the Pico as an I2C slave
+
+Passed on 2026-11-27 (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C
+device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`.
+The FPGA runs `PioLoadTop` with the `I2c.pio` program (6.8) and the laptop drives it with
+`PioI2c.py`.
+
+Wiring (all 3.3 V):
+
+| Pico | FPGA (PMOD J5) |
+|---|---|
+| GP4 (pin 6) SDA | pin L9 (J5 pin 5, PIO pad 0) |
+| GP5 (pin 7) SCL | pin N8 (J5 pin 6, PIO pad 1) |
+| GND | GND |
+
+Both sides have weak internal pull-ups (about 50 kohm each), so start at 20 kHz. For 100 kHz fit
+4.7 kohm pull-ups from each line to 3.3 V.
+
+1. FPGA: `make loadTop`, then `make loadTopProg`.
+2. Pico: hold BOOTSEL while plugging in USB, then `make -C Pico flash BIN=I2cSlaveRegisters`.
+   Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50 ...` and a counter line every second.
+3. Load the I2C program at 20 kHz (`--clkDiv 42` = 27 MHz / 42 / 32 PIO cycles per bit):
+   ```
+   python3 Tools/PioLoad.py Pico/src/PioPrograms/I2c.pio --port /dev/ttyUSB1 \
+           --clkDiv 42 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
+           --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
+   ```
+   led2 lights (running).
+4. Checks, each from the laptop:
+
+| Command | Expected |
+|---|---|
+| `PioI2c.py probe 50 --port /dev/ttyUSB1` | `50: ack` |
+| `PioI2c.py writeread 50 10 4 --port /dev/ttyUSB1` | `737a8188` (registers 0x10..0x13 as initialised) |
+| `PioI2c.py write 50 20AABBCC --port /dev/ttyUSB1`, then `writeread 50 20 3` | `aabbcc` |
+| `PioI2c.py roundtrip 50 --reg 20 --bytes 32 --port /dev/ttyUSB1` | `PASS: 32 byte(s) ... read back unchanged` |
+| the Pico's USB serial log | `writes` and `reads` counters rise, `errors 0` |
+| `PioI2c.py probe 52 --port /dev/ttyUSB1` | `52: no answer (reload the program to recover)`; SCL stays low; led2 stays on; any further command says the TX FIFO stayed full |
+| load the program again (step 3), then `probe 50` | `50: ack`: the reload recovered the bus |
+
+5. Repeat steps 3 and 4 with `--clkDiv 16` (about 53 kHz) and `--clkDiv 8.4` (about 100 kHz).
+
+**Result.** At `--clkDiv 42` (20 kHz): `probe 50` ack; `writeread 50 10 4` returned
+`737a8188`; `write 50 20AABBCC` then `writeread 50 20 3` returned `aabbcc`; round trips of
+32 bytes (register 0x20) and of 40 and 60 bytes (register 0x40, seeds 2 to 4) passed; `probe 52`
+reported no answer and left the engine halted; loading the program again recovered it
+(`probe 50` ack, round trips pass); the Pico log showed `errors 0`. At `--clkDiv 16` and
+`--clkDiv 8.4` `probe 50`, `writeread 50 10 4` and a 48-byte round trip passed with only the
+internal pull-ups. SCL and SDA were not measured with a logic analyser.
+
+**Known limit of the Pico firmware.** A plain `read` (no write before it) does not continue
+exactly where the previous read stopped: the slave driver cannot tell how many bytes the
+master took out of its TX FIFO, so after `writeread 50 20 3` a `read 50 2` returned
+`a8af` (registers 0xF3, 0xF4) instead of the registers after 0x22. Use `writeread`, as
+the tests do.
+
+What it shows beyond simulation: the open-drain pads with the inverted output enable on real
+pins, and clock stretching by silicon (the RP2350's I2C slave holds SCL low while it prepares
+each answer, which the program's `wait 1 pin, 1` has to ride out). If `probe 50` gets no answer,
+check SDA/SCL are not swapped and that both boards share ground; a logic analyser on the two
+lines shows the start condition, the address byte `A0` (write) or `A1` (read), and the ACK.
+
+### 10.11 T9: FPGA SPI master against the Pico as an SPI slave
+
+**Passed on the board on 2026-11-29** (results below). The Pico runs `SpiSlaveCounter` (`Pico/src/bin/SpiSlaveCounter.rs`): its hardware SPI0
+in slave mode, mode 1 (CPOL 0, CPHA 1). The FPGA runs `PioLoadTop` with `SpiCpha1.pio`.
+It is mode 1 only: the FPGA's SPI programs do not drive a chip select (section 11) and the Pico's
+PL022 in mode 0 needs CSn to rise between words, so CSn stays asserted (GP17 has its internal
+pull-down on) and the stream is continuous, which mode 1 allows.
+
+Without a chip select the slave finds byte boundaries only by counting clock edges, so a single stray
+edge (a program load, a pin test) shifts every later byte. The first board run showed exactly that
+(MISO read 3 bits out of step, MOSI 5). The firmware therefore resets SPI0 whenever SCK has been idle
+for 2 ms, which realigns it, and restarts its counter at 0x80; a burst must not pause longer than 2 ms
+between clock edges. The host sends the data in chunks of 8 with a gap between them.
+
+The Pico returns a counter on MISO (00 80 81 82 ... in every burst: see Results) and counts every byte received on MOSI,
+keeping the last 16. Its USB serial log prints
+`SpiSlaveCounter: rx=<count> last=<16 bytes oldest first> tx=<next byte> pins=<levels> resync=<n>` five times a second.
+
+Wiring (all 3.3 V; take off the I2C wires first):
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| MOSI | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
+| SCK | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| MISO | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) |
+| GND | GND | GND |
+| CSn | not connected | GP17 (pin 22), left open |
+
+1. FPGA: `make loadTopProg` (the bitstream from `make loadTop`).
+2. Pico: BOOTSEL, then `make -C Pico flash BIN=SpiSlaveCounter`; `/dev/ttyACM0` prints the line above.
+3. Load the SPI program (mode 1, 1.7 MHz):
+   ```
+   python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha1.pio --port /dev/ttyUSB1 \
+           --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
+           --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+   ```
+4. `python3 Tools/SpiPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --bytes 64` sends random
+   bytes and checks both directions. Expected: `PASS: 64 byte(s) both ways ...`. MISO: each chunk of 8
+   bytes read is 00 80 81 ... 86. MOSI: the Pico's count rose by exactly 64 and its last 16 bytes equal
+   the last 16 sent. Repeat with other `--bytes` and `--seed`, and with `--clkDiv 2` (about 3.4 MHz)
+   and `--clkDiv 20`.
+5. A mode 0 program (`SpiCpha0.pio`) is not expected to work with this slave.
+
+**Results (2026-11-29).** `SpiPicoCheck.py` passed, both directions, in every case below
+(program `SpiCpha1.pio` at the given `--clkDiv`, which is the number of system clocks per PIO cycle, so
+SCK = 27 MHz / (4 x clkDiv)):
+
+| clkDiv | SCK | bytes (seed) | result |
+|---|---|---|---|
+| 2 | about 3.4 MHz | 64 (5), 200 (6) | pass |
+| 3 | 2.25 MHz | 64 (11) | pass |
+| 4 | 1.7 MHz | 1 (1), 8 (2), 64, 100 (3), 256 (4) | pass |
+| 8 | 0.84 MHz | 33 (9) | pass |
+| 20 | 340 kHz | 64 (7), 100 (8) | pass |
+| 1 | 6.75 MHz | 64 (11) | **fails as documented**: MISO reads one bit late (`80` comes back as `40`; 6.4 and 11) |
+
+* **The Pico's first byte of every burst is 00.** A PL022 slave with CSn held low never sees a frame
+  start, so after each idle reset it shifts out its empty shift register first and the FIFO's counter
+  follows: every 8-byte chunk reads `00 80 81 82 83 84 85 86`. The check expects exactly that.
+  A chip select edge would avoid it (the chip-select item in section 11).
+* **MOSI** was exact every time: the Pico's received count rose by the bytes sent and its last 16 bytes
+  equalled the last 16 sent.
+* **Divider 1** confirms the limit in 6.4: the always-on input synchroniser puts MISO one bit late at
+  that speed. Use 2 or more.
+* **Earlier run, before the idle resync** (2026-11-28): MISO read 3 bits out of step and MOSI 5, which is
+  what the resync and the per-chunk restart fixed.
+
+### 10.12 T10: FPGA PS/2 host against the Pico as a PS/2 keyboard
+
+**Passed on the board on 2026-11-29** (results below). The Pico runs `Ps2Device` (`Pico/src/bin/Ps2Device.rs`), a keyboard emulator
+bit-banged on two GPIOs, and the FPGA runs `PioLoadTop` with `Ps2.pio` (6.9). It needs the
+bitstream with the pad release (6.8): rebuild with `make loadTop`.
+
+The clock is 12.5 kHz (40 us low, 40 us high). The Pico's report line, five times a second on
+`/dev/ttyACM0`:
+`Ps2Device: rx=<bytes received> last=<16 bytes oldest first> parityErrors=<n> sent=<n> inhibits=<n>`.
+
+Wiring (all 3.3 V). These are the same two wires as T9 (MOSI and SCK), so the SPI wiring can stay
+as it is; the MISO wire (pad 2, GP19) is simply unused:
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| CLK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
+| DATA | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| GND | GND | GND |
+
+Both sides have weak internal pull-ups, enough at 12.5 kHz. The emulator bit-bangs plain GPIOs, so it
+could use any pins; GP16 and GP18 are only chosen to avoid rewiring.
+
+1. FPGA: `make loadTopProg`.
+2. Pico: BOOTSEL, then `make -C Pico flash BIN=Ps2Device`.
+3. `python3 Tools/Ps2PicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Ps2.pio` (the
+   same as `python3 Tools/PioLoad.py Pico/src/PioPrograms/Ps2.pio --port /dev/ttyUSB1` followed by the
+   arguments in `LOAD_ARGS` of `Tools/PioPs2.py`) and sends FF, ED, 02, EE, F2, F4, 55 (wrong parity),
+   10 and A7. Expected: `PASS: 9 command(s) sent, every reply correct, and the Pico saw exactly those
+   bytes`. Each reply is checked (FA AA / FA / FA / EE / FA AB 83 / FA and eight scan codes / FE / FA / FA),
+   with start, parity and stop bits, and the Pico's counters must show nine bytes received, the last
+   16 equal to those sent, one parity error, 25 bytes sent back and nine clock inhibits.
+4. By hand: `python3 Tools/PioPs2.py send F2 --port /dev/ttyUSB1 --expect 3` prints `faab83`;
+   `send F4 --expect 9` prints `fa1cf01ce075e0f075`.
+5. Loading a new program while the Pico is connected must not make the Pico count an extra
+   clock inhibit (the pad release, 6.8): the `inhibits` counter changes only when a byte is sent.
+   (One exception: a *previous* program that was driving CLK low, such as the SPI program's idle
+   MOSI, leaves the Pico waiting out one long inhibit that ends at the load. `Ps2PicoCheck.py --load`
+   therefore loads first and takes its starting counters afterwards.)
+
+**Results (2026-11-29).** The Pico was wired as in the table (GP16 and GP18, the SPI wires).
+* `Ps2PicoCheck.py --load` passed on the first full run, and again five more times without
+  `--load`: nine commands, every reply correct (including the eight scan codes of F4 and the FE
+  resend for the byte with wrong parity), every frame with the right start, parity and stop bits, and the
+  Pico's counters exactly as expected (nine bytes received, one parity error, 25 bytes sent, nine inhibits).
+* 100 random bytes that are not commands were each sent and answered FA: no wrong reply, the Pico
+  received exactly 100 bytes, no parity error, one inhibit per byte, and its last 16 bytes equalled the last 16 sent.
+* Three reloads of the program on an idle bus added no inhibit and no byte on the Pico: the pad release
+  works on the board.
+* By hand: `PioPs2.py send F2 --expect 3` printed `faab83`.
+* The first run, straight after the SPI test, showed 10 inhibits for 9 bytes sent. That was the
+  stale CLK-low state of the SPI program (above), not the PS/2 program; the check now avoids it.
+
+### 10.13 T11: FPGA SWD master against the Pico's debug port
+
+**Not working yet on the board** (2026-11-29): see Status below. The FPGA runs `PioLoadTop` with `Swd.pio` (6.10) and talks to the **Pico's SWD debug port**
+(the RP2350 on a Pico 2, or the RP2040): there is no firmware to flash, the debug port is always there.
+It needs the bitstream with the pad release (6.8).
+
+Wiring (all 3.3 V): the Pico's three debug pins, labelled SWCLK, GND and SWDIO (a 3-pin JST-SH footprint
+or three pads at the edge of the board, usually not populated; you may have to solder to them):
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| SWCLK | pin L9 (J5 pin 5, pad 0) | SWCLK debug pin |
+| SWDIO | pin N8 (J5 pin 6, pad 1) | SWDIO debug pin |
+| GND | GND | GND debug pin |
+
+SWDIO needs a pull-up; the pad has its internal one and the Pico's debug port has its own, which is
+enough at 1.5 MHz.
+
+1. FPGA: `make loadTopProg`.
+2. `python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1 --load` loads `Swd.pio` and tries, in order, no
+   TARGETSEL (the RP2350 is a single debug port) and the RP2040's core 0 TARGETSEL `01002927`, then, if
+   nothing answered, the same after the dormant wake-up. Expected: `DPIDR` printed (an RP2040 gives
+   `0bc12477`; the RP2350's is expected to be `00040927`), CTRL/STAT `f0000000` after the power-up
+   request, `PASS: the debug port answered ...`. `--clkDiv 64` loads a slower SWCLK (about 47 kHz) for
+   poor wiring.
+3. By hand: `python3 Tools/PioSwd.py dpidr --port /dev/ttyUSB1 --targetsel 0x01002927`.
+
+**Result (2026-11-29): passed on two targets. First an Arduino Due (SAM3X8E, Cortex-M3), TCK to pad 0 and TMS to pad 1.**
+`python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1` (no TARGETSEL, the Due's debug port is a plain single-drop SW-DP):
+`DPIDR 2ba01477` (version 1, part ba, revision 2, designer 23b = ARM), then after the ABORT write that clears the sticky
+errors and the power-up request in CTRL/STAT, `CTRL/STAT f0000000` (CDBGPWRUPACK and CSYSPWRUPACK set), and a second
+DPIDR read gives the same value. Three runs in a row passed.
+
+**Also passed on a Pico 2 (RP2350), its debug pins wired by hand: `DPIDR 4c013477`** (version 3, part c0, revision 4, designer
+23b = ARM), `CTRL/STAT f0000000` and `TARGETID 00040927` (the ID the Raspberry Pi OpenOCD configuration expects, so that
+value is the TARGETID and the DPIDR is `4c013477`). What it needed, found by trying the combinations:
+* **The dormant wake-up first.** The RP2350's debug port starts in the dormant state and ignores everything until it sees
+  the selection alert and the SWD activation code (`dormantToSwd()`); the attempt without it got no answer. After the wake-up
+  no TARGETSEL is needed: by default the RP2350 is a single debug port (the OpenOCD configuration makes multidrop an option).
+* **A slow SWCLK on these wires.** With the debug pins reached by hand-held leads the port answered at about 47 kHz and below
+  (`--clkDiv 64`: 47 kHz, 96: 31 kHz, 128: 23 kHz, three repeats, 256: 12 kHz) and not at 94 kHz and above (clkDiv 32, 16, 8, 4,
+  2). The Due, on ordinary jumper wires, worked at 1.5 MHz, so the limit is the contact and wiring (a poor contact and
+  the wire capacitance form an RC lowpass) and not the chip; soldered wires should allow the faster clock.
+  `SwdPicoCheck.py --load --clkDiv 128` loads that slower clock.
+
+**What was wrong, and how it was found.** The first board runs got no answer (acknowledge `111`: SWDIO stayed high) from a
+Pico 2 or from the Due, at 1.5 MHz and at about 47 kHz. The checks that narrowed it down: with pad 1 tied to GND every
+acknowledge read `000` (the FPGA releases SWDIO and reads it); and a logic analyser (a Saleae Logic captured with
+`sigrok-cli -d fx2lafw --config samplerate=12m --time 4s -O vcd`, decoded by `SwdCapture.py --vcd`, which finds SWCLK and
+SWDIO on its own) at the target's end of the wires showed a 1.50 MHz SWCLK and SWDIO changing exactly on the falling clock
+edge (about 250 ns before the rising edge where the target samples) with every field right, except the order: **the first
+line reset was followed by 8 idle zeros before the select sequence `E79E`**. The ones and `E79E` must follow each other
+directly: a Cortex-M debug port (an SWJ-DP) starts in JTAG mode and reads SWDIO as TMS, the ones put its TAP in
+Test-Logic-Reset and the pattern has to arrive from there; idle zeros in between move the TAP to Run-Test/Idle and the
+switch to SWD never happens. `jtagToSwd()` now sends ones, `E79E`, ones, idle, and a unit test pins the order. Two other fixes
+came from the first successful runs: a damaged frame on the USB serial link (status 1 bad checksum, 4 timeout, 6 FIFO
+full) is now resent, safe because the FPGA acts on a data frame only when its checksum is good; and the check writes
+`0x1E` to ABORT before the power-up request, since a debug port that has seen garbage answers FAULT until its sticky
+errors are cleared.
+
+If a target does not answer, in the order to look at things: no answer at all (check the wiring, continuity with a
+multimeter, and that the Pico is powered; try a lower SWCLK with a larger `--clkDiv`), an answer only after the dormant
+wake-up (the RP2350 may start dormant), a DPIDR whose parity or fields are wrong (a sampling timing problem,
+the first thing to adjust is the `[3]` delay in `Swd.pio`).

@@ -96,7 +96,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>HdmiBarTop</code></td><td>324 (1 %)</td><td>174</td><td>63</td><td>0</td><td>0</td><td>~140-166 MHz (25)</td></tr>
 </table>
 <p>In <code>PioLoadTop</code> the program RAM, both FIFOs and the data buffer sit in distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run gives a rough ranking only: <code>PioPinMerge</code> is the largest block, then <code>PioExecute</code>, then <code>PioShiftIn</code>, <code>PioShiftOut</code> and <code>PioSourceMux</code>. The UART link modules are small by comparison.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadTop source</span><span class="snipMeta">Fpga/PioLoadTop.sv &middot; lines 14-63 (50)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module PioLoadTop #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadTop source</span><span class="snipMeta">Fpga/PioLoadTop.sv &middot; lines 14-65 (52)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module PioLoadTop #(
     parameter int LED_STRETCH_BITS = 22      // activity LED hold time, 2^22 clocks = 155 ms
 ) (
     input  logic       clk,        // 27 MHz
@@ -118,7 +118,9 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     assign rstN = (porCnt == 4&#x27;hF) &amp;&amp; keySync;
 
     PioPinsIf    pins ();
+    /* verilator lint_off UNUSEDSIGNAL */  // only the 5 pad bits are wired out
     logic [7:0]  padOeInvert;
+    /* verilator lint_on UNUSEDSIGNAL */
     logic        run, byteValid, frameOk, frameError, uartFrameError;
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
@@ -320,14 +322,16 @@ endmodule</code></pre></div></details>
 <div class="why"><b class="whyTitle">Why every pad is released while the engine is stopped</b>
 <p>The <code>enable</code> input of <code>PioPads</code> is the engine's <code>run</code>. While a new program loads the engine is stopped, and a half-loaded configuration (a direction bit set, an output level of 0) could otherwise pull a bus low: a PS/2 device or I2C slave would see a clock inhibit or a start condition that nobody asked for. With <code>enable</code> low, <code>pad[n]</code> is high impedance whatever the direction bits say. The board test T10 checks it: three program reloads on an idle bus added no inhibit and no byte on the Pico.</p></div>
 <p>Pins above <code>N_PADS</code> read as 0. The module has plain ports rather than a <code>PioPinsIf</code>: <code>sv2v</code> would otherwise turn its <code>inout</code> into a one-way connection (<a href="Interfaces.html#plainPorts">details</a>), so the parent wires <code>pins.pinsOut</code>, <code>pins.pinsDir</code> and <code>pins.pinsIn</code> to it member by member.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioPads.sv &middot; lines 21-39 (19)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="21">module PioPads #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioPads.sv &middot; lines 21-41 (21)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="21">module PioPads #(
     parameter int N_PADS = 8
 ) (
     inout  wire  [N_PADS-1:0] pad,
     input  logic              enable,         // low (engine stopped, e.g. while a program loads): every pad is released
     input  logic [N_PADS-1:0] oeInvert,
+    /* verilator lint_off UNUSEDSIGNAL */  // the engine&#x27;s 32-bit buses, only the pad-count low bits drive pads
     input  logic [31:0]       pinsOut,
     input  logic [31:0]       pinsDir,
+    /* verilator lint_on UNUSEDSIGNAL */
     output logic [31:0]       pinsIn
 );
     genvar i;

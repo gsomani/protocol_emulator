@@ -533,7 +533,7 @@ endmodule</code></pre></div></details>
                 default: state &lt;= ST_MAGIC0;
             endcase
         end else if (state != ST_MAGIC0) begin
-            if (idleCnt == TIMEOUT_CLKS) begin           // sender went quiet mid-frame
+            if (32&#x27;(idleCnt) == TIMEOUT_CLKS) begin           // sender went quiet mid-frame
                 if (state &gt;= ST_TYPE) begin
                     frame.endBad &lt;= 1&#x27;b1;
                     frame.status &lt;= STATUS_TIMEOUT;
@@ -564,10 +564,10 @@ endmodule</code></pre></div></details>
     import HostProtocolPkg::*;
 
     logic       isLoad;
-    logic [6:0] wordByte;               // payload index counted from the first word byte
+    logic [5:0] wordByte;               // payload index counted from the first word byte
     logic [7:0] lowByte;
     assign isLoad   = (frame.frameType == TYPE_LOAD);
-    assign wordByte = frame.payloadIdx - 7&#x27;(HEADER_BYTES);
+    assign wordByte = 6&#x27;(frame.payloadIdx - 7&#x27;(HEADER_BYTES));
 
     always_ff @(posedge clk) begin
         cfg.wrEn &lt;= 1&#x27;b0;
@@ -689,7 +689,7 @@ endmodule</code></pre></div></details>
 <p>Consumes data frames. Words are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused <em>whole</em> (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). <code>done</code> pulses with the result, which becomes the acknowledgement.</p>
 <div class="why"><b class="whyTitle">Why a frame is refused whole</b>
 <p>If part of a frame could be pushed, the host would not know which words arrived and a retry would duplicate them. Refusing the whole frame (status 5 or 6) leaves the FIFO untouched, so the host resends the same chunk. Tools that move long transactions rely on this.</p></div>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 8-61 (54)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module DataPush #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 8-64 (57)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module DataPush #(
     parameter int DEPTH = 8              // TX FIFO depth in words
 ) (
     input  logic        clk,
@@ -704,9 +704,12 @@ endmodule</code></pre></div></details>
 );
     import HostProtocolPkg::*;
 
+    localparam int BUF_BITS = $clog2(4*DEPTH);
     logic [7:0] dataBuf [0:4*DEPTH-1];
     logic       pushing;
     logic [5:0] count, idx;
+    logic [BUF_BITS-1:0] base;          // index of the first byte of word idx
+    assign base = BUF_BITS&#x27;({idx, 2&#x27;b00});
 
     always_ff @(posedge clk) begin
         tx.wrEn &lt;= 1&#x27;b0;
@@ -715,12 +718,12 @@ endmodule</code></pre></div></details>
         if (!rstN) begin
             pushing &lt;= 1&#x27;b0;
         end else begin
-            if (frame.payloadValid &amp;&amp; frame.frameType == TYPE_DATA) dataBuf[frame.payloadIdx] &lt;= frame.payloadByte;
+            if (frame.payloadValid &amp;&amp; frame.frameType == TYPE_DATA) dataBuf[BUF_BITS&#x27;(frame.payloadIdx)] &lt;= frame.payloadByte;
 
             if (pushing) begin
                 tx.wrEn   &lt;= 1&#x27;b1;
-                tx.wrData &lt;= {dataBuf[idx * 6&#x27;d4 + 6&#x27;d3], dataBuf[idx * 6&#x27;d4 + 6&#x27;d2],
-                             dataBuf[idx * 6&#x27;d4 + 6&#x27;d1], dataBuf[idx * 6&#x27;d4]};
+                tx.wrData &lt;= {dataBuf[base + BUF_BITS&#x27;(3)], dataBuf[base + BUF_BITS&#x27;(2)],
+                             dataBuf[base + BUF_BITS&#x27;(1)], dataBuf[base]};
                 idx      &lt;= idx + 1;
                 if (idx + 1 == count) begin
                     pushing &lt;= 1&#x27;b0;

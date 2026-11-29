@@ -28,10 +28,10 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3) through a jumper, the FPGA, or a laptop adapter. Reports over USB serial once a second; onboard LED (Pico 2): steady = pass, blinking = fail. |
 | `PioUartVsHwUart`| Our PIO UART (GP2 TX, GP3 RX) against the Pico's own UART0 (GP0 TX, GP1 RX) with two jumpers, GP2 to GP1 and GP0 to GP3: no adapter or FPGA needed. Same USB and LED reporting. |
 | `HwUartFpgaLink` | Hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same USB and LED reporting. |
-| `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low) for testing the FPGA's PIO SPI master (T9 in `docs/FpgaPioDesign.md`): it returns the counter 00 80 81 82 ... on MISO (the leading 00 is its empty shift register) and reports the bytes it received over USB serial. |
-| `Ps2Device` | PS/2 keyboard emulator on GP16 (CLK) and GP18 (DATA), open drain (the same wires as the SPI test), for testing the FPGA's PIO PS/2 host (T10 in `docs/FpgaPioDesign.md`): it answers FF, ED, EE, F2, F4 and bad parity like a keyboard and reports what the host sent over USB serial. |
-| `SwdCapture` | an SWD logic analyzer on GP16 (SWCLK) and GP18 (SWDIO): one PIO sample per SWCLK cycle, sent over USB serial for `Tools/SwdCapture.py` to decode; a debugging aid for the FPGA's SWD master (T11 in `docs/FpgaPioDesign.md`). |
-| `I2cSlaveRegisters` | I2C0 slave at 0x50 (SDA GP4, SCL GP5) with a 256-byte register file, for testing the FPGA's PIO I2C master (T8 in `docs/FpgaPioDesign.md`). USB serial reports the transaction counts once a second; LED steady = served, blinking = an I2C error. |
+| `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low) for testing the FPGA's PIO SPI master (T9 in `docs/HardwareTests.md`): it returns the counter 00 80 81 82 ... on MISO (the leading 00 is its empty shift register) and reports the bytes it received over USB serial. |
+| `Ps2Device` | PS/2 keyboard emulator on GP16 (CLK) and GP18 (DATA), open drain (the same wires as the SPI test), for testing the FPGA's PIO PS/2 host (T10 in `docs/HardwareTests.md`): it answers FF, ED, EE, F2, F4 and bad parity like a keyboard and reports what the host sent over USB serial. |
+| `SwdCapture` | an SWD logic analyzer on GP16 (SWCLK) and GP18 (SWDIO): one PIO sample per SWCLK cycle, sent over USB serial for `Tools/SwdCapture.py` to decode; a debugging aid for the FPGA's SWD master (T11 in `docs/HardwareTests.md`). |
+| `I2cSlaveRegisters` | I2C0 slave at 0x50 (SDA GP4, SCL GP5) with a 256-byte register file, for testing the FPGA's PIO I2C master (T8 in `docs/HardwareTests.md`). USB serial reports the transaction counts once a second; LED steady = served, blinking = an I2C error. |
 
 ## Layout
 

@@ -452,7 +452,7 @@ def assemble(pioFile, programName):
     with tempfile.TemporaryDirectory() as tmp:
         prefix = Path(tmp) / &quot;Program&quot;
         command = [str(ASSEMBLER), pioFile, str(prefix)] + ([programName] if programName else [])
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             sys.exit(f&quot;assembler failed:\n{result.stderr.strip()}&quot;)
         return loadMeta(str(prefix))
@@ -522,7 +522,7 @@ def main():
         print(f&quot;wrote {args.dry_run}&quot;)
     else:
         sendFrame(frame, args.port, args.baud)
-        print(f&quot;loaded: the FPGA accepted the program and started it&quot;)
+        print(&quot;loaded: the FPGA accepted the program and started it&quot;)
     return 0
 
 
@@ -740,7 +740,7 @@ def describeMismatch(sent, received):
 
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 47-69 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="47">def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 48-70 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="48">def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
     &quot;&quot;&quot;Index of the first byte that is not what expectedMiso gives for its place, or None.
 
     The Pico restarts at the start of every burst, and the host sends the bytes in
@@ -762,7 +762,7 @@ def checkMosi(sent, countBefore, countAfter, last):
     return problems
 
 
-class PicoLog:</code></pre></div></details>
+class PicoLog(PicoSerial):</code></pre></div></details>
 
 <h2 id="pioPs2">PioPs2.py: a PS/2 host</h2>
 <p>The word layouts of <code>Ps2.pio</code> (the send word with its parity bit, the 11-bit frame at bits 31:21) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.</p>

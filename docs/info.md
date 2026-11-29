@@ -33,7 +33,7 @@ error test, and the full FPGA echo at 115200 baud.
 On a Tang Primer 20K Dock: `make prog`, then `python3 Tools/SerialTest.py loop --port /dev/ttyUSB1`
 (or open the board's USB serial port at 115200 8N1 and type); each character is
 echoed back by PIO code running on the FPGA. A Pico can be wired to PMOD J5 for
-Pico-to-FPGA tests; see the hardware test plan in FpgaPioDesign.md.
+Pico-to-FPGA tests; see the hardware test plan in [HardwareTests.md](HardwareTests.md).
 
 ## External hardware
 
