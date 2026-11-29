@@ -17,12 +17,13 @@ class CheckTest(unittest.TestCase):
         self.assertIsNone(parsePicoLine("SpiSlaveCounter: rx=3 last=00 tx=00"))
 
     def testCounter(self):
-        chunk = bytes(range(0x80, 0x88))
+        chunk = bytes([0x00]) + bytes(range(0x80, 0x87))                          # 00 80 ... 86
         self.assertIsNone(firstCounterBreak(chunk * 3))                            # restarts every 8
         self.assertIsNone(firstCounterBreak(chunk[:3]))                            # a short last chunk
-        self.assertEqual(firstCounterBreak(bytes([0x80, 0x81, 0x83])), 2)          # a missing byte
-        self.assertEqual(firstCounterBreak(bytes([0x80, 0x80])), 1)                # a repeated byte
-        self.assertEqual(firstCounterBreak(chunk + bytes([0x88])), 8)              # no restart after a chunk
+        self.assertEqual(firstCounterBreak(bytes([0x00, 0x80, 0x82])), 2)          # a missing byte
+        self.assertEqual(firstCounterBreak(bytes([0x00, 0x80, 0x80])), 2)          # a repeated byte
+        self.assertEqual(firstCounterBreak(bytes([0x80, 0x81])), 0)                # no leading 00
+        self.assertEqual(firstCounterBreak(chunk + bytes([0x87])), 8)              # no restart after a chunk
         self.assertEqual(firstCounterBreak(bytes([0x04, 0x0C, 0x14])), 0)          # 3 bits out of step
 
     def testMosi(self):

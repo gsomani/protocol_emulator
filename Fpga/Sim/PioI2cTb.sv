@@ -29,7 +29,7 @@ module PioI2cTb;
 
     tri1 [1:0] bus;                       // bus[0] = SDA, bus[1] = SCL
     PioPads #(.N_PADS(2)) pads (
-        .pad(bus), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
+        .pad(bus), .enable(run), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),

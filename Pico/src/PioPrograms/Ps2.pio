@@ -1,0 +1,71 @@
+; PS/2 host: receives bytes from a keyboard or mouse and sends commands to it.
+; Both lines are open drain with pull-ups; the device generates the clock.
+;
+; Pins: pad 0 = CLK, pad 1 = DATA. The output enables must be inverted (PioLoad.py
+; --oeInvert 3) and the pin values held at 0: a direction bit of 1 releases the
+; line, 0 pulls it low. Start with both directions at 1.
+;
+; Timing: one PIO cycle should be 1 us (clock divider = system clock in MHz: 27 on
+; the FPGA board at 27 MHz). The idle check at start-up needs the clock high for
+; 64 us (longer than the high phase of a bit, at most about 50 us); the clock is
+; held low 132 us to request a send (the spec asks for at least 100 us).
+;
+; Receive: a frame is 11 bits, start (0), 8 data bits LSB first, odd parity, stop (1),
+; each sampled while the clock is low. It is pushed as one word with the shift right,
+; so the frame sits in bits 31:21 (word >> 21: bit 0 = start, 1..8 = data, 9 = parity,
+; 10 = stop). The program does not check parity or the stop bit; the host does.
+;
+; Send: push one word, bit 0..7 = data, bit 8 = odd parity, bit 9 = 1 (stop). The
+; program inhibits the clock, pulls DATA low, releases the clock, puts each bit
+; on DATA as the device clocks it, releases DATA for the stop bit, waits for the
+; device's acknowledge (DATA low) and its release, then pushes 0xFFFFFFFF.
+; Frames from the device and the 0xFFFFFFFF marker come out in order.
+;
+; The program polls: with the clock idle high it looks at the TX FIFO, with the
+; clock low it takes a frame. It starts by waiting for 64 us of idle clock so that
+; it joins a frame boundary, not the middle of a frame.
+
+.program ps2
+
+start:
+    set x, 31                  ; count 32 idle samples
+idle:
+    jmp pin clk_high           ; clock high: count it
+    jmp start                  ; clock low: begin again
+clk_high:
+    jmp x-- idle               ; after 32 high samples (64 us) fall through
+
+poll:
+    jmp pin tx_check           ; clock high: nothing from the device, look for a byte to send
+    set y, 10                  ; clock low: a frame is starting, 11 bits
+rx_bit:
+    wait 0 gpio 0              ; clock low: the device's data is valid
+    in pins, 1                 ; sample DATA (IN base = pad 1)
+    wait 1 gpio 0              ; clock high again
+    jmp y-- rx_bit
+    push                       ; frame in bits 31:21
+
+tx_check:
+    set x, 0
+    pull noblock               ; OSR = queued word, or X (0) if the FIFO is empty
+    mov x, osr
+    jmp !x poll                ; nothing queued
+
+    set pindirs, 0b10          ; CLK low (pad 0 driven), DATA released
+    set y, 3
+inhibit:
+    nop                    [31]
+    jmp y-- inhibit            ; 4 x 33 cycles of clock held low
+    set pindirs, 0b01          ; DATA low (request to send), CLK released
+    set y, 9                   ; 8 data bits, parity, stop
+tx_bit:
+    wait 0 gpio 0              ; the device clocks the bit
+    out pindirs, 1             ; 1 releases DATA, 0 pulls it low (OUT base = pad 1)
+    wait 1 gpio 0
+    jmp y-- tx_bit
+    wait 0 gpio 1              ; the device acknowledges by pulling DATA low
+    wait 1 gpio 1              ; and releases it
+    wait 1 gpio 0              ; and the clock
+    mov isr, ~null
+    push                       ; 0xFFFFFFFF: byte sent and acknowledged
+    jmp poll
