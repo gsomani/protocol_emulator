@@ -1016,12 +1016,175 @@ def hdmiFigure(_unused):
 # ----------------------------------------------------------------------------- main
 
 
+# ------------------------------------------------------------------------- PS/2 and SWD
+
+
+def lineIndex(name, prefix, after=0):
+    """Address of the first instruction of a .pio program whose text starts with `prefix`."""
+    for i, line in enumerate(programLines(name)):
+        if i >= after and line.startswith(prefix):
+            return i
+    sys.exit(f"no instruction starting with '{prefix}' in {name}.pio")
+
+
+def busPair(w, t, ident):
+    """(pad 0, pad 1) of a two-pad bus just before time t."""
+    value = w.at(ident, t).rjust(2, "0").replace("x", "1").replace("z", "1")
+    return int(value[1]), int(value[0])
+
+
+def twoStageTrace(tb, model, name, find, lead, length, extraScopes=()):
+    """Run a loader testbench twice: once with only the bus (to find the event), then dumping the engine around it."""
+    sv = buildDir / "Sv"
+    sources = [sv / "Sim" / f"{tb}.v", sv / "Sim" / f"{model}.v"] + sorted((sv / "Pio").glob("*.v"))
+    bus = f"{tb}.bus"
+    first = Waves(simulate(f"{name}Bus", [(bus, 0)], sources))
+    t0 = find(first, first.names[bus][0])
+    scopes = [(f"{tb}.core.block.engine", 1), (f"{tb}.core.block.engine.execute", 1), (bus, 0)] + list(extraScopes)
+    vcd = simulate(f"{name}Win", scopes, sources, window=(t0 // 1000 - lead, length))
+    w = Waves(vcd)
+    w.t0, w.lead, w.length = t0, lead, length
+    return w
+
+
+def ps2Trace():
+    def find(w, ident):
+        times, values = w.changes[ident]
+        return next(t for t, v, prev in zip(times[1:], values[1:], values) if v == "10" and prev == "11")   # CLK pulled low, DATA idle
+    return twoStageTrace("PioPs2Tb", "Ps2DeviceModel", "Ps2", find, lead=30000, length=1040000)
+
+
+def ps2Phase(pc, bounds):
+    names = ("poll", "TX FIFO check", "hold CLK low", "request to send", "shift out", "wait for ack", "marker")
+    k = sum(pc >= b for b in bounds)
+    return names[k]
+
+
+def ps2SendFigure(w):
+    scope = "PioPs2Tb.core.block.engine"
+    eng = Engine(w, scope, scope)
+    ident = w.names["PioPs2Tb.bus"][0]
+    cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
+    clk, data = zip(*[busPair(w, c["t"], ident) for c in cycles])
+    n = len(cycles)
+    us = statistics.median(b["t"] - a["t"] for a, b in zip(cycles, cycles[1:])) / 1e6        # microseconds per sample
+    k0 = next(k for k in range(1, n) if clk[k] == 0 and clk[k - 1] == 1)
+    kr = next(k for k in range(k0, n) if data[k] == 0)          # DATA pulled low: the request to send; CLK is released at the same moment
+    assert clk[kr] == 0, "the keyboard did not start clocking at once"      # a 1 us glitch of CLK high is shorter than one sample
+    falls = [kr] + [k for k in range(kr + 1, n) if clk[k] == 0 and clk[k - 1] == 1]     # the first device clock starts where the request does
+    rises = [k for k in range(kr, n) if clk[k] == 1 and clk[k - 1] == 0]
+    assert len(falls) >= 11 and len(rises) >= 10, "the device did not clock the whole byte in the window"
+    values = [data[r] for r in rises[:10]]
+    byte = hexByte(values[:8])
+    assert sum(values[:9]) % 2 == 1 and values[9] == 1, "parity or stop bit wrong"
+    ackStart = next(k for k in range(rises[9], n) if data[k] == 0)
+    ackEnd = next(k for k in range(ackStart, n) if data[k] == 1)
+    assert falls[10] > ackStart, "the acknowledge bit was not clocked after DATA went low"
+    bounds = [lineIndex("Ps2", p) for p in ("set x, 0", "set pindirs, 0b10", "set pindirs, 0b01", "wait 0 gpio 0", "wait 0 gpio 1", "mov isr")]
+    bounds[3] = lineIndex("Ps2", "wait 0 gpio 0", after=bounds[2])
+    phases, start = [], 0
+    for k in range(1, n + 1):
+        if k == n or ps2Phase(cycles[k]["st"]["pc"], bounds) != ps2Phase(cycles[start]["st"]["pc"], bounds):
+            label = ps2Phase(cycles[start]["st"]["pc"], bounds)
+            phases.append((start, k, label if (k - start) * us >= 60 else ""))
+            start = k
+    d = Diagram(n, None, unit="microsecond", rulerEvery=100, rulerOrigin=k0 % 100)
+    d.spans("program is in", phases)
+    d.wave("CLK (pad 0)", clk)
+    d.wave("DATA (pad 1)", data)
+    items = [(k0, kr, "CLK held low")]
+    for j in range(10):
+        name = f"d{j}" if j < 8 else ("parity" if j == 8 else "stop")
+        items.append((falls[j], falls[j + 1], f"{name}={values[j]}"))
+    items.append((falls[10], ackEnd, "ack"))
+    d.spans("bit", items)
+    d.marks("device reads DATA", rises[:10])
+    d.vlines([k0, kr])
+    inhibit = fact("ps2.inhibitUs", round((kr - k0) * us))
+    period = fact("ps2.clockPeriodUs", round((falls[1] - falls[0]) * us))
+    return figure(d, "PS/2 host sends one byte",
+                  f"The first byte the host sends in the PS/2 test, 0x{byte:02X} (keyboard reset). The program holds CLK low for {inhibit} us, then pulls DATA low while it "
+                  f"releases CLK; that is the request to send. From then on the keyboard owns the clock ({period} us per clock) and the program "
+                  f"changes DATA while CLK is low: eight data bits least significant first, an odd parity bit and a stop bit. The keyboard reads each one on the rising "
+                  f"edge (marks). It acknowledges by pulling DATA low for one more clock; the program waits for that, for DATA and CLK to be released, "
+                  f"and only then pushes its 0xFFFFFFFF marker. One sample is {round(us, 2):g} us, one PIO cycle at a clock divider of 27.")
+
+
+def swdTrace():
+    request = [1, 0, 1, 0, 0, 1, 0, 1]            # read of DP register 0 (DPIDR): start, DP, read, A[2:3] = 0, parity 1, stop, park
+
+    def find(w, ident):
+        times, values = w.changes[ident]
+        samples = []
+        for t, v in zip(times[1:], values[1:]):
+            if busPair(w, t + 1, ident)[0] == 1 and busPair(w, t - 1, ident)[0] == 0:       # SWCLK rises
+                samples.append((t, busPair(w, t - 1, ident)[1]))
+        bits = [b for _, b in samples]
+        i = next(i for i in range(len(bits) - 8) if bits[i:i + 8] == request)
+        return samples[i][0]
+    return twoStageTrace("PioSwdTb", "SwdTargetModel", "Swd", find, lead=5000, length=20000,
+                         extraScopes=[("PioSwdTb.pins", 0)])
+
+
+def swdFigure(w):
+    scope = "PioSwdTb.core.block.engine"
+    eng = Engine(w, scope, scope, extra={"dir": ("PioSwdTb.pins", "pinsDir")})
+    ident = w.names["PioSwdTb.bus"][0]
+    cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
+    clk, dio = zip(*[busPair(w, c["t"], ident) for c in cycles])
+    driven = [int(c["dir"].replace("x", "0").replace("z", "0"), 2) >> 1 & 1 for c in cycles]
+    n = len(cycles)
+    text = programLines("Swd")
+    rises = [k for k in range(1, n) if clk[k] == 1 and clk[k - 1] == 0]
+    falls = [k for k in range(1, n) if clk[k] == 0 and clk[k - 1] == 1]
+    first = next(i for i, r in enumerate(rises) if dio[r - 1] == 1 and [dio[q - 1] for q in rises[i:i + 8]] == [1, 0, 1, 0, 0, 1, 0, 1])
+    bitRises = rises[first:first + 12]
+    assert len(bitRises) == 12, "the window ends before the acknowledge"
+    gaps = {b - a for a, b in zip(bitRises[:8], bitRises[1:8])}
+    assert len(gaps) == 1, f"the SWCLK period is not constant: {sorted(gaps)}"
+    period = gaps.pop()
+    ack = [dio[r - 1] for r in bitRises[9:12]]
+    codes = {(1, 0, 0): "OK", (0, 1, 0): "WAIT", (0, 0, 1): "FAULT"}
+    assert tuple(ack) in codes, f"no valid acknowledge code: {ack}"
+    answer = codes[tuple(ack)]
+    cyclePs = statistics.median(b["t"] - a["t"] for a, b in zip(cycles, cycles[1:]))
+    mhz = fact("swd.clockMHz", round(1e6 / (period * cyclePs), 2))
+    fact("swd.bitCycles", period)
+    names = ["start", "AP", "RnW", "A2", "A3", "par", "stop", "park", "trn", "a0", "a1", "a2"]
+    bits = [dio[r - 1] for r in bitRises]
+    cutFalls = [next(f for f in reversed(falls) if f < r) for r in bitRises]
+    cutFalls.append(bitRises[-1] + period // 2)             # SWCLK stays high after the last bit: close the span at the end of its high phase
+    assert driven[bitRises[7]] == 1 and driven[bitRises[9]] == 0, "SWDIO is not driven for the request and released for the acknowledge"
+    lo, hi = cutFalls[0] - 6, min(n, cutFalls[12] + 6)           # trim the idle cycles around the request
+    cycles, clk, dio, driven = cycles[lo:hi], clk[lo:hi], dio[lo:hi], driven[lo:hi]
+    shift = lambda xs: [x - lo for x in xs]
+    bitRises, cutFalls = shift(bitRises), shift(cutFalls)
+    n = len(cycles)
+    segs = segments(cycles, text)
+    d = Diagram(n, None, rulerEvery=period, rulerOrigin=cutFalls[0] % period)
+    d.segments("instruction", segs)
+    d.wave("SWCLK (pad 0)", clk)
+    d.wave("SWDIO (pad 1)", dio)
+    d.wave("host drives SWDIO", driven)
+    d.spans("bit", [(cutFalls[j], cutFalls[j + 1], f"{names[j]}={bits[j]}") for j in range(12)])
+    d.marks("target samples (SWCLK rise)", bitRises)
+    d.vlines([cutFalls[0], cutFalls[8]])
+    extra = fact("swd.primitiveGapCycles", cutFalls[8] - cutFalls[7] - period)
+    return figure(d, "SWD request and acknowledge",
+                  f"One SWD request, the read of DP register 0 (DPIDR), then the turnaround and the acknowledge, from the SWD test. The program sends the eight request bits "
+                  f"with a WRITE primitive: <code>out pins, 1 side 0</code> puts the bit on SWDIO while it takes SWCLK low, and <code>nop side 1</code> raises SWCLK, which is when the target samples. "
+                  f"A bit is {period} PIO cycles, so SWCLK is {mhz:g} MHz at this divider. Between the two primitives the program fetches the next command (<code>pull</code>, two <code>out</code>, <code>jmp</code>, <code>set pindirs</code>), which stretches the park bit by {extra} cycles. The second primitive, READ 4, releases SWDIO "
+                  f"(the host-drives lane falls; the pull-up and the target take over) and samples four bits at the end of each low phase (<code>in pins, 1</code> just before the rise): "
+                  f"the turnaround bit, then the three acknowledge bits, which are {ack[0]}{ack[1]}{ack[2]} here, read LSB first as <b>{answer}</b>.")
+
+
 figureList = {"UartTxTiming": (engineTrace, uartTxFigure), "UartRxTiming": (engineTrace, uartRxFigure),
               "TickDelayTiming": (engineTrace, tickFigure), "SyncTiming": (engineTrace, syncFigure),
               "StallTiming": (engineTrace, stallFigures),
               "SpiMode0Timing": (engineTrace, lambda w: spiFigure(w, 0)), "SpiMode1Timing": (engineTrace, lambda w: spiFigure(w, 1)),
               "I2cOverviewTiming": (i2cTrace, i2cOverviewFigure), "I2cBitTiming": (i2cTrace, i2cZoomFigure),
               "HostUartRxTiming": (hostRxTrace, hostRxFigure), "SessionTiming": (sessionTrace, sessionFigure),
+              "Ps2SendTiming": (ps2Trace, ps2SendFigure), "SwdRequestTiming": (swdTrace, swdFigure),
               "HdmiTiming": (lambda: None, hdmiFigure)}
 
 

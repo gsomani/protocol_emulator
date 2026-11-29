@@ -58,7 +58,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </div>
 
 <h2 id="idea">The idea</h2>
-<p>A PIO (Programmable I/O) state machine is a tiny processor with nine instructions, two shift registers, two FIFOs and direct control of pins. You write a protocol such as UART, SPI or I2C once in PIO assembly. This project runs the very same machine code in two places:</p>
+<p>A PIO (Programmable I/O) state machine is a tiny processor with nine instructions, two shift registers, two FIFOs and direct control of pins. You write a protocol such as UART, SPI, I2C, PS/2 or SWD once in PIO assembly. This project runs the very same machine code in two places:</p>
 <div class="cards">
   <div class="card"><h4>Raspberry Pi Pico 2 (RP2350)</h4><p>Executes the program on its hardware PIO block. Firmware is Rust with the embassy framework.</p></div>
   <div class="card"><h4>Tang Primer 20K FPGA</h4><p><code>PioEngine.sv</code> re-implements the PIO state machine in SystemVerilog, so the FPGA can run the same program.</p></div>
@@ -78,7 +78,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 <details class="detail" data-level="1"><summary>Three layers of the design</summary><div class="detailBody">
 <ol>
-<li><b>Programs</b> (<a href="PioPrograms.html">PIO programs</a>): UART TX/RX, SPI modes 0 and 1, and an I2C master, written in PIO assembly.</li>
+<li><b>Programs</b> (<a href="PioPrograms.html">PIO programs</a>): UART TX/RX, SPI modes 0 and 1, an I2C master, a PS/2 host and an SWD master, written in PIO assembly.</li>
 <li><b>Engine</b> (<a href="Engine.html">The PIO engine</a>): <code>PioEngine</code> and its helper modules implement the instruction set, clock divider, FIFOs, shifters and pin logic.</li>
 <li><b>Host link</b> (<a href="HostLink.html">UART host link</a>): a frame protocol over the USB serial port lets a laptop load a program and settings into <code>PioBlock</code>, feed its TX FIFO and read its RX FIFO. No protocol is built into the hardware.</li>
 </ol>

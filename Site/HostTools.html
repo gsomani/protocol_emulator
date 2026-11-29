@@ -62,6 +62,10 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>PioSpi.py</code></td><td>SPI transfers and the T7 loopback</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioI2c.py</code></td><td>I2C command line: write, read, writeread, probe, roundtrip</td><td><code>I2cTransaction</code></td></tr>
 <tr><td><code>I2cTransaction.py</code></td><td>Builds I2C transactions as FIFO words and runs them</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioPs2.py</code></td><td>PS/2 host: send a byte, receive frames, decode and check parity and stop bits</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioSwd.py</code></td><td>SWD master: builds line reset, JTAG-to-SWD, dormant wake-up, TARGETSEL and register reads and writes out of two primitives</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>SwdCapture.py</code></td><td>Decodes an SWD capture (from the Pico's <code>SwdCapture</code> firmware, a VCD or a CSV) into requests, acknowledges and data</td><td>&mdash;</td></tr>
+<tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T10), the SWD master against a Pico or Arduino Due debug port (T11)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
 <tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
 <tr><td><code>SerialTest.py</code>, <code>StreamCompare.py</code></td><td>Laptop-side tests of the UART echo (loop, serve, list)</td><td>pyserial</td></tr>
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
@@ -69,7 +73,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </table>
 
 <div class="why"><b class="whyTitle">Why the layers are separate files</b>
-<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
+<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C, PS/2, SWD) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
 
 <h2 id="pioFrame">PioFrame.py: the frame builder</h2>
 <p>Single source of truth for the byte layout on the Python side. It is deliberately independent of the SystemVerilog testbenches' hand-built frames, so a layout or byte-order mismatch fails the end-to-end simulation.</p>
@@ -736,13 +740,13 @@ def describeMismatch(sent, received):
 
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 37-59 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="37">def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
-    &quot;&quot;&quot;Index of the first byte that is not 80 + its position in its chunk, or None.
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 47-69 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="47">def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
+    &quot;&quot;&quot;Index of the first byte that is not what expectedMiso gives for its place, or None.
 
-    The Pico restarts its counter at 0x80 after every idle gap, and the host sends the
-    bytes in chunks of `chunk` with a gap between them.&quot;&quot;&quot;
+    The Pico restarts at the start of every burst, and the host sends the bytes in
+    chunks of `chunk` with a gap between them.&quot;&quot;&quot;
     for i, value in enumerate(miso):
-        if value != FIRST_TX_BYTE + (i % chunk):
+        if value != expectedMiso(i % chunk):
             return i
     return None
 
@@ -760,6 +764,110 @@ def checkMosi(sent, countBefore, countAfter, last):
 
 class PicoLog:</code></pre></div></details>
 
+<h2 id="pioPs2">PioPs2.py: a PS/2 host</h2>
+<p>The word layouts of <code>Ps2.pio</code> (the send word with its parity bit, the 11-bit frame at bits 31:21) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.</p>
+<pre class="plain">PioPs2.py send FF --expect 2 --port /dev/ttyUSB1   # reset the keyboard, expect FA AA
+PioPs2.py recv 8 --port /dev/ttyUSB1               # take 8 frames from the keyboard
+PioPs2.py send 55 --bad-parity --dry-run out.hex   # write the frame instead of sending it</pre>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Word layout and decoding</span><span class="snipMeta">Tools/PioPs2.py &middot; lines 35-76 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="35">def oddParityBit(byte):
+    &quot;&quot;&quot;The bit that makes the number of ones in byte + bit odd.&quot;&quot;&quot;
+    return 0 if (byte &amp; 0xFF).bit_count() % 2 else 1
+
+
+def txWord(byte, badParity=False):
+    &quot;&quot;&quot;The word that makes the program send `byte` (data, parity, stop bit).&quot;&quot;&quot;
+    parity = oddParityBit(byte) ^ (1 if badParity else 0)
+    return (byte &amp; 0xFF) | (parity &lt;&lt; 8) | (1 &lt;&lt; 9)
+
+
+@dataclass
+class Frame:
+    byte: int
+    startOk: bool
+    parityOk: bool
+    stopOk: bool
+
+    @property
+    def ok(self):
+        return self.startOk and self.parityOk and self.stopOk
+
+
+def decodeFrame(word):
+    &quot;&quot;&quot;Splits a received word into the data byte and the three framing checks.&quot;&quot;&quot;
+    bits = (word &gt;&gt; FRAME_SHIFT) &amp; 0x7FF
+    byte = (bits &gt;&gt; 1) &amp; 0xFF
+    parityBit = (bits &gt;&gt; 9) &amp; 1
+    return Frame(byte=byte, startOk=(bits &amp; 1) == 0,
+                 parityOk=parityBit == oddParityBit(byte), stopOk=(bits &gt;&gt; 10) == 1)
+
+
+def checkFrame(frame):
+    if not frame.startOk:
+        raise Ps2Error(f&quot;bad start bit in a frame carrying {frame.byte:02x}&quot;)
+    if not frame.parityOk:
+        raise Ps2Error(f&quot;parity error in {frame.byte:02x}&quot;)
+    if not frame.stopOk:
+        raise Ps2Error(f&quot;bad stop bit in {frame.byte:02x}&quot;)
+
+
+def sendByte(link, byte, badParity=False, timeout=2.0):</code></pre></div></details>
+
+<h2 id="pioSwd">PioSwd.py: an SWD master</h2>
+<p>Because the program only shifts bits, everything about SWD is here: the request packet and its parity, the sequences that bring a debug port to SWD mode, and the retry on WAIT. <code>exchange</code> runs one group of primitives and returns the words that came back; <code>readRegister</code> and <code>writeRegister</code> do the request/acknowledge exchange and then, only after OK, the data exchange.</p>
+<pre class="plain">PioSwd.py dpidr --port /dev/ttyUSB1                  # read the IDCODE
+PioSwd.py read dp 4 --port /dev/ttyUSB1              # read DP register at address 4
+PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 85-94 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="85">def packet(ap, read, address):
+    &quot;&quot;&quot;The 8 request bits, LSB first: start, APnDP, RnW, A[2], A[3], parity, stop, park.&quot;&quot;&quot;
+    a2, a3 = (address &gt;&gt; 2) &amp; 1, (address &gt;&gt; 3) &amp; 1
+    bits = [1, int(ap), int(read), a2, a3]
+    bits += [parity(sum(b &lt;&lt; i for i, b in enumerate(bits[1:5])))]     # parity of APnDP, RnW, A2, A3
+    bits += [0, 1]
+    return sum(b &lt;&lt; i for i, b in enumerate(bits))
+
+
+def idle(cycles=8):</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 107-130 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="107">def lineReset(idleClocks=True):
+    &quot;&quot;&quot;At least 50 clocks with SWDIO high, then (unless idleClocks is False) idle clocks with it low.&quot;&quot;&quot;
+    return [writeBits(32, 0xFFFFFFFF), writeBits(32, 0xFFFFFFFF)] + (idle() if idleClocks else [])
+
+
+def jtagToSwd():
+    &quot;&quot;&quot;The JTAG-to-SWD select sequence: at least 50 clocks high, 0xE79E, at least 50 clocks high, idle clocks.
+
+    The ones and 0xE79E must follow each other directly: a Cortex-M debug port that starts in JTAG mode
+    reads SWDIO as TMS, the ones put its TAP in Test-Logic-Reset, and the pattern has to arrive from there
+    (idle zeros in between would move the TAP to Run-Test/Idle and the switch would not happen).&quot;&quot;&quot;
+    return lineReset(idleClocks=False) + [writeBits(16, JTAG_TO_SWD)] + lineReset()
+
+
+def dormantToSwd():
+    &quot;&quot;&quot;Wakes a target from the dormant state: selection alert and the SWD activation code, then a line reset.&quot;&quot;&quot;
+    prims = [writeBits(8, 0xFF)]
+    for i in range(0, 16, 4):
+        prims.append(writeBits(32, int.from_bytes(ALERT_BYTES[i:i + 4], &quot;little&quot;)))
+    prims.append(writeBits(12, SWD_ACTIVATION &lt;&lt; 4))        # 4 idle cycles, then the 8-bit code
+    return prims + lineReset()
+
+
+def targetSel(value):</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 208-223 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="208">def readRegister(link, ap, address, retries=8, timeout=2.0):
+    &quot;&quot;&quot;One DP or AP register read; returns the 32-bit value (WAIT is retried).&quot;&quot;&quot;
+    for _ in range(retries):
+        ack = ackFromWord(exchange(link, requestPhase(ap, True, address), timeout)[0])
+        if ack == ACK_OK:
+            data, tail = exchange(link, readDataPhase(), timeout)
+            if (tail &gt;&gt; 30) &amp; 1 != parity(data):
+                raise SwdError(f&quot;parity error in the data {data:08x}&quot;)
+            return data
+        exchange(link, abortPhase(), timeout)
+        if ack != ACK_WAIT:
+            raise SwdError(f&quot;read of {&#x27;AP&#x27; if ap else &#x27;DP&#x27;} {address:x}: {ACK_NAMES.get(ack, f&#x27;no acknowledge ({ack:03b})&#x27;)}&quot;)
+    raise SwdError(&quot;the target kept answering WAIT&quot;)
+
+
+def writeRegister(link, ap, address, value, retries=8, timeout=2.0):</code></pre></div></details>
+
     <div class="pager"><a class="pagerPrev" href="Demos.html"><small>Previous</small>Echo and HDMI demos</a><a class="pagerNext" href="PicoFirmware.html"><small>Next</small>Pico firmware</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
@@ -772,6 +880,8 @@ class PicoLog:</code></pre></div></details>
 <a class="toc3" href="#pioI2c">PioI2c.py</a>
 <a class="toc2" href="#serialTest">SerialTest.py and StreamCompare.py</a>
 <a class="toc2" href="#spiPicoCheck">SpiPicoCheck.py</a>
+<a class="toc2" href="#pioPs2">PioPs2.py: a PS/2 host</a>
+<a class="toc2" href="#pioSwd">PioSwd.py: an SWD master</a>
   </aside>
 </div>
 <script src="Assets/SearchIndex.js"></script>
