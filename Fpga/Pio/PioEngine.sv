@@ -83,10 +83,8 @@ module PioEngine
     );
 
     // -------------------------------------------------------- next-state logic
-    logic [4:0]  setData, sideData;
-    logic [31:0] pinData, dirData;
-    logic [2:0]  sideCount;
-    logic        pinWr, dirWr, setPinWr, setDirWr, sideWr;
+    PinWriteIf   levelReq ();
+    PinWriteIf   dirReq ();
     logic [7:0]  nIrq;
 
     PioExecute #(.SM_ID(SM_ID)) execute (
@@ -97,27 +95,13 @@ module PioEngine
         .txLevel(tx.level), .rxLevel(rx.level),
         .nIrq(nIrq),
         .txPop(txPop), .rxPush(rxPush), .rxPushData(rxPushData),
-        .pinWr(pinWr), .dirWr(dirWr), .setPinWr(setPinWr), .setDirWr(setDirWr),
-        .pinData(pinData), .dirData(dirData), .setData(setData),
-        .sideWr(sideWr), .sideData(sideData), .sideCount(sideCount)
+        .levelReq(levelReq), .dirReq(dirReq)
     );
 
     // -------------------------------------------------------- pin levels and directions
     logic [31:0] nOut, nDir;
-    PioPinUpdate levelUpdate (
-        .cur(pins.pinsOut),
-        .outEn(pinWr), .outBase(pinCfg.outBase), .outCount(pinCfg.outCount), .outData(pinData),
-        .setEn(setPinWr), .setBase(pinCfg.setBase), .setCount(pinCfg.setCount), .setData(setData),
-        .sideEn(sideWr && !progCfg.sideSetPindirs), .sideBase(pinCfg.sideBase), .sideCount(sideCount),
-        .sideData(sideData), .next(nOut)
-    );
-    PioPinUpdate dirUpdate (
-        .cur(pins.pinsDir),
-        .outEn(dirWr), .outBase(pinCfg.outBase), .outCount(pinCfg.outCount), .outData(dirData),
-        .setEn(setDirWr), .setBase(pinCfg.setBase), .setCount(pinCfg.setCount), .setData(setData),
-        .sideEn(sideWr && progCfg.sideSetPindirs), .sideBase(pinCfg.sideBase), .sideCount(sideCount),
-        .sideData(sideData), .next(nDir)
-    );
+    PioPinUpdate levelUpdate (.cur(pins.pinsOut), .pinCfg(pinCfg), .req(levelReq), .next(nOut));
+    PioPinUpdate dirUpdate   (.cur(pins.pinsDir), .pinCfg(pinCfg), .req(dirReq),   .next(nDir));
 
     // -------------------------------------------------------- state update
     always_ff @(posedge clk) begin

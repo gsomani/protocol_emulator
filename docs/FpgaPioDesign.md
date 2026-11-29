@@ -164,6 +164,7 @@ one-way connection.
 | `PioPinCfgIf` | pin mapping (in/out/set/side-set bases and counts, JMP pin), initial pin values and directions, pad output-enable inversion | to `PioEngine`, `PioExecute`; `padOeInvert` to `PioPads` |
 | `PioShiftCfgIf` | shift direction, autopush/autopull, thresholds, STATUS source | to `PioEngine`, `PioExecute` |
 | `TxPortIf`, `RxPortIf` | CPU side of the TX FIFO (`wrEn`, `wrData`, `full`, `level`) and RX FIFO (`rdEn`, `rdData`, `empty`, `level`) | `DataPush` and `HostResponder` to `PioBlock` |
+| `PinWriteIf` | one pin vector's update requests: OUT/MOV, SET and side-set enables and data, and `sideCount` (one instance for the levels, one for the directions) | `PioExecute` to `PioPinUpdate` (with `PioPinCfgIf` for the bases and counts) |
 | `PioPinsIf` | `pinsIn`, `pinsOut`, `pinsDir` | `PioBlock`, `PioLoadCore`, the top level and the testbenches (connected to `PioPads` member by member) |
 
 The frame format constants (magic bytes, frame types, header size, status codes) are
@@ -178,14 +179,14 @@ destination and MOV operation, and `PioExecute`, `PioOperands` and `PioSourceMux
 in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`,
 `HostUartRx`, `TextDisplay`) uses a `state_t` enum.
 
-`PioEngine`, `PioExecute`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
+`PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
 their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the
 four configuration interfaces from the ROM's wrap and side-set outputs plus parameters
 (pin mapping, shift control, initial pins); `UartEcho` and the engine testbenches use it.
 The registers of one state machine (pc, X, Y, OSR, ISR, their counts, delay, EXEC, IRQ
 wait) are one `pioState_t` struct from `PioStatePkg`: `PioEngine` holds `st`, `PioExecute`
 computes `nst` from it, and the reset value is `STATE_RESET`. The small combinational
-helpers below `PioExecute` (`PioOperands`, `PioPinUpdate`, `PioFifo`, ...) keep plain ports.
+helpers below `PioExecute` (`PioOperands`, `PioFifo`, `PioPinMerge`, ...) keep plain ports.
 
 ## 4. Build flow
 

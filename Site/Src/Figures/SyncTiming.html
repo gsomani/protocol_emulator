@@ -50,5 +50,5 @@
 <text class="dText" x="6" y="123">after 2 flops</text>
 <path class="dLine wave" d="M128 109 L172 109 L216 109 L260 109 L304 109 L348 109 L348 129 L392 129 L436 129 L480 129 L524 129 L568 129 L612 129 L656 129 L700 129 L744 129"/>
 </svg>
-<figcaption>The start bit of a UART frame reaches <code>wait 0 pin 0</code>. The pin goes through two flip-flops, so the engine sees the falling edge two clocks after it happened. The <code>wait</code> is stalled (dashed) until then and completes in the first clock in which the synchronised pin is low. Here the divider is 1, so a clock is a PIO cycle and the delay is two PIO cycles.</figcaption>
+<figcaption>The start bit of a UART frame reaches <code>wait 0 pin 0</code>. The pin goes through two flip-flops, so the engine sees the falling edge 2 clocks after it happened. The <code>wait</code> is stalled (dashed) until then and completes in the first clock in which the synchronised pin is low. Here the divider is 1, so a clock is a PIO cycle and the delay is 2 PIO cycles.</figcaption>
 </figure>

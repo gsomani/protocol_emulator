@@ -123,7 +123,7 @@
 <path class="dMark" d="M354 192 L364 192 L359 178 Z"/>
 <path class="dMark" d="M442 192 L452 192 L447 178 Z"/>
 </svg>
-<figcaption>The test program is <code>in pins, 8</code> and <code>jmp 0</code> with autopush at 16 bits and the pins held at 0xA5, so every word pushed is 0x0000A5A5. Every second <code>IN</code> completes a 16-bit word and pushes it. Nobody reads the RX FIFO, so after four pushes it is full (level 4) and the next <code>IN</code> that would push <em>stalls</em> (dashed). Look at the ISR: it stays at 0x000000A5 and <code>isrCount</code> stays at 8. The stalled <code>IN</code> shifts nothing.</figcaption>
+<figcaption>The test program is <code>in pins, 8</code> and <code>jmp 0</code> with autopush at 16 bits, so every 2 <code>IN</code>s completes a word and pushes it (the pins are held at one value, so every word is the same). Nobody reads the RX FIFO, so after 4 pushes it is full (level 4) and the next <code>IN</code> that would push <em>stalls</em> (dashed). Look at the ISR: it stays at 0x000000A5 and <code>isrCount</code> stays at 8. The stalled <code>IN</code> shifts nothing.</figcaption>
 </figure>
 <figure class="diagram timing">
 <svg viewBox="0 0 492 210" style="max-width:492px" role="img" aria-label="Autopush released">
@@ -193,5 +193,5 @@
 <text class="dText" x="6" y="187">push to RX FIFO</text>
 <path class="dMark" d="M310 192 L320 192 L315 178 Z"/>
 </svg>
-<figcaption>About 270 cycles later (cycle 0 here is 8 cycles before the release) the CPU pops one word. The level drops to 3, the stalled <code>IN</code> is retried and now shifts once and pushes: the word is 0x0000A5A5 and the ISR is cleared. An engine that shifted on every stalled cycle would have pushed 0xA5A5A5A5; <code>PioAutopushStallTest</code> checks for that.</figcaption>
+<figcaption>After 284 cycles of stalling (cycle 0 here is 8 cycles before the release) the CPU pops one word. The level drops to 3, the stalled <code>IN</code> is retried and now shifts once and pushes: the word is 0x0000A5A5 and the ISR is cleared. An engine that shifted on every stalled cycle would push a corrupted word; <code>PioAutopushStallTest</code> checks every word.</figcaption>
 </figure>
