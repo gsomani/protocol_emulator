@@ -551,9 +551,8 @@ the first thing to adjust is the `[3]` delay in `Swd.pio`).
 
 ### 10.14 T12: FPGA JTAG master against an Arduino Due, or the Pico as a JTAG device
 
-Two targets, same FPGA program (`Jtag.pio`, 6.11): **an Arduino Due's debug port** (no firmware; the recommended one,
-a real ARM JTAG-DP) or **the Pico running a TAP emulator**. Neither has run on the board yet (written 2026-11-30); both
-pass in simulation and against fakes in the unit tests.
+Two targets, same FPGA program (`Jtag.pio`, 6.11): **an Arduino Due's debug port** (no firmware; a real ARM JTAG-DP) or
+**the Pico running a TAP emulator**. Both passed on the board on 2026-11-30.
 
 #### Variant A: Arduino Due (SAM3X8E, Cortex-M3)
 
@@ -599,17 +598,19 @@ after the power-up request through DPACC, SELECT `00000010` read back, and `PASS
   `fffffffe` (a captured 0, then ones, as if TDI were not arriving), and a DPACC write got acknowledge `110`; with divider 8 the
   same wiring passed everything. The cause of those slow-clock results is not known.
 
-#### Variant B: the Pico as a JTAG device (the pins in software, `JtagTap`)
+#### Variant B: the Pico as a JTAG device (`JtagTapPio`)
 
-**Not run on the board yet** (written 2026-11-30; it passes in simulation against `JtagTapModel`, the same script and
-counts, and the firmware builds). The Pico runs `JtagTap` (`Pico/src/bin/JtagTap.rs`), a TAP emulator bit-banged on four
-GPIOs, and the FPGA runs `PioLoadTop` with `Jtag.pio` (6.11). It needs the bitstream with the pad release (6.8).
-There is no JTAG target on the Pico itself (the RP2040 and RP2350 debug ports are SWD only), hence the emulator.
+The Pico emulates a TAP and the FPGA runs `PioLoadTop` with `Jtag.pio` (6.11); it needs the bitstream with the pad release (6.8).
+There is no JTAG target on the Pico itself (the RP2040 and RP2350 debug ports are SWD only), hence the emulator. A PIO state machine
+(`Pico/src/PioPrograms/JtagTap.pio`) puts TDO on the pin at every falling edge of TCK and samples TDI and TMS at every rising edge, and
+core 1 runs the TAP (`Pico/src/JtagTapCore.rs`) in a tight loop; core 0 only prints the report. **Passed on the board on 2026-11-30**
+(results below); it also passes host-side unit tests of the TAP core and the PIO program runs against the real master in simulation
+(`PioJtagTapPioTb`).
 
 The TAP is the one of `Fpga/Sim/JtagTapModel.sv`: IR 1 IDCODE `1BA00477` (selected by reset), IR 2 a 32-bit scratch
-register, any other IR a 1-bit BYPASS, Capture-IR loads `0001`. The Pico's report line, five times a second on
-`/dev/ttyACM0`: `JtagTap: clocks=<n> resets=<n> irScans=<n> drScans=<n> irBits=<n> drBits=<n> lastIr=<hex> user=<hex>
-lastUserWrite=<hex>`.
+register, any other IR a 1-bit BYPASS, Capture-IR loads `0001`. The Pico's report, five times a second on `/dev/ttyACM0`, is two
+lines: `JtagTapPio: step cycles max=<n> avg=<n> over <n> clocks` (core 1's own measurement of its step, from the cycle counter) and
+`JtagTap: clocks=<n> resets=<n> irScans=<n> drScans=<n> irBits=<n> drBits=<n> lastIr=<hex> user=<hex> lastUserWrite=<hex>`.
 
 Wiring (all 3.3 V). The first three are the same wires as T9 (MOSI, SCK, MISO) and T10, so that wiring can stay;
 TDO is one new wire:
@@ -622,63 +623,46 @@ TDO is one new wire:
 | TDO | pin N7 (J5 pin 8, pad 3) | GP20 (pin 26) |
 | GND | GND | GND |
 
-The Pico bit-bangs with level waits, so TCK has to be slow: the master samples TDO two PIO cycles after the falling
-edge, which is all the time the Pico has to answer. `--load` therefore uses a clock divider of 512 (TCK about 6.6 kHz,
-about 40 us to answer); a faster clock is for a hardware TAP.
-
-1. FPGA: `make loadTopProg`.
-2. Pico: BOOTSEL, then `make -C Pico flash BIN=JtagTap`.
-3. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Jtag.pio` (the same as
-   `python3 Tools/PioLoad.py Pico/src/PioPrograms/Jtag.pio --port /dev/ttyUSB1` with the arguments in `LOAD_ARGS` of
-   `Tools/PioJtag.py`) and runs the simulation script: reset and IDCODE (`1ba00477`), an instruction scan of 2 that
-   returns `1`, USER writes of `cafef00d` and `12345678` that return `0` and `cafef00d`, BYPASS with `a5` returning
-   `4a`, a second reset and IDCODE again. Expected: `PASS: 7 scan(s) returned the right bits, and the Pico counted
-   exactly those clocks, scans and register values`, with the Pico's counters changing by 196 clocks, 2 instruction scans
-   (8 bits), 5 data scans (136 bits) and one or two entries into Test-Logic-Reset, ending with `lastIr=f` and
-   `user=12345678`.
-4. By hand: `python3 Tools/PioJtag.py idcode --port /dev/ttyUSB1` prints `IDCODE 1ba00477`.
-
-If it fails, in the order to look at things: all scans read `ffffffff` (TDO not connected, or the Pico not running;
-the pad's pull-up reads 1), scans shifted by a bit or wrong only in some bits (the Pico answered a falling edge too
-late: raise `--clkDiv`, or look at TCK and TDO on a logic analyser), counters that are too high by a few clocks (noise
-on TCK: check the ground wire).
-
-#### Variant C: the Pico with the pins in PIO (`JtagTapPio`)
-
-The same TAP and the same wires and report line as variant B, but a PIO state machine (`Pico/src/PioPrograms/JtagTap.pio`) puts
-TDO on the pin at every falling edge of TCK and samples TDI and TMS at every rising edge, and core 1 runs the TAP
-(`Pico/src/JtagTapCore.rs`) in a tight loop, so TCK can be a hundred times faster than variant B's. Core 0 only prints the
-report. **Passed on the board on 2026-11-30** (results below); it also passes host-side unit tests of the TAP core and the
-PIO program runs against the real master in simulation (`PioJtagTapPioTb`).
-
 1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=JtagTapPio`.
-2. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load --pio` loads `Jtag.pio` with a divider of 8
-   (TCK 0.42 MHz, the setting the Due passed with) and runs the same script and checks as variant B.
-3. Expected: the same `PASS: 7 scan(s) ...` line. The report line starts `JtagTap:` as in variant B.
+2. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Jtag.pio` with a divider of 8 (TCK 0.42 MHz,
+   the setting the Due passed with; the same as `python3 Tools/PioLoad.py Pico/src/PioPrograms/Jtag.pio --port /dev/ttyUSB1` with the
+   arguments in `LOAD_ARGS` of `Tools/PioJtag.py`) and runs the simulation script: reset and IDCODE (`1ba00477`), an instruction scan
+   of 2 that returns `1`, USER writes of `cafef00d` and `12345678` that return the register's old value and `cafef00d`, BYPASS with
+   `a5` returning `4a`, a second reset and IDCODE again. Expected: `PASS: 7 scan(s) returned the right bits, and the Pico counted
+   exactly those clocks, scans and register values`, with the Pico's counters changing by 196 clocks, 2 instruction scans
+   (8 bits), 5 data scans (136 bits) and one or two entries into Test-Logic-Reset, ending with `lastIr=f` and `user=12345678`.
+   `--clkDiv <d>` loads another divider.
+3. By hand: `python3 Tools/PioJtag.py idcode --port /dev/ttyUSB1` prints `IDCODE 1ba00477`.
 
-The CPU has the high phase of TCK to answer (1.2 us at divider 8, 0.3 us at divider 2). Core 1 also reports its own step time
-(a second report line, from the cycle counter): `JtagTapPio: step cycles max=46 avg=39 over <n> clocks`.
+The CPU has the high phase of TCK to answer (1.2 us at divider 8, 0.3 us at divider 2).
 
-**Results (2026-11-30, a Pico 2 at 150 MHz, the FPGA at 27 MHz; the wiring of the table above, jumper wires).** Each divider:
+**Results (2026-11-30, a Pico 2 at 150 MHz, the FPGA at 27 MHz, jumper wires).** Each divider:
 `JtagPicoCheck.py --load --clkDiv <d>` and then runs without reloading, every result counted.
 
-| Master divider | TCK | `JtagTapPio` (loop in RAM) | First version (loop in flash, counters published every clock) |
-|---|---|---|---|
-| 8 | 422 kHz | 30 of 30 | 10 of 10 (47 of 48 over all runs: one bad first scan after the load, one bad bit) |
-| 6 | 562 kHz | 30 of 30 | 6 of 10 |
-| 4 | 844 kHz | 30 of 30 | 0 of 10 |
-| 3 | 1.13 MHz | 30 of 30 | 0 of 10 |
-| 2 | 1.69 MHz | 30 of 30 | 0 of 10 |
-| 1 | 3.4 MHz | 0 of 20 | not run |
+| Master divider | TCK | Runs passed |
+|---|---|---|
+| 8 | 422 kHz | 30 of 30 |
+| 6 | 562 kHz | 30 of 30 |
+| 4 | 844 kHz | 30 of 30 |
+| 3 | 1.13 MHz | 30 of 30 |
+| 2 | 1.69 MHz | 30 of 30 |
+| 1 | 3.4 MHz | 0 of 20 |
 
-* The slow version failed the same way at every divider that failed: the first shift bit wrong and one clock missing. Its steps took
-  about 1 us or more: it ran from flash (XIP) and published nine counters on every clock.
-* The step time of the fast version is 46 cycles at most (0.31 us), 39 on average, over 22,882 clocks. At divider 2 the
-  high phase is 0.30 us, about the same as the step, and it still passed 30 of 30: the master samples TDO late in the low phase
-  (4 of its cycles after the falling edge, minus 2 for its input synchroniser), which gives the Pico about twice the high phase.
-  The simulation (`PioJtagTapPioTb`) had the same shape: scans correct up to 1.6 high phases of latency.
+* The step time is 46 cycles at most (0.31 us), 39 on average, over 22,882 clocks. At divider 2 the high phase is 0.30 us, about
+  the same as the step, and it still passed 30 of 30: the master samples TDO late in the low phase (4 of its cycles after the
+  falling edge, minus 2 for its input synchroniser), which gives the Pico about twice the high phase. The simulation
+  (`PioJtagTapPioTb`) had the same shape: scans correct up to 1.6 high phases of latency.
 * **Divider 4 is the speed to use if you want margin** (high phase 0.59 us, twice the step time); 2 works but with no spare.
   Divider 1 fails: the step is longer than the whole clock.
+* **Why the loop runs from RAM.** The first version of this firmware ran the loop from flash (XIP) and published nine counters on
+  every clock. Its steps took about 1 us or more and it failed the same way at every divider below 8: the first shift bit wrong
+  and one clock missing (10 of 10 at divider 8, 6 of 10 at 6, 0 of 10 at 4, 3 and 2). Running from RAM with direct FIFO register
+  access, and publishing only when the bus is idle, fixed it. A bit-banged version that waits on the TCK pin from software
+  was also written and never run on the board; it needed a TCK of about 6 kHz, and it was removed.
 * The check script itself had two faults that the first runs showed, both fixed: it assumed the Pico's USER register started at
   0 (the Pico keeps it between runs, so the second run failed), and it could compare against a stale report line (the serial
   buffer fills with lines while a scan runs: counters that went *down* between before and after).
+
+If it fails, in the order to look at things: all scans read `ffffffff` (TDO not connected, or the Pico not running; the pad's
+pull-up reads 1), scans shifted by a bit or wrong in a few bits (TCK too fast for the step time: raise `--clkDiv`, or look at TCK
+and TDO on a logic analyser), counters that are too high by a few clocks (noise on TCK: check the ground wire).

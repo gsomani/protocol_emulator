@@ -2,7 +2,7 @@
 //!
 //! * [`Board`]: constants, pin map and interrupt bindings shared by every binary.
 //! * [`HwUart`]: helper to bring up the RP2350 hardware UART0.
-//! * [`JtagTapCore`]: the JTAG TAP of the `JtagTap` and `JtagTapPio` emulators.
+//! * [`JtagTapCore`]: the JTAG TAP of the `JtagTapPio` emulator.
 //! * [`CustomPioUartTx`]: a UART transmitter built from our own PIO program.
 //! * [`CustomPioUartRx`]: a UART receiver built from our own PIO program.
 //! * [`StatusLed`]: pass/fail indication on the onboard LED.

@@ -1,4 +1,4 @@
-//! The JTAG TAP of the Pico emulators (`bin/JtagTap.rs`, `bin/JtagTapPio.rs`): the 16-state controller,
+//! The JTAG TAP of the Pico emulator (`bin/JtagTapPio.rs`): the 16-state controller,
 //! a 4-bit instruction register that captures 0001, and IR 1 IDCODE (0x1BA00477, selected by reset),
 //! IR 2 USER (a 32-bit scratch register that captures its value and takes the shifted-in value on
 //! Update-DR), any other IR BYPASS (1 bit, captures 0). The same TAP as `Fpga/Sim/JtagTapModel.sv`.

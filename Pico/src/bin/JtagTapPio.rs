@@ -1,6 +1,5 @@
 //! JTAG TAP emulator with the pins in PIO: the Pico is a JTAG device and the FPGA's PIO JTAG master
-//! (`Pico/src/PioPrograms/Jtag.pio`, `Tools/PioJtag.py`) talks to it. The same TAP and the same wires as
-//! `JtagTap.rs`, which does the pins in software and needs a TCK of about 6 kHz; this one runs at hundreds of kHz.
+//! (`Pico/src/PioPrograms/Jtag.pio`, `Tools/PioJtag.py`) talks to it.
 //!
 //!   GP16 (pin 21): TCK <- FPGA pin L9 (J5 pin 5, PIO pad 0)
 //!   GP18 (pin 24): TDI <- FPGA pin N8 (J5 pin 6, PIO pad 1)
@@ -18,10 +17,10 @@
 //!     a step takes 39 cycles on average and 46 at most (0.26 and 0.31 us), reported in the second line below.
 //!     Core 0 only prints the report, so USB never delays core 1.
 //!
-//! Use a master divider of 4 or more (`JtagPicoCheck.py --load --pio` loads 8, TCK 0.42 MHz). Measured: the check passed
+//! Use a master divider of 4 or more (`JtagPicoCheck.py --load` loads 8, TCK 0.42 MHz). Measured: the check passed
 //! 30 of 30 runs at each of 8 to 2 (TCK 1.69 MHz) and failed at 1.
 //!
-//! Result: two lines five times a second over USB serial (`/dev/ttyACM0`), the second the same as `JtagTap.rs`:
+//! Result: two lines five times a second over USB serial (`/dev/ttyACM0`):
 //!   JtagTapPio: step cycles max=<n> avg=<n> over <n> clocks
 //!   JtagTap: clocks=<TCK clocks> resets=<entries into Test-Logic-Reset> irScans=<n> drScans=<n>
 //!            irBits=<n> drBits=<n> lastIr=<hex> user=<hex> lastUserWrite=<hex>
