@@ -209,7 +209,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <path class="dLine span" d="M839.435 180 L839.435 186 L912.217 186 L912.217 180"/>
 <text class="dLabel dMid" x="875.826" y="202">stop</text>
 </svg>
-<figcaption>One byte sent by <code>UartTx.pio</code> (engine at divider 1, so a PIO cycle is a clock). Cycle 0 is the first cycle of the start bit. The <code>pull</code> that takes the byte from the FIFO executes two cycles earlier, and the line falls one cell after <code>set pins, 0</code>, because a pin changes at the <em>end</em> of the cycle in which its instruction executes. Dashed boxes are cycles in which <code>pull</code> stalled on an empty FIFO. The byte is 0x48; the 7 cycles of delay on <code>out</code> plus the cycle of <code>jmp</code> make 8 cycles per bit.</figcaption>
+<figcaption>One byte (0x48) sent by <code>UartTx.pio</code> (engine at divider 1, so a PIO cycle is a clock). Cycle 0 is the first cycle of the start bit. The <code>pull</code> that takes the byte from the FIFO executes 2 cycles earlier, and the line falls one cell after <code>set pins, 0 [6]</code>, because a pin changes at the <em>end</em> of the cycle in which its instruction executes. Dashed boxes are cycles in which <code>pull</code> stalled on an empty FIFO. Each bit is 8 cycles: the delay of 6 on <code>out</code> plus 1 cycle of <code>jmp</code>; the start bit is 7 + 1 and the stop bit is 7 + the 1 of the next <code>pull</code>.</figcaption>
 </figure>
 
 <details class="detail" data-level="1"><summary>Cycle accounting</summary><div class="detailBody">
@@ -408,7 +408,7 @@ bitLoop:
 <path class="dLine span" d="M795.939 278 L795.939 284 L864.143 284 L864.143 278"/>
 <text class="dLabel dMid" x="830.041" y="300">stop</text>
 </svg>
-<figcaption><code>UartRx.pio</code> receiving the byte sent above, with the engine at divider 1. The line falls in cycle 0. The synchroniser delays it by two clocks, so <code>wait 0 pin 0</code> completes in cycle 2; <code>set x, 7 [10]</code> takes the next 11 cycles and the first <code>in pins, 1</code> runs in cycle 14, twelve cycles after the engine saw the edge (a bit and a half). After that each bit is 8 cycles, so the samples (green) are 8 cycles apart. The program is written as if the engine saw the edge at once, which would put the samples in the middle of the bits. At divider 1 the two flops cost two <em>whole</em> PIO cycles, so the samples land 6 cycles into each 8-cycle bit. At a real baud divider (29 clocks per PIO cycle) the same two clocks are less than a tenth of a cycle. The byte appears in ISR bits 31:24 and is pushed after the stop bit has been checked (<code>jmp pin goodStop</code>).</figcaption>
+<figcaption><code>UartRx.pio</code> receiving the byte sent above (0x48), with the engine at divider 1. The line falls in cycle 0. The synchroniser delays it by 2 clocks, so <code>wait 0 pin 0</code> completes in cycle 2; <code>set x, 7 [10]</code> takes the next 11 cycles and the first <code>in pins, 1</code> runs in cycle 14, 12 cycles after the engine saw the edge (1.5 bit times). After that each bit is 8 cycles, so the samples (green) are 8 cycles apart. The program is written as if the engine saw the edge at once, which would put the samples in the middle of the bits. At divider 1 the two flops cost 2 whole PIO cycles, so the samples land 6 cycles into each 8-cycle bit. At a real baud divider (29.3 clocks per PIO cycle) the same 2 clocks are 0.07 of a cycle. The byte appears in ISR bits 31:24 and is pushed in cycle 79 after the stop bit has been checked by <code>jmp pin goodStop</code> in cycle 78.</figcaption>
 </figure>
 
 <details class="detail" data-level="1"><summary>Why 11 cycles to the first sample?</summary><div class="detailBody">
@@ -447,263 +447,263 @@ goodStop:
   <div class="card"><h4>Mode 1 (CPOL 0, CPHA 1)</h4><p>Data changes on the rising edge; the slave samples on the falling edge. Three instructions, using <code>out x</code> then <code>mov pins, x</code>.</p></div>
 </div>
 <figure class="diagram timing">
-<svg viewBox="0 0 920 288" style="max-width:920px" role="img" aria-label="SPI mode 0 timing">
-<line class="dGrid" x1="148" y1="22" x2="148" y2="282"/>
-<text class="dSub" x="150" y="14">0</text>
-<line class="dGrid" x1="228" y1="22" x2="228" y2="282"/>
-<text class="dSub" x="230" y="14">4</text>
-<line class="dGrid" x1="308" y1="22" x2="308" y2="282"/>
-<text class="dSub" x="310" y="14">8</text>
-<line class="dGrid" x1="388" y1="22" x2="388" y2="282"/>
-<text class="dSub" x="390" y="14">12</text>
-<line class="dGrid" x1="468" y1="22" x2="468" y2="282"/>
-<text class="dSub" x="470" y="14">16</text>
-<line class="dGrid" x1="548" y1="22" x2="548" y2="282"/>
-<text class="dSub" x="550" y="14">20</text>
-<line class="dGrid" x1="628" y1="22" x2="628" y2="282"/>
-<text class="dSub" x="630" y="14">24</text>
-<line class="dGrid" x1="708" y1="22" x2="708" y2="282"/>
-<text class="dSub" x="710" y="14">28</text>
-<line class="dGrid" x1="788" y1="22" x2="788" y2="282"/>
-<text class="dSub" x="790" y="14">32</text>
-<line class="dGrid" x1="868" y1="22" x2="868" y2="282"/>
-<text class="dSub" x="870" y="14">36</text>
-<line class="dCut" x1="148" y1="22" x2="148" y2="282"/>
-<line class="dCut" x1="788" y1="22" x2="788" y2="282"/>
+<svg viewBox="0 0 1000 288" style="max-width:1000px" role="img" aria-label="SPI mode 0 timing">
+<line class="dGrid" x1="150.051" y1="22" x2="150.051" y2="282"/>
+<text class="dSub" x="152.051" y="14">0</text>
+<line class="dGrid" x1="238.256" y1="22" x2="238.256" y2="282"/>
+<text class="dSub" x="240.256" y="14">4</text>
+<line class="dGrid" x1="326.462" y1="22" x2="326.462" y2="282"/>
+<text class="dSub" x="328.462" y="14">8</text>
+<line class="dGrid" x1="414.667" y1="22" x2="414.667" y2="282"/>
+<text class="dSub" x="416.667" y="14">12</text>
+<line class="dGrid" x1="502.872" y1="22" x2="502.872" y2="282"/>
+<text class="dSub" x="504.872" y="14">16</text>
+<line class="dGrid" x1="591.077" y1="22" x2="591.077" y2="282"/>
+<text class="dSub" x="593.077" y="14">20</text>
+<line class="dGrid" x1="679.282" y1="22" x2="679.282" y2="282"/>
+<text class="dSub" x="681.282" y="14">24</text>
+<line class="dGrid" x1="767.487" y1="22" x2="767.487" y2="282"/>
+<text class="dSub" x="769.487" y="14">28</text>
+<line class="dGrid" x1="855.692" y1="22" x2="855.692" y2="282"/>
+<text class="dSub" x="857.692" y="14">32</text>
+<line class="dGrid" x1="943.897" y1="22" x2="943.897" y2="282"/>
+<text class="dSub" x="945.897" y="14">36</text>
+<line class="dCut" x1="150.051" y1="22" x2="150.051" y2="282"/>
+<line class="dCut" x1="855.692" y1="22" x2="855.692" y2="282"/>
 <text class="dSub" x="6" y="14">PIO cycle number</text>
 <text class="dText" x="6" y="49">instruction</text>
-<rect class="dSeg" x="128.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="148" y="49">out</text>
-<rect class="dSeg" x="168.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="188" y="49">in</text>
-<rect class="dSeg" x="208.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="228" y="49">out</text>
-<rect class="dSeg" x="248.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="268" y="49">in</text>
-<rect class="dSeg" x="288.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="308" y="49">out</text>
-<rect class="dSeg" x="328.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="348" y="49">in</text>
-<rect class="dSeg" x="368.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="388" y="49">out</text>
-<rect class="dSeg" x="408.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="428" y="49">in</text>
-<rect class="dSeg" x="448.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="468" y="49">out</text>
-<rect class="dSeg" x="488.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="508" y="49">in</text>
-<rect class="dSeg" x="528.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="548" y="49">out</text>
-<rect class="dSeg" x="568.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="588" y="49">in</text>
-<rect class="dSeg" x="608.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="628" y="49">out</text>
-<rect class="dSeg" x="648.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="668" y="49">in</text>
-<rect class="dSeg" x="688.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="708" y="49">out</text>
-<rect class="dSeg" x="728.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="748" y="49">in</text>
-<rect class="dSeg" x="768.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="788" y="49">out</text>
-<rect class="dSeg" x="808.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="828" y="49">in</text>
-<rect class="dSeg" x="848.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="868" y="49">out</text>
-<rect class="dSeg" x="888.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="898" y="49">in</text>
+<rect class="dSeg" x="128.5" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="150.051" y="49">out</text>
+<rect class="dSeg" x="172.603" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="194.154" y="49">in</text>
+<rect class="dSeg" x="216.705" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="238.256" y="49">out</text>
+<rect class="dSeg" x="260.808" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="282.359" y="49">in</text>
+<rect class="dSeg" x="304.91" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="326.462" y="49">out</text>
+<rect class="dSeg" x="349.013" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="370.564" y="49">in</text>
+<rect class="dSeg" x="393.115" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="414.667" y="49">out</text>
+<rect class="dSeg" x="437.218" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="458.769" y="49">in</text>
+<rect class="dSeg" x="481.321" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="502.872" y="49">out</text>
+<rect class="dSeg" x="525.423" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="546.974" y="49">in</text>
+<rect class="dSeg" x="569.526" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="591.077" y="49">out</text>
+<rect class="dSeg" x="613.628" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="635.179" y="49">in</text>
+<rect class="dSeg" x="657.731" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="679.282" y="49">out</text>
+<rect class="dSeg" x="701.833" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="723.385" y="49">in</text>
+<rect class="dSeg" x="745.936" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="767.487" y="49">out</text>
+<rect class="dSeg" x="790.038" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="811.59" y="49">in</text>
+<rect class="dSeg" x="834.141" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="855.692" y="49">out</text>
+<rect class="dSeg" x="878.244" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="899.795" y="49">in</text>
+<rect class="dSeg" x="922.346" y="30" width="43.1026" height="30" rx="4"/>
+<text class="dSub dMid" x="943.897" y="49">out</text>
+<rect class="dSeg" x="966.449" y="30" width="21.0513" height="30" rx="4"/>
+<text class="dSub dMid" x="976.974" y="49">in</text>
 <text class="dText" x="6" y="87">SCK</text>
-<path class="dLine wave" d="M128 93 L148 93 L168 93 L188 93 L188 73 L208 73 L228 73 L228 93 L248 93 L268 93 L268 73 L288 73 L308 73 L308 93 L328 93 L348 93 L348 73 L368 73 L388 73 L388 93 L408 93 L428 93 L428 73 L448 73 L468 73 L468 93 L488 93 L508 93 L508 73 L528 73 L548 73 L548 93 L568 93 L588 93 L588 73 L608 73 L628 73 L628 93 L648 93 L668 93 L668 73 L688 73 L708 73 L708 93 L728 93 L748 93 L748 73 L768 73 L788 73 L788 93 L808 93 L828 93 L828 73 L848 73 L868 73 L868 93 L888 93 L908 93"/>
+<path class="dLine wave" d="M128 93 L150.051 93 L172.103 93 L194.154 93 L194.154 73 L216.205 73 L238.256 73 L238.256 93 L260.308 93 L282.359 93 L282.359 73 L304.41 73 L326.462 73 L326.462 93 L348.513 93 L370.564 93 L370.564 73 L392.615 73 L414.667 73 L414.667 93 L436.718 93 L458.769 93 L458.769 73 L480.821 73 L502.872 73 L502.872 93 L524.923 93 L546.974 93 L546.974 73 L569.026 73 L591.077 73 L591.077 93 L613.128 93 L635.179 93 L635.179 73 L657.231 73 L679.282 73 L679.282 93 L701.333 93 L723.385 93 L723.385 73 L745.436 73 L767.487 73 L767.487 93 L789.538 93 L811.59 93 L811.59 73 L833.641 73 L855.692 73 L855.692 93 L877.744 93 L899.795 93 L899.795 73 L921.846 73 L943.897 73 L943.897 93 L965.949 93 L988 93"/>
 <text class="dText" x="6" y="123">MOSI</text>
-<path class="dLine wave" d="M128 129 L148 129 L148 109 L168 109 L188 109 L208 109 L228 109 L228 129 L248 129 L268 129 L288 129 L308 129 L308 109 L328 109 L348 109 L368 109 L388 109 L388 129 L408 129 L428 129 L448 129 L468 129 L488 129 L508 129 L528 129 L548 129 L548 109 L568 109 L588 109 L608 109 L628 109 L628 129 L648 129 L668 129 L688 129 L708 129 L708 109 L728 109 L748 109 L768 109 L788 109 L788 129 L808 129 L828 129 L848 129 L868 129 L888 129 L908 129"/>
+<path class="dLine wave" d="M128 129 L150.051 129 L150.051 109 L172.103 109 L194.154 109 L216.205 109 L238.256 109 L238.256 129 L260.308 129 L282.359 129 L304.41 129 L326.462 129 L326.462 109 L348.513 109 L370.564 109 L392.615 109 L414.667 109 L414.667 129 L436.718 129 L458.769 129 L480.821 129 L502.872 129 L524.923 129 L546.974 129 L569.026 129 L591.077 129 L591.077 109 L613.128 109 L635.179 109 L657.231 109 L679.282 109 L679.282 129 L701.333 129 L723.385 129 L745.436 129 L767.487 129 L767.487 109 L789.538 109 L811.59 109 L833.641 109 L855.692 109 L855.692 129 L877.744 129 L899.795 129 L921.846 129 L943.897 129 L965.949 129 L988 129"/>
 <text class="dText" x="6" y="159">MISO</text>
-<path class="dLine wave" d="M128 165 L148 165 L168 165 L188 165 L208 165 L228 165 L228 145 L248 145 L268 145 L288 145 L308 145 L308 165 L328 165 L348 165 L368 165 L388 165 L388 145 L408 145 L428 145 L448 145 L468 145 L488 145 L508 145 L528 145 L548 145 L548 165 L568 165 L588 165 L608 165 L628 165 L628 145 L648 145 L668 145 L688 145 L708 145 L708 165 L728 165 L748 165 L768 165 L788 165 L788 145 L808 145 L828 145 L848 145 L868 145 L888 145 L908 145"/>
+<path class="dLine wave" d="M128 165 L150.051 165 L172.103 165 L194.154 165 L216.205 165 L238.256 165 L238.256 145 L260.308 145 L282.359 145 L304.41 145 L326.462 145 L326.462 165 L348.513 165 L370.564 165 L392.615 165 L414.667 165 L414.667 145 L436.718 145 L458.769 145 L480.821 145 L502.872 145 L524.923 145 L546.974 145 L569.026 145 L591.077 145 L591.077 165 L613.128 165 L635.179 165 L657.231 165 L679.282 165 L679.282 145 L701.333 145 L723.385 145 L745.436 145 L767.487 145 L767.487 165 L789.538 165 L811.59 165 L833.641 165 L855.692 165 L855.692 145 L877.744 145 L899.795 145 L921.846 145 L943.897 145 L965.949 145 L988 145"/>
 <text class="dText" x="6" y="193">MOSI written</text>
-<path class="dMark" d="M133 198 L143 198 L138 184 Z"/>
-<path class="dMark" d="M213 198 L223 198 L218 184 Z"/>
-<path class="dMark" d="M293 198 L303 198 L298 184 Z"/>
-<path class="dMark" d="M373 198 L383 198 L378 184 Z"/>
-<path class="dMark" d="M453 198 L463 198 L458 184 Z"/>
-<path class="dMark" d="M533 198 L543 198 L538 184 Z"/>
-<path class="dMark" d="M613 198 L623 198 L618 184 Z"/>
-<path class="dMark" d="M693 198 L703 198 L698 184 Z"/>
-<path class="dMark" d="M773 198 L783 198 L778 184 Z"/>
-<path class="dMark" d="M853 198 L863 198 L858 184 Z"/>
+<path class="dMark" d="M134.026 198 L144.026 198 L139.026 184 Z"/>
+<path class="dMark" d="M222.231 198 L232.231 198 L227.231 184 Z"/>
+<path class="dMark" d="M310.436 198 L320.436 198 L315.436 184 Z"/>
+<path class="dMark" d="M398.641 198 L408.641 198 L403.641 184 Z"/>
+<path class="dMark" d="M486.846 198 L496.846 198 L491.846 184 Z"/>
+<path class="dMark" d="M575.051 198 L585.051 198 L580.051 184 Z"/>
+<path class="dMark" d="M663.256 198 L673.256 198 L668.256 184 Z"/>
+<path class="dMark" d="M751.462 198 L761.462 198 L756.462 184 Z"/>
+<path class="dMark" d="M839.667 198 L849.667 198 L844.667 184 Z"/>
+<path class="dMark" d="M927.872 198 L937.872 198 L932.872 184 Z"/>
 <text class="dText" x="6" y="225">MISO read (in)</text>
-<path class="dMark" d="M173 230 L183 230 L178 216 Z"/>
-<path class="dMark" d="M253 230 L263 230 L258 216 Z"/>
-<path class="dMark" d="M333 230 L343 230 L338 216 Z"/>
-<path class="dMark" d="M413 230 L423 230 L418 216 Z"/>
-<path class="dMark" d="M493 230 L503 230 L498 216 Z"/>
-<path class="dMark" d="M573 230 L583 230 L578 216 Z"/>
-<path class="dMark" d="M653 230 L663 230 L658 216 Z"/>
-<path class="dMark" d="M733 230 L743 230 L738 216 Z"/>
-<path class="dMark" d="M813 230 L823 230 L818 216 Z"/>
-<path class="dMark" d="M893 230 L903 230 L898 216 Z"/>
+<path class="dMark" d="M178.128 230 L188.128 230 L183.128 216 Z"/>
+<path class="dMark" d="M266.333 230 L276.333 230 L271.333 216 Z"/>
+<path class="dMark" d="M354.538 230 L364.538 230 L359.538 216 Z"/>
+<path class="dMark" d="M442.744 230 L452.744 230 L447.744 216 Z"/>
+<path class="dMark" d="M530.949 230 L540.949 230 L535.949 216 Z"/>
+<path class="dMark" d="M619.154 230 L629.154 230 L624.154 216 Z"/>
+<path class="dMark" d="M707.359 230 L717.359 230 L712.359 216 Z"/>
+<path class="dMark" d="M795.564 230 L805.564 230 L800.564 216 Z"/>
+<path class="dMark" d="M883.769 230 L893.769 230 L888.769 216 Z"/>
+<path class="dMark" d="M971.974 230 L981.974 230 L976.974 216 Z"/>
 <text class="dText" x="6" y="261">MOSI bit</text>
-<path class="dLine span" d="M149 246 L149 252 L227 252 L227 246"/>
-<text class="dLabel dMid" x="188" y="268">D7=1</text>
-<path class="dLine span" d="M229 246 L229 252 L307 252 L307 246"/>
-<text class="dLabel dMid" x="268" y="268">D6=0</text>
-<path class="dLine span" d="M309 246 L309 252 L387 252 L387 246"/>
-<text class="dLabel dMid" x="348" y="268">D5=1</text>
-<path class="dLine span" d="M389 246 L389 252 L467 252 L467 246"/>
-<text class="dLabel dMid" x="428" y="268">D4=0</text>
-<path class="dLine span" d="M469 246 L469 252 L547 252 L547 246"/>
-<text class="dLabel dMid" x="508" y="268">D3=0</text>
-<path class="dLine span" d="M549 246 L549 252 L627 252 L627 246"/>
-<text class="dLabel dMid" x="588" y="268">D2=1</text>
-<path class="dLine span" d="M629 246 L629 252 L707 252 L707 246"/>
-<text class="dLabel dMid" x="668" y="268">D1=0</text>
-<path class="dLine span" d="M709 246 L709 252 L787 252 L787 246"/>
-<text class="dLabel dMid" x="748" y="268">D0=1</text>
+<path class="dLine span" d="M151.051 246 L151.051 252 L237.256 252 L237.256 246"/>
+<text class="dLabel dMid" x="194.154" y="268">D7=1</text>
+<path class="dLine span" d="M239.256 246 L239.256 252 L325.462 252 L325.462 246"/>
+<text class="dLabel dMid" x="282.359" y="268">D6=0</text>
+<path class="dLine span" d="M327.462 246 L327.462 252 L413.667 252 L413.667 246"/>
+<text class="dLabel dMid" x="370.564" y="268">D5=1</text>
+<path class="dLine span" d="M415.667 246 L415.667 252 L501.872 252 L501.872 246"/>
+<text class="dLabel dMid" x="458.769" y="268">D4=0</text>
+<path class="dLine span" d="M503.872 246 L503.872 252 L590.077 252 L590.077 246"/>
+<text class="dLabel dMid" x="546.974" y="268">D3=0</text>
+<path class="dLine span" d="M592.077 246 L592.077 252 L678.282 252 L678.282 246"/>
+<text class="dLabel dMid" x="635.179" y="268">D2=1</text>
+<path class="dLine span" d="M680.282 246 L680.282 252 L766.487 252 L766.487 246"/>
+<text class="dLabel dMid" x="723.385" y="268">D1=0</text>
+<path class="dLine span" d="M768.487 246 L768.487 252 L854.692 252 L854.692 246"/>
+<text class="dLabel dMid" x="811.59" y="268">D0=1</text>
 </svg>
-<figcaption><code>SpiCpha0.pio</code> at divider 4, so each PIO cycle is four clocks and each bit takes four PIO cycles (two low, two high). <code>out pins, 1 side 0 [1]</code> puts the next MOSI bit on the pin <em>while SCK goes low</em>; two cycles later <code>in pins, 1 side 1 [1]</code> raises SCK and reads MISO. The slave samples MOSI on the rising edge, which is two cycles after the bit appeared, so the bit is stable when it is sampled. The data is 0xA5.</figcaption>
+<figcaption><code>SpiCpha0.pio</code> at divider 4, so each PIO cycle is 4 clocks and each bit takes 4 PIO cycles (2 with SCK low, 2 high). <code>out pins, 1 side 0 [1]</code> puts the next MOSI bit on the pin <em>while SCK goes low</em>; 2 cycles later <code>in pins, 1 side 1 [1]</code> raises SCK and reads MISO. The slave samples MOSI on the rising edge, which is 2 cycles after the bit appeared, so the bit is stable when it is sampled. The data is 0xA5.</figcaption>
 </figure>
 
 <figure class="diagram timing">
-<svg viewBox="0 0 1020 288" style="max-width:1020px" role="img" aria-label="SPI mode 1 timing">
-<line class="dGrid" x1="168" y1="22" x2="168" y2="282"/>
-<text class="dSub" x="170" y="14">-4</text>
-<line class="dGrid" x1="248" y1="22" x2="248" y2="282"/>
-<text class="dSub" x="250" y="14">0</text>
-<line class="dGrid" x1="328" y1="22" x2="328" y2="282"/>
-<text class="dSub" x="330" y="14">4</text>
-<line class="dGrid" x1="408" y1="22" x2="408" y2="282"/>
-<text class="dSub" x="410" y="14">8</text>
-<line class="dGrid" x1="488" y1="22" x2="488" y2="282"/>
-<text class="dSub" x="490" y="14">12</text>
-<line class="dGrid" x1="568" y1="22" x2="568" y2="282"/>
-<text class="dSub" x="570" y="14">16</text>
-<line class="dGrid" x1="648" y1="22" x2="648" y2="282"/>
-<text class="dSub" x="650" y="14">20</text>
-<line class="dGrid" x1="728" y1="22" x2="728" y2="282"/>
-<text class="dSub" x="730" y="14">24</text>
-<line class="dGrid" x1="808" y1="22" x2="808" y2="282"/>
-<text class="dSub" x="810" y="14">28</text>
-<line class="dGrid" x1="888" y1="22" x2="888" y2="282"/>
-<text class="dSub" x="890" y="14">32</text>
-<line class="dGrid" x1="968" y1="22" x2="968" y2="282"/>
-<text class="dSub" x="970" y="14">36</text>
-<line class="dCut" x1="248" y1="22" x2="248" y2="282"/>
-<line class="dCut" x1="888" y1="22" x2="888" y2="282"/>
+<svg viewBox="0 0 1000 288" style="max-width:1000px" role="img" aria-label="SPI mode 1 timing">
+<line class="dGrid" x1="167.091" y1="22" x2="167.091" y2="282"/>
+<text class="dSub" x="169.091" y="14">-4</text>
+<line class="dGrid" x1="245.273" y1="22" x2="245.273" y2="282"/>
+<text class="dSub" x="247.273" y="14">0</text>
+<line class="dGrid" x1="323.455" y1="22" x2="323.455" y2="282"/>
+<text class="dSub" x="325.455" y="14">4</text>
+<line class="dGrid" x1="401.636" y1="22" x2="401.636" y2="282"/>
+<text class="dSub" x="403.636" y="14">8</text>
+<line class="dGrid" x1="479.818" y1="22" x2="479.818" y2="282"/>
+<text class="dSub" x="481.818" y="14">12</text>
+<line class="dGrid" x1="558" y1="22" x2="558" y2="282"/>
+<text class="dSub" x="560" y="14">16</text>
+<line class="dGrid" x1="636.182" y1="22" x2="636.182" y2="282"/>
+<text class="dSub" x="638.182" y="14">20</text>
+<line class="dGrid" x1="714.364" y1="22" x2="714.364" y2="282"/>
+<text class="dSub" x="716.364" y="14">24</text>
+<line class="dGrid" x1="792.545" y1="22" x2="792.545" y2="282"/>
+<text class="dSub" x="794.545" y="14">28</text>
+<line class="dGrid" x1="870.727" y1="22" x2="870.727" y2="282"/>
+<text class="dSub" x="872.727" y="14">32</text>
+<line class="dGrid" x1="948.909" y1="22" x2="948.909" y2="282"/>
+<text class="dSub" x="950.909" y="14">36</text>
+<line class="dCut" x1="245.273" y1="22" x2="245.273" y2="282"/>
+<line class="dCut" x1="870.727" y1="22" x2="870.727" y2="282"/>
 <text class="dSub" x="6" y="14">PIO cycle number</text>
 <text class="dText" x="6" y="49">instruction</text>
-<rect class="dSeg stall" x="128.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 142 45)" x="142" y="45">out</text>
-<rect class="dSeg stall" x="148.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 162 45)" x="162" y="45">out</text>
-<rect class="dSeg stall" x="168.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 182 45)" x="182" y="45">out</text>
-<rect class="dSeg stall" x="188.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 202 45)" x="202" y="45">out</text>
-<rect class="dSeg" x="208.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 222 45)" x="222" y="45">out</text>
-<rect class="dSeg" x="228.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="248" y="49">mov</text>
-<rect class="dSeg" x="268.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="278" y="49">in</text>
-<rect class="dSeg" x="288.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 302 45)" x="302" y="45">out</text>
-<rect class="dSeg" x="308.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="328" y="49">mov</text>
-<rect class="dSeg" x="348.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="358" y="49">in</text>
-<rect class="dSeg" x="368.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 382 45)" x="382" y="45">out</text>
-<rect class="dSeg" x="388.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="408" y="49">mov</text>
-<rect class="dSeg" x="428.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="438" y="49">in</text>
-<rect class="dSeg" x="448.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 462 45)" x="462" y="45">out</text>
-<rect class="dSeg" x="468.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="488" y="49">mov</text>
-<rect class="dSeg" x="508.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="518" y="49">in</text>
-<rect class="dSeg" x="528.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 542 45)" x="542" y="45">out</text>
-<rect class="dSeg" x="548.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="568" y="49">mov</text>
-<rect class="dSeg" x="588.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="598" y="49">in</text>
-<rect class="dSeg" x="608.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 622 45)" x="622" y="45">out</text>
-<rect class="dSeg" x="628.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="648" y="49">mov</text>
-<rect class="dSeg" x="668.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="678" y="49">in</text>
-<rect class="dSeg" x="688.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 702 45)" x="702" y="45">out</text>
-<rect class="dSeg" x="708.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="728" y="49">mov</text>
-<rect class="dSeg" x="748.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="758" y="49">in</text>
-<rect class="dSeg" x="768.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 782 45)" x="782" y="45">out</text>
-<rect class="dSeg" x="788.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="808" y="49">mov</text>
-<rect class="dSeg" x="828.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="838" y="49">in</text>
-<rect class="dSeg" x="848.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 862 45)" x="862" y="45">out</text>
-<rect class="dSeg" x="868.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="888" y="49">mov</text>
-<rect class="dSeg" x="908.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="918" y="49">in</text>
-<rect class="dSeg" x="928.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" transform="rotate(-90 942 45)" x="942" y="45">out</text>
-<rect class="dSeg" x="948.5" y="30" width="39" height="30" rx="4"/>
-<text class="dSub dMid" x="968" y="49">mov</text>
-<rect class="dSeg" x="988.5" y="30" width="19" height="30" rx="4"/>
-<text class="dSub dMid" x="998" y="49">in</text>
+<rect class="dSeg stall" x="128.5" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 141.773 45)" x="141.773" y="45">out</text>
+<rect class="dSeg stall" x="148.045" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 161.318 45)" x="161.318" y="45">out</text>
+<rect class="dSeg stall" x="167.591" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 180.864 45)" x="180.864" y="45">out</text>
+<rect class="dSeg stall" x="187.136" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 200.409 45)" x="200.409" y="45">out</text>
+<rect class="dSeg" x="206.682" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 219.955 45)" x="219.955" y="45">out</text>
+<rect class="dSeg" x="226.227" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="245.273" y="49">mov</text>
+<rect class="dSeg" x="265.318" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="274.591" y="49">in</text>
+<rect class="dSeg" x="284.864" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 298.136 45)" x="298.136" y="45">out</text>
+<rect class="dSeg" x="304.409" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="323.455" y="49">mov</text>
+<rect class="dSeg" x="343.5" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="352.773" y="49">in</text>
+<rect class="dSeg" x="363.045" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 376.318 45)" x="376.318" y="45">out</text>
+<rect class="dSeg" x="382.591" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="401.636" y="49">mov</text>
+<rect class="dSeg" x="421.682" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="430.955" y="49">in</text>
+<rect class="dSeg" x="441.227" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 454.5 45)" x="454.5" y="45">out</text>
+<rect class="dSeg" x="460.773" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="479.818" y="49">mov</text>
+<rect class="dSeg" x="499.864" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="509.136" y="49">in</text>
+<rect class="dSeg" x="519.409" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 532.682 45)" x="532.682" y="45">out</text>
+<rect class="dSeg" x="538.955" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="558" y="49">mov</text>
+<rect class="dSeg" x="578.045" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="587.318" y="49">in</text>
+<rect class="dSeg" x="597.591" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 610.864 45)" x="610.864" y="45">out</text>
+<rect class="dSeg" x="617.136" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="636.182" y="49">mov</text>
+<rect class="dSeg" x="656.227" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="665.5" y="49">in</text>
+<rect class="dSeg" x="675.773" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 689.045 45)" x="689.045" y="45">out</text>
+<rect class="dSeg" x="695.318" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="714.364" y="49">mov</text>
+<rect class="dSeg" x="734.409" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="743.682" y="49">in</text>
+<rect class="dSeg" x="753.955" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 767.227 45)" x="767.227" y="45">out</text>
+<rect class="dSeg" x="773.5" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="792.545" y="49">mov</text>
+<rect class="dSeg" x="812.591" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="821.864" y="49">in</text>
+<rect class="dSeg" x="832.136" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 845.409 45)" x="845.409" y="45">out</text>
+<rect class="dSeg" x="851.682" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="870.727" y="49">mov</text>
+<rect class="dSeg" x="890.773" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="900.045" y="49">in</text>
+<rect class="dSeg" x="910.318" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" transform="rotate(-90 923.591 45)" x="923.591" y="45">out</text>
+<rect class="dSeg" x="929.864" y="30" width="38.0909" height="30" rx="4"/>
+<text class="dSub dMid" x="948.909" y="49">mov</text>
+<rect class="dSeg" x="968.955" y="30" width="18.5455" height="30" rx="4"/>
+<text class="dSub dMid" x="978.227" y="49">in</text>
 <text class="dText" x="6" y="87">SCK</text>
-<path class="dLine wave" d="M128 93 L148 93 L168 93 L188 93 L208 93 L228 93 L248 93 L248 73 L268 73 L288 73 L288 93 L308 93 L328 93 L328 73 L348 73 L368 73 L368 93 L388 93 L408 93 L408 73 L428 73 L448 73 L448 93 L468 93 L488 93 L488 73 L508 73 L528 73 L528 93 L548 93 L568 93 L568 73 L588 73 L608 73 L608 93 L628 93 L648 93 L648 73 L668 73 L688 73 L688 93 L708 93 L728 93 L728 73 L748 73 L768 73 L768 93 L788 93 L808 93 L808 73 L828 73 L848 73 L848 93 L868 93 L888 93 L888 73 L908 73 L928 73 L928 93 L948 93 L968 93 L968 73 L988 73 L1008 73"/>
+<path class="dLine wave" d="M128 93 L147.545 93 L167.091 93 L186.636 93 L206.182 93 L225.727 93 L245.273 93 L245.273 73 L264.818 73 L284.364 73 L284.364 93 L303.909 93 L323.455 93 L323.455 73 L343 73 L362.545 73 L362.545 93 L382.091 93 L401.636 93 L401.636 73 L421.182 73 L440.727 73 L440.727 93 L460.273 93 L479.818 93 L479.818 73 L499.364 73 L518.909 73 L518.909 93 L538.455 93 L558 93 L558 73 L577.545 73 L597.091 73 L597.091 93 L616.636 93 L636.182 93 L636.182 73 L655.727 73 L675.273 73 L675.273 93 L694.818 93 L714.364 93 L714.364 73 L733.909 73 L753.455 73 L753.455 93 L773 93 L792.545 93 L792.545 73 L812.091 73 L831.636 73 L831.636 93 L851.182 93 L870.727 93 L870.727 73 L890.273 73 L909.818 73 L909.818 93 L929.364 93 L948.909 93 L948.909 73 L968.455 73 L988 73"/>
 <text class="dText" x="6" y="123">MOSI</text>
-<path class="dLine wave" d="M128 129 L148 129 L168 129 L188 129 L208 129 L228 129 L248 129 L268 129 L288 129 L308 129 L328 129 L348 129 L368 129 L388 129 L408 129 L428 129 L448 129 L468 129 L488 129 L488 109 L508 109 L528 109 L548 109 L568 109 L568 129 L588 129 L608 129 L628 129 L648 129 L668 129 L688 129 L708 129 L728 129 L728 109 L748 109 L768 109 L788 109 L808 109 L808 129 L828 129 L848 129 L868 129 L888 129 L908 129 L928 129 L948 129 L968 129 L988 129 L1008 129"/>
+<path class="dLine wave" d="M128 129 L147.545 129 L167.091 129 L186.636 129 L206.182 129 L225.727 129 L245.273 129 L264.818 129 L284.364 129 L303.909 129 L323.455 129 L343 129 L362.545 129 L382.091 129 L401.636 129 L421.182 129 L440.727 129 L460.273 129 L479.818 129 L479.818 109 L499.364 109 L518.909 109 L538.455 109 L558 109 L558 129 L577.545 129 L597.091 129 L616.636 129 L636.182 129 L655.727 129 L675.273 129 L694.818 129 L714.364 129 L714.364 109 L733.909 109 L753.455 109 L773 109 L792.545 109 L792.545 129 L812.091 129 L831.636 129 L851.182 129 L870.727 129 L890.273 129 L909.818 129 L929.364 129 L948.909 129 L968.455 129 L988 129"/>
 <text class="dText" x="6" y="159">MISO</text>
-<path class="dLine wave" d="M128 165 L148 165 L168 165 L188 165 L208 165 L228 165 L248 165 L268 165 L288 165 L308 165 L328 165 L328 145 L348 145 L368 145 L388 145 L408 145 L408 165 L428 165 L448 165 L468 165 L488 165 L488 145 L508 145 L528 145 L548 145 L568 145 L588 145 L608 145 L628 145 L648 145 L648 165 L668 165 L688 165 L708 165 L728 165 L728 145 L748 145 L768 145 L788 145 L808 145 L808 165 L828 165 L848 165 L868 165 L888 165 L888 145 L908 145 L928 145 L948 145 L968 145 L988 145 L1008 145"/>
+<path class="dLine wave" d="M128 165 L147.545 165 L167.091 165 L186.636 165 L206.182 165 L225.727 165 L245.273 165 L264.818 165 L284.364 165 L303.909 165 L323.455 165 L323.455 145 L343 145 L362.545 145 L382.091 145 L401.636 145 L401.636 165 L421.182 165 L440.727 165 L460.273 165 L479.818 165 L479.818 145 L499.364 145 L518.909 145 L538.455 145 L558 145 L577.545 145 L597.091 145 L616.636 145 L636.182 145 L636.182 165 L655.727 165 L675.273 165 L694.818 165 L714.364 165 L714.364 145 L733.909 145 L753.455 145 L773 145 L792.545 145 L792.545 165 L812.091 165 L831.636 165 L851.182 165 L870.727 165 L870.727 145 L890.273 145 L909.818 145 L929.364 145 L948.909 145 L968.455 145 L988 145"/>
 <text class="dText" x="6" y="193">MOSI written (mov)</text>
-<path class="dMark" d="M233 198 L243 198 L238 184 Z"/>
-<path class="dMark" d="M313 198 L323 198 L318 184 Z"/>
-<path class="dMark" d="M393 198 L403 198 L398 184 Z"/>
-<path class="dMark" d="M473 198 L483 198 L478 184 Z"/>
-<path class="dMark" d="M553 198 L563 198 L558 184 Z"/>
-<path class="dMark" d="M633 198 L643 198 L638 184 Z"/>
-<path class="dMark" d="M713 198 L723 198 L718 184 Z"/>
-<path class="dMark" d="M793 198 L803 198 L798 184 Z"/>
-<path class="dMark" d="M873 198 L883 198 L878 184 Z"/>
-<path class="dMark" d="M953 198 L963 198 L958 184 Z"/>
+<path class="dMark" d="M230.5 198 L240.5 198 L235.5 184 Z"/>
+<path class="dMark" d="M308.682 198 L318.682 198 L313.682 184 Z"/>
+<path class="dMark" d="M386.864 198 L396.864 198 L391.864 184 Z"/>
+<path class="dMark" d="M465.045 198 L475.045 198 L470.045 184 Z"/>
+<path class="dMark" d="M543.227 198 L553.227 198 L548.227 184 Z"/>
+<path class="dMark" d="M621.409 198 L631.409 198 L626.409 184 Z"/>
+<path class="dMark" d="M699.591 198 L709.591 198 L704.591 184 Z"/>
+<path class="dMark" d="M777.773 198 L787.773 198 L782.773 184 Z"/>
+<path class="dMark" d="M855.955 198 L865.955 198 L860.955 184 Z"/>
+<path class="dMark" d="M934.136 198 L944.136 198 L939.136 184 Z"/>
 <text class="dText" x="6" y="225">MISO read (in)</text>
-<path class="dMark" d="M273 230 L283 230 L278 216 Z"/>
-<path class="dMark" d="M353 230 L363 230 L358 216 Z"/>
-<path class="dMark" d="M433 230 L443 230 L438 216 Z"/>
-<path class="dMark" d="M513 230 L523 230 L518 216 Z"/>
-<path class="dMark" d="M593 230 L603 230 L598 216 Z"/>
-<path class="dMark" d="M673 230 L683 230 L678 216 Z"/>
-<path class="dMark" d="M753 230 L763 230 L758 216 Z"/>
-<path class="dMark" d="M833 230 L843 230 L838 216 Z"/>
-<path class="dMark" d="M913 230 L923 230 L918 216 Z"/>
-<path class="dMark" d="M993 230 L1003 230 L998 216 Z"/>
+<path class="dMark" d="M269.591 230 L279.591 230 L274.591 216 Z"/>
+<path class="dMark" d="M347.773 230 L357.773 230 L352.773 216 Z"/>
+<path class="dMark" d="M425.955 230 L435.955 230 L430.955 216 Z"/>
+<path class="dMark" d="M504.136 230 L514.136 230 L509.136 216 Z"/>
+<path class="dMark" d="M582.318 230 L592.318 230 L587.318 216 Z"/>
+<path class="dMark" d="M660.5 230 L670.5 230 L665.5 216 Z"/>
+<path class="dMark" d="M738.682 230 L748.682 230 L743.682 216 Z"/>
+<path class="dMark" d="M816.864 230 L826.864 230 L821.864 216 Z"/>
+<path class="dMark" d="M895.045 230 L905.045 230 L900.045 216 Z"/>
+<path class="dMark" d="M973.227 230 L983.227 230 L978.227 216 Z"/>
 <text class="dText" x="6" y="261">MOSI bit</text>
-<path class="dLine span" d="M249 246 L249 252 L327 252 L327 246"/>
-<text class="dLabel dMid" x="288" y="268">D7=0</text>
-<path class="dLine span" d="M329 246 L329 252 L407 252 L407 246"/>
-<text class="dLabel dMid" x="368" y="268">D6=0</text>
-<path class="dLine span" d="M409 246 L409 252 L487 252 L487 246"/>
-<text class="dLabel dMid" x="448" y="268">D5=0</text>
-<path class="dLine span" d="M489 246 L489 252 L567 252 L567 246"/>
-<text class="dLabel dMid" x="528" y="268">D4=1</text>
-<path class="dLine span" d="M569 246 L569 252 L647 252 L647 246"/>
-<text class="dLabel dMid" x="608" y="268">D3=0</text>
-<path class="dLine span" d="M649 246 L649 252 L727 252 L727 246"/>
-<text class="dLabel dMid" x="688" y="268">D2=0</text>
-<path class="dLine span" d="M729 246 L729 252 L807 252 L807 246"/>
-<text class="dLabel dMid" x="768" y="268">D1=1</text>
-<path class="dLine span" d="M809 246 L809 252 L887 252 L887 246"/>
-<text class="dLabel dMid" x="848" y="268">D0=0</text>
+<path class="dLine span" d="M246.273 246 L246.273 252 L322.455 252 L322.455 246"/>
+<text class="dLabel dMid" x="284.364" y="268">D7=0</text>
+<path class="dLine span" d="M324.455 246 L324.455 252 L400.636 252 L400.636 246"/>
+<text class="dLabel dMid" x="362.545" y="268">D6=0</text>
+<path class="dLine span" d="M402.636 246 L402.636 252 L478.818 252 L478.818 246"/>
+<text class="dLabel dMid" x="440.727" y="268">D5=0</text>
+<path class="dLine span" d="M480.818 246 L480.818 252 L557 252 L557 246"/>
+<text class="dLabel dMid" x="518.909" y="268">D4=1</text>
+<path class="dLine span" d="M559 246 L559 252 L635.182 252 L635.182 246"/>
+<text class="dLabel dMid" x="597.091" y="268">D3=0</text>
+<path class="dLine span" d="M637.182 246 L637.182 252 L713.364 252 L713.364 246"/>
+<text class="dLabel dMid" x="675.273" y="268">D2=0</text>
+<path class="dLine span" d="M715.364 246 L715.364 252 L791.545 252 L791.545 246"/>
+<text class="dLabel dMid" x="753.455" y="268">D1=1</text>
+<path class="dLine span" d="M793.545 246 L793.545 252 L869.727 252 L869.727 246"/>
+<text class="dLabel dMid" x="831.636" y="268">D0=0</text>
 </svg>
-<figcaption><code>SpiCpha1.pio</code> at divider 4. <code>out x, 1 side 0</code> takes the next bit from the OSR (this is where an empty FIFO stalls, with SCK low). <code>mov pins, x side 1 [1]</code> then raises SCK and presents the bit in the same cycle, so data changes on the rising edge, and <code>in pins, 1 side 0</code> lowers SCK and reads MISO. The slave samples MOSI on the falling edge, half a bit after it appeared. The data is 0x12.</figcaption>
+<figcaption><code>SpiCpha1.pio</code> at divider 4, so each PIO cycle is 4 clocks and each bit takes 4 PIO cycles (2 with SCK low, 2 high). <code>out x, 1 side 0</code> takes the next bit from the OSR (this is where an empty FIFO stalls, with SCK low). <code>mov pins, x side 1 [1]</code> then raises SCK and presents the bit in the same cycle, so data changes on the rising edge, and <code>in pins, 1 side 0</code> lowers SCK and reads MISO. The slave samples MOSI on the falling edge, 2 cycles (50% of a bit) after it appeared. The data is 0x12.</figcaption>
 </figure>
 
 <details class="snippet" data-level="2"><summary><span class="snipTitle">SpiCpha0.pio</span><span class="snipMeta">Pico/src/PioPrograms/SpiCpha0.pio &middot; lines 1-13 (13)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="pio" data-start="1">; SPI master, mode 0 (CPOL 0, CPHA 0): data changes while SCK is low, the slave
@@ -832,72 +832,72 @@ goodStop:
 <text class="dText" x="6" y="197">START</text>
 <path class="dMark" d="M134.944 202 L144.944 202 L139.944 188 Z"/>
 </svg>
-<figcaption>The first transaction of the I2C test: the master writes the register pointer 0x10 to the device at address 0x50 (<code>Tools/PioI2c.py write 50 10ABCD</code>; the same program produces every byte). A START is SDA falling while SCL is high. Each byte is eight bits, most significant first, plus a ninth ACK slot in which the slave pulls SDA low. SDA only changes while SCL is low. Every bit is 32 PIO cycles, which is what the delays in <code>I2c.pio</code> add up to.</figcaption>
+<figcaption>The first transaction of the I2C test: the master writes the byte 0x10 to the device at address 0x50 (in this test the byte is a register pointer). A START is SDA falling while SCL is high. Each byte is eight bits, most significant first, plus a ninth ACK slot in which the slave pulls SDA low (it did in each of the 2 bytes shown). SDA only changes while SCL is low. The eight data bits and the ACK slot follow each other every 32 PIO cycles, which is what the delays in <code>I2c.pio</code> add up to. After the ACK slot the program has to unpack the next record, so the first SCL rise of the next byte comes 31 cycles after the ACK's, not 32.</figcaption>
 </figure>
 
 <figure class="diagram timing">
-<svg viewBox="0 0 1024 256" style="max-width:1024px" role="img" aria-label="One I2C bit">
+<svg viewBox="0 0 1000 256" style="max-width:1000px" role="img" aria-label="One I2C bit">
 <line class="dGrid" x1="128" y1="22" x2="128" y2="250"/>
 <text class="dSub" x="130" y="14">0</text>
-<line class="dGrid" x1="232" y1="22" x2="232" y2="250"/>
-<text class="dSub" x="234" y="14">8</text>
-<line class="dGrid" x1="336" y1="22" x2="336" y2="250"/>
-<text class="dSub" x="338" y="14">16</text>
-<line class="dGrid" x1="440" y1="22" x2="440" y2="250"/>
-<text class="dSub" x="442" y="14">24</text>
-<line class="dGrid" x1="544" y1="22" x2="544" y2="250"/>
-<text class="dSub" x="546" y="14">32</text>
-<line class="dGrid" x1="648" y1="22" x2="648" y2="250"/>
-<text class="dSub" x="650" y="14">40</text>
-<line class="dGrid" x1="752" y1="22" x2="752" y2="250"/>
-<text class="dSub" x="754" y="14">48</text>
-<line class="dGrid" x1="856" y1="22" x2="856" y2="250"/>
-<text class="dSub" x="858" y="14">56</text>
-<line class="dGrid" x1="960" y1="22" x2="960" y2="250"/>
-<text class="dSub" x="962" y="14">64</text>
+<line class="dGrid" x1="229.176" y1="22" x2="229.176" y2="250"/>
+<text class="dSub" x="231.176" y="14">8</text>
+<line class="dGrid" x1="330.353" y1="22" x2="330.353" y2="250"/>
+<text class="dSub" x="332.353" y="14">16</text>
+<line class="dGrid" x1="431.529" y1="22" x2="431.529" y2="250"/>
+<text class="dSub" x="433.529" y="14">24</text>
+<line class="dGrid" x1="532.706" y1="22" x2="532.706" y2="250"/>
+<text class="dSub" x="534.706" y="14">32</text>
+<line class="dGrid" x1="633.882" y1="22" x2="633.882" y2="250"/>
+<text class="dSub" x="635.882" y="14">40</text>
+<line class="dGrid" x1="735.059" y1="22" x2="735.059" y2="250"/>
+<text class="dSub" x="737.059" y="14">48</text>
+<line class="dGrid" x1="836.235" y1="22" x2="836.235" y2="250"/>
+<text class="dSub" x="838.235" y="14">56</text>
+<line class="dGrid" x1="937.412" y1="22" x2="937.412" y2="250"/>
+<text class="dSub" x="939.412" y="14">64</text>
 <line class="dCut" x1="128" y1="22" x2="128" y2="250"/>
-<line class="dCut" x1="544" y1="22" x2="544" y2="250"/>
-<line class="dCut" x1="960" y1="22" x2="960" y2="250"/>
+<line class="dCut" x1="532.706" y1="22" x2="532.706" y2="250"/>
+<line class="dCut" x1="937.412" y1="22" x2="937.412" y2="250"/>
 <text class="dSub" x="6" y="14">PIO cycle number</text>
 <text class="dText" x="6" y="49">instruction</text>
-<rect class="dSeg" x="128.5" y="30" width="103" height="30" rx="4"/>
-<text class="dSub dMid" x="180" y="49">out</text>
-<rect class="dSeg" x="232.5" y="30" width="38" height="30" rx="4"/>
-<text class="dSub dMid" x="251.5" y="49">nop</text>
-<rect class="dSeg" x="271.5" y="30" width="64" height="30" rx="4"/>
-<text class="dSub dMid" x="303.5" y="49">wait</text>
-<rect class="dSeg" x="336.5" y="30" width="103" height="30" rx="4"/>
-<text class="dSub dMid" x="388" y="49">in pins, 1 [7]</text>
-<rect class="dSeg" x="440.5" y="30" width="103" height="30" rx="4"/>
-<text class="dSub dMid" x="492" y="49">jmp</text>
-<rect class="dSeg" x="544.5" y="30" width="103" height="30" rx="4"/>
-<text class="dSub dMid" x="596" y="49">out</text>
-<rect class="dSeg" x="648.5" y="30" width="38" height="30" rx="4"/>
-<text class="dSub dMid" x="667.5" y="49">nop</text>
-<rect class="dSeg" x="687.5" y="30" width="64" height="30" rx="4"/>
-<text class="dSub dMid" x="719.5" y="49">wait</text>
-<rect class="dSeg" x="752.5" y="30" width="103" height="30" rx="4"/>
-<text class="dSub dMid" x="804" y="49">in pins, 1 [7]</text>
-<rect class="dSeg" x="856.5" y="30" width="103" height="30" rx="4"/>
-<text class="dSub dMid" x="908" y="49">jmp</text>
-<rect class="dSeg" x="960.5" y="30" width="51" height="30" rx="4"/>
-<text class="dSub dMid" x="986" y="49">out</text>
+<rect class="dSeg" x="128.5" y="30" width="100.176" height="30" rx="4"/>
+<text class="dSub dMid" x="178.588" y="49">out</text>
+<rect class="dSeg" x="229.676" y="30" width="36.9412" height="30" rx="4"/>
+<text class="dSub dMid" x="248.147" y="49">nop</text>
+<rect class="dSeg" x="267.618" y="30" width="62.2353" height="30" rx="4"/>
+<text class="dSub dMid" x="298.735" y="49">wait</text>
+<rect class="dSeg" x="330.853" y="30" width="100.176" height="30" rx="4"/>
+<text class="dSub dMid" x="380.941" y="49">in pins, 1 [7]</text>
+<rect class="dSeg" x="432.029" y="30" width="100.176" height="30" rx="4"/>
+<text class="dSub dMid" x="482.118" y="49">jmp</text>
+<rect class="dSeg" x="533.206" y="30" width="100.176" height="30" rx="4"/>
+<text class="dSub dMid" x="583.294" y="49">out</text>
+<rect class="dSeg" x="634.382" y="30" width="36.9412" height="30" rx="4"/>
+<text class="dSub dMid" x="652.853" y="49">nop</text>
+<rect class="dSeg" x="672.324" y="30" width="62.2353" height="30" rx="4"/>
+<text class="dSub dMid" x="703.441" y="49">wait</text>
+<rect class="dSeg" x="735.559" y="30" width="100.176" height="30" rx="4"/>
+<text class="dSub dMid" x="785.647" y="49">in pins, 1 [7]</text>
+<rect class="dSeg" x="836.735" y="30" width="100.176" height="30" rx="4"/>
+<text class="dSub dMid" x="886.824" y="49">jmp</text>
+<rect class="dSeg" x="937.912" y="30" width="49.5882" height="30" rx="4"/>
+<text class="dSub dMid" x="962.706" y="49">out</text>
 <text class="dText" x="6" y="87">SCL</text>
-<path class="dLine wave" d="M128 93 L141 93 L154 93 L167 93 L180 93 L193 93 L206 93 L219 93 L232 93 L245 93 L245 73 L258 73 L271 73 L284 73 L297 73 L310 73 L323 73 L336 73 L349 73 L362 73 L375 73 L388 73 L401 73 L414 73 L427 73 L440 73 L453 73 L453 93 L466 93 L479 93 L492 93 L505 93 L518 93 L531 93 L544 93 L557 93 L570 93 L583 93 L596 93 L609 93 L622 93 L635 93 L648 93 L661 93 L661 73 L674 73 L687 73 L700 73 L713 73 L726 73 L739 73 L752 73 L765 73 L778 73 L791 73 L804 73 L817 73 L830 73 L843 73 L856 73 L869 73 L869 93 L882 93 L895 93 L908 93 L921 93 L934 93 L947 93 L960 93 L973 93 L986 93 L999 93 L1012 93"/>
+<path class="dLine wave" d="M128 93 L140.647 93 L153.294 93 L165.941 93 L178.588 93 L191.235 93 L203.882 93 L216.529 93 L229.176 93 L241.824 93 L241.824 73 L254.471 73 L267.118 73 L279.765 73 L292.412 73 L305.059 73 L317.706 73 L330.353 73 L343 73 L355.647 73 L368.294 73 L380.941 73 L393.588 73 L406.235 73 L418.882 73 L431.529 73 L444.176 73 L444.176 93 L456.824 93 L469.471 93 L482.118 93 L494.765 93 L507.412 93 L520.059 93 L532.706 93 L545.353 93 L558 93 L570.647 93 L583.294 93 L595.941 93 L608.588 93 L621.235 93 L633.882 93 L646.529 93 L646.529 73 L659.176 73 L671.824 73 L684.471 73 L697.118 73 L709.765 73 L722.412 73 L735.059 73 L747.706 73 L760.353 73 L773 73 L785.647 73 L798.294 73 L810.941 73 L823.588 73 L836.235 73 L848.882 73 L848.882 93 L861.529 93 L874.176 93 L886.824 93 L899.471 93 L912.118 93 L924.765 93 L937.412 93 L950.059 93 L962.706 93 L975.353 93 L988 93"/>
 <text class="dText" x="6" y="123">SCL after 2 flops</text>
-<path class="dLine wave" d="M128 129 L141 129 L154 129 L167 129 L180 129 L193 129 L206 129 L219 129 L232 129 L245 129 L258 129 L258 109 L271 109 L284 109 L297 109 L310 109 L323 109 L336 109 L349 109 L362 109 L375 109 L388 109 L401 109 L414 109 L427 109 L440 109 L453 109 L466 109 L466 129 L479 129 L492 129 L505 129 L518 129 L531 129 L544 129 L557 129 L570 129 L583 129 L596 129 L609 129 L622 129 L635 129 L648 129 L661 129 L674 129 L674 109 L687 109 L700 109 L713 109 L726 109 L739 109 L752 109 L765 109 L778 109 L791 109 L804 109 L817 109 L830 109 L843 109 L856 109 L869 109 L882 109 L882 129 L895 129 L908 129 L921 129 L934 129 L947 129 L960 129 L973 129 L986 129 L999 129 L1012 129"/>
+<path class="dLine wave" d="M128 129 L140.647 129 L153.294 129 L165.941 129 L178.588 129 L191.235 129 L203.882 129 L216.529 129 L229.176 129 L241.824 129 L254.471 129 L254.471 109 L267.118 109 L279.765 109 L292.412 109 L305.059 109 L317.706 109 L330.353 109 L343 109 L355.647 109 L368.294 109 L380.941 109 L393.588 109 L406.235 109 L418.882 109 L431.529 109 L444.176 109 L456.824 109 L456.824 129 L469.471 129 L482.118 129 L494.765 129 L507.412 129 L520.059 129 L532.706 129 L545.353 129 L558 129 L570.647 129 L583.294 129 L595.941 129 L608.588 129 L621.235 129 L633.882 129 L646.529 129 L659.176 129 L659.176 109 L671.824 109 L684.471 109 L697.118 109 L709.765 109 L722.412 109 L735.059 109 L747.706 109 L760.353 109 L773 109 L785.647 109 L798.294 109 L810.941 109 L823.588 109 L836.235 109 L848.882 109 L861.529 109 L861.529 129 L874.176 129 L886.824 129 L899.471 129 L912.118 129 L924.765 129 L937.412 129 L950.059 129 L962.706 129 L975.353 129 L988 129"/>
 <text class="dText" x="6" y="159">SDA</text>
-<path class="dLine wave" d="M128 165 L141 165 L141 145 L154 145 L167 145 L180 145 L193 145 L206 145 L219 145 L232 145 L245 145 L258 145 L271 145 L284 145 L297 145 L310 145 L323 145 L336 145 L349 145 L362 145 L375 145 L388 145 L401 145 L414 145 L427 145 L440 145 L453 145 L466 145 L479 145 L492 145 L505 145 L518 145 L531 145 L544 145 L557 145 L557 165 L570 165 L583 165 L596 165 L609 165 L622 165 L635 165 L648 165 L661 165 L674 165 L687 165 L700 165 L713 165 L726 165 L739 165 L752 165 L765 165 L778 165 L791 165 L804 165 L817 165 L830 165 L843 165 L856 165 L869 165 L882 165 L895 165 L908 165 L921 165 L934 165 L947 165 L960 165 L973 165 L986 165 L999 165 L1012 165"/>
+<path class="dLine wave" d="M128 165 L140.647 165 L140.647 145 L153.294 145 L165.941 145 L178.588 145 L191.235 145 L203.882 145 L216.529 145 L229.176 145 L241.824 145 L254.471 145 L267.118 145 L279.765 145 L292.412 145 L305.059 145 L317.706 145 L330.353 145 L343 145 L355.647 145 L368.294 145 L380.941 145 L393.588 145 L406.235 145 L418.882 145 L431.529 145 L444.176 145 L456.824 145 L469.471 145 L482.118 145 L494.765 145 L507.412 145 L520.059 145 L532.706 145 L545.353 145 L545.353 165 L558 165 L570.647 165 L583.294 165 L595.941 165 L608.588 165 L621.235 165 L633.882 165 L646.529 165 L659.176 165 L671.824 165 L684.471 165 L697.118 165 L709.765 165 L722.412 165 L735.059 165 L747.706 165 L760.353 165 L773 165 L785.647 165 L798.294 165 L810.941 165 L823.588 165 L836.235 165 L848.882 165 L861.529 165 L874.176 165 L886.824 165 L899.471 165 L912.118 165 L924.765 165 L937.412 165 L950.059 165 L962.706 165 L975.353 165 L988 165"/>
 <text class="dText" x="6" y="193">SDA read (in)</text>
-<path class="dMark" d="M337.5 198 L347.5 198 L342.5 184 Z"/>
-<path class="dMark" d="M753.5 198 L763.5 198 L758.5 184 Z"/>
+<path class="dMark" d="M331.676 198 L341.676 198 L336.676 184 Z"/>
+<path class="dMark" d="M736.382 198 L746.382 198 L741.382 184 Z"/>
 <text class="dText" x="6" y="229">bit</text>
-<path class="dLine span" d="M129 214 L129 220 L543 220 L543 214"/>
-<text class="dLabel dMid" x="336" y="236">bit with SDA = 1</text>
-<path class="dLine span" d="M545 214 L545 220 L959 220 L959 214"/>
-<text class="dLabel dMid" x="752" y="236">bit with SDA = 0</text>
+<path class="dLine span" d="M129 214 L129 220 L531.706 220 L531.706 214"/>
+<text class="dLabel dMid" x="330.353" y="236">bit with SDA = 1</text>
+<path class="dLine span" d="M533.706 214 L533.706 220 L936.412 220 L936.412 214"/>
+<text class="dLabel dMid" x="735.059" y="236">bit with SDA = 0</text>
 </svg>
-<figcaption>Two bits of the address byte at cycle resolution. One bit is five instructions that add up to 32 cycles: <code>out pindirs, 1 [7]</code> (8 cycles) sets SDA, <code>nop side 1 [2]</code> (3) raises SCL, <code>wait 1 pin, 1 [4]</code> (5) waits until SCL really is high, which is what lets a slave stretch the clock, <code>in pins, 1 [7]</code> (8) reads SDA in the middle of the SCL pulse, and <code>jmp x-- bitloop side 0 [7]</code> (8) lowers SCL. SDA changes while SCL is low, and the clock the engine sees is two clocks late because of the synchroniser, which at this divider is one PIO cycle.</figcaption>
+<figcaption>Two bits of the address byte at cycle resolution. One bit is 5 instructions that add up to 32 cycles: <code>out pindirs, 1 [7]</code> (8 cycles) sets SDA, <code>nop side 1 [2]</code> (3 cycles) raises SCL, <code>wait 1 pin, 1 [4]</code> (5 cycles) waits until SCL really is high, which is what lets a slave stretch the clock, <code>in pins, 1 [7]</code> (8 cycles) reads SDA in the middle of the SCL pulse, and <code>jmp x-- bitloop side 0 [7]</code> (8 cycles) lowers SCL. SCL stays high for 16 cycles and the read happens 7 cycles after it rose. SDA changes while SCL is low, and the clock the engine sees is 2 clocks late because of the synchroniser, which at this divider is 1 PIO cycle.</figcaption>
 </figure>
 
 
@@ -912,7 +912,7 @@ goodStop:
 </ul>
 <details class="detail" data-level="1"><summary>Pin conventions and the open-drain trick</summary><div class="detailBody">
 <p>SDA is the OUT, SET, IN and JMP pin and SCL is SDA + 1 (side-set pin, and IN pin 1 for clock stretching). The pad output enables are inverted (<code>--oeInvert 3</code>) and the output levels held at 0: a pin <em>direction</em> of 1 releases the line (the pull-up takes it high) and 0 pulls it low. All writes therefore use <code>out pindirs</code>, <code>set pindirs</code> and side-set with <code>pindirs</code>. See <a href="TopLevel.html#pioPads">PioPads</a> for the inversion in hardware.</p>
-<p>Timing is 32 PIO cycles per bit. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
+<p>Timing is 32 PIO cycles per data bit and per ACK slot. The first bit of the next byte follows the ACK's SCL rise after 31 cycles, because the program has to unpack the next record first. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
 <p>Address 0 holds <code>jmp entry_point</code>, because the program counter starts at 0 while the wrapped loop begins later.</p></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">I2c.pio</span><span class="snipMeta">Pico/src/PioPrograms/I2c.pio &middot; lines 1-53 (53)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="pio" data-start="1">; I2C master (the Pico SDK pio_i2c program, plus a one-instruction start-up stub).
 ;

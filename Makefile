@@ -251,6 +251,11 @@ docSite:
 
 # The timing diagrams of the website are made from the simulation (they need the generated Verilog
 # of `make sim`). The result, Site/Src/Figures/, is committed, so docSite does not need this.
-.PHONY: timingFigures
+.PHONY: timingFigures timingCheck
 timingFigures: sim
 	python3 Tools/PioTimingFigures.py
+
+# Fails when the committed timing diagrams no longer match what the simulation gives
+# (for example after a change to the RTL or to a program).
+timingCheck: sim
+	python3 Tools/PioTimingFigures.py --check

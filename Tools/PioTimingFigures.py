@@ -564,7 +564,7 @@ def tickFigure(w):
                   f"The same engine at the real UART divider, drawn per clock. The engine does something only on a <em>tick</em>; between ticks nothing changes. "
                   f"The ticks are {short} or {long_} clocks apart: over the whole run {longShare:.1%} of the gaps are the long ones and the average gap is {avgGap:.3f} clocks, "
                   f"which is {short} + {fracEstimate}/256 as set in the divider. An instruction with a delay, such as <code>{text[setLow[2]]}</code>, issues on one tick "
-                  f"and then waits while <code>delayCnt</code> counts {delay}, {delay - 1}, &#8230; 0, one step per tick ({plural(setLow[1], 'tick')} in all). Cycle 0 is the <code>pull</code>.")
+                  f"and then waits while <code>delayCnt</code> counts {delay}, {delay - 1}, &#8230; 0, one step per tick ({plural(delay + 1, 'tick')}, {setLow[1]} clocks in all). Cycle 0 is the <code>pull</code>.")
 
 
 # ----------------------------------------------------------------------------- SPI
@@ -612,6 +612,9 @@ def spiFigure(w, mode):
     d.marks("MISO read (in)", reads)
     d.spans("MOSI bit", [(a, b, f"D{7 - i}={v}") for i, (a, b, v) in enumerate(cells)])
     d.vlines([lead, lead + 8 * period])
+    if facts.get("spi.bitCycles", period) != period:
+        sys.exit("the two SPI modes have different bit times")
+    fact("spi.bitCycles", period)
     fact(f"spi{mode}.bitCycles", period)
     fact(f"spi{mode}.sckHigh", high)
     fact(f"spi{mode}.sckLow", low)
@@ -705,7 +708,7 @@ def i2cOverviewFigure(w):
     return figure(d, "I2C write transaction",
                   f"The first transaction of the I2C test: the master writes the byte 0x{values[1]:02X} to the device at address 0x{addr:02X} "
                   f"(in this test the byte is a register pointer). A START is SDA falling while SCL is high. Each byte is eight bits, most significant first, "
-                  f"plus a ninth ACK slot in which the slave pulls SDA low (it did, both times). SDA only changes while SCL is low. The eight data bits and the ACK slot follow each other every {bit} PIO cycles, "
+                  f"plus a ninth ACK slot in which the slave pulls SDA low (it did in each of the {bitsShown // 9} bytes shown). SDA only changes while SCL is low. The eight data bits and the ACK slot follow each other every {bit} PIO cycles, "
                   f"which is what the delays in <code>I2c.pio</code> add up to. After the ACK slot the program has to unpack the next record, so the first SCL rise of the next byte "
                   f"comes {ackGap} cycles after the ACK's, not {bit}.")
 
@@ -961,11 +964,13 @@ def sessionFigure(w):
     for t in busTimes:
         busy[cell(t)] = 1
     byteUs = statistics.median(b - a for (a, _), (b, _) in zip(hostBytes[10:40], hostBytes[11:41])) / 1e6
-    ackDelay = (ack1[0] - d1[1]) / 1e6
-    busStart = (min(t for t in busTimes if t >= d1[1]) - d1[1]) / 1e6
-    rxAfterAck = (rxData[0] - ack1[1]) / 1e6
+    ackBeforeEnd = (d1[1] - ack1[0]) / 1e6                       # the ack starts before the frame's last stop bit has ended
+    busStart = (min(t for t in busTimes if t >= d1[0]) - ack1[0]) / 1e6
+    rxGap = (rxData[0] - ack1[1]) / 1e6
     overlap = min(rxData[1], d2[1]) - max(rxData[0], d2[0])
-    assert 0 <= busStart < 200, f"the I2C transaction starts {busStart} us after the frame, which is not right after it"
+    assert 0 < ackBeforeEnd < byteUs / 10, f"the ack starts {ackBeforeEnd} us before the end of the frame, which is not within its stop bit"
+    assert abs(busStart) < 50, f"the I2C bus starts {busStart} us from the acknowledgement"
+    assert abs(rxGap) < 5, f"the RX data starts {rxGap} us from the end of the acknowledgement"
     assert ack1[0] < rxData[0], "the acknowledgement is not sent before the RX data"
     assert overlap > 0, "the RX data and the next data frame do not overlap in time"
     d = Diagram(n, None, unit="cell of 25 µs", rulerEvery=40, rulerOrigin=0)
@@ -975,9 +980,10 @@ def sessionFigure(w):
     fact("session.byteMicroseconds", round(byteUs, 1))
     return figure(d, "A session on the wire",
                   f"A stretch of the I2C test on the two UART wires of the host link (time runs left to right, one cell is 25 &micro;s, a byte takes {byteUs:.0f} &micro;s). "
-                  f"The host sends a data frame; the FPGA acknowledges it {ackDelay:.0f} &micro;s after its last byte, when the frame has arrived <em>and its checksum is good</em>, and the I2C "
-                  f"transaction starts {busStart:.0f} &micro;s after the frame ends. The words that the engine pushes come back as <em>RX data</em>, which starts {rxAfterAck:.0f} &micro;s "
-                  f"after the acknowledgement ends. That RX data and the next data frame (host to FPGA) overlap for {overlap / 1e6:.0f} &micro;s, because the two wires are independent, "
+                  f"The host sends a data frame. The FPGA starts its acknowledgement {ackBeforeEnd:.0f} &micro;s before the frame's last stop bit has ended, as soon as the receiver has taken the checksum byte "
+                  f"(from the middle of its stop bit) and the checksum is good, and the I2C transaction starts {abs(busStart):.1f} &micro;s {'after' if busStart >= 0 else 'before'} the acknowledgement does. "
+                  f"The words that the engine pushes come back as <em>RX data</em>, which follows the acknowledgement back to back (a gap of {abs(rxGap):.1f} &micro;s). "
+                  f"That RX data and the next data frame (host to FPGA) overlap for {overlap / 1e6:.0f} &micro;s, because the two wires are independent, "
                   f"but the acknowledgement of the first frame is always sent first.")
 
 

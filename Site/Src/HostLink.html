@@ -91,7 +91,7 @@
 <tr><td><code>ST_STOP</code></td><td>Stop bit high: emit the byte. Low: <code>frameError</code></td></tr>
 <tr><td><code>ST_WAIT_HIGH</code></td><td>After a framing error, wait until the line is idle</td></tr>
 </table>
-<p><code>CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = 234</code> at 27 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.</p></div></details>
+<p><code>CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = {{hostRx.clocksPerBit}}</code> at 27 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.</p></div></details>
 <snip src="Fpga/Pio/HostUartRx.sv" from="^module" title="Source"></snip>
 
 <h2 id="hostUartTx">HostUartTx <span class="tag">byte transmitter</span></h2>

@@ -27,7 +27,7 @@
 <p>The engine implements all of them: see <a href="Engine.html#execute">PioExecute</a>.</p></div></details>
 
 <h2 id="uartTx">UartTx.pio: UART transmitter <span class="tag">8N1, LSB first</span></h2>
-<p>Idles high, blocks on <code>pull</code> until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly 8 cycles.</p>
+<p>Idles high, blocks on <code>pull</code> until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly {{uartTx.bitCycles}} cycles.</p>
 <include src="Figures/UartTxTiming.html"></include>
 <details class="detail" data-level="1"><summary>Cycle accounting</summary><div class="detailBody">
 <ol>
@@ -42,16 +42,16 @@
 <snip src="Pico/src/PioPrograms/UartTx.pio" title="UartTx.pio"></snip>
 
 <h2 id="uartRx">UartRx.pio: UART receiver <span class="tag">8N1, framing-error IRQ</span></h2>
-<p>Waits for the start bit, jumps to the middle of bit 0, samples one bit per 8 cycles, then checks the stop bit. A low stop bit raises IRQ flag <code>4 + SM</code> and the byte is dropped.</p>
+<p>Waits for the start bit, jumps to the middle of bit 0, samples one bit per {{uartRx.bitCycles}} cycles, then checks the stop bit. A low stop bit raises IRQ flag <code>4 + SM</code> and the byte is dropped.</p>
 <include src="Figures/UartRxTiming.html"></include>
 <details class="detail" data-level="1"><summary>Why 11 cycles to the first sample?</summary><div class="detailBody">
-<p>Let cycle 0 be the cycle in which <code>wait 0 pin 0</code> first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). <code>set x, 7 [10]</code> takes 1 + 10 = 11 cycles. The first <code>in pins, 1</code> therefore runs at cycle 12, which is <b>1.5 bit times</b> after the engine saw the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes 8 cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
-<p>After the 8th bit, <code>jmp pin goodStop</code> checks the stop bit through the jmp pin. On a framing error <code>irq 4 rel</code> sets a sticky flag, <code>wait 1 pin 0</code> waits for the line to go idle and the program restarts without pushing. <code>jmp pin</code> runs at cycle 76, 9.5 bit times in (the middle of the stop bit). <code>push</code> on the good path has no delay, so the next <code>wait 0 pin 0</code> is already armed even if the sender's clock is slightly fast.</p>
+<p>Let cycle 0 be the cycle in which <code>wait 0 pin 0</code> first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). <code>set x, 7 [10]</code> takes 1 + 10 = {{uartRx.setLength}} cycles. The first <code>in pins, 1</code> therefore runs at cycle {{uartRx.firstSample}}, which is <b>{{uartRx.firstSampleBits}} bit times</b> after the engine saw the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes {{uartRx.bitCycles}} cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
+<p>After the 8th bit, <code>jmp pin goodStop</code> checks the stop bit through the jmp pin. On a framing error <code>irq 4 rel</code> sets a sticky flag, <code>wait 1 pin 0</code> waits for the line to go idle and the program restarts without pushing. <code>jmp pin</code> runs at cycle {{uartRx.stopCheck}}, {{uartRx.stopCheckBits}} bit times in (the middle of the stop bit). <code>push</code> on the good path has no delay, so the next <code>wait 0 pin 0</code> is already armed even if the sender's clock is slightly fast.</p>
 <p>With shift right, the received byte ends in ISR bits 31:24: software reads the RX word and shifts it right by 24. See <code>Pico/Docs/PioUartRxExplained.md</code>.</p></div></details>
 <snip src="Pico/src/PioPrograms/UartRx.pio" title="UartRx.pio"></snip>
 
 <h2 id="spi">SpiCpha0.pio and SpiCpha1.pio: SPI master</h2>
-<p>Both take 4 PIO cycles per bit with SCK on the side-set pin. Set the divider to <code>sysclk / (4 * sckHz)</code>. Chip select is the caller's job. Autopush and autopull at the frame size (8) keep the programs tiny: they stall with SCK low when the TX FIFO is empty.</p>
+<p>Both take {{spi.bitCycles}} PIO cycles per bit with SCK on the side-set pin. Set the divider to <code>sysclk / ({{spi.bitCycles}} * sckHz)</code>. Chip select is the caller's job. Autopush and autopull at the frame size (8) keep the programs tiny: they stall with SCK low when the TX FIFO is empty.</p>
 <div class="cards">
   <div class="card"><h4>Mode 0 (CPOL 0, CPHA 0)</h4><p>Data changes while SCK is low; the slave samples on the rising edge. Two instructions, each with delay 1.</p></div>
   <div class="card"><h4>Mode 1 (CPOL 0, CPHA 1)</h4><p>Data changes on the rising edge; the slave samples on the falling edge. Three instructions, using <code>out x</code> then <code>mov pins, x</code>.</p></div>
@@ -80,7 +80,7 @@
 </ul>
 <details class="detail" data-level="1"><summary>Pin conventions and the open-drain trick</summary><div class="detailBody">
 <p>SDA is the OUT, SET, IN and JMP pin and SCL is SDA + 1 (side-set pin, and IN pin 1 for clock stretching). The pad output enables are inverted (<code>--oeInvert 3</code>) and the output levels held at 0: a pin <em>direction</em> of 1 releases the line (the pull-up takes it high) and 0 pulls it low. All writes therefore use <code>out pindirs</code>, <code>set pindirs</code> and side-set with <code>pindirs</code>. See <a href="TopLevel.html#pioPads">PioPads</a> for the inversion in hardware.</p>
-<p>Timing is 32 PIO cycles per bit. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
+<p>Timing is {{i2c.bitCycles}} PIO cycles per data bit and per ACK slot. The first bit of the next byte follows the ACK's SCL rise after {{i2c.ackGapCycles}} cycles, because the program has to unpack the next record first. <code>wait 1 pin, 1</code> after every SCL rise waits for a slave that holds SCL low (clock stretching). The final instruction of each byte, <code>jmp pin do_nack side 0</code>, tests SDA while SCL falls.</p>
 <p>Address 0 holds <code>jmp entry_point</code>, because the program counter starts at 0 while the wrapped loop begins later.</p></div></details>
 <snip src="Pico/src/PioPrograms/I2c.pio" title="I2c.pio"></snip>
 <details class="detail" data-level="1"><summary>The main loop, line by line</summary><div class="detailBody">

@@ -6,6 +6,7 @@
  "i2c.bitCycles": 32,
  "i2c.highCycles": 16,
  "session.byteMicroseconds": 86.8,
+ "spi.bitCycles": 4,
  "spi0.bitCycles": 4,
  "spi0.sckHigh": 2,
  "spi0.sckLow": 2,

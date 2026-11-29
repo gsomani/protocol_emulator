@@ -19,6 +19,8 @@ pull code straight from the repository, so the documentation cannot drift from t
   <include src="Figures/UartTxTiming.html"></include>
       inserts a generated fragment from Site/Src (the timing diagrams, made from the simulation
       by Tools/PioTimingFigures.py)
+  {{uartRx.firstSample}}
+      a number measured in that simulation (Site/Src/Figures/Facts.json); an unknown name stops the build
 
 A directive whose file or pattern is not found stops the build, so a renamed file or module is
 noticed immediately. Everything is static: open Site/Index.html in a browser.
@@ -56,6 +58,16 @@ languages = {".sv": "sv", ".svh": "sv", ".v": "sv", ".rs": "rust", ".py": "py", 
 snipPattern = re.compile(r"<snip\s+([^>]*?)\s*></snip>", re.S)
 attrPattern = re.compile(r'(\w+)(?:="([^"]*)")?')
 includePattern = re.compile(r'<include\s+src="([^"]+)"\s*></include>')
+factPattern = re.compile(r"\{\{([\w.]+)\}\}")
+factsPath = srcDir / "Figures" / "Facts.json"
+facts = json.loads(factsPath.read_text()) if factsPath.is_file() else {}
+
+
+def renderFact(match, pageName):
+    key = match.group(1)
+    if key not in facts:
+        sys.exit(f"{pageName}: unknown fact {{{{{key}}}}} (see Site/Src/Figures/Facts.json, made by Tools/PioTimingFigures.py)")
+    return f"{facts[key]:g}" if isinstance(facts[key], float) else str(facts[key])
 
 
 def renderInclude(match, pageName):
@@ -187,6 +199,7 @@ def main():
         if not source.is_file():
             sys.exit(f"missing page source {source}")
         fragment = includePattern.sub(lambda m: renderInclude(m, name), source.read_text())
+        fragment = factPattern.sub(lambda m: renderFact(m, name), fragment)     # before snippets: code may contain {{
         fragment = snipPattern.sub(lambda m: renderSnippet(m, name), fragment)
         prev = nxt = ""
         if position > 0:
