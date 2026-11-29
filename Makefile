@@ -4,7 +4,7 @@
 #   make prog             load to SRAM        make flash   write to flash
 #   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,v})
 #   make sv2v             convert every Fpga/**/*.sv to Verilog under Build/Sv/
-#   make sim              run every simulation: tool tests, UART loader, PIO engine (iverilog)
+#   make sim              run every simulation: tool tests, UART loader, PIO engine (Verilator)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
 #   make lint             Verilator lint of the synthesisable SystemVerilog (Fpga/**/*.sv except Sim)
 #   make toolsTest        Python unit tests of the frame builder and the serial link
@@ -29,20 +29,20 @@ include Pio.mk
 # All hand-written hardware is SystemVerilog (Fpga/**/*.sv; the interfaces are in
 # Fpga/Interfaces together with the HostProtocolPkg package). sv2v converts each
 # file to plain Verilog-2005 under Build/Sv/ (same sub-path, .v extension); only
-# that generated Verilog is simulated (iverilog) and synthesised (yosys), never
-# edit it. svOut maps source paths to their generated files.
+# that generated Verilog is synthesised (yosys), never edit it. The simulations (make sim)
+# and the timing diagrams compile the SystemVerilog directly with Verilator. svOut maps
+# source paths to their generated files.
 svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
 svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
-svSrc        := $(filter-out Fpga/Interfaces/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
+# only the design: the testbench wrappers and models (Fpga/Sim) are not converted, Verilator reads them directly
+svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
 # Modules with an interface port (`FooIf.modport name`): sv2v cannot convert them on
 # their own, it inlines each into the module that instantiates it. Every conversion
 # therefore gets the interfaces and these modules as extra inputs (they produce no
 # output of their own, so their .v files are empty).
 svIfaceMods  := $(shell grep -lE 'If\.[a-z][A-Za-z]* +[a-z]' $(svSrc))
-svHeaders    := $(wildcard Fpga/Sim/*.svh)
 
 pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
-pioTestSrc   := $(call svOut,Fpga/Sim/PioEngineTb.sv $(wildcard Fpga/Sim/Pio*Test.sv) $(wildcard Fpga/Sim/*Model.sv))
 uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
 src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
 include Fpga.mk
@@ -50,35 +50,49 @@ include Fpga.mk
 # Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.
 svSupport    := $(svIfaces) $(svIfaceMods)
 
-$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders) $(svSupport)
+$(buildDir)/Sv/%.v: Fpga/%.sv $(svSupport)
 	@mkdir -p $(dir $@)
 	@echo "sv2v $<"
-	@$(fpgaEnv) sv2v -I Fpga/Sim $(sort $(svSupport) $<) -w $@ 2> $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
+	@$(fpgaEnv) sv2v $(sort $(svSupport) $<) -w $@ 2> $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
 	@grep -v 'output is empty' $@.log >&2 || true; rm -f $@.log
 
 .PHONY: sv2v
 sv2v: $(call svOut,$(svSrc))
 
-# sv2v drops `timescale, so simulations compile this file first to set it for
-# every generated testbench and design file (iverilog keeps it across files).
-simTimescale := $(buildDir)/Sv/Timescale.v
-$(simTimescale):
-	@mkdir -p $(dir $@)
-	printf '`timescale 1ns/1ps\n' > $@
-
 # Synthesis needs the generated ROM contents.
 $(synthOut): $(pioRoms)
 
-# Simulation: engine testbench (ISA sweep, autopush/pull, UART loopback) and
-# the FpgaTop echo at real 115200-baud timing.
+# ---- Simulation (Verilator) ----
+# Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving a SystemVerilog
+# top level with plain ports (Fpga/Sim/<Name>Dut.sv: the design, and where a test needs them the
+# device models and the open-drain buses). Verilator compiles both into its own executable,
+# Build/Verilator/<Name>Tb/V<Name>Tb, which is run from the repository root (the testbenches read
+# Build/Frames/*.hex). `make -j sim` builds them in parallel. The models of the devices have `#`
+# delays, hence --timing; modules without a `timescale get 1ns/1ps. The warnings left out are
+# about the style of the models, not about the design.
+simDir       := $(buildDir)/Verilator
+vlFlags      := --timing --timescale 1ns/1ps -j 0 -fno-gate \
+                -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-ZERODLY
+vlCppFlags   := --cc --exe --build $(vlFlags)
+
+# run one testbench
+define vlRun
+	$(simDir)/$(1)/V$(1)
+
+endef
+
+pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
+uartSv       := Fpga/UartEcho.sv Fpga/FpgaTop.sv
+
 .PHONY: sim
-sim: toolsTest loaderSim $(simTimescale) $(simRoms) $(pioRoms) $(pioTestSrc) $(uartSrc) $(pioEngineSrc) $(call svOut,Fpga/Sim/FpgaTopTb.sv)
-	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/FpgaTopTb.vvp \
-		$(simTimescale) $(call svOut,Fpga/Sim/FpgaTopTb.sv) $(uartSrc) $(pioEngineSrc) $(pioRoms)
-	$(fpgaEnv) vvp -n $(buildDir)/FpgaTopTb.vvp
-	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/PioEngineTb.vvp \
-		$(simTimescale) $(pioTestSrc) $(pioEngineSrc) $(simRoms) $(pioRoms)
-	$(fpgaEnv) vvp -n $(buildDir)/PioEngineTb.vvp
+sim: toolsTest loaderSim engineSim
+
+# the testbenches of the PIO engine: the FpgaTop echo at real 115200-baud timing, and the engine
+# tests (ISA sweep, autopush/pull, UART loopback, SPI, ...)
+engineTbName := FpgaTopTb PioEngineTb
+.PHONY: engineSim
+engineSim: $(foreach t,$(engineTbName),$(simDir)/$(t)/V$(t))
+	$(foreach t,$(engineTbName),$(call vlRun,$(t)))
 
 # ---- Program loading over UART: tests ----
 # The end-to-end test uses frames made by the same tools that talk to the board.
@@ -177,30 +191,50 @@ toolsTest:
 	python3 Tools/SwdPicoCheckTest.py
 	python3 Tools/SpiPicoCheckTest.py
 
-# one entry per testbench: <top> = its sources; each is compiled and run in turn
+# One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
+# build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
+# of the testbenches that talk to the board over the serial line (see HostLink.h).
 tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioLoadTopTb
-src_HostUartRxTb     := $(call svOut,Fpga/Sim/HostUartRxTb.sv Fpga/Pio/HostUartRx.sv)
-src_HostUartTxTb     := $(call svOut,Fpga/Sim/HostUartTxTb.sv Fpga/Pio/HostUartTx.sv Fpga/Pio/HostUartRx.sv)
-src_ProgramLoaderTb  := $(call svOut,Fpga/Sim/ProgramLoaderTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv)
-src_DataPushTb       := $(call svOut,Fpga/Sim/DataPushTb.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/DataPush.sv)
-src_HostResponderTb  := $(call svOut,Fpga/Sim/HostResponderTb.sv Fpga/Pio/HostResponder.sv)
-src_PioLoadTb        := $(call svOut,Fpga/Sim/PioLoadTb.sv Fpga/Sim/SpiSlaveModel.sv) $(pioEngineSrc)
-src_PioI2cTb         := $(call svOut,Fpga/Sim/PioI2cTb.sv Fpga/Sim/I2cSlaveModel.sv) $(pioEngineSrc)
-src_PioPs2Tb         := $(call svOut,Fpga/Sim/PioPs2Tb.sv Fpga/Sim/Ps2DeviceModel.sv) $(pioEngineSrc)
-src_PioSwdTb         := $(call svOut,Fpga/Sim/PioSwdTb.sv Fpga/Sim/SwdTargetModel.sv) $(pioEngineSrc)
-src_PioLoadTopTb     := $(call svOut,Fpga/Sim/PioLoadTopTb.sv Fpga/PioLoadTop.sv) $(pioEngineSrc)
-loaderSimSrc := $(sort $(foreach t,$(tbName),$(src_$(t))))
+cppTbName    := $(tbName) $(engineTbName)
+top_HostUartRxTb     := HostUartRxDut
+src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
+top_HostUartTxTb     := HostUartTxDut
+src_HostUartTxTb     := Fpga/Sim/HostUartTxTb.cpp Fpga/Sim/HostUartTxDut.sv Fpga/Pio/HostUartTx.sv Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
+top_ProgramLoaderTb  := ProgramLoaderDut
+src_ProgramLoaderTb  := Fpga/Sim/ProgramLoaderTb.cpp Fpga/Sim/ProgramLoaderDut.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv
+top_DataPushTb       := DataPushDut
+src_DataPushTb       := Fpga/Sim/DataPushTb.cpp Fpga/Sim/DataPushDut.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/DataPush.sv
+top_HostResponderTb  := HostResponderDut
+src_HostResponderTb  := Fpga/Sim/HostResponderTb.cpp Fpga/Sim/HostResponderDut.sv Fpga/Pio/HostResponder.sv
+top_PioLoadTb        := PioLoadDut
+src_PioLoadTb        := Fpga/Sim/PioLoadTb.cpp Fpga/Sim/PioLoadDut.sv Fpga/Sim/SpiSlaveModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioI2cTb         := PioI2cDut
+src_PioI2cTb         := Fpga/Sim/PioI2cTb.cpp Fpga/Sim/PioI2cDut.sv Fpga/Sim/I2cSlaveModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioPs2Tb         := PioPs2Dut
+src_PioPs2Tb         := Fpga/Sim/PioPs2Tb.cpp Fpga/Sim/PioPs2Dut.sv Fpga/Sim/Ps2DeviceModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioSwdTb         := PioSwdDut
+src_PioSwdTb         := Fpga/Sim/PioSwdTb.cpp Fpga/Sim/PioSwdDut.sv Fpga/Sim/SwdTargetModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioLoadTopTb     := PioLoadTopDut
+src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_FpgaTopTb        := FpgaTopDut
+src_FpgaTopTb        := Fpga/Sim/FpgaTopTb.cpp Fpga/Sim/FpgaTopDut.sv $(uartSv) $(pioEngineSv) $(pioRoms)
+# the engine tests: one wrapper per test (Fpga/Sim/PioEngine<Test>Dut.sv) inside the top level PioEngineDut
+top_PioEngineTb      := PioEngineDut
+src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp $(wildcard Fpga/Sim/PioEngine*Dut.sv) Fpga/Sim/SpiSlaveModel.sv $(pioEngineSv) $(simRoms) $(pioRoms)
 
-# compile and run one testbench: $(1) = top name, $(2) = its generated sources
-define runTb
-	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/$(1).vvp $(simTimescale) $(2)
-	$(fpgaEnv) vvp -n $(buildDir)/$(1).vvp
-
-endef
-
-loaderSim: $(simTimescale) $(loaderSimSrc) $(loaderFrames)
-	$(foreach t,$(tbName),$(call runTb,$(t),$(src_$(t))))
+loaderSim: $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames)
+	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
+
+# a C++ testbench, one rule per executable: Verilator makes the model and builds it with the .cpp
+# into V<Tb>; a change in any source (or the generated ROMs) rebuilds it
+define cppTbRule
+$$(simDir)/$(1)/V$(1): $$(src_$(1)) $$(svIfaces) $$(wildcard Fpga/Sim/*.h)
+	@mkdir -p $$(simDir)
+	@echo "verilator $(1)"
+	@verilator $$(vlCppFlags) --top-module $$(top_$(1)) -o V$(1) -Mdir $$(simDir)/$(1) $$(svIfaces) $$(src_$(1)) > $$(simDir)/$(1).log 2>&1 || { cat $$(simDir)/$(1).log >&2; exit 1; }
+endef
+$(foreach t,$(cppTbName),$(eval $(call cppTbRule,$(t))))
 
 # ---- PIO engine programmed over the USB-serial port (the board top level for the loader) ----
 loadTopSrc  := $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
@@ -219,13 +253,16 @@ loadTopFlash:
 docSite:
 	python3 Tools/BuildSite.py
 
-# The timing diagrams of the website are made from the simulation (they need the generated Verilog
-# of `make sim`). The result, Site/Src/Figures/, is committed, so docSite does not need this.
+# The timing diagrams of the website are made from the simulation: the script builds the
+# testbenches with Verilator (tracing on) and reads their waveforms. It needs the generated ROMs
+# and the frame files the testbenches read. The result, Site/Src/Figures/, is committed, so
+# docSite does not need this.
+figureSrc := $(simRoms) $(pioRoms) $(loaderFrames)
 .PHONY: timingFigures timingCheck
-timingFigures: sim
+timingFigures: $(figureSrc)
 	python3 Tools/PioTimingFigures.py
 
 # Fails when the committed timing diagrams no longer match what the simulation gives
 # (for example after a change to the RTL or to a program).
-timingCheck: sim
+timingCheck: $(figureSrc)
 	python3 Tools/PioTimingFigures.py --check

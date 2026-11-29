@@ -94,27 +94,26 @@ use pio_parser::Parser;</code></pre></div></details>
 <div class="cards">
   <div class="card"><h4>Makefile</h4><p>Top-level settings, the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests.</p>
 <div class="why"><b class="whyTitle">Why SystemVerilog is converted to Verilog-2005</b>
-<p>The source uses interfaces, structs and enums for readability. iverilog and yosys get plain Verilog from <code>sv2v</code>, and the engine uses no vendor primitives, so the same files simulate and synthesise unchanged. <code>sv2v</code> cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.</p></div></div>
+<p>The source uses interfaces, structs and enums for readability. yosys gets plain Verilog from <code>sv2v</code> while Verilator simulates the SystemVerilog directly; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged. <code>sv2v</code> cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.</p></div></div>
   <div class="card"><h4>Pio.mk</h4><p>Builds PioToHex with cargo and assembles each program; Pico <code>picoBuild</code>/<code>picoFlash</code>.</p></div>
   <div class="card"><h4>Fpga.mk</h4><p>Generic flow: <code>synth</code>, <code>pnr</code>, <code>pack</code>, <code>prog</code>, <code>flash</code>, <code>clean</code>.</p></div>
 </div>
 
 <details class="detail" data-level="1"><summary>Why sv2v?</summary><div class="detailBody">
-<p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). The open tools used here (iverilog, yosys) only take Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is simulated or synthesised, and it must not be edited.</p>
+<p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). yosys only takes Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is synthesised, and it must not be edited. The simulations and the timing diagrams do not use it: they compile the SystemVerilog with Verilator.</p>
 <p>Modules with an interface port (such as <code>FooIf.modport name</code>) cannot be converted alone: <code>sv2v</code> inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface and package files (<code>svSupport</code>: <code>Fpga/Interfaces/*.sv</code> plus the modules with interface ports) as extra inputs; their own <code>.v</code> outputs are empty. <code>sv2v</code> also prints a note when such a module produces no output; the Makefile prints one <code>sv2v &lt;file&gt;</code> line per conversion, filters that note out and shows any real error and deletes the failed output. It also drops <code>`timescale</code>, so simulations compile a generated <code>Build/Sv/Timescale.v</code> (1 ns / 1 ps) first.</p>
 </div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 34-59 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="34">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 35-59 (25)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="35">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
 svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
-svSrc        := $(filter-out Fpga/Interfaces/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
+# only the design: the testbench wrappers and models (Fpga/Sim) are not converted, Verilator reads them directly
+svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
 # Modules with an interface port (`FooIf.modport name`): sv2v cannot convert them on
 # their own, it inlines each into the module that instantiates it. Every conversion
 # therefore gets the interfaces and these modules as extra inputs (they produce no
 # output of their own, so their .v files are empty).
 svIfaceMods  := $(shell grep -lE &#x27;If\.[a-z][A-Za-z]* +[a-z]&#x27; $(svSrc))
-svHeaders    := $(wildcard Fpga/Sim/*.svh)
 
 pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
-pioTestSrc   := $(call svOut,Fpga/Sim/PioEngineTb.sv $(wildcard Fpga/Sim/Pio*Test.sv) $(wildcard Fpga/Sim/*Model.sv))
 uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
 src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
 include Fpga.mk
@@ -122,10 +121,10 @@ include Fpga.mk
 # Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.
 svSupport    := $(svIfaces) $(svIfaceMods)
 
-$(buildDir)/Sv/%.v: Fpga/%.sv $(svHeaders) $(svSupport)
+$(buildDir)/Sv/%.v: Fpga/%.sv $(svSupport)
 	@mkdir -p $(dir $@)
 	@echo &quot;sv2v $&lt;&quot;
-	@$(fpgaEnv) sv2v -I Fpga/Sim $(sort $(svSupport) $&lt;) -w $@ 2&gt; $@.log || { cat $@.log &gt;&amp;2; rm -f $@ $@.log; exit 1; }
+	@$(fpgaEnv) sv2v $(sort $(svSupport) $&lt;) -w $@ 2&gt; $@.log || { cat $@.log &gt;&amp;2; rm -f $@ $@.log; exit 1; }
 	@grep -v &#x27;output is empty&#x27; $@.log &gt;&amp;2 || true; rm -f $@.log
 
 .PHONY: sv2v</code></pre></div></details>
@@ -166,7 +165,7 @@ $(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pi
 <tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
 <tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
 <tr><td><code>make docSite</code></td><td>Rebuild this website with <code>Tools/BuildSite.py</code></td></tr>
-<tr><td><code>make timingFigures</code></td><td>Regenerate the timing diagrams from the simulation (<code>Tools/PioTimingFigures.py</code>, written to <code>Site/Src/Figures/</code>). Needs <code>make sim</code> first and is only needed when the RTL or a program changes</td></tr>
+<tr><td><code>make timingFigures</code></td><td>Regenerate the timing diagrams from the simulation (<code>Tools/PioTimingFigures.py</code>, written to <code>Site/Src/Figures/</code>). Compiles the testbenches with Verilator (tracing on) itself and is only needed when the RTL or a program changes</td></tr>
 <tr><td><code>make timingCheck</code></td><td>Fail if the committed timing diagrams or their numbers no longer match the simulation</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Useful overrides</summary><div class="detailBody">

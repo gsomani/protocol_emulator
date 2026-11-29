@@ -4,8 +4,8 @@
   python3 Tools/PioTimingFigures.py [figure ...]     writes Site/Src/Figures/<Name>.html and Facts.json
   python3 Tools/PioTimingFigures.py --check          regenerates in memory and fails if a committed figure is stale
 
-The diagrams are not drawn by hand. The script runs the existing testbenches with a
-waveform dump, reads the real signals of the engine, and turns them into SVG, so a diagram
+The diagrams are not drawn by hand. The script runs the existing testbenches (compiled with
+Verilator, tracing on) with a waveform dump, reads the real signals of the engine, and turns them into SVG, so a diagram
 shows what the RTL actually does. The text of each instruction comes from the `.pio` source.
 Every number in a caption is measured from the trace too (bit lengths, sample positions, tick gaps,
 byte values, stall length), and the figure stops with an error when a measurement contradicts what the
@@ -13,7 +13,7 @@ drawing assumes. The measured facts are also written to Facts.json; a page can u
 (BuildSite.py substitutes it). The result is committed, so building the site needs neither the simulator
 nor this script, and --check shows when the committed figures no longer match the RTL.
 
-Needs the generated Verilog of `make sim` and `make loaderSim` (Build/Sv, Build/*.v).
+Needs the generated ROMs (Build/*.v) and Build/Frames; `make timingFigures` builds them.
 A page includes a figure with  <include src="Figures/UartTxTiming.html"></include>.
 """
 
@@ -34,31 +34,39 @@ oss = Path.home() / "oss-cad-suite" / "environment"
 # ------------------------------------------------------------------------- simulation
 
 
-def shell(command):
-    result = subprocess.run(["bash", "-c", f". {oss} >/dev/null 2>&1; {command}"], cwd=root,
-                            capture_output=True, text=True)
+# the flags of the simulations in the Makefile (vlSimFlags), plus the tracing
+vlFlags = ["--timing", "--timescale", "1ns/1ps", "-j", "0", "-fno-gate", "-Wno-fatal", "-Wno-lint", "-Wno-style",
+           "-Wno-TIMESCALEMOD", "-Wno-ZERODLY", "-IFpga/Sim"]
+interfaces = sorted((root / "Fpga" / "Interfaces").glob("*.sv"))
+sim = root / "Fpga" / "Sim"
+pio = root / "Fpga" / "Pio"
+
+
+def run(args):
+    result = subprocess.run([str(a) for a in args], cwd=root, capture_output=True, text=True)
     if result.returncode != 0:
-        sys.exit(f"command failed: {command}\n{result.stdout}{result.stderr}")
+        sys.exit(f"command failed: {' '.join(str(a) for a in args)}\n{result.stdout}{result.stderr}")
     return result.stdout
 
 
-def simulate(name, scopes, sources, window=None):
-    """Compile `sources` with a dump module, run it, return the path of the VCD."""
+def simulate(name, top, sources, scopes, cpp, window=None):
+    """Build the C++ testbench `cpp` with its SystemVerilog top level `top` (Verilator, tracing on), run it
+    from the repository root (the testbenches read Build/Frames) and read its waveform, keeping only the
+    signals in `scopes`. `window` = (start, length) in nanoseconds records just that part of the run
+    (the testbench's ClockBench does that, see Fpga/Sim/ClockBench.h)."""
     workDir.mkdir(parents=True, exist_ok=True)
+    mdir = workDir / top
+    flags = ["--cc", "--exe", "--build", "--trace", *vlFlags]
+    files = [*interfaces, cpp, *sources]
+    run(["verilator", *flags, "--top-module", top, "-o", "Vrun", "-Mdir", mdir, *files])
     vcd = workDir / f"{name}.vcd"
-    dump = workDir / f"{name}Dump.v"
-    lines = [f'$dumpfile("{vcd}");']
-    if window:                       # (start, length) in nanoseconds: dump only that part of the run
-        lines.append(f"#{window[0]}")
-    lines += [f"$dumpvars({depth}, {scope});" for scope, depth in scopes]
+    args = [mdir / "Vrun", f"+trace={vcd}"]
     if window:
-        lines.append(f"#{window[1]} $dumpoff;")
-    dump.write_text("module TraceDump;\n  initial begin\n    " + "\n    ".join(lines) + "\n  end\nendmodule\n")
-    vvp = workDir / f"{name}.vvp"
-    files = " ".join(str(s) for s in sources)
-    shell(f"iverilog -g2005 -Wno-timescale -o {vvp} {buildDir}/Sv/Timescale.v {files} {dump}")
-    shell(f"vvp -n {vvp}")
-    return vcd
+        args += [f"+dumpStartNs={window[0]}", f"+dumpLenNs={window[1]}"]
+    run(args)
+    waves = Waves(vcd, scopes)
+    vcd.unlink()                      # a trace of a whole run is hundreds of megabytes
+    return waves
 
 
 # ------------------------------------------------------------------------- waveform reader
@@ -67,21 +75,39 @@ def simulate(name, scopes, sources, window=None):
 class Waves:
     """The value changes of a VCD, looked up by hierarchical name."""
 
-    def __init__(self, path):
+    def __init__(self, path, scopes=None):
+        """`scopes`: list of (scope or signal, depth) to keep, like $dumpvars(depth, scope): depth 0 is
+        the scope and everything below it, depth 1 only the signals of the scope itself. None keeps everything."""
         self.names = {}        # full name -> (id, width)
         self.changes = {}      # id -> ([times], [values])
         scope = []
         ids = {}
+
+        def wanted(full):
+            if scopes is None:
+                return True
+            for name, depth in scopes:
+                if full == name:                 # the name of a signal, not of a scope
+                    return True
+                if full.startswith(name + "."):
+                    below = full[len(name) + 1:]
+                    if depth == 0 or below.count(".") < depth:
+                        return True
+            return False
+
         with open(path) as f:
             for line in f:
+                line = line.strip()          # Verilator indents the header
                 if line.startswith("$scope"):
                     scope.append(line.split()[2])
                 elif line.startswith("$upscope"):
                     scope.pop()
                 elif line.startswith("$var"):
                     parts = line.split()
-                    self.names[".".join(scope + [parts[4]])] = (parts[3], int(parts[2]))
-                    ids[parts[3]] = ([], [])
+                    full = ".".join([n for n in scope if n != "TOP"] + [parts[4]])     # Verilator names the root TOP
+                    if wanted(full):
+                        self.names[full] = (parts[3], int(parts[2]))
+                        ids[parts[3]] = ([], [])
                 elif line.startswith("$enddefinitions"):
                     break
             time = 0
@@ -389,17 +415,15 @@ def whole(x):
 
 
 def engineTrace():
-    sv = buildDir / "Sv"
-    sources = [sv / "Sim" / "PioEngineTb.v"] + sorted((sv / "Sim").glob("Pio*Test.v")) + sorted((sv / "Sim").glob("*Model.v"))
-    sources += sorted((sv / "Pio").glob("*.v"))
+    sources = sorted(sim.glob("PioEngine*Dut.sv")) + [sim / "SpiSlaveModel.sv"] + sorted(pio.glob("*.sv"))
     sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
-    vcd = simulate("EngineTb", [("PioEngineTb.uart", 0), ("PioEngineTb.spi", 0), ("PioEngineTb.stall", 0)], sources)
-    return Waves(vcd)
+    return simulate("EngineTb", "PioEngineDut", sources, [("PioEngineDut.uart", 0), ("PioEngineDut.spi", 0), ("PioEngineDut.stall", 0)],
+                    cpp=sim / "PioEngineTb.cpp")
 
 
 def uartLine(w, pair, t):
     """The UART line of one pair in PioUartLoopTest (bit `pair` of lineW)."""
-    value = w.at(w.find("PioEngineTb.uart", "lineW"), t)
+    value = w.at(w.find("PioEngineDut.uart", "lineW"), t)
     return int(value.rjust(2, "0")[-1 - pair])
 
 
@@ -418,8 +442,8 @@ def meanTickGap(w, scope, clkScope):
 
 
 def uartTxFigure(w):
-    scope = "PioEngineTb.uart.pair[0].tx"
-    eng = Engine(w, scope, "PioEngineTb.uart")
+    scope = "PioEngineDut.uart.pair[0].tx"
+    eng = Engine(w, scope, "PioEngineDut.uart")
     pop = w.edges(w.find(scope, "txPop"), "1")[0]
     cycles = eng.cycles(pop - 5 * 10000, pop + 150 * 10000, ticksOnly=True)
     text = programLines("UartTx")
@@ -470,8 +494,8 @@ def uartTxFigure(w):
 
 
 def uartRxFigure(w):
-    scope = "PioEngineTb.uart.pair[0].rx"
-    eng = Engine(w, scope, "PioEngineTb.uart")
+    scope = "PioEngineDut.uart.pair[0].rx"
+    eng = Engine(w, scope, "PioEngineDut.uart")
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     line = [uartLine(w, 0, c["t"]) for c in cycles]
     fall = firstFall(line)
@@ -515,7 +539,7 @@ def uartRxFigure(w):
     fact("uartRx.stopCheckBits", whole(stopCheck / bit + 0))
     fact("uartRx.bitCycles", bit)
     fact("uartRx.setLength", setX[1])
-    realGap, _, _ = meanTickGap(w, "PioEngineTb.uart.pair[1].tx", "PioEngineTb.uart")
+    realGap, _, _ = meanTickGap(w, "PioEngineDut.uart.pair[1].tx", "PioEngineDut.uart")
     syncClocks = int(round(seen * clk))
     inBit = samples[0] - bit                       # how far into its bit the first sample lands
     fact("uartRx.sampleIntoBit", inBit)
@@ -534,9 +558,9 @@ def uartRxFigure(w):
 
 
 def tickFigure(w):
-    scope = "PioEngineTb.uart.pair[1].tx"
-    eng = Engine(w, scope, "PioEngineTb.uart")
-    avgGap, tickTimes, _ = meanTickGap(w, scope, "PioEngineTb.uart")
+    scope = "PioEngineDut.uart.pair[1].tx"
+    eng = Engine(w, scope, "PioEngineDut.uart")
+    avgGap, tickTimes, _ = meanTickGap(w, scope, "PioEngineDut.uart")
     gaps = [round((b - a) / eng.periodPs) for a, b in zip(tickTimes, tickTimes[1:])]
     short, long_ = min(gaps), max(gaps)
     assert long_ == short + 1, f"tick gaps are {sorted(set(gaps))}, expected two neighbouring values"
@@ -571,7 +595,7 @@ def tickFigure(w):
 
 
 def spiFigure(w, mode):
-    scope, spi = "PioEngineTb.spi.block.engine", "PioEngineTb.spi"
+    scope, spi = "PioEngineDut.spi.block.engine", "PioEngineDut.spi"
     eng = Engine(w, scope, spi)
     ids = {k: w.find(spi, k) for k in ("sck", "mosi", "miso", "csN")}
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
@@ -635,12 +659,11 @@ def spiFigure(w, mode):
 
 
 def i2cTrace():
-    sv = buildDir / "Sv"
-    sources = [sv / "Sim" / "PioI2cTb.v", sv / "Sim" / "I2cSlaveModel.v"] + sorted((sv / "Pio").glob("*.v"))
+    sources = [sim / "PioI2cDut.sv", sim / "I2cSlaveModel.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
     # the first transaction of PioI2cTb starts at about 9.711 ms
-    vcd = simulate("I2cWin", [("PioI2cTb.core.block.engine", 1), ("PioI2cTb.core.block.engine.execute", 1), ("PioI2cTb.bus", 0)],
-                   sources, window=(9690000, 90000))
-    return Waves(vcd)
+    return simulate("I2cWin", "PioI2cDut", sources,
+                    [("PioI2cDut.core.block.engine", 1), ("PioI2cDut.core.block.engine.execute", 1), ("PioI2cDut.bus", 0)],
+                    window=(9690000, 90000), cpp=sim / "PioI2cTb.cpp")
 
 
 def i2cBus(w, t, ident):
@@ -649,9 +672,9 @@ def i2cBus(w, t, ident):
 
 
 def i2cData(w):
-    scope = "PioI2cTb.core.block.engine"
+    scope = "PioI2cDut.core.block.engine"
     eng = Engine(w, scope, scope)
-    ident = w.names["PioI2cTb.bus"][0]
+    ident = w.names["PioI2cDut.bus"][0]
     cycles = eng.cycles(9690000 * 1000, 9780000 * 1000, ticksOnly=True)
     scl, sda = zip(*[i2cBus(w, c["t"], ident) for c in cycles])
     start = next(k for k in range(1, len(cycles)) if scl[k] == 1 and sda[k - 1] == 1 and sda[k] == 0)
@@ -760,8 +783,8 @@ def i2cZoomFigure(w):
 
 
 def stallFigures(w):
-    scope = "PioEngineTb.stall.eng"
-    eng = Engine(w, scope, "PioEngineTb.stall", extra={"rxFull": (scope, "rxFull"), "rxLevel": (scope + ".execute", "rxLevel")})
+    scope = "PioEngineDut.stall.eng"
+    eng = Engine(w, scope, "PioEngineDut.stall", extra={"rxFull": (scope, "rxFull"), "rxLevel": (scope + ".execute", "rxLevel")})
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     text = ["in pins, 8", "jmp 0"]
     stalls = [k for k, c in enumerate(cycles) if c["stall"]]
@@ -813,8 +836,8 @@ def stallFigures(w):
 
 
 def syncFigure(w):
-    scope = "PioEngineTb.uart.pair[0].rx"
-    eng = Engine(w, scope, "PioEngineTb.uart")
+    scope = "PioEngineDut.uart.pair[0].rx"
+    eng = Engine(w, scope, "PioEngineDut.uart")
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     line = [uartLine(w, 0, c["t"]) for c in cycles]
     fall = firstFall(line)
@@ -842,17 +865,17 @@ def syncFigure(w):
 
 
 def hostRxTrace():
-    sv = buildDir / "Sv"
-    sources = [sv / "Sim" / "HostUartRxTb.v"] + sorted((sv / "Pio").glob("*.v"))
-    return Waves(simulate("HostRx", [("HostUartRxTb", 1), ("HostUartRxTb.dut", 1)], sources))
+    # the C++ testbench, driving HostUartRxDut
+    return simulate("HostRx", "HostUartRxDut", [sim / "HostUartRxDut.sv", pio / "HostUartRx.sv"],
+                    [("HostUartRxDut", 1), ("HostUartRxDut.dut", 1)], cpp=sim / "HostUartRxTb.cpp")
 
 
 def hostRxFigure(w):
-    scope = "HostUartRxTb.dut"
-    clk = w.find("HostUartRxTb", "clk")
+    top, scope = "HostUartRxDut", "HostUartRxDut.dut"
+    clk = w.find(top, "clk")
     ids = {k: w.find(scope, k) for k in ("state", "cnt", "rxSync")}
-    rx = w.find("HostUartRxTb", "rx")
-    got = w.find("HostUartRxTb", "gotCount")
+    rx = w.find(top, "rx")
+    valid = w.find(top, "valid")
     bitClocks = int(w.changes[w.names[scope + ".CLKS_PER_BIT"][0]][1][0], 2)
     edges = w.edges(clk, "1")
     clockPs = statistics.median(b - a for a, b in zip(edges[:200], edges[1:200]))
@@ -869,9 +892,9 @@ def hostRxFigure(w):
     line = [int(w.at(rx, t)) for t in samples]
     sync = [int(w.at(ids["rxSync"], t)) for t in samples]
     cnt = [int(w.at(ids["cnt"], t), 2) for t in samples]
-    count = [int(w.at(got, t), 2) for t in samples]
+    delivered = [int(w.at(valid, t)) for t in samples]       # a byte is on the output in this clock
     shifts = [k for k in range(n) if state[k] == 2 and cnt[k] == 0]
-    done = [k for k in range(1, n) if count[k] != count[k - 1]]
+    done = [k for k in range(1, n) if delivered[k - 1]]       # the clock after it was output (a testbench counter would step here)
     edge = next(k for k in range(1, n) if line[k - 1] == 1 and line[k] == 0)
     assert len(shifts) == 8 and {b - a for a, b in zip(shifts, shifts[1:])} == {bitClocks}, "the samples are not one bit apart"
     startRun = next(k for k in range(n) if state[k] == 1)
@@ -901,11 +924,13 @@ def hostRxFigure(w):
 
 
 def decodeUart(w, name, window):
-    ident = w.names["PioI2cTb." + name][0]
+    ident = w.names["PioI2cDut." + name][0]
     bit = 1e12 / 115200
     out, last = [], -1
-    for t, v in zip(*w.changes[ident]):
-        if v != "0" or t < last or not (window[0] <= t <= window[1]):
+    times, values = w.changes[ident]
+    for t, v, before in zip(times, values, values[:1] + values):
+        # a start bit is a falling edge (a line that is 0 from the start, before reset, is no frame)
+        if v != "0" or before != "1" or t < last or not (window[0] <= t <= window[1]):
             continue
         value = 0
         for k in range(8):
@@ -934,9 +959,9 @@ def frames(bytesList):
 
 
 def sessionTrace():
-    sv = buildDir / "Sv"
-    sources = [sv / "Sim" / "PioI2cTb.v", sv / "Sim" / "I2cSlaveModel.v"] + sorted((sv / "Pio").glob("*.v"))
-    return Waves(simulate("I2cUart", [("PioI2cTb.uartRx", 0), ("PioI2cTb.uartTx", 0), ("PioI2cTb.bus", 0)], sources))
+    sources = [sim / "PioI2cDut.sv", sim / "I2cSlaveModel.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    return simulate("I2cUart", "PioI2cDut", sources, [("PioI2cDut.uartRx", 0), ("PioI2cDut.uartTx", 0), ("PioI2cDut.bus", 0)],
+                    cpp=sim / "PioI2cTb.cpp")
 
 
 def sessionFigure(w):
@@ -958,7 +983,7 @@ def sessionFigure(w):
 
     def lane(items):
         return [(cell(a), max(1, cell(b) - cell(a)), 0, False, label) for a, b, label in items if lo <= a < hi]
-    bus = w.names["PioI2cTb.bus"][0]
+    bus = w.names["PioI2cDut.bus"][0]
     busy = [0] * n
     busTimes = [t for t in w.changes[bus][0] if lo <= t < hi]
     for t in busTimes:
@@ -1006,15 +1031,15 @@ def busPair(w, t, ident):
 
 
 def twoStageTrace(tb, model, name, find, lead, length, extraScopes=()):
-    """Run a loader testbench twice: once with only the bus (to find the event), then dumping the engine around it."""
-    sv = buildDir / "Sv"
-    sources = [sv / "Sim" / f"{tb}.v", sv / "Sim" / f"{model}.v"] + sorted((sv / "Pio").glob("*.v"))
+    """Run a loader testbench twice: once with only the bus (to find the event), then dumping the engine around it.
+    `tb` is the name of its Dut wrapper (Fpga/Sim/<tb>.sv, top level of the C++ testbench <tb without Dut>Tb.cpp)."""
+    sources = [sim / f"{tb}.sv", sim / f"{model}.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    cpp = sim / f"{tb[:-len('Dut')]}Tb.cpp"
     bus = f"{tb}.bus"
-    first = Waves(simulate(f"{name}Bus", [(bus, 0)], sources))
+    first = simulate(f"{name}Bus", tb, sources, [(bus, 0)], cpp=cpp)
     t0 = find(first, first.names[bus][0])
     scopes = [(f"{tb}.core.block.engine", 1), (f"{tb}.core.block.engine.execute", 1), (bus, 0)] + list(extraScopes)
-    vcd = simulate(f"{name}Win", scopes, sources, window=(t0 // 1000 - lead, length))
-    w = Waves(vcd)
+    w = simulate(f"{name}Win", tb, sources, scopes, window=(t0 // 1000 - lead, length), cpp=cpp)
     w.t0, w.lead, w.length = t0, lead, length
     return w
 
@@ -1023,7 +1048,7 @@ def ps2Trace():
     def find(w, ident):
         times, values = w.changes[ident]
         return next(t for t, v, prev in zip(times[1:], values[1:], values) if v == "10" and prev == "11")   # CLK pulled low, DATA idle
-    return twoStageTrace("PioPs2Tb", "Ps2DeviceModel", "Ps2", find, lead=30000, length=1040000)
+    return twoStageTrace("PioPs2Dut", "Ps2DeviceModel", "Ps2", find, lead=30000, length=1040000)
 
 
 def ps2Phase(pc, bounds):
@@ -1033,9 +1058,9 @@ def ps2Phase(pc, bounds):
 
 
 def ps2SendFigure(w):
-    scope = "PioPs2Tb.core.block.engine"
+    scope = "PioPs2Dut.core.block.engine"
     eng = Engine(w, scope, scope)
-    ident = w.names["PioPs2Tb.bus"][0]
+    ident = w.names["PioPs2Dut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
     clk, data = zip(*[busPair(w, c["t"], ident) for c in cycles])
     n = len(cycles)
@@ -1094,14 +1119,14 @@ def swdTrace():
         bits = [b for _, b in samples]
         i = next(i for i in range(len(bits) - 8) if bits[i:i + 8] == request)
         return samples[i][0]
-    return twoStageTrace("PioSwdTb", "SwdTargetModel", "Swd", find, lead=5000, length=20000,
-                         extraScopes=[("PioSwdTb.pins", 0)])
+    return twoStageTrace("PioSwdDut", "SwdTargetModel", "Swd", find, lead=5000, length=20000,
+                         extraScopes=[("PioSwdDut.pins", 0)])
 
 
 def swdFigure(w):
-    scope = "PioSwdTb.core.block.engine"
-    eng = Engine(w, scope, scope, extra={"dir": ("PioSwdTb.pins", "pinsDir")})
-    ident = w.names["PioSwdTb.bus"][0]
+    scope = "PioSwdDut.core.block.engine"
+    eng = Engine(w, scope, scope, extra={"dir": ("PioSwdDut.pins", "pinsDir")})
+    ident = w.names["PioSwdDut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
     clk, dio = zip(*[busPair(w, c["t"], ident) for c in cycles])
     driven = [int(c["dir"].replace("x", "0").replace("z", "0"), 2) >> 1 & 1 for c in cycles]

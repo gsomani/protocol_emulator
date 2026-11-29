@@ -47,13 +47,13 @@ Design decisions:
   settings (`.wrap_target`, `.wrap`, `.side_set`) are read from the `.pio` file
   and emitted into the generated ROM module. Settings that the Pico sets in
   Rust (`Config`) are ports of the engine, set by the FPGA top level.
-* **Plain Verilog-2005.** The engine has no vendor primitives, so it simulates in
-  iverilog and synthesises with yosys unchanged.
+* **No vendor primitives.** The engine simulates in Verilator (straight from the
+  SystemVerilog) and synthesises with yosys (through `sv2v`) unchanged.
 
 ## 2. Quick start
 
 Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build)
-(yosys, nextpnr-himbaechel, gowin_pack, openFPGALoader, iverilog), Rust, and for
+(yosys, nextpnr-himbaechel, gowin_pack, openFPGALoader, sv2v), Verilator (simulations, timing diagrams and lint), Rust, and for
 the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset
 the build uses `~/oss-cad-suite`.
 
@@ -96,16 +96,15 @@ Fpga/
   FpgaTop.sv             board top level: UartEcho with the board pins only
   FpgaTop.cst            pins used by FpgaTop
   PioLoadTop.sv/.cst     board top level for the UART-programmed engine (6.6, 6.7)
-  Sim/
-    PioEngineTb.sv       runs the engine test modules below side by side
-    Pio{Isa,Auto,UartLoop,FrameErr,Spi}Test.sv   the engine test modules
-    SpiSlaveModel.sv     behavioural SPI slave (CPHA 0 or 1)
+  Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
+    ClockBench.h         time and clock handling shared by the C++ testbenches (checks, optional waveform)
+    HostLink.h           host side of the UART link for the loader testbenches (frames, acks, RX words)
+    FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
-    PioLoadTb, PioI2cTb, PioLoadTopTb    UART link testbenches, from one module up to the board top level
-    I2cSlaveModel.sv     behavioural I2C slave (register file, optional clock stretching)
-    FrameBuild.svh       frame helpers for the byte-level testbenches
-    TbCheck.svh          shared `check` task for the test modules
-    FpgaTopTb.sv         FpgaTop echo testbench at real timing
+    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
+    FpgaTopTb            FpgaTop echo testbench at real timing
+    PioEngineTb          the engine tests (PioEngineDut.sv holds the six PioEngine<Test>Dut.sv wrappers)
+    SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
   src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio  <- shared with the FPGA
@@ -130,13 +129,14 @@ File and folder names are UpperCamelCase, variables and functions camelCase,
 constants UPPER_CASE (organisation convention). Each hardware file holds one
 module and stays under 250 lines; split a module rather than grow a file past that.
 
-All hand-written hardware, including the testbenches, is SystemVerilog
+All hand-written hardware, including the test wrappers and the device models, is SystemVerilog
 (`Fpga/**/*.sv`). `make sv2v` converts each file with `sv2v` to plain
 Verilog-2005 in `Build/Sv/` (same sub-path, `.v` extension). Only that generated
-Verilog is simulated with iverilog and synthesised with yosys; it is git-ignored
+Verilog is synthesised with yosys; it is git-ignored
 and must not be edited. The generated ROM modules from `PioToHex` (`Build/*.v`)
-are the other generated Verilog. `sv2v` drops `` `timescale ``, so the simulation
-targets compile a generated `Build/Sv/Timescale.v` (1 ns / 1 ps) first. To lint
+are the other generated Verilog. The testbenches (`make sim`) and the timing
+diagrams do not use the converted files: Verilator compiles the SystemVerilog
+itself. To lint
 the SystemVerilog itself (stricter than `sv2v`): `slang --ignore-unknown-modules
 --timescale 1ns/1ps -I Fpga/Sim <files>`, or `verilator --lint-only`.
 
@@ -370,8 +370,16 @@ Baud rate 115200, payload `AU`, 10 ms interval (`src/Board.rs`).
 
 ## 9. Tests
 
-All tests are simulation, run with **`make sim`** (iverilog, `-g2005`). They
-need no hardware. Expected final output:
+All tests are simulation, run with **`make sim`**. Each testbench is a C++ program
+(`Fpga/Sim/<Name>Tb.cpp`, built on `ClockBench.h`) that drives a SystemVerilog top level
+with plain ports (`Fpga/Sim/<Name>Dut.sv`: the design and, where the test needs them,
+the behavioural device models and the open-drain buses). Verilator
+(`--cc --exe --build --timing`) compiles both into one executable,
+`Build/Verilator/<Name>Tb/V<Name>Tb`; `make -j sim` builds them in parallel. They need
+no hardware. The C++ side owns the clock and the time, so an input it sets is seen by the
+design at the next rising edge and there are no simulator races; an output read after
+`clocks(n)` is the state just after that edge. Every testbench exits with 1 when a check
+fails. Expected final output:
 
 ```
 PASS: FpgaTop echo (8 bytes)
@@ -381,15 +389,16 @@ PASS: PioEngine testbench
 Any failure prints `FAIL <check>: got <x> want <y>` and a `FAILED: n error(s)`
 summary line.
 
-### 9.1 `Fpga/Sim/PioEngineTb.sv`
+### 9.1 `Fpga/Sim/PioEngineTb.cpp`
 
-`PioEngineTb` releases reset and runs six independent test modules in
-parallel, each with its own engines, generated ROMs and result checks:
-`PioIsaTest` (the `isaSet` rows), `PioAutoTest` (`au`), `PioUartLoopTest`
-(`pair`, TX monitor), `PioFrameErrTest` (`fe`), `PioSpiTest` (9.4) and
-`PioAutopushStallTest`. It prints one PASS line only
-if all six finish without errors. A monitor in each module drains the RX FIFOs
-into an array.
+`PioEngineTb` releases reset once and runs six independent tests one after the
+other, each with its own engines, generated ROMs and result checks (the engines of
+a test stay disabled until its function starts them): `runIsa` (the `isaSet` rows,
+wrapper `PioEngineIsaDut`), `runAuto` (`PioEngineAutoDut`), `runUartLoop`
+(`pair`, TX monitor), `runFrameErr`, `runSpi` (9.4) and `runStall`
+(`PioEngineAutopushStallDut`). All six wrappers sit in `PioEngineDut.sv`. It prints one PASS
+line only if all six finish without errors. A monitor in the testbench drains the RX
+FIFOs into arrays.
 
 | Block | Program | What it checks |
 |---|---|---|
@@ -406,7 +415,7 @@ into an array.
 The test programs are ordinary `.pio` files assembled by the same tool, so the
 tests also exercise the assembler and the generated ROM modules.
 
-### 9.2 `Fpga/Sim/FpgaTopTb.sv`
+### 9.2 `Fpga/Sim/FpgaTopTb.cpp`
 
 Instantiates the real `FpgaTop` with a 27 MHz clock and sends eight bytes at
 115200 baud (8680.56 ns per bit): `41 55 0F C3` into `uartRx` (the USB bridge
@@ -429,7 +438,7 @@ MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
 exercised. These are simulation tests only; the hardware results are in
 section 10.8.
 
-### 9.4 SPI on the generic block (`Fpga/Sim/PioSpiTest.sv`)
+### 9.4 SPI on the generic block (`runSpi` in `Fpga/Sim/PioEngineTb.cpp`, `PioEngineSpiDut.sv`)
 
 SPI master programs from `Pico/src/PioPrograms/` (`SpiCpha0.pio`, mode 0;
 `SpiCpha1.pio`, mode 1; 4 PIO cycles per bit, SCK on the side-set pin) are
@@ -454,9 +463,9 @@ Tests build up from one module to the board top level:
 
 | Test | Level | What it checks |
 |---|---|---|
-| `HostUartRxTb` | receiver, 27 MHz / 115200 | back-to-back bytes; transmitters 3 % slow and 3 % fast; a bad stop bit (one error, no byte, next byte fine); a 20-bit break (one error); a quarter-bit glitch (ignored) |
+| `HostUartRxTb` (C++) | receiver, 27 MHz / 115200 | back-to-back bytes; transmitters 3 % slow and 3 % fast; a bad stop bit (one error, no byte, next byte fine); a 20-bit break (one error); a quarter-bit glitch (ignored) |
 | `HostUartTxTb` | transmitter | start/data/stop levels at 234 clocks per bit, `ready` low while a byte is on the wire, back-to-back bytes decoded by an independent receiver |
-| `ProgramLoaderTb` | `FrameParser` + `ProgramLoader` + `PioConfigRegs` + `PioProgramRam`, bytes fed directly, frames built by hand (`FrameBuild.svh`) | a good load frame (all 26 settings and the words); reload while running (run drops when the load type arrives); status 1 bad checksum, 2 bad type, 3 bad length, 4 timeout; noise and a stray magic byte before a frame; a 32-word program |
+| `ProgramLoaderTb` | `FrameParser` + `ProgramLoader` + `PioConfigRegs` + `PioProgramRam`, bytes fed directly, frames built by hand (`FrameBuild.h`) | a good load frame (all 26 settings and the words); reload while running (run drops when the load type arrives); status 1 bad checksum, 2 bad type, 3 bad length, 4 timeout; noise and a stray magic byte before a frame; a 32-word program |
 | `DataPushTb` | `FrameParser` + `ProgramLoader` + `DataPush` | refused with status 5 while stopped; pushed words and order; a data frame leaves the running program alone; status 6 when the FIFO is too full (and the exact-fit case); nothing pushed for a bad checksum, length or timeout; the largest frame (8 words) |
 | `HostResponderTb` | `HostResponder` with a stub FIFO | exact acknowledgement and data frame bytes and checksums; the cap on words per frame; acknowledgement before waiting data; a slow transmitter loses nothing |
 | `PioLoadTb` | `PioLoadCore` end to end, real UART timing, nothing but the two serial lines | frames made by `PioLoad.py` and `PioSpi.py` go in bit by bit; data before any program (status 5); `SpiCpha0` loads and a 4-byte transfer matches the slave both ways; `SpiCpha1` loads over it; a corrupted load frame (status 1, engine stopped, data refused); bad type and bad length; a slow program makes a second data frame fail with status 6; reload and transfer again |

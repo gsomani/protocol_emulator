@@ -390,7 +390,7 @@ endmodule</code></pre></div></details>
 <path class="dLine span" d="M772.665 180 L772.665 186 L848.118 186 L848.118 180"/>
 <text class="dLabel dMid" x="810.391" y="202">29</text>
 </svg>
-<figcaption>The same engine at the real UART divider, drawn per clock. The engine does something only on a <em>tick</em>; between ticks nothing changes. The ticks are 29 or 30 clocks apart: over the whole run 29.7% of the gaps are the long ones and the average gap is 29.297 clocks, which is 29 + 76/256 as set in the divider. An instruction with a delay, such as <code>set pins, 0 [6]</code>, issues on one tick and then waits while <code>delayCnt</code> counts 6, 5, &#8230; 0, one step per tick (7 ticks, 205 clocks in all). Cycle 0 is the <code>pull</code>.</figcaption>
+<figcaption>The same engine at the real UART divider, drawn per clock. The engine does something only on a <em>tick</em>; between ticks nothing changes. The ticks are 29 or 30 clocks apart: over the whole run 29.6% of the gaps are the long ones and the average gap is 29.296 clocks, which is 29 + 76/256 as set in the divider. An instruction with a delay, such as <code>set pins, 0 [6]</code>, issues on one tick and then waits while <code>delayCnt</code> counts 6, 5, &#8230; 0, one step per tick (7 ticks, 205 clocks in all). Cycle 0 is the <code>pull</code>.</figcaption>
 </figure>
 
 <figure class="diagram">

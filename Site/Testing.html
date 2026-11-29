@@ -61,51 +61,386 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <div class="node sw"><b>FpgaTopTb</b><small>echo at real timing</small></div>
   <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
 </div>
-<p>Everything is compiled with iverilog (<code>-g2005</code>) from the <code>sv2v</code> output. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code> and a <code>FAILED: n error(s)</code> summary.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">TbCheck.svh: the shared check task</span><span class="snipMeta">Fpga/Sim/TbCheck.svh &middot; lines 1-8 (8)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Shared by the PioEngine test modules: include inside a module that declares
-// `output reg [31:0] errors`. Counts and reports a mismatch.
-task check(input [255:0] name, input [31:0] got, input [31:0] want);
-    if (got !== want) begin
-        errors = errors + 1;
-        $display(&quot;FAIL %0s: got %h want %h&quot;, name, got, want);
-    end
-endtask</code></pre></div></details>
+<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-186 (186)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
+//
+// A testbench derives from ClockBench&lt;VTopModel&gt;, drives `dut` inputs, and advances
+// simulated time with delay() (nanoseconds) or clocks() (rising edges). The clock input
+// of the model must be called `clk`. The model may contain `#` delays (build with
+// --timing): the model&#x27;s own events and the clock edges are run in time order.
+//
+//   * The outputs a flip-flop would sample are read in beforeRisingEdge(), which runs just
+//     before every rising edge, so it sees what the design had before that edge.
+//   * check() counts mismatches and prints them as `FAIL &lt;name&gt;: got &lt;x&gt; want &lt;y&gt;`;
+//     finish() prints the PASS/FAILED line and gives the exit code (0 only without errors).
+//   * Built with --trace, the run writes a waveform when started with +trace=&lt;file.vcd&gt;
+//     (the timing diagrams of the website use that, see Tools/PioTimingFigures.py). Optional
+//     +dumpStartNs=&lt;t&gt; and +dumpLenNs=&lt;n&gt; record only n ns of the run, starting at t ns.
+//     (A +name=value argument is found by prefix, so these names must not start with &quot;trace&quot;.)
+#pragma once
+
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cstring&gt;
+#include &lt;memory&gt;
+#include &lt;string&gt;
+
+#include &quot;verilated.h&quot;
+#if VM_TRACE
+#include &quot;verilated_vcd_c.h&quot;
+#endif
+
+template &lt;class Model&gt;
+class ClockBench {
+public:
+    ClockBench(int argc, char **argv, double halfClkNs, double timeoutNs)
+        : model(makeModel(argc, argv)), dut(*model), halfClkPs(toPs(halfClkNs)), timeoutPs(toPs(timeoutNs)) {
+        dut.clk = 0;
+        openTrace();
+    }
+
+    virtual ~ClockBench() {
+#if VM_TRACE
+        if (trace) trace-&gt;close();
+#endif
+        dut.final();
+    }
+
+    // advance simulated time by ns, toggling the clock on the way (like `#ns` in a
+    // testbench with a 1 ps time precision, every delay is rounded to whole picoseconds)
+    void delay(double ns) {
+        sync();
+        int64_t end = nowPs + toPs(ns);
+        for (;;) {
+            int64_t next = nextEventPs();
+            if (next &gt; end) break;
+            step(next);
+        }
+        nowPs = end;
+        dut.contextp()-&gt;time(static_cast&lt;uint64_t&gt;(nowPs));
+        if (nowPs &gt; timeoutPs) {
+            std::puts(&quot;TIMEOUT&quot;);
+            std::exit(1);
+        }
+    }
+
+    // wait for n rising clock edges
+    void clocks(int n) {
+        sync();
+        for (int risen = 0; risen &lt; n;) {
+            int64_t next = nextEventPs();
+            bool rising = next == nextEdgePs &amp;&amp; !dut.clk;
+            step(next);
+            if (rising) risen++;
+        }
+    }
+
+    // simulated time now, in nanoseconds
+    double nowNs() const { return static_cast&lt;double&gt;(nowPs) / 1000.0; }
+
+    void check(const char *name, uint32_t got, uint32_t want) {
+        if (got != want) {
+            errors++;
+            std::printf(&quot;FAIL %s: got %08x want %08x\n&quot;, name, got, want);
+        }
+    }
+
+    // prints the result line; returns the exit code
+    int finish(const char *passMessage) {
+        if (errors == 0) std::puts(passMessage);
+        else std::printf(&quot;FAILED: %d error(s)\n&quot;, errors);
+        return errors == 0 ? 0 : 1;
+    }
+
+    int errors = 0;     // failed checks
+
+    std::unique_ptr&lt;Model&gt; model;
+    Model &amp;dut;         // the design: set its inputs, read its outputs
+
+protected:
+    // called just before every rising clock edge
+    virtual void beforeRisingEdge() {}
+
+private:
+    static Model *makeModel(int argc, char **argv) {
+        Verilated::commandArgs(argc, argv);
+        return new Model;
+    }
+
+    // evaluate the model after the inputs were changed, and record it in the waveform
+    void sync() {
+        dut.eval();
+        dump();
+    }
+
+    static int64_t toPs(double ns) { return static_cast&lt;int64_t&gt;(ns * 1000.0 + 0.5); }
+
+    // time of the next thing that happens: a clock edge, or an event inside the model
+    int64_t nextEventPs() {
+#if VM_TIMING
+        if (dut.eventsPending()) {
+            int64_t slot = static_cast&lt;int64_t&gt;(dut.nextTimeSlot());
+            if (slot &lt; nextEdgePs) return slot;
+        }
+#endif
+        return nextEdgePs;
+    }
+
+    // run everything that happens at time ps
+    void step(int64_t ps) {
+        nowPs = ps;
+        dut.contextp()-&gt;time(static_cast&lt;uint64_t&gt;(ps));
+        if (ps == nextEdgePs) {
+            nextEdgePs += halfClkPs;
+            if (!dut.clk) {
+                beforeRisingEdge();
+                dut.clk = 1;
+            } else {
+                dut.clk = 0;
+            }
+        }
+        sync();
+    }
+
+    void openTrace() {
+#if VM_TRACE
+        const std::string arg = Verilated::commandArgsPlusMatch(&quot;trace&quot;);
+        if (arg.empty()) return;
+        Verilated::traceEverOn(true);
+        trace = std::make_unique&lt;VerilatedVcdC&gt;();
+        dut.trace(trace.get(), 99);
+        trace-&gt;open(arg.c_str() + std::strlen(&quot;+trace=&quot;));      // the first dump comes with the first delay(), after the testbench set its inputs
+        dumpStartPs = toPs(plusArg(&quot;dumpStartNs&quot;, 0));
+        double lenNs = plusArg(&quot;dumpLenNs&quot;, -1);
+        dumpEndPs = lenNs &lt; 0 ? INT64_MAX : dumpStartPs + toPs(lenNs);
+#endif
+    }
+
+    // value of a +name=value argument, or fallback (the string commandArgsPlusMatch returns is
+    // reused by its next call, so it is read at once)
+    static double plusArg(const char *name, double fallback) {
+        const std::string arg = Verilated::commandArgsPlusMatch(name);
+        const char *eq = std::strchr(arg.c_str(), &#x27;=&#x27;);
+        return eq ? std::atof(eq + 1) : fallback;
+    }
+
+    void dump() {
+#if VM_TRACE
+        if (!trace) return;
+        if (nowPs &lt; dumpStartPs || nowPs &gt; dumpEndPs) return;
+        if (dumped &amp;&amp; nowPs &lt;= lastPs) return;
+        trace-&gt;dump(static_cast&lt;uint64_t&gt;(nowPs));
+        dumped = true;
+        lastPs = nowPs;
+#endif
+    }
+
+    int64_t halfClkPs;
+    int64_t timeoutPs;
+    int64_t nowPs      = 0;
+    int64_t nextEdgePs = halfClkPs;
+#if VM_TRACE
+    std::unique_ptr&lt;VerilatedVcdC&gt; trace;
+    bool    dumped = false;
+    int64_t lastPs = 0;
+    int64_t dumpStartPs = 0;
+    int64_t dumpEndPs   = INT64_MAX;
+#endif
+};</code></pre></div></details>
 
 <div class="why"><b class="whyTitle">Why layers</b>
 <p>A failure in a big test says little. The link modules have their own testbenches, from a single module up to the board top level, so a fault is localised before the engine is blamed. The engine is then checked against behavioural SPI, I2C, PS/2 and SWD models, the echo runs at real timing, and only the hardware tests use real devices, with the Pico as the reference.</p></div>
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb</span><span class="snipMeta">Fpga/Sim/PioEngineTb.sv &middot; lines 11-40 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="11">module PioEngineTb;
-    logic clk = 0;
-    always #5 clk = ~clk;
-    logic        rstN = 0;
-
-    logic [5:0]  done;
-    logic [31:0] errIsa, errAuto, errUart, errFrame, errSpi, errStall;
-
-    PioIsaTest      isa   (.clk(clk), .rstN(rstN), .done(done[0]), .errors(errIsa));
-    PioAutoTest     auto  (.clk(clk), .rstN(rstN), .done(done[1]), .errors(errAuto));
-    PioUartLoopTest uart  (.clk(clk), .rstN(rstN), .done(done[2]), .errors(errUart));
-    PioFrameErrTest frame (.clk(clk), .rstN(rstN), .done(done[3]), .errors(errFrame));
-    PioSpiTest      spi   (.clk(clk), .rstN(rstN), .done(done[4]), .errors(errSpi));
-    PioAutopushStallTest stall (.clk(clk), .rstN(rstN), .done(done[5]), .errors(errStall));
-
-    logic [31:0] errors;
-    assign errors = errIsa + errAuto + errUart + errFrame + errSpi + errStall;
-
-    initial begin
-        repeat (5) @(posedge clk);
-        rstN = 1;
-        wait (&amp;done);
-        #1;
-        if (errors == 0) $display(&quot;PASS: PioEngine testbench&quot;);
-        else $display(&quot;FAILED: %0d error(s)&quot;, errors);
-        $finish;
-    end
-
-    initial begin #20000000; $display(&quot;TIMEOUT&quot;); $finish; end
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineDut: the six test wrappers side by side</span><span class="snipMeta">Fpga/Sim/PioEngineDut.sv &middot; lines 7-179 (173)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineDut (
+    input  logic clk,
+    input  logic rstN,
+    input  logic [1:0]    isaEn,
+    input  logic [1:0]    isaTxWr,
+    input  logic [31:0]   isaTxData0,
+    input  logic [31:0]   isaTxData1,
+    input  logic [1:0]    isaRxRd,
+    output logic [1:0]    isaRxEmpty,
+    output logic [31:0]   isaRxData0,
+    output logic [31:0]   isaRxData1,
+    output logic [31:0]   isaOut0,
+    output logic [31:0]   isaOut1,
+    output logic [31:0]   isaDir0,
+    output logic [31:0]   isaDir1,
+    output logic [7:0]    isaIrq0,
+    output logic [7:0]    isaIrq1,
+    input  logic          autoEn,
+    input  logic          autoWrEn,
+    input  logic [31:0]   autoWrData,
+    input  logic          autoRdEn,
+    output logic          autoRxEmpty,
+    output logic [31:0]   autoRxData,
+    input  logic [1:0]    uartEn,
+    input  logic [7:0]    uartTxByte0,
+    input  logic [7:0]    uartTxByte1,
+    input  logic [1:0]    uartTxWr,
+    output logic [1:0]    uartTxFull,
+    output logic [1:0]    uartRxEmpty,
+    input  logic [1:0]    uartRxRd,
+    output logic [31:0]   uartRxWord0,
+    output logic [31:0]   uartRxWord1,
+    output logic [1:0]    uartLine,
+    output logic [7:0]    uartRxIrq0,
+    output logic [7:0]    uartRxIrq1,
+    input  logic          frameEn,
+    input  logic          frameErrLine,
+    output logic [3:0]    frameRxLevel,
+    output logic [7:0]    frameIrq,
+    input  logic [4:0]    spiRomAddr,
+    output logic [15:0]   spiInstr0,
+    output logic [15:0]   spiInstr1,
+    output logic [4:0]    spiWrapB0,
+    output logic [4:0]    spiWrapT0,
+    output logic [4:0]    spiWrapB1,
+    output logic [4:0]    spiWrapT1,
+    output logic [2:0]    spiSideCount0,
+    output logic [2:0]    spiSideCount1,
+    output logic          spiSideOpt0,
+    output logic          spiSideOpt1,
+    output logic          spiSidePin0,
+    output logic          spiSidePin1,
+    input  logic          spiEnable,
+    input  logic          spiProgWrEn,
+    input  logic [4:0]    spiProgAddr,
+    input  logic [15:0]   spiProgData,
+    input  logic [4:0]    spiWrapBottom,
+    input  logic [4:0]    spiWrapTop,
+    input  logic [2:0]    spiSideSetCount,
+    input  logic          spiSideSetOpt,
+    input  logic          spiSideSetPindirs,
+    input  logic [15:0]   spiClkDivInt,
+    input  logic          spiTxWrEn,
+    input  logic [31:0]   spiTxWrData,
+    input  logic          spiRxRdEn,
+    output logic          spiRxEmpty,
+    output logic [31:0]   spiRxData,
+    input  logic [1:0]    spiCsN,
+    output logic          spiSck,
+    output logic          spiMosi,
+    output logic          spiMiso,
+    output logic [31:0]   spiSlaveRx0,
+    output logic [31:0]   spiSlaveRx1,
+    input  logic          stallEn,
+    input  logic          stallRdEn,
+    output logic          stallRxEmpty,
+    output logic [3:0]    stallRxLevel,
+    output logic [31:0]   stallRxData
+);
+    PioEngineIsaDut isa (
+        .clk(clk),
+        .rstN(rstN),
+        .en(isaEn),
+        .txWr(isaTxWr),
+        .txData0(isaTxData0),
+        .txData1(isaTxData1),
+        .rxRd(isaRxRd),
+        .rxEmpty(isaRxEmpty),
+        .rxData0(isaRxData0),
+        .rxData1(isaRxData1),
+        .out0(isaOut0),
+        .out1(isaOut1),
+        .dir0(isaDir0),
+        .dir1(isaDir1),
+        .irq0(isaIrq0),
+        .irq1(isaIrq1));
+    PioEngineAutoDut auto (
+        .clk(clk),
+        .rstN(rstN),
+        .en(autoEn),
+        .wrEn(autoWrEn),
+        .wrData(autoWrData),
+        .rdEn(autoRdEn),
+        .rxEmpty(autoRxEmpty),
+        .rxData(autoRxData));
+    PioEngineUartLoopDut uart (
+        .clk(clk),
+        .rstN(rstN),
+        .en(uartEn),
+        .txByte0(uartTxByte0),
+        .txByte1(uartTxByte1),
+        .txWr(uartTxWr),
+        .txFull(uartTxFull),
+        .rxEmpty(uartRxEmpty),
+        .rxRd(uartRxRd),
+        .rxWord0(uartRxWord0),
+        .rxWord1(uartRxWord1),
+        .line(uartLine),
+        .rxIrq0(uartRxIrq0),
+        .rxIrq1(uartRxIrq1));
+    PioEngineFrameErrDut frame (
+        .clk(clk),
+        .rstN(rstN),
+        .en(frameEn),
+        .errLine(frameErrLine),
+        .rxLevel(frameRxLevel),
+        .irq(frameIrq));
+    PioEngineSpiDut spi (
+        .clk(clk),
+        .rstN(rstN),
+        .romAddr(spiRomAddr),
+        .instr0(spiInstr0),
+        .instr1(spiInstr1),
+        .wrapB0(spiWrapB0),
+        .wrapT0(spiWrapT0),
+        .wrapB1(spiWrapB1),
+        .wrapT1(spiWrapT1),
+        .sideCount0(spiSideCount0),
+        .sideCount1(spiSideCount1),
+        .sideOpt0(spiSideOpt0),
+        .sideOpt1(spiSideOpt1),
+        .sidePin0(spiSidePin0),
+        .sidePin1(spiSidePin1),
+        .enable(spiEnable),
+        .progWrEn(spiProgWrEn),
+        .progAddr(spiProgAddr),
+        .progData(spiProgData),
+        .wrapBottom(spiWrapBottom),
+        .wrapTop(spiWrapTop),
+        .sideSetCount(spiSideSetCount),
+        .sideSetOpt(spiSideSetOpt),
+        .sideSetPindirs(spiSideSetPindirs),
+        .clkDivInt(spiClkDivInt),
+        .txWrEn(spiTxWrEn),
+        .txWrData(spiTxWrData),
+        .rxRdEn(spiRxRdEn),
+        .rxEmpty(spiRxEmpty),
+        .rxData(spiRxData),
+        .csN(spiCsN),
+        .sck(spiSck),
+        .mosi(spiMosi),
+        .miso(spiMiso),
+        .slaveRx0(spiSlaveRx0),
+        .slaveRx1(spiSlaveRx1));
+    PioEngineAutopushStallDut stall (
+        .clk(clk),
+        .rstN(rstN),
+        .en(stallEn),
+        .rdEn(stallRdEn),
+        .rxEmpty(stallRxEmpty),
+        .rxLevel(stallRxLevel),
+        .rxData(stallRxData));
 endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb.cpp: the six tests, one after the other</span><span class="snipMeta">Fpga/Sim/PioEngineTb.cpp &middot; lines 293-306 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="293">int main(int argc, char **argv) {
+    Bench t(argc, argv);
+
+    t.clocks(5);
+    t.dut.rstN = 1;
+    t.runIsa();
+    t.runAuto();
+    t.runUartLoop();
+    t.runFrameErr();
+    t.runSpi();
+    t.runStall();
+
+    return t.finish(&quot;PASS: PioEngine testbench&quot;);
+}</code></pre></div></details>
 <table>
 <tr><th>Module</th><th>Program</th><th>What it checks</th></tr>
 <tr><td><code>PioIsaTest</code> <small>(two blocks)</small></td><td><code>TestIsaA.pio</code>, <code>TestIsaB.pio</code></td><td>Every instruction family: <code>mov</code> (plain, invert, bit-reverse), <code>in</code>, <code>jmp</code> conditions, <code>set</code>, <code>push</code>, <code>pull</code> block/ifempty/noblock, <code>out</code> to X/Y/pins, <code>out exec</code>, <code>irq</code> set/clear/wait, <code>wait gpio</code>, side-set, <code>set pindirs</code>. Expected RX words and final pin/IRQ state are written down in the test.</td></tr>
@@ -158,25 +493,51 @@ done:
     jmp done
 bad:
     jmp bad</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioIsaTest</span><span class="snipMeta">Fpga/Sim/PioIsaTest.sv &middot; lines 6-100 (95)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioIsaTest (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineIsaDut</span><span class="snipMeta">Fpga/Sim/PioEngineIsaDut.sv &middot; lines 7-87 (81)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineIsaDut (
     input  logic        clk,
     input  logic        rstN,
-    output logic        done,
-    output logic [31:0] errors
+    input  logic [1:0]  en,
+    input  logic [1:0]  txWr,
+    input  logic [31:0] txData0,
+    input  logic [31:0] txData1,
+    input  logic [1:0]  rxRd,
+    output logic [1:0]  rxEmpty,
+    output logic [31:0] rxData0,
+    output logic [31:0] rxData1,
+    output logic [31:0] out0,
+    output logic [31:0] out1,
+    output logic [31:0] dir0,
+    output logic [31:0] dir1,
+    output logic [7:0]  irq0,
+    output logic [7:0]  irq1
 );
-    `include &quot;TbCheck.svh&quot;
-
     genvar g;
-    logic [1:0]  isaEn = 2&#x27;b00;
-    logic [1:0]  isaTxWr = 2&#x27;b00;
+    logic [1:0]  isaEn;
+    logic [1:0]  isaTxWr;
     logic [31:0] isaTxData [0:1];
     logic [1:0]  isaRxEmpty;
-    logic [1:0]  isaRxRd = 2&#x27;b00;
+    logic [1:0]  isaRxRd;
     logic [31:0] isaRxData [0:1];
     logic [31:0] isaOut [0:1];
     logic [31:0] isaDir [0:1];
     logic [7:0]  isaIrq [0:1];
     logic [1:0]  isaTxFull;
+
+    assign isaEn        = en;
+    assign isaTxWr      = txWr;
+    assign isaTxData[0] = txData0;
+    assign isaTxData[1] = txData1;
+    assign isaRxRd      = rxRd;
+    assign rxEmpty      = isaRxEmpty;
+    assign rxData0      = isaRxData[0];
+    assign rxData1      = isaRxData[1];
+    assign out0         = isaOut[0];
+    assign out1         = isaOut[1];
+    assign dir0         = isaDir[0];
+    assign dir1         = isaDir[1];
+    assign irq0         = isaIrq[0];
+    assign irq1         = isaIrq[1];
+
     generate
         for (g = 0; g &lt; 2; g = g + 1) begin : isaSet
             logic [4:0] addr; logic [15:0] instr;
@@ -209,58 +570,20 @@ bad:
             assign isaRxEmpty[g] = rx.empty;
             PioEngine #(.SM_ID(0)) eng (
                 .clk(clk), .rstN(rstN), .enable(isaEn[g]), .instrAddr(addr), .instr(instr),
-
                 .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(0));
         end
     endgenerate
-
-    // drain each RX FIFO into an array
-    logic [31:0] isaWords [0:1][0:15];
-    integer isaCount0 = 0, isaCount1 = 0;
-    always @(posedge clk) begin
-        isaRxRd &lt;= 2&#x27;b00;
-        if (!isaRxEmpty[0] &amp;&amp; !isaRxRd[0]) begin isaWords[0][isaCount0] &lt;= isaRxData[0]; isaCount0 &lt;= isaCount0 + 1; isaRxRd[0] &lt;= 1; end
-        if (!isaRxEmpty[1] &amp;&amp; !isaRxRd[1]) begin isaWords[1][isaCount1] &lt;= isaRxData[1]; isaCount1 &lt;= isaCount1 + 1; isaRxRd[1] &lt;= 1; end
-    end
-
-    integer n;
-    logic [31:0] expA [0:6];
-    logic [31:0] expB [0:4];
-    initial begin
-        done = 0;  errors = 0;
-        expA[0]=32&#x27;h00000015; expA[1]=32&#x27;hFFFFFFEA; expA[2]=32&#x27;hA8000000; expA[3]=32&#x27;h01230000;
-        expA[4]=32&#x27;hFFFFFFFF; expA[5]=32&#x27;hA5000000; expA[6]=32&#x27;h00000007;
-        expB[0]=32&#x27;h0000BEEF; expB[1]=32&#x27;h0000DEAD; expB[2]=32&#x27;h00123456; expB[3]=32&#x27;h00000009;
-        expB[4]=32&#x27;h00000011;
-
-        wait (rstN === 1&#x27;b1);
-        // FIFOs are cleared while disabled: enable first, then push; the programs block on `pull`.
-        isaEn = 2&#x27;b11;
-        @(posedge clk); isaTxWr[1] &lt;= 1; isaTxData[1] &lt;= 32&#x27;hDEADBEEF;
-        @(posedge clk); isaTxData[1] &lt;= 32&#x27;h12345678;
-        @(posedge clk); isaTxData[1] &lt;= 32&#x27;h0000E029;
-        @(posedge clk); isaTxWr[1] &lt;= 0;
-        @(posedge clk);
-        repeat (300) @(posedge clk);
-
-        check(&quot;isaA count&quot;, isaCount0, 7);
-        for (n = 0; n &lt; 7; n = n + 1) check(&quot;isaA word&quot;, isaWords[0][n], expA[n]);
-        check(&quot;isaB count&quot;, isaCount1, 5);
-        for (n = 0; n &lt; 5; n = n + 1) check(&quot;isaB word&quot;, isaWords[1][n], expB[n]);
-        check(&quot;isaB pinsOut&quot;, isaOut[1], 32&#x27;h0000017F);
-        check(&quot;isaB pinsDir&quot;, isaDir[1], 32&#x27;h00000003);
-        check(&quot;isaB irq&quot;, {24&#x27;(0), isaIrq[1]}, 32&#x27;h40);
-        done = 1;
-    end
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioAutoTest</span><span class="snipMeta">Fpga/Sim/PioAutoTest.sv &middot; lines 5-64 (60)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PioAutoTest (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineAutoDut</span><span class="snipMeta">Fpga/Sim/PioEngineAutoDut.sv &middot; lines 7-42 (36)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineAutoDut (
     input  logic        clk,
     input  logic        rstN,
-    output logic        done,
-    output logic [31:0] errors
+    input  logic        en,
+    input  logic        wrEn,
+    input  logic [31:0] wrData,
+    input  logic        rdEn,
+    output logic        rxEmpty,
+    output logic [31:0] rxData
 );
-    `include &quot;TbCheck.svh&quot;
-
     logic [4:0] auAddr; logic [15:0] auInstr;
     logic [4:0] auWb, auWt; logic [2:0] auSc; logic auSo, auSp;
     TestAutoRom auRom(.addr(auAddr), .instr(auInstr), .wrapBottom(auWb), .wrapTop(auWt),
@@ -276,42 +599,16 @@ endmodule</code></pre></div></details>
     PioPinsIf pins ();
     TxPortIf  tx ();
     RxPortIf  rx ();
-    logic auEn = 0;
     logic [7:0] auIrq;
     assign pins.pinsIn = 0;
-    initial begin tx.wrEn = 0;  tx.wrData = 0;  rx.rdEn = 0; end
+    assign tx.wrEn     = wrEn;
+    assign tx.wrData   = wrData;
+    assign rx.rdEn     = rdEn;
+    assign rxEmpty     = rx.empty;
+    assign rxData      = rx.rdData;
     PioEngine #(.SM_ID(0)) au (
-        .clk(clk), .rstN(rstN), .enable(auEn), .instrAddr(auAddr), .instr(auInstr),
-
+        .clk(clk), .rstN(rstN), .enable(en), .instrAddr(auAddr), .instr(auInstr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0));
-
-    logic [31:0] auWords [0:7];
-    integer auCount = 0;
-    always @(posedge clk) begin
-        rx.rdEn &lt;= 0;
-        if (!rx.empty &amp;&amp; !rx.rdEn) begin
-            auWords[auCount] &lt;= rx.rdData; auCount &lt;= auCount + 1; rx.rdEn &lt;= 1;
-        end
-    end
-
-    initial begin
-        done = 0;  errors = 0;
-        wait (rstN === 1&#x27;b1);
-        auEn = 1;
-        @(posedge clk);
-        @(posedge clk);
-        @(posedge clk); tx.wrEn &lt;= 1; tx.wrData &lt;= 32&#x27;hCAFEBABE;
-        @(posedge clk); tx.wrData &lt;= 32&#x27;h11223344;
-        @(posedge clk); tx.wrEn &lt;= 0;
-        repeat (300) @(posedge clk);
-
-        check(&quot;auto count&quot;, auCount, 4);
-        check(&quot;auto R0&quot;, auWords[0], 32&#x27;h1A1A0000);
-        check(&quot;auto R1&quot;, auWords[1], 32&#x27;h000000BE);
-        check(&quot;auto R2&quot;, auWords[2], 32&#x27;h000000BA);
-        check(&quot;auto R3&quot;, auWords[3], 32&#x27;h00000044);
-        done = 1;
-    end
 endmodule</code></pre></div></details>
 
 <h3 id="models">Slave models</h3>
@@ -708,7 +1005,7 @@ endmodule</code></pre></div></details>
 <p>These build up from one module to the board top level (<code>make loaderSim</code>).</p>
 <table>
 <tr><th>Test</th><th>Level</th><th>What it checks</th></tr>
-<tr><td><code>HostUartRxTb</code></td><td>receiver</td><td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte; a 20-bit break gives one error; a quarter-bit glitch is ignored</td></tr>
+<tr><td><code>HostUartRxTb</code> (C++)</td><td>receiver</td><td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte; a 20-bit break gives one error; a quarter-bit glitch is ignored</td></tr>
 <tr><td><code>HostUartTxTb</code></td><td>transmitter</td><td>Levels at 234 clocks per bit, <code>ready</code> low while sending, back-to-back bytes decoded by an independent receiver</td></tr>
 <tr><td><code>ProgramLoaderTb</code></td><td>parser + loader + config regs + RAM</td><td>A good load frame (all 26 settings and the words); reload while running; statuses 1&ndash;4; noise and a stray magic byte; a 32-word program</td></tr>
 <tr><td><code>DataPushTb</code></td><td>parser + loader + DataPush</td><td>Status 5 while stopped; word order; status 6 (and the exact fit); nothing pushed for a bad frame; the 8-word maximum</td></tr>
@@ -721,117 +1018,98 @@ endmodule</code></pre></div></details>
 <tr><td><code>FpgaTopTb</code></td><td>board top level <code>FpgaTop</code></td><td>Eight bytes in on <code>uartRx</code> and <code>pmodRx</code> at 115200 baud come back in order; both outputs are identical at every instant; LEDs show the low nibble of the last byte</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
-<p>The hand-built frames (<code>FrameBuild.svh</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">FrameBuild.svh</span><span class="snipMeta">Fpga/Sim/FrameBuild.svh &middot; lines 1-93 (93)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Frame helpers for the byte-level loader testbenches. Include inside a module
-// that declares clk, byteValid and byteData. Frames are built by hand here,
-// independent of Tools/PioFrame.py.
+<p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">FrameBuild.h</span><span class="snipMeta">Fpga/Sim/FrameBuild.h &middot; lines 1-71 (71)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Frame helpers for the byte-level loader testbenches (ProgramLoaderTb, DataPushTb).
+// Frames are built by hand here, independent of Tools/PioFrame.py.
 //   buildFrame(type, lenField, nWords)  load-frame layout (26 config bytes + words)
+//   good(nWords)                        a correct load frame with nWords instruction words
 //   buildData(lenField, nWords)         data frame, word i = dataWord(i)
-logic [7:0] frame [0:127];
-integer frameBytes;
+// The result is in `frame`, with the checksum set (it can be damaged afterwards).
+#pragma once
 
-function logic [7:0] hdrByte(input integer i);
-    case (i)
-        0: hdrByte = 8&#x27;h03;  1: hdrByte = 8&#x27;h09;  2: hdrByte = 8&#x27;h1B;   // wrap 3..9, side-set 3 bits opt pindirs
-        3: hdrByte = 8&#x27;h34;  4: hdrByte = 8&#x27;h12;  5: hdrByte = 8&#x27;h56;   // divider 0x1234 + 0x56/256
-        6: hdrByte = 8&#x27;h07;  7: hdrByte = 8&#x27;h08;  8: hdrByte = 8&#x27;h1F;   // inBase outBase outCount
-        9: hdrByte = 8&#x27;h0A; 10: hdrByte = 8&#x27;h05; 11: hdrByte = 8&#x27;h0C; 12: hdrByte = 8&#x27;h0D;
-        13: hdrByte = 8&#x27;h0A; 14: hdrByte = 8&#x27;h11; 15: hdrByte = 8&#x27;h12;  // shift flags, thresholds
-        16: hdrByte = 8&#x27;h11; 17: hdrByte = 8&#x27;h22; 18: hdrByte = 8&#x27;h33; 19: hdrByte = 8&#x27;h44;
-        20: hdrByte = 8&#x27;h55; 21: hdrByte = 8&#x27;h66; 22: hdrByte = 8&#x27;h77; 23: hdrByte = 8&#x27;h88;
-        24: hdrByte = 8&#x27;h15;                                            // status: sel 1, n 10
-        default: hdrByte = 8&#x27;h13;                                       // padOeInvert
-    endcase
-endfunction
+#include &lt;cstdint&gt;
+#include &lt;vector&gt;
 
-function logic [15:0] wordOf(input integer i);
-    wordOf = {8&#x27;(8&#x27;hA0 + i), 8&#x27;(8&#x27;h10 + i)};
-endfunction
+struct FrameBuild {
+    std::vector&lt;uint8_t&gt; frame;
 
-function logic [31:0] dataWord(input integer i);
-    dataWord = {8&#x27;(8&#x27;hD0 + i), 8&#x27;(8&#x27;hC0 + i), 8&#x27;(8&#x27;hB0 + i), 8&#x27;(8&#x27;hA0 + i)};
-endfunction
+    // byte i of the 26 configuration bytes of a load frame
+    static uint8_t hdrByte(int i) {
+        static const uint8_t HDR[26] = {
+            0x03, 0x09, 0x1B,                       // wrap 3..9, side-set 3 bits opt pindirs
+            0x34, 0x12, 0x56,                       // divider 0x1234 + 0x56/256
+            0x07, 0x08, 0x1F,                       // inBase outBase outCount
+            0x0A, 0x05, 0x0C, 0x0D,
+            0x0A, 0x11, 0x12,                       // shift flags, thresholds
+            0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
+            0x15,                                   // status: sel 1, n 10
+            0x13,                                   // padOeInvert
+        };
+        return HDR[i];
+    }
 
-// set the checksum byte so that type..checksum sums to 0
-task sealFrame;
-    integer i;
-    logic [7:0] s;
-    begin
-        s = 0;
-        for (i = 2; i &lt; frameBytes - 1; i = i + 1) s = s + frame[i];
-        frame[frameBytes - 1] = 0 - s;
-    end
-endtask
+    static uint16_t wordOf(int i) {
+        return static_cast&lt;uint16_t&gt;((static_cast&lt;uint8_t&gt;(0xA0 + i) &lt;&lt; 8) | static_cast&lt;uint8_t&gt;(0x10 + i));
+    }
 
-task buildFrame(input logic [7:0] frameType, input integer lenField, input integer nWords);
-    integer i, k;
-    logic [15:0] w;
-    begin
-        frame[0] = 8&#x27;hA5;  frame[1] = 8&#x27;h5A;  frame[2] = frameType;  frame[3] = lenField[7:0];
-        for (i = 0; i &lt; 26; i = i + 1) frame[4 + i] = hdrByte(i);
-        for (k = 0; k &lt; nWords; k = k + 1) begin
-            w = wordOf(k);
-            frame[30 + 2 * k]     = w[7:0];
-            frame[30 + 2 * k + 1] = w[15:8];
-        end
-        frameBytes = 30 + 2 * nWords + 1;
-        sealFrame;
-    end
-endtask
+    static uint32_t dataWord(int i) {
+        return static_cast&lt;uint32_t&gt;(static_cast&lt;uint8_t&gt;(0xD0 + i)) &lt;&lt; 24 | static_cast&lt;uint32_t&gt;(static_cast&lt;uint8_t&gt;(0xC0 + i)) &lt;&lt; 16 |
+               static_cast&lt;uint32_t&gt;(static_cast&lt;uint8_t&gt;(0xB0 + i)) &lt;&lt; 8 | static_cast&lt;uint8_t&gt;(0xA0 + i);
+    }
 
-task good(input integer nWords);
-    buildFrame(8&#x27;h01, nWords, nWords);
-endtask
+    // number of bytes in the frame
+    int frameBytes() const { return static_cast&lt;int&gt;(frame.size()); }
 
-task buildData(input integer lenField, input integer nWords);
-    integer k;
-    logic [31:0] w;
-    begin
-        frame[0] = 8&#x27;hA5;  frame[1] = 8&#x27;h5A;  frame[2] = 8&#x27;h02;  frame[3] = lenField[7:0];
-        for (k = 0; k &lt; nWords; k = k + 1) begin
-            w = dataWord(k);
-            frame[4 + 4 * k] = w[7:0];   frame[5 + 4 * k] = w[15:8];
-            frame[6 + 4 * k] = w[23:16]; frame[7 + 4 * k] = w[31:24];
-        end
-        frameBytes = 4 + 4 * nWords + 1;
-        sealFrame;
-    end
-endtask
+    // set the checksum byte so that type..checksum sums to 0
+    void sealFrame() {
+        uint8_t s = 0;
+        for (size_t i = 2; i + 1 &lt; frame.size(); i++) s = static_cast&lt;uint8_t&gt;(s + frame[i]);
+        frame.back() = static_cast&lt;uint8_t&gt;(0 - s);
+    }
 
-task sendRange(input integer first, input integer last);
-    integer i;
-    begin
-        for (i = first; i &lt;= last; i = i + 1) begin
-            byteData &lt;= frame[i];  byteValid &lt;= 1;  @(posedge clk);
-            byteValid &lt;= 0;  repeat (3) @(posedge clk);
-        end
-    end
-endtask
+    void buildFrame(uint8_t frameType, int lenField, int nWords) {
+        frame.assign(30 + 2 * nWords + 1, 0);
+        frame[0] = 0xA5;  frame[1] = 0x5A;  frame[2] = frameType;  frame[3] = static_cast&lt;uint8_t&gt;(lenField);
+        for (int i = 0; i &lt; 26; i++) frame[4 + i] = hdrByte(i);
+        for (int k = 0; k &lt; nWords; k++) {
+            frame[30 + 2 * k]     = wordOf(k) &amp; 0xFF;
+            frame[30 + 2 * k + 1] = wordOf(k) &gt;&gt; 8;
+        }
+        sealFrame();
+    }
 
-task sendFrame;
-    begin sendRange(0, frameBytes - 1); repeat (5) @(posedge clk); end
-endtask
+    void good(int nWords) { buildFrame(0x01, nWords, nWords); }
 
-task idle(input integer clks);
-    repeat (clks) @(posedge clk);
-endtask</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadTb</span><span class="snipMeta">Fpga/Sim/PioLoadTb.sv &middot; lines 16-214 (199)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioLoadTb;
-    logic [31:0] errors = 0;
-    `include &quot;TbCheck.svh&quot;
-
-    localparam real BIT_NS = 8680.5556;   // 115200 baud
-
-    logic clk = 0;
-    always #18.5185 clk = ~clk;           // 27 MHz
-    logic rstN = 0;
-    logic uartRx = 1, uartTx;
-    logic run, frameOk, frameError, uartFrameError, byteValid;
+    void buildData(int lenField, int nWords) {
+        frame.assign(4 + 4 * nWords + 1, 0);
+        frame[0] = 0xA5;  frame[1] = 0x5A;  frame[2] = 0x02;  frame[3] = static_cast&lt;uint8_t&gt;(lenField);
+        for (int k = 0; k &lt; nWords; k++) {
+            uint32_t w = dataWord(k);
+            for (int b = 0; b &lt; 4; b++) frame[4 + 4 * k + b] = static_cast&lt;uint8_t&gt;(w &gt;&gt; (8 * b));
+        }
+        sealFrame();
+    }
+};</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadDut</span><span class="snipMeta">Fpga/Sim/PioLoadDut.sv &middot; lines 6-44 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioLoadDut (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        uartRx,
+    input  logic [1:0]  csN,               // chip select per slave, driven by the testbench
+    output logic        uartTx,
+    output logic        run,
+    output logic        sck,
+    output logic [31:0] slaveRx0,
+    output logic [31:0] slaveRx1,
+    output logic        respValid,
+    output logic [7:0]  respData,
+    output logic        respErr,
+    output logic        uartFrameError
+);
+    logic        frameOk, frameError, byteValid;
+    logic        mosi, miso;
+    logic [1:0]  misoW;
     PioPinsIf    pins ();
 
-    // chip select per slave (testbench signal); pads: MOSI 0, SCK 1, MISO 2
-    logic [1:0]  csN = 2&#x27;b11;
-    logic        mosi, sck, miso;
-    logic [1:0]  misoW;
     assign mosi = pins.pinsDir[0] &amp; pins.pinsOut[0];
     assign sck  = pins.pinsDir[1] &amp; pins.pinsOut[1];
     assign miso = csN[0] ? misoW[1] : misoW[0];
@@ -844,188 +1122,39 @@ endtask</code></pre></div></details>
         .uartFrameError(uartFrameError));
 
     logic [31:0] slaveTx = 32&#x27;h5AC30F81;
-    logic [31:0] slaveRx0, slaveRx1;
     SpiSlaveModel #(.CPHA(0)) slave0 (.csN(csN[0]), .sck(sck), .mosi(mosi), .miso(misoW[0]),
                                       .txBytes(slaveTx), .rxBytes(slaveRx0));
     SpiSlaveModel #(.CPHA(1)) slave1 (.csN(csN[1]), .sck(sck), .mosi(mosi), .miso(misoW[1]),
                                       .txBytes(slaveTx), .rxBytes(slaveRx1));
 
-    // ------------------------------------------------------------ what the FPGA sends back
-    ByteStreamIf respBytes ();
-    logic        respErr;
-    logic [7:0] resp [0:511];
-    integer respCount = 0, rp = 0, uartErrCount = 0;
-    HostUartRx monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .bytes(respBytes), .frameError(respErr));
-    always @(posedge clk) begin
-        if (respBytes.valid) begin resp[respCount] &lt;= respBytes.data; respCount &lt;= respCount + 1; end
-        if (respErr || uartFrameError) uartErrCount &lt;= uartErrCount + 1;
-    end
-
-    task waitBytes(input integer n);
-        integer t;
-        begin
-            t = 0;
-            while (respCount &lt; rp + n &amp;&amp; t &lt; 3000000) begin @(posedge clk); t = t + 1; end
-        end
-    endtask
-
-    task expectAck(input [2:0] st, input [255:0] name);
-        logic [7:0] s;
-        begin
-            waitBytes(6);
-            check({name, &quot; ack magic&quot;}, {resp[rp], resp[rp + 1]}, 16&#x27;hA55A);
-            check({name, &quot; ack type&quot;}, {resp[rp + 2], resp[rp + 3]}, 16&#x27;h8101);
-            check({name, &quot; ack status&quot;}, resp[rp + 4], st);
-            s = resp[rp + 2] + resp[rp + 3] + resp[rp + 4] + resp[rp + 5];
-            check({name, &quot; ack checksum&quot;}, s, 0);
-            rp = rp + 6;
-        end
-    endtask
-
-    logic [31:0] words [0:15];
-    integer wordCount;
-    task collectWords(input integer want, input [255:0] name);
-        integer k, n, i;
-        logic [7:0] s;
-        begin
-            wordCount = 0;
-            while (wordCount &lt; want) begin
-                waitBytes(4);
-                n = resp[rp + 3];
-                check({name, &quot; data type&quot;}, resp[rp + 2], 8&#x27;h82);
-                waitBytes(5 + 4 * n);
-                s = 0;
-                for (i = 2; i &lt; 4 + 4 * n + 1; i = i + 1) s = s + resp[rp + i];
-                check({name, &quot; data checksum&quot;}, s, 0);
-                for (k = 0; k &lt; n; k = k + 1) begin
-                    words[wordCount] = {resp[rp + 7 + 4 * k], resp[rp + 6 + 4 * k], resp[rp + 5 + 4 * k], resp[rp + 4 + 4 * k]};
-                    wordCount = wordCount + 1;
-                end
-                rp = rp + 5 + 4 * n;
-            end
-        end
-    endtask
-
-    // ------------------------------------------------------------ frames from the Python tools
-    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 eight words, 7 four words
-    logic [7:0] frames [0:1023];
-    integer frameBytes [0:7];
-    integer fd, nextByte, slotIdx;
-    task readSlot(input integer slot);
-        begin
-            frameBytes[slot] = 0;
-            case (slot)
-                0: fd = $fopen(&quot;Build/Frames/SpiCpha0.hex&quot;, &quot;r&quot;);
-                1: fd = $fopen(&quot;Build/Frames/SpiCpha1.hex&quot;, &quot;r&quot;);
-                2: fd = $fopen(&quot;Build/Frames/SpiSlow.hex&quot;, &quot;r&quot;);
-                3: fd = $fopen(&quot;Build/Frames/DataA.hex&quot;, &quot;r&quot;);
-                4: fd = $fopen(&quot;Build/Frames/DataB.hex&quot;, &quot;r&quot;);
-                5: fd = $fopen(&quot;Build/Frames/DataC.hex&quot;, &quot;r&quot;);
-                6: fd = $fopen(&quot;Build/Frames/DataEight.hex&quot;, &quot;r&quot;);
-                default: fd = $fopen(&quot;Build/Frames/DataFour.hex&quot;, &quot;r&quot;);
-            endcase
-            while ($fscanf(fd, &quot;%h&quot;, nextByte) == 1) begin
-                frames[slot * 128 + frameBytes[slot]] = nextByte[7:0];
-                frameBytes[slot] = frameBytes[slot] + 1;
-            end
-            $fclose(fd);
-        end
-    endtask
-
-    task sendUartByte(input logic [7:0] b);
-        integer k;
-        begin
-            uartRx = 0; #(BIT_NS);
-            for (k = 0; k &lt; 8; k = k + 1) begin uartRx = b[k]; #(BIT_NS); end
-            uartRx = 1; #(BIT_NS);
-        end
-    endtask
-
-    task sendSlot(input integer slot, input integer corruptIdx);
-        integer i;
-        logic [7:0] b;
-        begin
-            for (i = 0; i &lt; frameBytes[slot]; i = i + 1) begin
-                b = frames[slot * 128 + i];
-                if (i == corruptIdx) b = b ^ 8&#x27;h40;
-                sendUartByte(b);
-            end
-        end
-    endtask
-
-    // four SPI bytes: send the data frame, expect ack 0, then the four words back
-    task transfer(input integer mode, input integer slot, input [31:0] txWord, input [255:0] name);
-        integer k;
-        begin
-            csN = mode ? 2&#x27;b01 : 2&#x27;b10;
-            sendSlot(slot, -1);
-            expectAck(0, name);
-            collectWords(4, name);
-            repeat (40) @(posedge clk);
-            csN = 2&#x27;b11;
-            for (k = 0; k &lt; 4; k = k + 1)
-                check({name, &quot; miso byte&quot;}, words[k], {24&#x27;(0), slaveTx[31 - 8 * k -: 8]});
-            check({name, &quot; mosi bytes&quot;}, mode ? slaveRx1 : slaveRx0, txWord);
-            check({name, &quot; sck idle&quot;}, sck, 0);
-        end
-    endtask
-
-    initial begin
-        for (slotIdx = 0; slotIdx &lt; 8; slotIdx = slotIdx + 1) readSlot(slotIdx);
-        repeat (5) @(posedge clk);
-        rstN = 1;
-        repeat (10) @(posedge clk);
-        check(&quot;frames read&quot;, (frameBytes[0] &gt; 20) &amp;&amp; (frameBytes[3] == 21) &amp;&amp; (frameBytes[6] == 37), 1);
-        check(&quot;uart idles high&quot;, uartTx, 1);
-        check(&quot;idle run&quot;, run, 0);
-
-        sendSlot(3, -1);  expectAck(5, &quot;no program&quot;);
-
-        sendSlot(0, -1);  expectAck(0, &quot;load 0&quot;);
-        check(&quot;load 0 run&quot;, run, 1);
-        transfer(0, 3, 32&#x27;hA53CFF00, &quot;mode0&quot;);
-
-        sendSlot(1, -1);  expectAck(0, &quot;load 1&quot;);          // over the running program
-        check(&quot;load 1 run&quot;, run, 1);
-        transfer(1, 4, 32&#x27;h12345678, &quot;mode1&quot;);
-
-        sendSlot(0, frameBytes[0] - 3);  expectAck(1, &quot;corrupt load&quot;);
-        check(&quot;corrupt run&quot;, run, 0);
-        sendSlot(3, -1);  expectAck(5, &quot;after corrupt&quot;);
-
-        sendUartByte(8&#x27;hA5);  sendUartByte(8&#x27;h5A);  sendUartByte(8&#x27;h7F);  expectAck(2, &quot;bad type&quot;);
-        sendUartByte(8&#x27;hA5);  sendUartByte(8&#x27;h5A);  sendUartByte(8&#x27;h02);  sendUartByte(8&#x27;h09);
-        expectAck(3, &quot;bad length&quot;);
-
-        sendSlot(2, -1);  expectAck(0, &quot;load slow&quot;);       // 12000-clock bits: the FIFO stays full
-        sendSlot(6, -1);  expectAck(0, &quot;eight words&quot;);
-        sendSlot(7, -1);  expectAck(6, &quot;fifo full&quot;);
-
-        sendSlot(0, -1);  expectAck(0, &quot;reload&quot;);
-        transfer(0, 5, 32&#x27;hDEADBEEF, &quot;mode0 again&quot;);
-
-        check(&quot;no stray response bytes&quot;, respCount, rp);
-        check(&quot;uart errors&quot;, uartErrCount, 0);
-
-        if (errors == 0) $display(&quot;PASS: PioLoadCore testbench&quot;);
-        else $display(&quot;FAILED: %0d error(s)&quot;, errors);
-        $finish;
-    end
-
-    initial begin #2000000000; $display(&quot;TIMEOUT&quot;); $finish; end
+    HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cTb</span><span class="snipMeta">Fpga/Sim/PioI2cTb.sv &middot; lines 16-173 (158)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioI2cTb;
-    logic [31:0] errors = 0;
-    `include &quot;TbCheck.svh&quot;
-
-    localparam real BIT_NS = 8680.5556;   // 115200 baud
-    localparam integer RESP_BYTES = 1024, WAIT_CLOCKS = 4000000, SLOTS = 13;
-
-    logic clk = 0;
-    always #18.5185 clk = ~clk;           // 27 MHz
-    logic rstN = 0;
-    logic uartRx = 1, uartTx;
-    logic run, frameOk, frameError, uartFrameError, byteValid;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cDut</span><span class="snipMeta">Fpga/Sim/PioI2cDut.sv &middot; lines 8-66 (59)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module PioI2cDut (
+    input  logic       clk,
+    input  logic       rstN,
+    input  logic       uartRx,
+    output logic       uartTx,
+    output logic       run,
+    output logic [1:0] padOeInvertOut,
+    output logic [1:0] busValue,
+    output logic       respValid,
+    output logic [7:0] respData,
+    output logic       respErr,
+    output logic       uartFrameError,
+    output logic [7:0] aReg16,
+    output logic [7:0] aReg17,
+    output logic [7:0] aReg18,
+    output logic [7:0] bReg32,
+    output logic [31:0] aStartCount,
+    output logic [31:0] aStopCount,
+    output logic [31:0] aRepStartCount,
+    output logic [31:0] aNakCount,
+    output logic       aStartHoldOk,
+    output logic       aStopSetupOk,
+    output logic       bStartHoldOk,
+    output logic       bStopSetupOk
+);
+    logic        frameOk, frameError, byteValid;
     PioPinsIf    pins ();
     logic [7:0]  padOeInvert;
 
@@ -1042,234 +1171,293 @@ endmodule</code></pre></div></details>
     I2cSlaveModel #(.ADDR(7&#x27;h50), .STRETCH_NS(0))    slaveA (.sda(bus[0]), .scl(bus[1]));
     I2cSlaveModel #(.ADDR(7&#x27;h51), .STRETCH_NS(4000)) slaveB (.sda(bus[0]), .scl(bus[1]));
 
-    `include &quot;HostLinkTb.svh&quot;
-    // the next RX word, low byte
-    logic [7:0] gotByte;
-    task nextByte(input [255:0] name);
-        begin
-            while (wordHead == wordTail &amp;&amp; !gaveUp) getFrame;
-            if (gaveUp) gotByte = 8&#x27;hxx;
-            else begin
-                check({name, &quot; word high bits&quot;}, wordQ[wordHead % 64][31:8], 0);
-                gotByte = wordQ[wordHead % 64][7:0];
-                wordHead = wordHead + 1;
-            end
-        end
-    endtask
+    HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
 
-    task expectByte(input [7:0] want, input [255:0] name);
-        begin
-            nextByte(name);
-            check(name, gotByte, want);
-        end
-    endtask
-
-    // ------------------------------------------------------------ frames from the Python tools
-    task readSlot(input integer slot);
-        begin
-            frameBytes[slot] = 0;
-            case (slot)
-                0:  fd = $fopen(&quot;Build/Frames/I2cLoad.hex&quot;, &quot;r&quot;);
-                1:  fd = $fopen(&quot;Build/Frames/I2cW50_0.hex&quot;, &quot;r&quot;);
-                2:  fd = $fopen(&quot;Build/Frames/I2cW50_1.hex&quot;, &quot;r&quot;);
-                3:  fd = $fopen(&quot;Build/Frames/I2cR50_0.hex&quot;, &quot;r&quot;);
-                4:  fd = $fopen(&quot;Build/Frames/I2cR50_1.hex&quot;, &quot;r&quot;);
-                5:  fd = $fopen(&quot;Build/Frames/I2cR50_2.hex&quot;, &quot;r&quot;);
-                6:  fd = $fopen(&quot;Build/Frames/I2cP52_0.hex&quot;, &quot;r&quot;);
-                7:  fd = $fopen(&quot;Build/Frames/I2cP52_1.hex&quot;, &quot;r&quot;);
-                8:  fd = $fopen(&quot;Build/Frames/I2cW51_0.hex&quot;, &quot;r&quot;);
-                9:  fd = $fopen(&quot;Build/Frames/I2cW51_1.hex&quot;, &quot;r&quot;);
-                10: fd = $fopen(&quot;Build/Frames/I2cR51_0.hex&quot;, &quot;r&quot;);
-                11: fd = $fopen(&quot;Build/Frames/I2cR51_1.hex&quot;, &quot;r&quot;);
-                default: fd = $fopen(&quot;Build/Frames/I2cR51_2.hex&quot;, &quot;r&quot;);
-            endcase
-            while ($fscanf(fd, &quot;%h&quot;, nextFileByte) == 1) begin
-                frames[slot * 128 + frameBytes[slot]] = nextFileByte[7:0];
-                frameBytes[slot] = frameBytes[slot] + 1;
-            end
-            $fclose(fd);
-        end
-    endtask
-
-    task busIdle(input [255:0] name);
-        begin
-            repeat (20) @(posedge clk);
-            check({name, &quot; SDA released&quot;}, bus[0], 1);  check({name, &quot; SCL released&quot;}, bus[1], 1);
-        end
-    endtask
-
-    initial begin
-        for (slotIdx = 0; slotIdx &lt; 13; slotIdx = slotIdx + 1) readSlot(slotIdx);
-        repeat (5) @(posedge clk);
-        rstN = 1;
-        repeat (10) @(posedge clk);
-        check(&quot;frames read&quot;, (frameBytes[0] == 69) &amp;&amp; (frameBytes[1] == 37) &amp;&amp; (frameBytes[2] == 29), 1);
-        check(&quot;idle bus&quot;, {bus[1], bus[0]}, 2&#x27;b11);
-
-        sendSlot(0, &quot;load&quot;);
-        check(&quot;run&quot;, run, 1);
-        check(&quot;oe invert&quot;, padOeInvert[1:0], 2&#x27;b11);
-        busIdle(&quot;after load&quot;);
-
-        // write 0x50: [10 AB CD]
-        sendSlot(1, &quot;w50 a&quot;);  sendSlot(2, &quot;w50 b&quot;);
-        expectByte(8&#x27;hA0, &quot;w50 addr echo&quot;);  expectByte(8&#x27;h10, &quot;w50 reg echo&quot;);
-        expectByte(8&#x27;hAB, &quot;w50 data1 echo&quot;);  expectByte(8&#x27;hCD, &quot;w50 data2 echo&quot;);  expectByte(8&#x27;h00, &quot;w50 end marker&quot;);
-        busIdle(&quot;after w50&quot;);
-        check(&quot;reg 10&quot;, slaveA.mem[16], 8&#x27;hAB);  check(&quot;reg 11&quot;, slaveA.mem[17], 8&#x27;hCD);
-        check(&quot;reg 12 untouched&quot;, slaveA.mem[18], 8&#x27;h81);
-        check(&quot;slave A starts&quot;, slaveA.startCount, 1);  check(&quot;slave A stops&quot;, slaveA.stopCount, 1);
-
-        // write the pointer, repeated start, read 3
-        sendSlot(3, &quot;r50 a&quot;);  sendSlot(4, &quot;r50 b&quot;);  sendSlot(5, &quot;r50 c&quot;);
-        expectByte(8&#x27;hA0, &quot;r50 addr echo&quot;);  expectByte(8&#x27;h10, &quot;r50 reg echo&quot;);
-        expectByte(8&#x27;hA1, &quot;r50 read addr echo&quot;);
-        expectByte(8&#x27;hAB, &quot;r50 byte 0&quot;);  expectByte(8&#x27;hCD, &quot;r50 byte 1&quot;);  expectByte(8&#x27;h81, &quot;r50 byte 2&quot;);
-        expectByte(8&#x27;h00, &quot;r50 end marker&quot;);
-        busIdle(&quot;after r50&quot;);
-        check(&quot;slave A repeated start&quot;, slaveA.repStartCount, 1);
-        check(&quot;slave A stops 2&quot;, slaveA.stopCount, 2);
-        check(&quot;slave A master NAK ends the read&quot;, slaveA.nakCount, 1);
-
-        // nobody at 0x52: the address byte echoes, the program halts on the NAK and the end marker never comes
-        sendSlot(6, &quot;p52 a&quot;);  sendSlot(7, &quot;p52 b&quot;);
-        expectByte(8&#x27;hA4, &quot;p52 addr echo&quot;);
-        repeat (400000) @(posedge clk);
-        check(&quot;p52 no more words&quot;, wordHead, wordTail);
-        check(&quot;p52 engine halted, no stop sent&quot;, slaveA.stopCount, 2);
-        check(&quot;p52 still running&quot;, run, 1);
-        check(&quot;p52 SCL held low&quot;, bus[1], 0);
-
-        // load again: both lines are released, the program works again
-        sendSlot(0, &quot;reload&quot;);
-        busIdle(&quot;after reload&quot;);
-
-        // 0x51 stretches the clock after every byte
-        sendSlot(8, &quot;w51 a&quot;);  sendSlot(9, &quot;w51 b&quot;);
-        expectByte(8&#x27;hA2, &quot;w51 addr echo&quot;);  expectByte(8&#x27;h20, &quot;w51 reg echo&quot;);  expectByte(8&#x27;h77, &quot;w51 data echo&quot;);  expectByte(8&#x27;h00, &quot;w51 end marker&quot;);
-        busIdle(&quot;after w51&quot;);
-        check(&quot;slave B reg 20&quot;, slaveB.mem[32], 8&#x27;h77);
-
-        sendSlot(10, &quot;r51 a&quot;);  sendSlot(11, &quot;r51 b&quot;);  sendSlot(12, &quot;r51 c&quot;);
-        expectByte(8&#x27;hA2, &quot;r51 addr echo&quot;);  expectByte(8&#x27;h20, &quot;r51 reg echo&quot;);
-        expectByte(8&#x27;hA3, &quot;r51 read addr echo&quot;);
-        expectByte(8&#x27;h77, &quot;r51 byte 0&quot;);  expectByte(8&#x27;hEA, &quot;r51 byte 1&quot;);  expectByte(8&#x27;h00, &quot;r51 end marker&quot;);
-        busIdle(&quot;after r51&quot;);
-
-        // bus timing: the delay of 7 on start / stop instructions holds each state 8 PIO cycles (0.59 us here)
-        check(&quot;start hold A &gt;= 500 ns&quot;, slaveA.minStartHold &gt;= 500.0, 1);
-        check(&quot;stop setup A &gt;= 500 ns&quot;, slaveA.minStopSetup &gt;= 500.0, 1);
-        check(&quot;start hold B &gt;= 500 ns&quot;, slaveB.minStartHold &gt;= 500.0, 1);
-        check(&quot;stop setup B &gt;= 500 ns&quot;, slaveB.minStopSetup &gt;= 500.0, 1);
-
-        repeat (1000) @(posedge clk);
-        check(&quot;no stray RX words&quot;, wordHead, wordTail);
-        check(&quot;no stray frames&quot;, respCount, rp);
-        check(&quot;uart errors&quot;, uartErrCount, 0);
-
-        if (errors == 0) $display(&quot;PASS: PioI2c testbench&quot;);
-        else $display(&quot;FAILED: %0d error(s)&quot;, errors);
-        $finish;
-    end
+    assign padOeInvertOut = padOeInvert[1:0];
+    assign busValue       = bus;
+    assign aReg16         = slaveA.mem[16];
+    assign aReg17         = slaveA.mem[17];
+    assign aReg18         = slaveA.mem[18];
+    assign bReg32         = slaveB.mem[32];
+    assign aStartCount    = 32&#x27;(slaveA.startCount);
+    assign aStopCount     = 32&#x27;(slaveA.stopCount);
+    assign aRepStartCount = 32&#x27;(slaveA.repStartCount);
+    assign aNakCount      = 32&#x27;(slaveA.nakCount);
+    assign aStartHoldOk   = slaveA.minStartHold &gt;= 500.0;
+    assign aStopSetupOk   = slaveA.minStopSetup &gt;= 500.0;
+    assign bStartHoldOk   = slaveB.minStartHold &gt;= 500.0;
+    assign bStopSetupOk   = slaveB.minStopSetup &gt;= 500.0;
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxTb</span><span class="snipMeta">Fpga/Sim/HostUartRxTb.sv &middot; lines 6-103 (98)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module HostUartRxTb;
-    logic [31:0] errors = 0;
-    `include &quot;TbCheck.svh&quot;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-131 (131)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
+// top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).
+//
+// The model (the `Dut` wrapper of the testbench) must have these ports:
+//   uartRx                    input,  the line to the FPGA (idle high)
+//   respValid, respData[7:0]  output, a byte the FPGA sent back, from a HostUartRxDut monitor on uartTx
+//   respErr, uartFrameError   output, framing errors seen by that monitor / by the FPGA&#x27;s own receiver
+// What this gives a testbench:
+//   sendUartByte(b)            8N1, least significant bit first, bitNs per bit
+//   readFrameFile(slot, path)  fill frames[slot] from a file of hex bytes (Build/Frames/*.hex)
+//   sendSlot(slot, name)       send frames[slot], then check the FPGA acknowledges it with status 0
+//   expectAck(status, name)    check the next acknowledgement
+//   nextWord()                 take the next RX word (a data frame is split into its words)
+//   uartErrCount               framing errors counted so far
+#pragma once
 
-    localparam real BIT_NS = 8680.5556;   // 115200 baud
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;deque&gt;
+#include &lt;string&gt;
+#include &lt;vector&gt;
 
-    logic       clk = 0;
-    always #18.5185 clk = ~clk;           // 27 MHz
-    logic       rstN = 0;
-    logic       rx = 1;
+#include &quot;ClockBench.h&quot;
+
+template &lt;class Model&gt;
+class HostLinkBench : public ClockBench&lt;Model&gt; {
+public:
+    using Base = ClockBench&lt;Model&gt;;
+
+    // bitNs: UART bit time; waitClocks: how long to wait for one frame before giving up
+    HostLinkBench(int argc, char **argv, double halfClkNs, double timeoutNs, double bitNs, int waitClocks)
+        : Base(argc, argv, halfClkNs, timeoutNs), bitNs(bitNs), waitClocks(waitClocks) {
+        this-&gt;dut.uartRx = 1;
+    }
+
+    // ------------------------------------------------------------ what the FPGA sends back
+    // wait until n more bytes have arrived (or give up after waitClocks)
+    void waitBytes(size_t n) {
+        for (int t = 0; resp.size() &lt; rp + n &amp;&amp; t &lt; waitClocks; t++) this-&gt;clocks(1);
+    }
+
+    // take the next complete frame from the FPGA (blocks, with a timeout)
+    void getFrame() {
+        waitBytes(4);
+        if (resp.size() &lt; rp + 4) {
+            this-&gt;errors++;
+            std::puts(&quot;FAIL: no frame from the FPGA&quot;);
+            gaveUp = true;
+        } else if (resp[rp + 2] == 0x81) {                      // acknowledgement: status in the first payload byte
+            waitBytes(6);
+            ackQ.push_back(resp[rp + 4] &amp; 7);
+            rp += 6;
+        } else {                                                // RX data: n little-endian words
+            size_t n = resp[rp + 3];
+            waitBytes(5 + 4 * n);
+            for (size_t k = 0; k &lt; n &amp;&amp; rp + 7 + 4 * k &lt; resp.size(); k++) {
+                wordQ.push_back(static_cast&lt;uint32_t&gt;(resp[rp + 4 + 4 * k]) | static_cast&lt;uint32_t&gt;(resp[rp + 5 + 4 * k]) &lt;&lt; 8 |
+                                static_cast&lt;uint32_t&gt;(resp[rp + 6 + 4 * k]) &lt;&lt; 16 | static_cast&lt;uint32_t&gt;(resp[rp + 7 + 4 * k]) &lt;&lt; 24);
+            }
+            rp += 5 + 4 * n;
+        }
+    }
+
+    void expectAck(uint32_t status, const std::string &amp;name) {
+        while (ackQ.empty() &amp;&amp; !gaveUp) getFrame();
+        if (gaveUp &amp;&amp; ackQ.empty()) return;
+        this-&gt;check((name + &quot; ack status&quot;).c_str(), ackQ.front(), status);
+        ackQ.pop_front();
+    }
+
+    // the next RX word; when no frame arrives it fails once and returns 0xFFFFFFFF (gaveUp is then set)
+    uint32_t nextWord() {
+        while (wordQ.empty() &amp;&amp; !gaveUp) getFrame();
+        if (wordQ.empty()) return 0xFFFFFFFF;
+        uint32_t w = wordQ.front();
+        wordQ.pop_front();
+        return w;
+    }
+
+    // frames and words received but not taken yet (a check that nothing unexpected arrived)
+    size_t pendingAcks() const { return ackQ.size(); }
+    size_t pendingWords() const { return wordQ.size(); }
+
+    // ------------------------------------------------------------ frames to the FPGA
+    void sendUartByte(uint8_t b) {
+        this-&gt;dut.uartRx = 0;
+        this-&gt;delay(bitNs);
+        for (int k = 0; k &lt; 8; k++) {
+            this-&gt;dut.uartRx = (b &gt;&gt; k) &amp; 1;
+            this-&gt;delay(bitNs);
+        }
+        this-&gt;dut.uartRx = 1;
+        this-&gt;delay(bitNs);
+    }
+
+    // frames[slot] = the hex bytes of a file; an unreadable file leaves the slot empty
+    void readFrameFile(size_t slot, const std::string &amp;path) {
+        if (frames.size() &lt;= slot) frames.resize(slot + 1);
+        frames[slot].clear();
+        std::FILE *f = std::fopen(path.c_str(), &quot;r&quot;);
+        if (!f) return;
+        unsigned v;
+        while (std::fscanf(f, &quot;%x&quot;, &amp;v) == 1) frames[slot].push_back(static_cast&lt;uint8_t&gt;(v));
+        std::fclose(f);
+    }
+
+    // send a frame and wait for its acknowledgement (stop-and-wait)
+    void sendSlot(size_t slot, const std::string &amp;name) {
+        for (uint8_t b : frames[slot]) sendUartByte(b);
+        expectAck(0, name);
+    }
+
+    std::vector&lt;std::vector&lt;uint8_t&gt;&gt; frames;
+    int  uartErrCount = 0;
+    bool gaveUp       = false;        // a frame never arrived: stop waiting for the rest
+
+protected:
+    void beforeRisingEdge() override {
+        if (this-&gt;dut.respValid) resp.push_back(this-&gt;dut.respData);
+        if (this-&gt;dut.respErr || this-&gt;dut.uartFrameError) uartErrCount++;
+    }
+
+    double bitNs;
+    int    waitClocks;
+
+private:
+    std::vector&lt;uint8_t&gt;  resp;
+    size_t                rp = 0;
+    std::deque&lt;uint32_t&gt;  ackQ;
+    std::deque&lt;uint32_t&gt;  wordQ;
+};</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxDut: the plain-port top level of the C++ testbench</span><span class="snipMeta">Fpga/Sim/HostUartRxDut.sv &middot; lines 1-20 (20)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// HostUartRx with plain ports, the top level of the C++ testbench (HostUartRxTb.cpp).
+// A module with an interface port cannot be the top level of a Verilator model, so the
+// ByteStreamIf is made here and its members are brought out.
+`default_nettype none
+
+module HostUartRxDut (
+    input  logic       clk,
+    input  logic       rstN,
+    input  logic       rx,
+    output logic [7:0] data,
+    output logic       valid,
+    output logic       frameError
+);
     ByteStreamIf bytes ();
-    logic        frameError;
+    assign bytes.ready = 1&#x27;b1;     // not used by the receiver
+    assign data        = bytes.data;
+    assign valid       = bytes.valid;
 
     HostUartRx dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
-
-    logic [7:0] got [0:63];
-    integer gotCount = 0, errCount = 0;
-    always @(posedge clk) begin
-        if (bytes.valid) begin got[gotCount] &lt;= bytes.data; gotCount &lt;= gotCount + 1; end
-        if (frameError) errCount &lt;= errCount + 1;
-    end
-
-    task sendFrame(input logic [7:0] b, input real bitNs, input logic stopLevel);
-        integer k;
-        begin
-            rx = 0; #(bitNs);
-            for (k = 0; k &lt; 8; k = k + 1) begin rx = b[k]; #(bitNs); end
-            rx = stopLevel; #(bitNs);
-            rx = 1;
-        end
-    endtask
-
-    task sendByte(input logic [7:0] b, input real bitNs);
-        sendFrame(b, bitNs, 1&#x27;b1);
-    endtask
-
-    integer n, base;
-    initial begin
-        repeat (5) @(posedge clk);
-        rstN = 1;
-        #(BIT_NS * 2);
-
-        // exact baud, no gaps between frames
-        base = gotCount;
-        sendByte(8&#x27;h00, BIT_NS); sendByte(8&#x27;hFF, BIT_NS); sendByte(8&#x27;h55, BIT_NS);
-        sendByte(8&#x27;hAA, BIT_NS); sendByte(8&#x27;h3C, BIT_NS); sendByte(8&#x27;h81, BIT_NS);
-        #(BIT_NS * 3);
-        check(&quot;back-to-back count&quot;, gotCount - base, 6);
-        check(&quot;byte 0&quot;, got[base + 0], 8&#x27;h00);  check(&quot;byte 1&quot;, got[base + 1], 8&#x27;hFF);
-        check(&quot;byte 2&quot;, got[base + 2], 8&#x27;h55);  check(&quot;byte 3&quot;, got[base + 3], 8&#x27;hAA);
-        check(&quot;byte 4&quot;, got[base + 4], 8&#x27;h3C);  check(&quot;byte 5&quot;, got[base + 5], 8&#x27;h81);
-
-        // transmitter 3 % slow, then 3 % fast
-        base = gotCount;
-        sendByte(8&#x27;hA5, BIT_NS * 1.03); sendByte(8&#x27;h5A, BIT_NS * 1.03);
-        sendByte(8&#x27;h0F, BIT_NS * 0.97); sendByte(8&#x27;hF0, BIT_NS * 0.97);
-        #(BIT_NS * 3);
-        check(&quot;tolerance count&quot;, gotCount - base, 4);
-        check(&quot;slow 0&quot;, got[base + 0], 8&#x27;hA5);  check(&quot;slow 1&quot;, got[base + 1], 8&#x27;h5A);
-        check(&quot;fast 0&quot;, got[base + 2], 8&#x27;h0F);  check(&quot;fast 1&quot;, got[base + 3], 8&#x27;hF0);
-
-        // bad stop bit: one frame error, no byte, then the next byte is fine
-        base = gotCount;  n = errCount;
-        sendFrame(8&#x27;h77, BIT_NS, 1&#x27;b0);
-        #(BIT_NS * 3);
-        check(&quot;stop error count&quot;, errCount - n, 1);
-        check(&quot;stop error no byte&quot;, gotCount - base, 0);
-        sendByte(8&#x27;h42, BIT_NS);
-        #(BIT_NS * 3);
-        check(&quot;after stop error&quot;, got[base], 8&#x27;h42);
-
-        // break: line low for 20 bit times is one error, not a stream of bytes
-        base = gotCount;  n = errCount;
-        rx = 0; #(BIT_NS * 20); rx = 1;
-        #(BIT_NS * 3);
-        check(&quot;break error count&quot;, errCount - n, 1);
-        check(&quot;break no bytes&quot;, gotCount - base, 0);
-        sendByte(8&#x27;h99, BIT_NS);
-        #(BIT_NS * 3);
-        check(&quot;after break&quot;, got[base], 8&#x27;h99);
-
-        // a quarter-bit glitch on the idle line is ignored
-        base = gotCount;  n = errCount;
-        rx = 0; #(BIT_NS * 0.25); rx = 1;
-        #(BIT_NS * 12);
-        check(&quot;glitch no byte&quot;, gotCount - base, 0);
-        check(&quot;glitch no error&quot;, errCount - n, 0);
-        sendByte(8&#x27;hC3, BIT_NS);
-        #(BIT_NS * 3);
-        check(&quot;after glitch&quot;, got[base], 8&#x27;hC3);
-
-        if (errors == 0) $display(&quot;PASS: HostUartRx testbench&quot;);
-        else $display(&quot;FAILED: %0d error(s)&quot;, errors);
-        $finish;
-    end
-
-    initial begin #50000000; $display(&quot;TIMEOUT&quot;); $finish; end
 endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxTb.cpp</span><span class="snipMeta">Fpga/Sim/HostUartRxTb.cpp &middot; lines 1-119 (119)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// HostUartRx at real 27 MHz / 115200 timing: back-to-back bytes, transmitters
+// 3 % slow and 3 % fast, a bad stop bit, a break, and a glitch on the idle line.
+//
+// C++ testbench for Verilator (top level HostUartRxDut). The timing diagram of the website
+// is made from its waveform (Tools/PioTimingFigures.py).
+#include &lt;cstdint&gt;
+#include &lt;cstdio&gt;
+#include &lt;vector&gt;
+
+#include &quot;ClockBench.h&quot;
+#include &quot;VHostUartRxDut.h&quot;
+
+namespace {
+
+constexpr double BIT_NS      = 8680.5556;   // 115200 baud
+constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
+constexpr double TIMEOUT_NS  = 50000000.0;
+
+class Bench : public ClockBench&lt;VHostUartRxDut&gt; {
+public:
+    Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS) {
+        dut.rstN = 0;
+        dut.rx   = 1;
+    }
+
+    // one UART frame on rx: start bit, 8 data bits LSB first, the stop bit at stopLevel
+    void sendFrame(uint8_t b, double bitNs, int stopLevel) {
+        dut.rx = 0;
+        delay(bitNs);
+        for (int k = 0; k &lt; 8; k++) {
+            dut.rx = (b &gt;&gt; k) &amp; 1;
+            delay(bitNs);
+        }
+        dut.rx = stopLevel;
+        delay(bitNs);
+        dut.rx = 1;
+    }
+
+    void sendByte(uint8_t b, double bitNs) { sendFrame(b, bitNs, 1); }
+
+    // received byte i, or a value that is no byte when fewer arrived
+    uint32_t gotAt(size_t i) const { return i &lt; got.size() ? got[i] : 0x100; }
+
+    std::vector&lt;uint8_t&gt; got;     // every byte the receiver delivered
+    int errCount = 0;             // frame errors it reported
+
+protected:
+    void beforeRisingEdge() override {
+        if (dut.valid) got.push_back(dut.data);
+        if (dut.frameError) errCount++;
+    }
+};
+
+}  // namespace
+
+int main(int argc, char **argv) {
+    Bench t(argc, argv);
+
+    t.clocks(5);
+    t.dut.rstN = 1;
+    t.delay(BIT_NS * 2);
+
+    // exact baud, no gaps between frames
+    size_t base = t.got.size();
+    for (uint8_t b : {0x00, 0xFF, 0x55, 0xAA, 0x3C, 0x81}) t.sendByte(b, BIT_NS);
+    t.delay(BIT_NS * 3);
+    t.check(&quot;back-to-back count&quot;, t.got.size() - base, 6);
+    t.check(&quot;byte 0&quot;, t.gotAt(base + 0), 0x00);  t.check(&quot;byte 1&quot;, t.gotAt(base + 1), 0xFF);
+    t.check(&quot;byte 2&quot;, t.gotAt(base + 2), 0x55);  t.check(&quot;byte 3&quot;, t.gotAt(base + 3), 0xAA);
+    t.check(&quot;byte 4&quot;, t.gotAt(base + 4), 0x3C);  t.check(&quot;byte 5&quot;, t.gotAt(base + 5), 0x81);
+
+    // transmitter 3 % slow, then 3 % fast
+    base = t.got.size();
+    t.sendByte(0xA5, BIT_NS * 1.03);  t.sendByte(0x5A, BIT_NS * 1.03);
+    t.sendByte(0x0F, BIT_NS * 0.97);  t.sendByte(0xF0, BIT_NS * 0.97);
+    t.delay(BIT_NS * 3);
+    t.check(&quot;tolerance count&quot;, t.got.size() - base, 4);
+    t.check(&quot;slow 0&quot;, t.gotAt(base + 0), 0xA5);  t.check(&quot;slow 1&quot;, t.gotAt(base + 1), 0x5A);
+    t.check(&quot;fast 0&quot;, t.gotAt(base + 2), 0x0F);  t.check(&quot;fast 1&quot;, t.gotAt(base + 3), 0xF0);
+
+    // bad stop bit: one frame error, no byte, then the next byte is fine
+    base = t.got.size();
+    int n = t.errCount;
+    t.sendFrame(0x77, BIT_NS, 0);
+    t.delay(BIT_NS * 3);
+    t.check(&quot;stop error count&quot;, t.errCount - n, 1);
+    t.check(&quot;stop error no byte&quot;, t.got.size() - base, 0);
+    t.sendByte(0x42, BIT_NS);
+    t.delay(BIT_NS * 3);
+    t.check(&quot;after stop error&quot;, t.gotAt(base), 0x42);
+
+    // break: line low for 20 bit times is one error, not a stream of bytes
+    base = t.got.size();
+    n    = t.errCount;
+    t.dut.rx = 0;
+    t.delay(BIT_NS * 20);
+    t.dut.rx = 1;
+    t.delay(BIT_NS * 3);
+    t.check(&quot;break error count&quot;, t.errCount - n, 1);
+    t.check(&quot;break no bytes&quot;, t.got.size() - base, 0);
+    t.sendByte(0x99, BIT_NS);
+    t.delay(BIT_NS * 3);
+    t.check(&quot;after break&quot;, t.gotAt(base), 0x99);
+
+    // a quarter-bit glitch on the idle line is ignored
+    base = t.got.size();
+    n    = t.errCount;
+    t.dut.rx = 0;
+    t.delay(BIT_NS * 0.25);
+    t.dut.rx = 1;
+    t.delay(BIT_NS * 12);
+    t.check(&quot;glitch no byte&quot;, t.got.size() - base, 0);
+    t.check(&quot;glitch no error&quot;, t.errCount - n, 0);
+    t.sendByte(0xC3, BIT_NS);
+    t.delay(BIT_NS * 3);
+    t.check(&quot;after glitch&quot;, t.gotAt(base), 0xC3);
+
+    return t.finish(&quot;PASS: HostUartRx testbench&quot;);
+}</code></pre></div></details>
 
 <h2 id="pythonTests">Python tests</h2>
 <p><code>make toolsTest</code> runs <code>PioFrameTest.py</code> (exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad input), <code>PioLinkTest.py</code> (response parsing with split reads, noise and bad checksums; acknowledgement and word reading with a fake serial port), <code>PioI2cTest.py</code> (the SDK's start/stop/address/data words, the end marker, echo checking, no-acknowledge detection, retry on a full FIFO) <code>PioPs2Test.py</code>, <code>PioSwdTest.py</code> and <code>SwdCaptureTest.py</code> (frame layouts, sequences, decoding, including the JTAG-to-SWD order that the board found), and the unit tests of the three Pico checks.</p>

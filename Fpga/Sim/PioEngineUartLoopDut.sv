@@ -1,26 +1,47 @@
-// UartTx -> UartRx loopback on two engine pairs: pair 0 at divider 1.0, pair 1
-// at 29 + 76/256 (115200 baud at 27 MHz). Also checks the TX waveform directly.
+// The design under test of the UART loopback test (PioEngineTb.cpp, function runUartLoop), with
+// plain ports: UartTx -> UartRx on two engine pairs, pair 0 at divider 1.0, pair 1 at
+// 29 + 76/256 (115200 baud at 27 MHz). The testbench feeds the transmitters, drains the
+// receivers and looks at the transmit line of each pair (lineW).
 `timescale 1ns/1ps
 `default_nettype none
 
-module PioUartLoopTest (
+module PioEngineUartLoopDut (
     input  logic        clk,
     input  logic        rstN,
-    output logic        done,
-    output logic [31:0] errors
+    input  logic [1:0]  en,
+    input  logic [7:0]  txByte0,
+    input  logic [7:0]  txByte1,
+    input  logic [1:0]  txWr,
+    output logic [1:0]  txFull,
+    output logic [1:0]  rxEmpty,
+    input  logic [1:0]  rxRd,
+    output logic [31:0] rxWord0,
+    output logic [31:0] rxWord1,
+    output logic [1:0]  line,
+    output logic [7:0]  rxIrq0,
+    output logic [7:0]  rxIrq1
 );
-    `include "TbCheck.svh"
-
     genvar g;
-    logic [1:0]  uartEn = 2'b00;
+    logic [1:0]  uartEn;
     logic [7:0]  txByteReg [0:1];
-    logic [1:0]  txWr = 0;
     logic [1:0]  txFullW;
     logic [1:0]  rxEmptyW;
-    logic [1:0]  rxRd = 0;
+    logic [1:0]  rxRdW;
     logic [31:0] rxWord [0:1];
     logic [1:0]  lineW;
     logic [7:0]  rxIrq [0:1];
+
+    assign uartEn       = en;
+    assign txByteReg[0] = txByte0;
+    assign txByteReg[1] = txByte1;
+    assign rxRdW        = rxRd;
+    assign txFull       = txFullW;
+    assign rxEmpty      = rxEmptyW;
+    assign rxWord0      = rxWord[0];
+    assign rxWord1      = rxWord[1];
+    assign line         = lineW;
+    assign rxIrq0       = rxIrq[0];
+    assign rxIrq1       = rxIrq[1];
 
     generate
         for (g = 0; g < 2; g = g + 1) begin : pair
@@ -54,7 +75,6 @@ module PioUartLoopTest (
             assign txFifoOut.rdEn   = 1'b0;
             PioEngine #(.SM_ID(0)) tx (
                 .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(txAddr), .instr(txInstr),
-
                 .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg), .pins(txPins), .tx(txFifoIn), .rx(txFifoOut), .irqFlags(txIrq), .irqClear(0));
             assign lineW[g] = txPins.pinsOut[0];
 
@@ -72,65 +92,12 @@ module PioUartLoopTest (
             assign rxPins.pinsIn    = {31'(0), txPins.pinsOut[0]};
             assign rxFifoIn.wrEn    = 1'b0;
             assign rxFifoIn.wrData  = 0;
-            assign rxFifoOut.rdEn   = rxRd[g];
+            assign rxFifoOut.rdEn   = rxRdW[g];
             assign rxWord[g]        = rxFifoOut.rdData;
             assign rxEmptyW[g]      = rxFifoOut.empty;
             PioEngine #(.SM_ID(0)) rx (
                 .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(rxAddr), .instr(rxInstr),
-
                 .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg), .pins(rxPins), .tx(rxFifoIn), .rx(rxFifoOut), .irqFlags(rxIrq[g]), .irqClear(0));
         end
     endgenerate
-
-    // Send a string through each pair; collect what the receivers see.
-    logic [7:0] msg [0:5];
-    integer sentA = 0, sentB = 0, gotA = 0, gotB = 0;
-    logic [7:0] recvA [0:7]; logic [7:0] recvB [0:7];
-    always @(posedge clk) begin
-        txWr <= 2'b00;
-        if (uartEn[0] && !txFullW[0] && sentA < 6 && !txWr[0]) begin txByteReg[0] <= msg[sentA]; txWr[0] <= 1; sentA <= sentA + 1; end
-        if (uartEn[1] && !txFullW[1] && sentB < 6 && !txWr[1]) begin txByteReg[1] <= msg[sentB]; txWr[1] <= 1; sentB <= sentB + 1; end
-        rxRd <= 2'b00;
-        if (!rxEmptyW[0] && !rxRd[0]) begin recvA[gotA] <= rxWord[0][31:24]; gotA <= gotA + 1; rxRd[0] <= 1; end
-        if (!rxEmptyW[1] && !rxRd[1]) begin recvB[gotB] <= rxWord[1][31:24]; gotB <= gotB + 1; rxRd[1] <= 1; end
-    end
-
-    // Independent check of the TX waveform on pair 0 (8 clk per bit): the first
-    // frame must be 'H' = 0x48, LSB first, start low, stop high. This does not
-    // rely on the RX engine, so a timing bug common to both cannot hide.
-    integer wk;
-    logic [7:0] wfByte;
-    initial begin
-        wait (uartEn[0] === 1'b1);
-        @(negedge lineW[0]);
-        @(posedge clk);                       // edge seen at a clock boundary
-        repeat (3) @(posedge clk);            // middle of the start bit
-        check("tx start bit", lineW[0], 0);
-        for (wk = 0; wk < 8; wk = wk + 1) begin
-            repeat (8) @(posedge clk);
-            wfByte[wk] = lineW[0];
-        end
-        check("tx frame byte", wfByte, 8'h48);
-        repeat (8) @(posedge clk);
-        check("tx stop bit", lineW[0], 1);
-    end
-
-    integer n;
-    initial begin
-        done = 0;  errors = 0;
-        msg[0]="H"; msg[1]="e"; msg[2]="l"; msg[3]="l"; msg[4]="o"; msg[5]=8'h55;
-        wait (rstN === 1'b1);
-        uartEn = 2'b11;
-        repeat (20000) @(posedge clk);
-
-        check("uartA count", gotA, 6);
-        check("uartB count", gotB, 6);
-        for (n = 0; n < 6; n = n + 1) begin
-            check("uartA byte", recvA[n], msg[n]);
-            check("uartB byte", recvB[n], msg[n]);
-        end
-        check("uart irq A", {24'(0), rxIrq[0]}, 0);
-        check("uart irq B", {24'(0), rxIrq[1]}, 0);
-        done = 1;
-    end
 endmodule

@@ -9,15 +9,16 @@
   <div class="node sw"><b>FpgaTopTb</b><small>echo at real timing</small></div>
   <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
 </div>
-<p>Everything is compiled with iverilog (<code>-g2005</code>) from the <code>sv2v</code> output. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code> and a <code>FAILED: n error(s)</code> summary.</p>
-<snip src="Fpga/Sim/TbCheck.svh" title="TbCheck.svh: the shared check task"></snip>
+<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
+<snip src="Fpga/Sim/ClockBench.h" title="ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches"></snip>
 
 <div class="why"><b class="whyTitle">Why layers</b>
 <p>A failure in a big test says little. The link modules have their own testbenches, from a single module up to the board top level, so a fault is localised before the engine is blamed. The engine is then checked against behavioural SPI, I2C, PS/2 and SWD models, the echo runs at real timing, and only the hardware tests use real devices, with the Pico as the reference.</p></div>
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
-<snip src="Fpga/Sim/PioEngineTb.sv" from="^module" title="PioEngineTb"></snip>
+<snip src="Fpga/Sim/PioEngineDut.sv" from="^module" title="PioEngineDut: the six test wrappers side by side"></snip>
+<snip src="Fpga/Sim/PioEngineTb.cpp" from="^int main" title="PioEngineTb.cpp: the six tests, one after the other"></snip>
 <table>
 <tr><th>Module</th><th>Program</th><th>What it checks</th></tr>
 <tr><td><code>PioIsaTest</code> <small>(two blocks)</small></td><td><code>TestIsaA.pio</code>, <code>TestIsaB.pio</code></td><td>Every instruction family: <code>mov</code> (plain, invert, bit-reverse), <code>in</code>, <code>jmp</code> conditions, <code>set</code>, <code>push</code>, <code>pull</code> block/ifempty/noblock, <code>out</code> to X/Y/pins, <code>out exec</code>, <code>irq</code> set/clear/wait, <code>wait gpio</code>, side-set, <code>set pindirs</code>. Expected RX words and final pin/IRQ state are written down in the test.</td></tr>
@@ -32,8 +33,8 @@
 <p>The engine testbench was validated by <b>mutation</b>: deliberately breaking the engine (ignoring delays, bit-reverse, IN shift direction, the <code>jmp x--</code> decrement, relative IRQ numbering) made it fail every time. One gap was found and closed: a delay bug that affects TX and RX equally was invisible to the loopback, so the independent TX monitor was added.</p>
 <p><b>Not covered:</b> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised.</p></div></details>
 <snip src="Fpga/Sim/Programs/TestIsaA.pio" title="TestIsaA.pio"></snip>
-<snip src="Fpga/Sim/PioIsaTest.sv" from="^module" title="PioIsaTest"></snip>
-<snip src="Fpga/Sim/PioAutoTest.sv" from="^module" title="PioAutoTest"></snip>
+<snip src="Fpga/Sim/PioEngineIsaDut.sv" from="^module" title="PioEngineIsaDut"></snip>
+<snip src="Fpga/Sim/PioEngineAutoDut.sv" from="^module" title="PioEngineAutoDut"></snip>
 
 <h3 id="models">Slave models</h3>
 <div class="cards">
@@ -51,7 +52,7 @@
 <p>These build up from one module to the board top level (<code>make loaderSim</code>).</p>
 <table>
 <tr><th>Test</th><th>Level</th><th>What it checks</th></tr>
-<tr><td><code>HostUartRxTb</code></td><td>receiver</td><td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte; a 20-bit break gives one error; a quarter-bit glitch is ignored</td></tr>
+<tr><td><code>HostUartRxTb</code> (C++)</td><td>receiver</td><td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte; a 20-bit break gives one error; a quarter-bit glitch is ignored</td></tr>
 <tr><td><code>HostUartTxTb</code></td><td>transmitter</td><td>Levels at 234 clocks per bit, <code>ready</code> low while sending, back-to-back bytes decoded by an independent receiver</td></tr>
 <tr><td><code>ProgramLoaderTb</code></td><td>parser + loader + config regs + RAM</td><td>A good load frame (all 26 settings and the words); reload while running; statuses 1&ndash;4; noise and a stray magic byte; a 32-word program</td></tr>
 <tr><td><code>DataPushTb</code></td><td>parser + loader + DataPush</td><td>Status 5 while stopped; word order; status 6 (and the exact fit); nothing pushed for a bad frame; the 8-word maximum</td></tr>
@@ -64,11 +65,13 @@
 <tr><td><code>FpgaTopTb</code></td><td>board top level <code>FpgaTop</code></td><td>Eight bytes in on <code>uartRx</code> and <code>pmodRx</code> at 115200 baud come back in order; both outputs are identical at every instant; LEDs show the low nibble of the last byte</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
-<p>The hand-built frames (<code>FrameBuild.svh</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
-<snip src="Fpga/Sim/FrameBuild.svh" title="FrameBuild.svh"></snip>
-<snip src="Fpga/Sim/PioLoadTb.sv" from="^module" title="PioLoadTb"></snip>
-<snip src="Fpga/Sim/PioI2cTb.sv" from="^module" title="PioI2cTb"></snip>
-<snip src="Fpga/Sim/HostUartRxTb.sv" from="^module" title="HostUartRxTb"></snip>
+<p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
+<snip src="Fpga/Sim/FrameBuild.h" title="FrameBuild.h"></snip>
+<snip src="Fpga/Sim/PioLoadDut.sv" from="^module" title="PioLoadDut"></snip>
+<snip src="Fpga/Sim/PioI2cDut.sv" from="^module" title="PioI2cDut"></snip>
+<snip src="Fpga/Sim/HostLink.h" title="HostLink.h: the host side of the UART link, shared by the loader testbenches"></snip>
+<snip src="Fpga/Sim/HostUartRxDut.sv" title="HostUartRxDut: the plain-port top level of the C++ testbench"></snip>
+<snip src="Fpga/Sim/HostUartRxTb.cpp" title="HostUartRxTb.cpp"></snip>
 
 <h2 id="pythonTests">Python tests</h2>
 <p><code>make toolsTest</code> runs <code>PioFrameTest.py</code> (exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad input), <code>PioLinkTest.py</code> (response parsing with split reads, noise and bad checksums; acknowledgement and word reading with a fake serial port), <code>PioI2cTest.py</code> (the SDK's start/stop/address/data words, the end marker, echo checking, no-acknowledge detection, retry on a full FIFO) <code>PioPs2Test.py</code>, <code>PioSwdTest.py</code> and <code>SwdCaptureTest.py</code> (frame layouts, sequences, decoding, including the JTAG-to-SWD order that the board found), and the unit tests of the three Pico checks.</p>

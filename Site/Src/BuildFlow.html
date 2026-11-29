@@ -28,13 +28,13 @@
 <div class="cards">
   <div class="card"><h4>Makefile</h4><p>Top-level settings, the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests.</p>
 <div class="why"><b class="whyTitle">Why SystemVerilog is converted to Verilog-2005</b>
-<p>The source uses interfaces, structs and enums for readability. iverilog and yosys get plain Verilog from <code>sv2v</code>, and the engine uses no vendor primitives, so the same files simulate and synthesise unchanged. <code>sv2v</code> cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.</p></div></div>
+<p>The source uses interfaces, structs and enums for readability. yosys gets plain Verilog from <code>sv2v</code> while Verilator simulates the SystemVerilog directly; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged. <code>sv2v</code> cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.</p></div></div>
   <div class="card"><h4>Pio.mk</h4><p>Builds PioToHex with cargo and assembles each program; Pico <code>picoBuild</code>/<code>picoFlash</code>.</p></div>
   <div class="card"><h4>Fpga.mk</h4><p>Generic flow: <code>synth</code>, <code>pnr</code>, <code>pack</code>, <code>prog</code>, <code>flash</code>, <code>clean</code>.</p></div>
 </div>
 
 <details class="detail" data-level="1"><summary>Why sv2v?</summary><div class="detailBody">
-<p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). The open tools used here (iverilog, yosys) only take Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is simulated or synthesised, and it must not be edited.</p>
+<p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). yosys only takes Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is synthesised, and it must not be edited. The simulations and the timing diagrams do not use it: they compile the SystemVerilog with Verilator.</p>
 <p>Modules with an interface port (such as <code>FooIf.modport name</code>) cannot be converted alone: <code>sv2v</code> inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface and package files (<code>svSupport</code>: <code>Fpga/Interfaces/*.sv</code> plus the modules with interface ports) as extra inputs; their own <code>.v</code> outputs are empty. <code>sv2v</code> also prints a note when such a module produces no output; the Makefile prints one <code>sv2v &lt;file&gt;</code> line per conversion, filters that note out and shows any real error and deletes the failed output. It also drops <code>`timescale</code>, so simulations compile a generated <code>Build/Sv/Timescale.v</code> (1 ns / 1 ps) first.</p>
 </div></details>
 <snip src="Makefile" from="^svOut" to="^\.PHONY: sv2v" title="The sv2v rule in the Makefile"></snip>
@@ -52,7 +52,7 @@
 <tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
 <tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
 <tr><td><code>make docSite</code></td><td>Rebuild this website with <code>Tools/BuildSite.py</code></td></tr>
-<tr><td><code>make timingFigures</code></td><td>Regenerate the timing diagrams from the simulation (<code>Tools/PioTimingFigures.py</code>, written to <code>Site/Src/Figures/</code>). Needs <code>make sim</code> first and is only needed when the RTL or a program changes</td></tr>
+<tr><td><code>make timingFigures</code></td><td>Regenerate the timing diagrams from the simulation (<code>Tools/PioTimingFigures.py</code>, written to <code>Site/Src/Figures/</code>). Compiles the testbenches with Verilator (tracing on) itself and is only needed when the RTL or a program changes</td></tr>
 <tr><td><code>make timingCheck</code></td><td>Fail if the committed timing diagrams or their numbers no longer match the simulation</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Useful overrides</summary><div class="detailBody">
