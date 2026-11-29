@@ -8,13 +8,9 @@ module PioOperands
 (
     input  logic [15:0] cur,
     // configuration
-    input  logic [2:0]  sideSetCount,
-    input  logic        sideSetOpt,
-    input  logic [4:0]  inBase,
-    input  logic        inShiftRight, outShiftRight, autoPull,
-    input  logic [4:0]  pushThresh, pullThresh,
-    input  logic        statusSel,
-    input  logic [3:0]  statusN,
+    PioProgramCfgIf.user progCfg,
+    PioPinCfgIf.user     pinCfg,
+    PioShiftCfgIf.user   shiftCfg,
     // state
     input  logic [31:0] x, y, osr, isr,
     input  logic [5:0]  osrCount, isrCount,
@@ -55,8 +51,7 @@ module PioOperands
     endfunction
 
     PioDecode decode (
-        .cur(cur), .sideSetCount(sideSetCount), .sideSetOpt(sideSetOpt),
-        .pushThresh(pushThresh), .pullThresh(pullThresh),
+        .cur(cur), .progCfg(progCfg), .shiftCfg(shiftCfg),
         .delayVal(delayVal), .sideRaw(sideRaw), .sideEn(sideEn), .sideBitsN(sideBitsN),
         .bitCnt(bitCnt), .pushThr(pushThr), .pullThr(pullThr)
     );
@@ -65,17 +60,17 @@ module PioOperands
     logic isIn;
     assign isIn = (opcode_t'(cur[15:13]) == OP_IN);
     logic [31:0] pinsRot;
-    assign pinsRot = rotr32(pinsSync, inBase);
+    assign pinsRot = rotr32(pinsSync, pinCfg.inBase);
     logic statusLow;
-    assign statusLow = statusSel ? ({28'd0, rxLevel} < {28'd0, statusN})
-                                      : ({28'd0, txLevel} < {28'd0, statusN});
+    assign statusLow = shiftCfg.statusSel ? ({28'(0), rxLevel} < {28'(0), shiftCfg.statusN})
+                                      : ({28'(0), txLevel} < {28'(0), shiftCfg.statusN});
     logic [31:0] statusVal;
     assign statusVal = statusLow ? 32'hFFFF_FFFF : 0;
 
     logic [31:0] srcVal;
     PioSourceMux srcMux (
         .sel(srcSel_t'(isIn ? cur[7:5] : cur[2:0])), .pins(pinsRot), .x(x), .y(y), .isr(isr), .osr(osr),
-        .status(isIn ? 32'd0 : statusVal), .value(srcVal)
+        .status(isIn ? 0 : statusVal), .value(srcVal)
     );
 
     assign movData = (movOp_t'(cur[4:3]) == MOV_OP_INVERT)  ? ~srcVal :
@@ -84,15 +79,15 @@ module PioOperands
     // ---------------------------------------------------------------- IN
     PioShiftIn shiftIn (
         .srcVal(srcVal), .isr(isr), .isrCount(isrCount), .bitCnt(bitCnt),
-        .shiftRight(inShiftRight), .nIsr(inIsr), .nIsrCount(inCount)
+        .shiftRight(shiftCfg.inShiftRight), .nIsr(inIsr), .nIsrCount(inCount)
     );
 
     // ---------------------------------------------------------------- OUT
     // autopull first if the OSR is exhausted, then shift
-    assign pullNow = autoPull && (osrCount >= pullThr);
+    assign pullNow = shiftCfg.autoPull && (osrCount >= pullThr);
     PioShiftOut shiftOut (
-        .osr(pullNow ? txRdData : osr), .osrCount(pullNow ? 6'd0 : osrCount),
-        .bitCnt(bitCnt), .shiftRight(outShiftRight),
+        .osr(pullNow ? txRdData : osr), .osrCount(pullNow ? 6'(0) : osrCount),
+        .bitCnt(bitCnt), .shiftRight(shiftCfg.outShiftRight),
         .data(outData), .nOsr(outOsr), .nOsrCount(outCount)
     );
 endmodule

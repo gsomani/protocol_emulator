@@ -192,7 +192,7 @@ bad:
             PioClockCfgIf clkCfg ();
             PioPinCfgIf pinCfg ();
             PioShiftCfgIf shiftCfg ();
-            PioRomConfig #(.OUT_COUNT(6&#x27;d8), .SET_COUNT(3&#x27;d5), .SIDE_BASE(5&#x27;d8)) romCfg (
+            PioRomConfig #(.OUT_COUNT(8), .SET_COUNT(5), .SIDE_BASE(8)) romCfg (
                 .wrapBottom(wb), .wrapTop(wt), .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp),
                 .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
             PioPinsIf pins ();
@@ -210,7 +210,7 @@ bad:
             PioEngine #(.SM_ID(0)) eng (
                 .clk(clk), .rstN(rstN), .enable(isaEn[g]), .instrAddr(addr), .instr(instr),
 
-                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(8&#x27;d0));
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(0));
         end
     endgenerate
 
@@ -249,7 +249,7 @@ bad:
         for (n = 0; n &lt; 5; n = n + 1) check(&quot;isaB word&quot;, isaWords[1][n], expB[n]);
         check(&quot;isaB pinsOut&quot;, isaOut[1], 32&#x27;h0000017F);
         check(&quot;isaB pinsDir&quot;, isaDir[1], 32&#x27;h00000003);
-        check(&quot;isaB irq&quot;, {24&#x27;d0, isaIrq[1]}, 32&#x27;h40);
+        check(&quot;isaB irq&quot;, {24&#x27;(0), isaIrq[1]}, 32&#x27;h40);
         done = 1;
     end
 endmodule</code></pre></div></details>
@@ -269,8 +269,8 @@ endmodule</code></pre></div></details>
     PioClockCfgIf clkCfg ();
     PioPinCfgIf pinCfg ();
     PioShiftCfgIf shiftCfg ();
-    PioRomConfig #(.OUT_COUNT(6&#x27;d1), .SET_COUNT(3&#x27;d1), .AUTO_PUSH(1&#x27;b1), .AUTO_PULL(1&#x27;b1),
-                   .PUSH_THRESH(5&#x27;d16), .PULL_THRESH(5&#x27;d16)) romCfg (
+    PioRomConfig #(.OUT_COUNT(1), .SET_COUNT(1), .AUTO_PUSH(1&#x27;b1), .AUTO_PULL(1&#x27;b1),
+                   .PUSH_THRESH(16), .PULL_THRESH(16)) romCfg (
         .wrapBottom(auWb), .wrapTop(auWt), .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
     PioPinsIf pins ();
@@ -278,12 +278,12 @@ endmodule</code></pre></div></details>
     RxPortIf  rx ();
     logic auEn = 0;
     logic [7:0] auIrq;
-    assign pins.pinsIn = 32&#x27;d0;
+    assign pins.pinsIn = 0;
     initial begin tx.wrEn = 0;  tx.wrData = 0;  rx.rdEn = 0; end
     PioEngine #(.SM_ID(0)) au (
         .clk(clk), .rstN(rstN), .enable(auEn), .instrAddr(auAddr), .instr(auInstr),
 
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(8&#x27;d0));
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0));
 
     logic [31:0] auWords [0:7];
     integer auCount = 0;
@@ -335,7 +335,7 @@ endmodule</code></pre></div></details>
         if (csN) nRise &lt;= 0;
         else begin
             if (CPHA == 0) rxBytes[31 - nRise[4:0]] &lt;= mosi;
-            nRise &lt;= nRise + 6&#x27;d1;
+            nRise &lt;= nRise + 1;
         end
     end
 
@@ -343,14 +343,14 @@ endmodule</code></pre></div></details>
         if (csN) nFall &lt;= 0;
         else begin
             if (CPHA == 1) rxBytes[31 - nFall[4:0]] &lt;= mosi;
-            nFall &lt;= nFall + 6&#x27;d1;
+            nFall &lt;= nFall + 1;
         end
     end
 
     // index of the bit currently on MISO
     logic [5:0] txIdx;
-    assign txIdx = (CPHA == 0) ? nFall : (nRise - 6&#x27;d1);
-    assign miso = (csN || txIdx &gt; 6&#x27;d31 || (CPHA == 1 &amp;&amp; nRise == 0)) ? 1&#x27;b0
+    assign txIdx = (CPHA == 0) ? nFall : (nRise - 1);
+    assign miso = (csN || txIdx &gt; 31 || (CPHA == 1 &amp;&amp; nRise == 0)) ? 1&#x27;b0
                                                                       : txBytes[31 - txIdx[4:0]];
 endmodule</code></pre></div></details>
 <div class="card"><h4>Ps2DeviceModel</h4><p>A keyboard on an open-drain bus: it clocks at 12.5 kHz, answers reset, LED, echo, identify and enable-reporting commands, asks for a resend after a bad parity bit, and measures the clock inhibit it saw.</p></div>
@@ -381,9 +381,9 @@ endmodule</code></pre></div></details>
     logic       readPhase = 1&#x27;b0;   // slave is sending
     logic       gotPointer = 1&#x27;b0;
     logic       masterNak = 1&#x27;b0;
-    logic [3:0] bitCnt = 4&#x27;d0;      // rising SCL edges seen in this byte (9 = the ACK clock)
-    logic [7:0] shift = 8&#x27;d0;
-    logic [7:0] pointer = 8&#x27;d0;
+    logic [3:0] bitCnt = 0;      // rising SCL edges seen in this byte (9 = the ACK clock)
+    logic [7:0] shift = 0;
+    logic [7:0] pointer = 0;
     logic       firstByte = 1&#x27;b1;
 
     // start / repeated start: SDA falls while SCL is high
@@ -391,7 +391,7 @@ endmodule</code></pre></div></details>
         if (inFrame) repStartCount = repStartCount + 1; else startCount = startCount + 1;
         inFrame = 1&#x27;b1;  active = 1&#x27;b0;  firstByte = 1&#x27;b1;  readPhase = 1&#x27;b0;
         tStart = $realtime;  startPending = 1&#x27;b1;
-        gotPointer = 1&#x27;b0;  bitCnt = 4&#x27;d0;  sdaLow = 1&#x27;b0;  masterNak = 1&#x27;b0;
+        gotPointer = 1&#x27;b0;  bitCnt = 0;  sdaLow = 1&#x27;b0;  masterNak = 1&#x27;b0;
     end
 
     // stop: SDA rises while SCL is high
@@ -411,20 +411,20 @@ endmodule</code></pre></div></details>
     end
 
     always @(posedge scl) if (inFrame &amp;&amp; (firstByte || active)) begin
-        if (bitCnt &lt; 4&#x27;d8) begin
+        if (bitCnt &lt; 8) begin
             if (!readPhase) shift = {shift[6:0], sda};
-            bitCnt = bitCnt + 4&#x27;d1;
+            bitCnt = bitCnt + 1;
         end else begin                           // the ACK clock
             if (readPhase) begin
                 masterNak = sda;
                 if (sda) nakCount = nakCount + 1;
             end
-            bitCnt = 4&#x27;d9;
+            bitCnt = 9;
         end
     end
 
     always @(negedge scl) if (inFrame &amp;&amp; (firstByte || active)) begin
-        if (bitCnt == 4&#x27;d8 &amp;&amp; !readPhase) begin  // a byte from the master is complete
+        if (bitCnt == 8 &amp;&amp; !readPhase) begin  // a byte from the master is complete
             byteCount = byteCount + 1;
             if (firstByte) begin
                 firstByte = 1&#x27;b0;
@@ -436,20 +436,20 @@ endmodule</code></pre></div></details>
             end else if (!gotPointer) begin
                 gotPointer = 1&#x27;b1;  pointer = shift;  sdaLow = 1&#x27;b1;
             end else begin
-                mem[pointer] = shift;  pointer = pointer + 8&#x27;d1;  sdaLow = 1&#x27;b1;
+                mem[pointer] = shift;  pointer = pointer + 1;  sdaLow = 1&#x27;b1;
             end
             if (active &amp;&amp; STRETCH_NS &gt; 0) begin
                 sclLow = 1&#x27;b1;  #(STRETCH_NS);  sclLow = 1&#x27;b0;
             end
-        end else if (bitCnt == 4&#x27;d8 &amp;&amp; readPhase) begin  // last data bit sent: release SDA for the master&#x27;s ACK
+        end else if (bitCnt == 8 &amp;&amp; readPhase) begin  // last data bit sent: release SDA for the master&#x27;s ACK
             sdaLow = 1&#x27;b0;
-        end else if (bitCnt == 4&#x27;d9) begin               // ACK clock finished
-            sdaLow = 1&#x27;b0;  bitCnt = 4&#x27;d0;
+        end else if (bitCnt == 9) begin               // ACK clock finished
+            sdaLow = 1&#x27;b0;  bitCnt = 0;
             if (readPhase) begin
                 if (masterNak) active = 1&#x27;b0;
-                else begin shift = mem[pointer];  pointer = pointer + 8&#x27;d1;  sdaLow = !shift[7]; end
+                else begin shift = mem[pointer];  pointer = pointer + 1;  sdaLow = !shift[7]; end
             end
-        end else if (readPhase &amp;&amp; bitCnt != 4&#x27;d0) begin  // next data bit
+        end else if (readPhase &amp;&amp; bitCnt != 0) begin  // next data bit
             sdaLow = !shift[7 - bitCnt];
         end
     end
@@ -614,10 +614,10 @@ endmodule</code></pre></div></details>
         begin
             if (apSel) readValue = 32&#x27;h0;
             else case (a)
-                2&#x27;d0: readValue = DPIDR;
-                2&#x27;d1: readValue = ctrlStat | (ctrlStat[28] ? 32&#x27;h2000_0000 : 32&#x27;h0)       // CDBGPWRUPREQ -&gt; ACK
+                0: readValue = DPIDR;
+                1: readValue = ctrlStat | (ctrlStat[28] ? 32&#x27;h2000_0000 : 32&#x27;h0)       // CDBGPWRUPREQ -&gt; ACK
                                           | (ctrlStat[30] ? 32&#x27;h8000_0000 : 32&#x27;h0);      // CSYSPWRUPREQ -&gt; ACK
-                2&#x27;d2: readValue = select;
+                2: readValue = select;
                 default: readValue = rdBuff;
             endcase
         end
@@ -691,8 +691,8 @@ endmodule</code></pre></div></details>
                     end else begin
                         lastWriteAp = ap;  lastWriteAddr = {addr, 2&#x27;b00};  lastWriteData = wdata;
                         if (!ap) case (addr)
-                            2&#x27;d1: ctrlStat = wdata;
-                            2&#x27;d2: select = wdata;
+                            1: ctrlStat = wdata;
+                            2: select = wdata;
                             default: ;
                         endcase
                     end
@@ -757,9 +757,9 @@ task sealFrame;
     integer i;
     logic [7:0] s;
     begin
-        s = 8&#x27;d0;
+        s = 0;
         for (i = 2; i &lt; frameBytes - 1; i = i + 1) s = s + frame[i];
-        frame[frameBytes - 1] = 8&#x27;d0 - s;
+        frame[frameBytes - 1] = 0 - s;
     end
 endtask
 
@@ -836,7 +836,7 @@ endtask</code></pre></div></details>
     assign sck  = pins.pinsDir[1] &amp; pins.pinsOut[1];
     assign miso = csN[0] ? misoW[1] : misoW[0];
 
-    assign pins.pinsIn = {29&#x27;d0, miso, sck, mosi};
+    assign pins.pinsIn = {29&#x27;(0), miso, sck, mosi};
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(),
@@ -877,7 +877,7 @@ endtask</code></pre></div></details>
             check({name, &quot; ack type&quot;}, {resp[rp + 2], resp[rp + 3]}, 16&#x27;h8101);
             check({name, &quot; ack status&quot;}, resp[rp + 4], st);
             s = resp[rp + 2] + resp[rp + 3] + resp[rp + 4] + resp[rp + 5];
-            check({name, &quot; ack checksum&quot;}, s, 8&#x27;d0);
+            check({name, &quot; ack checksum&quot;}, s, 0);
             rp = rp + 6;
         end
     endtask
@@ -894,9 +894,9 @@ endtask</code></pre></div></details>
                 n = resp[rp + 3];
                 check({name, &quot; data type&quot;}, resp[rp + 2], 8&#x27;h82);
                 waitBytes(5 + 4 * n);
-                s = 8&#x27;d0;
+                s = 0;
                 for (i = 2; i &lt; 4 + 4 * n + 1; i = i + 1) s = s + resp[rp + i];
-                check({name, &quot; data checksum&quot;}, s, 8&#x27;d0);
+                check({name, &quot; data checksum&quot;}, s, 0);
                 for (k = 0; k &lt; n; k = k + 1) begin
                     words[wordCount] = {resp[rp + 7 + 4 * k], resp[rp + 6 + 4 * k], resp[rp + 5 + 4 * k], resp[rp + 4 + 4 * k]};
                     wordCount = wordCount + 1;
@@ -959,12 +959,12 @@ endtask</code></pre></div></details>
         begin
             csN = mode ? 2&#x27;b01 : 2&#x27;b10;
             sendSlot(slot, -1);
-            expectAck(3&#x27;d0, name);
+            expectAck(0, name);
             collectWords(4, name);
             repeat (40) @(posedge clk);
             csN = 2&#x27;b11;
             for (k = 0; k &lt; 4; k = k + 1)
-                check({name, &quot; miso byte&quot;}, words[k], {24&#x27;d0, slaveTx[31 - 8 * k -: 8]});
+                check({name, &quot; miso byte&quot;}, words[k], {24&#x27;(0), slaveTx[31 - 8 * k -: 8]});
             check({name, &quot; mosi bytes&quot;}, mode ? slaveRx1 : slaveRx0, txWord);
             check({name, &quot; sck idle&quot;}, sck, 0);
         end
@@ -979,29 +979,29 @@ endtask</code></pre></div></details>
         check(&quot;uart idles high&quot;, uartTx, 1);
         check(&quot;idle run&quot;, run, 0);
 
-        sendSlot(3, -1);  expectAck(3&#x27;d5, &quot;no program&quot;);
+        sendSlot(3, -1);  expectAck(5, &quot;no program&quot;);
 
-        sendSlot(0, -1);  expectAck(3&#x27;d0, &quot;load 0&quot;);
+        sendSlot(0, -1);  expectAck(0, &quot;load 0&quot;);
         check(&quot;load 0 run&quot;, run, 1);
         transfer(0, 3, 32&#x27;hA53CFF00, &quot;mode0&quot;);
 
-        sendSlot(1, -1);  expectAck(3&#x27;d0, &quot;load 1&quot;);          // over the running program
+        sendSlot(1, -1);  expectAck(0, &quot;load 1&quot;);          // over the running program
         check(&quot;load 1 run&quot;, run, 1);
         transfer(1, 4, 32&#x27;h12345678, &quot;mode1&quot;);
 
-        sendSlot(0, frameBytes[0] - 3);  expectAck(3&#x27;d1, &quot;corrupt load&quot;);
+        sendSlot(0, frameBytes[0] - 3);  expectAck(1, &quot;corrupt load&quot;);
         check(&quot;corrupt run&quot;, run, 0);
-        sendSlot(3, -1);  expectAck(3&#x27;d5, &quot;after corrupt&quot;);
+        sendSlot(3, -1);  expectAck(5, &quot;after corrupt&quot;);
 
-        sendUartByte(8&#x27;hA5);  sendUartByte(8&#x27;h5A);  sendUartByte(8&#x27;h7F);  expectAck(3&#x27;d2, &quot;bad type&quot;);
+        sendUartByte(8&#x27;hA5);  sendUartByte(8&#x27;h5A);  sendUartByte(8&#x27;h7F);  expectAck(2, &quot;bad type&quot;);
         sendUartByte(8&#x27;hA5);  sendUartByte(8&#x27;h5A);  sendUartByte(8&#x27;h02);  sendUartByte(8&#x27;h09);
-        expectAck(3&#x27;d3, &quot;bad length&quot;);
+        expectAck(3, &quot;bad length&quot;);
 
-        sendSlot(2, -1);  expectAck(3&#x27;d0, &quot;load slow&quot;);       // 12000-clock bits: the FIFO stays full
-        sendSlot(6, -1);  expectAck(3&#x27;d0, &quot;eight words&quot;);
-        sendSlot(7, -1);  expectAck(3&#x27;d6, &quot;fifo full&quot;);
+        sendSlot(2, -1);  expectAck(0, &quot;load slow&quot;);       // 12000-clock bits: the FIFO stays full
+        sendSlot(6, -1);  expectAck(0, &quot;eight words&quot;);
+        sendSlot(7, -1);  expectAck(6, &quot;fifo full&quot;);
 
-        sendSlot(0, -1);  expectAck(3&#x27;d0, &quot;reload&quot;);
+        sendSlot(0, -1);  expectAck(0, &quot;reload&quot;);
         transfer(0, 5, 32&#x27;hDEADBEEF, &quot;mode0 again&quot;);
 
         check(&quot;no stray response bytes&quot;, respCount, rp);
@@ -1050,7 +1050,7 @@ endmodule</code></pre></div></details>
             while (wordHead == wordTail &amp;&amp; !gaveUp) getFrame;
             if (gaveUp) gotByte = 8&#x27;hxx;
             else begin
-                check({name, &quot; word high bits&quot;}, wordQ[wordHead % 64][31:8], 24&#x27;d0);
+                check({name, &quot; word high bits&quot;}, wordQ[wordHead % 64][31:8], 0);
                 gotByte = wordQ[wordHead % 64][7:0];
                 wordHead = wordHead + 1;
             end

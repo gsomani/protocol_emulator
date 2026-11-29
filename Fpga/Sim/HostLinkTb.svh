@@ -97,6 +97,6 @@ task sendSlot(input integer slot, input [255:0] name);
     integer i;
     begin
         for (i = 0; i < frameBytes[slot]; i = i + 1) sendUartByte(frames[slot * 128 + i]);
-        expectAck(3'd0, name);
+        expectAck(0, name);
     end
 endtask

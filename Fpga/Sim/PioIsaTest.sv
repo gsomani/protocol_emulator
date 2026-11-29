@@ -37,7 +37,7 @@ module PioIsaTest (
             PioClockCfgIf clkCfg ();
             PioPinCfgIf pinCfg ();
             PioShiftCfgIf shiftCfg ();
-            PioRomConfig #(.OUT_COUNT(6'd8), .SET_COUNT(3'd5), .SIDE_BASE(5'd8)) romCfg (
+            PioRomConfig #(.OUT_COUNT(8), .SET_COUNT(5), .SIDE_BASE(8)) romCfg (
                 .wrapBottom(wb), .wrapTop(wt), .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp),
                 .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
             PioPinsIf pins ();
@@ -55,7 +55,7 @@ module PioIsaTest (
             PioEngine #(.SM_ID(0)) eng (
                 .clk(clk), .rstN(rstN), .enable(isaEn[g]), .instrAddr(addr), .instr(instr),
 
-                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(8'd0));
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(0));
         end
     endgenerate
 
@@ -94,7 +94,7 @@ module PioIsaTest (
         for (n = 0; n < 5; n = n + 1) check("isaB word", isaWords[1][n], expB[n]);
         check("isaB pinsOut", isaOut[1], 32'h0000017F);
         check("isaB pinsDir", isaDir[1], 32'h00000003);
-        check("isaB irq", {24'd0, isaIrq[1]}, 32'h40);
+        check("isaB irq", {24'(0), isaIrq[1]}, 32'h40);
         done = 1;
     end
 endmodule

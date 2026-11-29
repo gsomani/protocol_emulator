@@ -35,7 +35,7 @@ module HostUartTx #(
             end
         end else if (cnt == '0) begin
             cnt         <= CNT_BITS'(CLKS_PER_BIT - 1);
-            periodsLeft <= periodsLeft - 4'd1;
+            periodsLeft <= periodsLeft - 1;
             if (periodsLeft != 1) begin           // next bit: data LSB first, then stop
                 tx    <= shift[0];
                 shift <= {1'b1, shift[8:1]};

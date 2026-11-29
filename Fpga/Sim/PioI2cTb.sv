@@ -49,7 +49,7 @@ module PioI2cTb;
             while (wordHead == wordTail && !gaveUp) getFrame;
             if (gaveUp) gotByte = 8'hxx;
             else begin
-                check({name, " word high bits"}, wordQ[wordHead % 64][31:8], 24'd0);
+                check({name, " word high bits"}, wordQ[wordHead % 64][31:8], 0);
                 gotByte = wordQ[wordHead % 64][7:0];
                 wordHead = wordHead + 1;
             end

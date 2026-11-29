@@ -48,10 +48,10 @@ module SwdTargetModel #(
         begin
             if (apSel) readValue = 32'h0;
             else case (a)
-                2'd0: readValue = DPIDR;
-                2'd1: readValue = ctrlStat | (ctrlStat[28] ? 32'h2000_0000 : 32'h0)       // CDBGPWRUPREQ -> ACK
+                0: readValue = DPIDR;
+                1: readValue = ctrlStat | (ctrlStat[28] ? 32'h2000_0000 : 32'h0)       // CDBGPWRUPREQ -> ACK
                                           | (ctrlStat[30] ? 32'h8000_0000 : 32'h0);      // CSYSPWRUPREQ -> ACK
-                2'd2: readValue = select;
+                2: readValue = select;
                 default: readValue = rdBuff;
             endcase
         end
@@ -125,8 +125,8 @@ module SwdTargetModel #(
                     end else begin
                         lastWriteAp = ap;  lastWriteAddr = {addr, 2'b00};  lastWriteData = wdata;
                         if (!ap) case (addr)
-                            2'd1: ctrlStat = wdata;
-                            2'd2: select = wdata;
+                            1: ctrlStat = wdata;
+                            2: select = wdata;
                             default: ;
                         endcase
                     end

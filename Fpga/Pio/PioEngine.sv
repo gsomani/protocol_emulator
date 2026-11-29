@@ -59,7 +59,7 @@ module PioEngine
     PioInputSync sync (.clk(clk), .pinsIn(pins.pinsIn), .pinsSync(pinsSync));
     PioClockDivider divider (
         .clk(clk), .rstN(rstN), .enable(enable),
-        .clkDivInt(clkCfg.clkDivInt), .clkDivFrac(clkCfg.clkDivFrac), .tick(tick)
+        .clkCfg(clkCfg), .tick(tick)
     );
 
     // -------------------------------------------------------- state

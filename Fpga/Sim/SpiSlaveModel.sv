@@ -23,7 +23,7 @@ module SpiSlaveModel #(
         if (csN) nRise <= 0;
         else begin
             if (CPHA == 0) rxBytes[31 - nRise[4:0]] <= mosi;
-            nRise <= nRise + 6'd1;
+            nRise <= nRise + 1;
         end
     end
 
@@ -31,13 +31,13 @@ module SpiSlaveModel #(
         if (csN) nFall <= 0;
         else begin
             if (CPHA == 1) rxBytes[31 - nFall[4:0]] <= mosi;
-            nFall <= nFall + 6'd1;
+            nFall <= nFall + 1;
         end
     end
 
     // index of the bit currently on MISO
     logic [5:0] txIdx;
-    assign txIdx = (CPHA == 0) ? nFall : (nRise - 6'd1);
-    assign miso = (csN || txIdx > 6'd31 || (CPHA == 1 && nRise == 0)) ? 1'b0
+    assign txIdx = (CPHA == 0) ? nFall : (nRise - 1);
+    assign miso = (csN || txIdx > 31 || (CPHA == 1 && nRise == 0)) ? 1'b0
                                                                       : txBytes[31 - txIdx[4:0]];
 endmodule

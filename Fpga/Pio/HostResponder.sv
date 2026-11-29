@@ -56,18 +56,18 @@ module HostResponder #(
                     1:    txByte = MAGIC1;
                     2:    txByte = TYPE_ACK;
                     3:    txByte = 8'h01;
-                    3'd4:    txByte = {5'd0, curStatus};
-                    default: txByte = 8'd0 - (TYPE_ACK + 8'h01 + {5'd0, curStatus});
+                    4:    txByte = {5'(0), curStatus};
+                    default: txByte = 0 - (TYPE_ACK + 8'h01 + {5'(0), curStatus});
                 endcase
             ST_HDR:
                 case (idx[1:0])
                     0:    txByte = MAGIC0;
                     1:    txByte = MAGIC1;
                     2:    txByte = TYPE_RX;
-                    default: txByte = {4'd0, n};
+                    default: txByte = {4'(0), n};
                 endcase
             ST_WORD: txByte = wordReg[8 * idx[1:0] +: 8];
-            ST_SUM:  txByte = 8'd0 - sum;
+            ST_SUM:  txByte = 0 - sum;
             default: txValid = 1'b0;                 // idle and the one-clock FIFO pop
         endcase
     end
@@ -91,7 +91,7 @@ module HostResponder #(
                         state      <= ST_ACK;
                     end else if (!rx.empty) begin
                         n     <= levelCapped;
-                        sum   <= TYPE_RX + {4'd0, levelCapped};
+                        sum   <= TYPE_RX + {4'(0), levelCapped};
                         idx   <= 0;
                         state <= ST_HDR;
                     end
@@ -118,7 +118,7 @@ module HostResponder #(
                     if (accepted) begin
                         sum <= sum + txByte;
                         if (idx == 3) begin
-                            wordsLeft <= wordsLeft - 4'd1;
+                            wordsLeft <= wordsLeft - 1;
                             state     <= (wordsLeft == 1) ? ST_SUM : ST_LOAD;
                         end else begin
                             idx <= idx + 1;

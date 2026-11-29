@@ -33,9 +33,9 @@ task sealFrame;
     integer i;
     logic [7:0] s;
     begin
-        s = 8'd0;
+        s = 0;
         for (i = 2; i < frameBytes - 1; i = i + 1) s = s + frame[i];
-        frame[frameBytes - 1] = 8'd0 - s;
+        frame[frameBytes - 1] = 0 - s;
     end
 endtask
 

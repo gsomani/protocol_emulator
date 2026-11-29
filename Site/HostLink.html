@@ -391,7 +391,7 @@ endmodule</code></pre></div></details>
             end
         end else if (cnt == &#x27;0) begin
             cnt         &lt;= CNT_BITS&#x27;(CLKS_PER_BIT - 1);
-            periodsLeft &lt;= periodsLeft - 4&#x27;d1;
+            periodsLeft &lt;= periodsLeft - 1;
             if (periodsLeft != 1) begin           // next bit: data LSB first, then stop
                 tx    &lt;= shift[0];
                 shift &lt;= {1&#x27;b1, shift[8:1]};
@@ -813,18 +813,18 @@ endmodule</code></pre></div></details>
                     1:    txByte = MAGIC1;
                     2:    txByte = TYPE_ACK;
                     3:    txByte = 8&#x27;h01;
-                    3&#x27;d4:    txByte = {5&#x27;d0, curStatus};
-                    default: txByte = 8&#x27;d0 - (TYPE_ACK + 8&#x27;h01 + {5&#x27;d0, curStatus});
+                    4:    txByte = {5&#x27;(0), curStatus};
+                    default: txByte = 0 - (TYPE_ACK + 8&#x27;h01 + {5&#x27;(0), curStatus});
                 endcase
             ST_HDR:
                 case (idx[1:0])
                     0:    txByte = MAGIC0;
                     1:    txByte = MAGIC1;
                     2:    txByte = TYPE_RX;
-                    default: txByte = {4&#x27;d0, n};
+                    default: txByte = {4&#x27;(0), n};
                 endcase
             ST_WORD: txByte = wordReg[8 * idx[1:0] +: 8];
-            ST_SUM:  txByte = 8&#x27;d0 - sum;
+            ST_SUM:  txByte = 0 - sum;
             default: txValid = 1&#x27;b0;                 // idle and the one-clock FIFO pop
         endcase
     end
@@ -848,7 +848,7 @@ endmodule</code></pre></div></details>
                         state      &lt;= ST_ACK;
                     end else if (!rx.empty) begin
                         n     &lt;= levelCapped;
-                        sum   &lt;= TYPE_RX + {4&#x27;d0, levelCapped};
+                        sum   &lt;= TYPE_RX + {4&#x27;(0), levelCapped};
                         idx   &lt;= 0;
                         state &lt;= ST_HDR;
                     end
@@ -875,7 +875,7 @@ endmodule</code></pre></div></details>
                     if (accepted) begin
                         sum &lt;= sum + txByte;
                         if (idx == 3) begin
-                            wordsLeft &lt;= wordsLeft - 4&#x27;d1;
+                            wordsLeft &lt;= wordsLeft - 1;
                             state     &lt;= (wordsLeft == 1) ? ST_SUM : ST_LOAD;
                         end else begin
                             idx &lt;= idx + 1;

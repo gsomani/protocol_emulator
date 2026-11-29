@@ -17,7 +17,7 @@ module PioAutopushStallTest (
 
     logic [4:0]  addr;
     logic [15:0] instr;
-    assign instr = (addr == 5'd0) ? 16'h4008 : 16'h0000;      // in pins, 8 ; jmp 0
+    assign instr = (addr == 0) ? 16'h4008 : 16'h0000;      // in pins, 8 ; jmp 0
 
     PioProgramCfgIf progCfg ();
     PioClockCfgIf   clkCfg ();
@@ -45,7 +45,7 @@ module PioAutopushStallTest (
     PioEngine #(.SM_ID(0), .FIFO_DEPTH(4)) eng (
         .clk(clk), .rstN(rstN), .enable(en), .instrAddr(addr), .instr(instr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
-        .pins(pins), .tx(tx), .rx(rx), .irqFlags(irq), .irqClear(8'd0));
+        .pins(pins), .tx(tx), .rx(rx), .irqFlags(irq), .irqClear(0));
 
     integer i;
     logic [31:0] word;

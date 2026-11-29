@@ -26,7 +26,7 @@ module HostResponderTb;
     RxPortIf     rx ();
     ByteStreamIf txBytes ();
     assign rx.empty  = (level == 0);
-    assign rx.level  = (level > 15) ? 4'd15 : 4'(level);
+    assign rx.level  = (level > 15) ? 15 : 4'(level);
     assign rx.rdData = fifo[head[3:0]];
     assign txBytes.ready = txReady;
     HostResponder #(.MAX_WORDS(4)) dut (
@@ -73,14 +73,14 @@ module HostResponderTb;
 
         // acknowledgement, status 0 and status 6
         base = outCount;
-        ack(3'd0);  repeat (30) @(posedge clk);
+        ack(0);  repeat (30) @(posedge clk);
         check("ack length", outCount - base, 6);
         check("ack b0", out[base], 8'hA5);  check("ack b1", out[base + 1], 8'h5A);
         check("ack type", out[base + 2], 8'h81);  check("ack len", out[base + 3], 8'h01);
         check("ack status", out[base + 4], 0);  check("ack cs", out[base + 5], 8'h7E);
         checkSum(base, base + 5, "ack0");
         base = outCount;
-        ack(3'd6);  repeat (30) @(posedge clk);
+        ack(6);  repeat (30) @(posedge clk);
         check("ack6 status", out[base + 4], 6);  check("ack6 cs", out[base + 5], 8'h78);
         checkSum(base, base + 5, "ack6");
 
@@ -109,7 +109,7 @@ module HostResponderTb;
 
         // acknowledgement goes before data that is already waiting
         base = outCount;
-        push(32'hCAFEBABE);  ack(3'd2);
+        push(32'hCAFEBABE);  ack(2);
         repeat (80) @(posedge clk);
         check("ack first type", out[base + 2], 8'h81);  check("ack first status", out[base + 4], 2);
         check("then data type", out[base + 6 + 2], 8'h82);  check("then data word", out[base + 6 + 4], 8'hBE);
@@ -117,7 +117,7 @@ module HostResponderTb;
         // slow transmitter: same bytes, nothing lost or reordered
         slow = 1;
         base = outCount;
-        push(32'h01020304);  push(32'h05060708);  ack(3'd5);
+        push(32'h01020304);  push(32'h05060708);  ack(5);
         repeat (1500) @(posedge clk);
         check("slow length", outCount - base, 6 + 4 + 8 + 1);
         check("slow ack status", out[base + 4], 5);

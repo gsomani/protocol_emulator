@@ -74,7 +74,7 @@ module PioLoadCore #(
     PioBlock #(.FIFO_DEPTH(FIFO_DEPTH)) block (
         .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
-        .tx(txPort), .rx(rxPort), .irqFlags(), .irqClear(8'd0));
+        .tx(txPort), .rx(rxPort), .irqFlags(), .irqClear(0));
 
     // ---------------------------------------------------------------- transmit
     // one acknowledgement per host frame: a rejected frame, a loaded program, or a data frame result

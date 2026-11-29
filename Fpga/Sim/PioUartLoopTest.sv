@@ -32,30 +32,30 @@ module PioUartLoopTest (
             UartRxRom rxRom(.addr(rxAddr), .instr(rxInstr), .wrapBottom(rxWb), .wrapTop(rxWt),
                             .sideSetCount(rxSc), .sideSetOpt(rxSo), .sideSetPindirs(rxSp));
             logic [7:0]  txIrq;
-            localparam [7:0] FRAC = (g == 0) ? 8'd0 : 8'd76;
-            localparam [15:0] INTD = (g == 0) ? 16'd1 : 16'd29;
+            localparam [7:0] FRAC = (g == 0) ? 0 : 76;
+            localparam [15:0] INTD = (g == 0) ? 1 : 29;
 
             // transmitter: output idles high, fed from txWr/txByteReg
             PioProgramCfgIf txProgCfg ();
             PioClockCfgIf txClkCfg ();
             PioPinCfgIf txPinCfg ();
             PioShiftCfgIf txShiftCfg ();
-            PioRomConfig #(.CLK_DIV_INT(INTD), .CLK_DIV_FRAC(FRAC), .OUT_COUNT(6'd1), .SET_COUNT(3'd1),
-                           .PINS_OUT_INIT(32'd1), .PINS_DIR_INIT(32'd1)) txCfgGen (
+            PioRomConfig #(.CLK_DIV_INT(INTD), .CLK_DIV_FRAC(FRAC), .OUT_COUNT(1), .SET_COUNT(1),
+                           .PINS_OUT_INIT(1), .PINS_DIR_INIT(1)) txCfgGen (
                 .wrapBottom(txWb), .wrapTop(txWt), .sideSetCount(txSc), .sideSetOpt(txSo), .sideSetPindirs(txSp),
                 .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg));
             PioPinsIf txPins ();
             TxPortIf  txFifoIn ();
             RxPortIf  txFifoOut ();
-            assign txPins.pinsIn    = 32'd0;
+            assign txPins.pinsIn    = 0;
             assign txFifoIn.wrEn    = txWr[g];
-            assign txFifoIn.wrData  = {24'd0, txByteReg[g]};
+            assign txFifoIn.wrData  = {24'(0), txByteReg[g]};
             assign txFullW[g]       = txFifoIn.full;
             assign txFifoOut.rdEn   = 1'b0;
             PioEngine #(.SM_ID(0)) tx (
                 .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(txAddr), .instr(txInstr),
 
-                .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg), .pins(txPins), .tx(txFifoIn), .rx(txFifoOut), .irqFlags(txIrq), .irqClear(8'd0));
+                .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg), .pins(txPins), .tx(txFifoIn), .rx(txFifoOut), .irqFlags(txIrq), .irqClear(0));
             assign lineW[g] = txPins.pinsOut[0];
 
             // receiver: reads the transmitter's output level
@@ -63,22 +63,22 @@ module PioUartLoopTest (
             PioClockCfgIf rxClkCfg ();
             PioPinCfgIf rxPinCfg ();
             PioShiftCfgIf rxShiftCfg ();
-            PioRomConfig #(.CLK_DIV_INT(INTD), .CLK_DIV_FRAC(FRAC), .OUT_COUNT(6'd1), .SET_COUNT(3'd1)) rxCfgGen (
+            PioRomConfig #(.CLK_DIV_INT(INTD), .CLK_DIV_FRAC(FRAC), .OUT_COUNT(1), .SET_COUNT(1)) rxCfgGen (
                 .wrapBottom(rxWb), .wrapTop(rxWt), .sideSetCount(rxSc), .sideSetOpt(rxSo), .sideSetPindirs(rxSp),
                 .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg));
             PioPinsIf rxPins ();
             TxPortIf  rxFifoIn ();
             RxPortIf  rxFifoOut ();
-            assign rxPins.pinsIn    = {31'd0, txPins.pinsOut[0]};
+            assign rxPins.pinsIn    = {31'(0), txPins.pinsOut[0]};
             assign rxFifoIn.wrEn    = 1'b0;
-            assign rxFifoIn.wrData  = 32'd0;
+            assign rxFifoIn.wrData  = 0;
             assign rxFifoOut.rdEn   = rxRd[g];
             assign rxWord[g]        = rxFifoOut.rdData;
             assign rxEmptyW[g]      = rxFifoOut.empty;
             PioEngine #(.SM_ID(0)) rx (
                 .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(rxAddr), .instr(rxInstr),
 
-                .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg), .pins(rxPins), .tx(rxFifoIn), .rx(rxFifoOut), .irqFlags(rxIrq[g]), .irqClear(8'd0));
+                .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg), .pins(rxPins), .tx(rxFifoIn), .rx(rxFifoOut), .irqFlags(rxIrq[g]), .irqClear(0));
         end
     endgenerate
 
@@ -129,8 +129,8 @@ module PioUartLoopTest (
             check("uartA byte", recvA[n], msg[n]);
             check("uartB byte", recvB[n], msg[n]);
         end
-        check("uart irq A", {24'd0, rxIrq[0]}, 0);
-        check("uart irq B", {24'd0, rxIrq[1]}, 0);
+        check("uart irq A", {24'(0), rxIrq[0]}, 0);
+        check("uart irq B", {24'(0), rxIrq[1]}, 0);
         done = 1;
     end
 endmodule

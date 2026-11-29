@@ -45,7 +45,7 @@ module PioSpiTest (
         prog.wrEn = 0;  prog.addr = 0;  prog.data = 0;
         progCfg.wrapBottom = 0;  progCfg.wrapTop = 0;
         progCfg.sideSetCount = 0;  progCfg.sideSetOpt = 0;  progCfg.sideSetPindirs = 0;
-        clkCfg.clkDivInt = 16'd4;  clkCfg.clkDivFrac = 0;
+        clkCfg.clkDivInt = 4;  clkCfg.clkDivFrac = 0;
         pinCfg.inBase = 2;  pinCfg.outBase = 0;  pinCfg.outCount = 1;  pinCfg.setBase = 0;  pinCfg.setCount = 0;
         pinCfg.sideBase = 1;  pinCfg.jmpPin = 0;
         shiftCfg.inShiftRight = 0;  shiftCfg.outShiftRight = 0;  shiftCfg.autoPush = 1;  shiftCfg.autoPull = 1;
@@ -62,12 +62,12 @@ module PioSpiTest (
     logic [1:0] misoW;
     logic       miso;
     assign miso = csN[0] ? misoW[1] : misoW[0];
-    assign pins.pinsIn = {29'd0, miso, sck, mosi};
+    assign pins.pinsIn = {29'(0), miso, sck, mosi};
 
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
-        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'd0));
+        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(0));
 
     // ---------------------------------------------------------------- slaves
     logic [31:0] slaveTx = 32'h5AC30F81;
@@ -119,7 +119,7 @@ module PioSpiTest (
             enable = 1;
             @(posedge clk);
             for (k = 0; k < 4; k = k + 1) begin
-                tx.wrData <= {txWord[31 - 8 * k -: 8], 24'd0};   // frames are left-justified
+                tx.wrData <= {txWord[31 - 8 * k -: 8], 24'(0)};   // frames are left-justified
                 tx.wrEn <= 1;  @(posedge clk);
             end
             tx.wrEn <= 0;
@@ -135,7 +135,7 @@ module PioSpiTest (
         begin
             check({name, " rx count"}, rxCount, 4);
             for (k = 0; k < 4; k = k + 1)
-                check({name, " miso byte"}, rxWords[k], {24'd0, slaveTx[31 - 8 * k -: 8]});
+                check({name, " miso byte"}, rxWords[k], {24'(0), slaveTx[31 - 8 * k -: 8]});
             check({name, " mosi bytes"}, mode ? slaveRx1 : slaveRx0, masterTx);
             check({name, " sck idle"}, sck, 0);
         end
@@ -144,10 +144,10 @@ module PioSpiTest (
     initial begin
         done = 0;  errors = 0;
         wait (rstN === 1'b1);
-        runTransfer(0, 16'd4, 32'hA53CFF00);  checkRun("spi mode0 div4", 0);
-        runTransfer(1, 16'd4, 32'h12345678);  checkRun("spi mode1 div4", 1);
-        runTransfer(0, 16'd2, 32'hDEADBEEF);  checkRun("spi mode0 div2", 0);
-        runTransfer(1, 16'd2, 32'h0F1E2D3C);  checkRun("spi mode1 div2", 1);
+        runTransfer(0, 4, 32'hA53CFF00);  checkRun("spi mode0 div4", 0);
+        runTransfer(1, 4, 32'h12345678);  checkRun("spi mode1 div4", 1);
+        runTransfer(0, 2, 32'hDEADBEEF);  checkRun("spi mode0 div2", 0);
+        runTransfer(1, 2, 32'h0F1E2D3C);  checkRun("spi mode1 div2", 1);
         done = 1;
     end
 endmodule

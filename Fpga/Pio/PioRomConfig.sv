@@ -66,5 +66,5 @@ module PioRomConfig #(
     assign shiftCfg.statusN        = STATUS_N;
     assign pinCfg.pinsOutInit    = PINS_OUT_INIT;
     assign pinCfg.pinsDirInit    = PINS_DIR_INIT;
-    assign pinCfg.padOeInvert    = 8'd0;
+    assign pinCfg.padOeInvert    = 0;
 endmodule

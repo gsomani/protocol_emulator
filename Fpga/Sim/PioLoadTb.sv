@@ -34,7 +34,7 @@ module PioLoadTb;
     assign sck  = pins.pinsDir[1] & pins.pinsOut[1];
     assign miso = csN[0] ? misoW[1] : misoW[0];
 
-    assign pins.pinsIn = {29'd0, miso, sck, mosi};
+    assign pins.pinsIn = {29'(0), miso, sck, mosi};
     PioLoadCore core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(),
@@ -75,7 +75,7 @@ module PioLoadTb;
             check({name, " ack type"}, {resp[rp + 2], resp[rp + 3]}, 16'h8101);
             check({name, " ack status"}, resp[rp + 4], st);
             s = resp[rp + 2] + resp[rp + 3] + resp[rp + 4] + resp[rp + 5];
-            check({name, " ack checksum"}, s, 8'd0);
+            check({name, " ack checksum"}, s, 0);
             rp = rp + 6;
         end
     endtask
@@ -92,9 +92,9 @@ module PioLoadTb;
                 n = resp[rp + 3];
                 check({name, " data type"}, resp[rp + 2], 8'h82);
                 waitBytes(5 + 4 * n);
-                s = 8'd0;
+                s = 0;
                 for (i = 2; i < 4 + 4 * n + 1; i = i + 1) s = s + resp[rp + i];
-                check({name, " data checksum"}, s, 8'd0);
+                check({name, " data checksum"}, s, 0);
                 for (k = 0; k < n; k = k + 1) begin
                     words[wordCount] = {resp[rp + 7 + 4 * k], resp[rp + 6 + 4 * k], resp[rp + 5 + 4 * k], resp[rp + 4 + 4 * k]};
                     wordCount = wordCount + 1;
@@ -157,12 +157,12 @@ module PioLoadTb;
         begin
             csN = mode ? 2'b01 : 2'b10;
             sendSlot(slot, -1);
-            expectAck(3'd0, name);
+            expectAck(0, name);
             collectWords(4, name);
             repeat (40) @(posedge clk);
             csN = 2'b11;
             for (k = 0; k < 4; k = k + 1)
-                check({name, " miso byte"}, words[k], {24'd0, slaveTx[31 - 8 * k -: 8]});
+                check({name, " miso byte"}, words[k], {24'(0), slaveTx[31 - 8 * k -: 8]});
             check({name, " mosi bytes"}, mode ? slaveRx1 : slaveRx0, txWord);
             check({name, " sck idle"}, sck, 0);
         end
@@ -177,29 +177,29 @@ module PioLoadTb;
         check("uart idles high", uartTx, 1);
         check("idle run", run, 0);
 
-        sendSlot(3, -1);  expectAck(3'd5, "no program");
+        sendSlot(3, -1);  expectAck(5, "no program");
 
-        sendSlot(0, -1);  expectAck(3'd0, "load 0");
+        sendSlot(0, -1);  expectAck(0, "load 0");
         check("load 0 run", run, 1);
         transfer(0, 3, 32'hA53CFF00, "mode0");
 
-        sendSlot(1, -1);  expectAck(3'd0, "load 1");          // over the running program
+        sendSlot(1, -1);  expectAck(0, "load 1");          // over the running program
         check("load 1 run", run, 1);
         transfer(1, 4, 32'h12345678, "mode1");
 
-        sendSlot(0, frameBytes[0] - 3);  expectAck(3'd1, "corrupt load");
+        sendSlot(0, frameBytes[0] - 3);  expectAck(1, "corrupt load");
         check("corrupt run", run, 0);
-        sendSlot(3, -1);  expectAck(3'd5, "after corrupt");
+        sendSlot(3, -1);  expectAck(5, "after corrupt");
 
-        sendUartByte(8'hA5);  sendUartByte(8'h5A);  sendUartByte(8'h7F);  expectAck(3'd2, "bad type");
+        sendUartByte(8'hA5);  sendUartByte(8'h5A);  sendUartByte(8'h7F);  expectAck(2, "bad type");
         sendUartByte(8'hA5);  sendUartByte(8'h5A);  sendUartByte(8'h02);  sendUartByte(8'h09);
-        expectAck(3'd3, "bad length");
+        expectAck(3, "bad length");
 
-        sendSlot(2, -1);  expectAck(3'd0, "load slow");       // 12000-clock bits: the FIFO stays full
-        sendSlot(6, -1);  expectAck(3'd0, "eight words");
-        sendSlot(7, -1);  expectAck(3'd6, "fifo full");
+        sendSlot(2, -1);  expectAck(0, "load slow");       // 12000-clock bits: the FIFO stays full
+        sendSlot(6, -1);  expectAck(0, "eight words");
+        sendSlot(7, -1);  expectAck(6, "fifo full");
 
-        sendSlot(0, -1);  expectAck(3'd0, "reload");
+        sendSlot(0, -1);  expectAck(0, "reload");
         transfer(0, 5, 32'hDEADBEEF, "mode0 again");
 
         check("no stray response bytes", respCount, rp);

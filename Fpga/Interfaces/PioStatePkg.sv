@@ -20,7 +20,7 @@ package PioStatePkg;
     // after reset or while the engine is disabled
     localparam pioState_t STATE_RESET = '{
         pc: '0, x: '0, y: '0, osr: '0, isr: '0,
-        osrCount: 6'd32, isrCount: '0, delayCnt: '0,
+        osrCount: 32, isrCount: '0, delayCnt: '0,
         execValid: 1'b0, execInstr: '0, irqWaitActive: 1'b0
     };
 endpackage

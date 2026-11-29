@@ -18,8 +18,8 @@ module PioAutoTest (
     PioClockCfgIf clkCfg ();
     PioPinCfgIf pinCfg ();
     PioShiftCfgIf shiftCfg ();
-    PioRomConfig #(.OUT_COUNT(6'd1), .SET_COUNT(3'd1), .AUTO_PUSH(1'b1), .AUTO_PULL(1'b1),
-                   .PUSH_THRESH(5'd16), .PULL_THRESH(5'd16)) romCfg (
+    PioRomConfig #(.OUT_COUNT(1), .SET_COUNT(1), .AUTO_PUSH(1'b1), .AUTO_PULL(1'b1),
+                   .PUSH_THRESH(16), .PULL_THRESH(16)) romCfg (
         .wrapBottom(auWb), .wrapTop(auWt), .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
     PioPinsIf pins ();
@@ -27,12 +27,12 @@ module PioAutoTest (
     RxPortIf  rx ();
     logic auEn = 0;
     logic [7:0] auIrq;
-    assign pins.pinsIn = 32'd0;
+    assign pins.pinsIn = 0;
     initial begin tx.wrEn = 0;  tx.wrData = 0;  rx.rdEn = 0; end
     PioEngine #(.SM_ID(0)) au (
         .clk(clk), .rstN(rstN), .enable(auEn), .instrAddr(auAddr), .instr(auInstr),
 
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(8'd0));
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0));
 
     logic [31:0] auWords [0:7];
     integer auCount = 0;

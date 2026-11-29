@@ -226,32 +226,32 @@ endinterface</code></pre></div></details>
 
     // configuration byte numbers in a load frame (see PioConfigRegs)
     typedef enum logic [4:0] {
-        CFG_WRAP_BOTTOM    = 5&#x27;d0,
-        CFG_WRAP_TOP       = 5&#x27;d1,
-        CFG_SIDE_SET       = 5&#x27;d2,
-        CFG_CLKDIV_INT_LO  = 5&#x27;d3,
-        CFG_CLKDIV_INT_HI  = 5&#x27;d4,
-        CFG_CLKDIV_FRAC    = 5&#x27;d5,
-        CFG_IN_BASE        = 5&#x27;d6,
-        CFG_OUT_BASE       = 5&#x27;d7,
-        CFG_OUT_COUNT      = 5&#x27;d8,
-        CFG_SET_BASE       = 5&#x27;d9,
-        CFG_SET_COUNT      = 5&#x27;d10,
-        CFG_SIDE_BASE      = 5&#x27;d11,
-        CFG_JMP_PIN        = 5&#x27;d12,
-        CFG_SHIFT_FLAGS    = 5&#x27;d13,
-        CFG_PUSH_THRESH    = 5&#x27;d14,
-        CFG_PULL_THRESH    = 5&#x27;d15,
-        CFG_PINS_OUT_INIT0 = 5&#x27;d16,    // little endian, bytes 0..3
-        CFG_PINS_OUT_INIT1 = 5&#x27;d17,
-        CFG_PINS_OUT_INIT2 = 5&#x27;d18,
-        CFG_PINS_OUT_INIT3 = 5&#x27;d19,
-        CFG_PINS_DIR_INIT0 = 5&#x27;d20,
-        CFG_PINS_DIR_INIT1 = 5&#x27;d21,
-        CFG_PINS_DIR_INIT2 = 5&#x27;d22,
-        CFG_PINS_DIR_INIT3 = 5&#x27;d23,
-        CFG_STATUS         = 5&#x27;d24,
-        CFG_PAD_OE_INVERT  = 5&#x27;d25
+        CFG_WRAP_BOTTOM    = 0,
+        CFG_WRAP_TOP       = 1,
+        CFG_SIDE_SET       = 2,
+        CFG_CLKDIV_INT_LO  = 3,
+        CFG_CLKDIV_INT_HI  = 4,
+        CFG_CLKDIV_FRAC    = 5,
+        CFG_IN_BASE        = 6,
+        CFG_OUT_BASE       = 7,
+        CFG_OUT_COUNT      = 8,
+        CFG_SET_BASE       = 9,
+        CFG_SET_COUNT      = 10,
+        CFG_SIDE_BASE      = 11,
+        CFG_JMP_PIN        = 12,
+        CFG_SHIFT_FLAGS    = 13,
+        CFG_PUSH_THRESH    = 14,
+        CFG_PULL_THRESH    = 15,
+        CFG_PINS_OUT_INIT0 = 16,    // little endian, bytes 0..3
+        CFG_PINS_OUT_INIT1 = 17,
+        CFG_PINS_OUT_INIT2 = 18,
+        CFG_PINS_OUT_INIT3 = 19,
+        CFG_PINS_DIR_INIT0 = 20,
+        CFG_PINS_DIR_INIT1 = 21,
+        CFG_PINS_DIR_INIT2 = 22,
+        CFG_PINS_DIR_INIT3 = 23,
+        CFG_STATUS         = 24,
+        CFG_PAD_OE_INVERT  = 25
     } cfgReg_t;
 
     // acknowledgement status codes (0 = ok)
@@ -282,7 +282,7 @@ endpackage</code></pre></div></details>
     // after reset or while the engine is disabled
     localparam pioState_t STATE_RESET = &#x27;{
         pc: &#x27;0, x: &#x27;0, y: &#x27;0, osr: &#x27;0, isr: &#x27;0,
-        osrCount: 6&#x27;d32, isrCount: &#x27;0, delayCnt: &#x27;0,
+        osrCount: 32, isrCount: &#x27;0, delayCnt: &#x27;0,
         execValid: 1&#x27;b0, execInstr: &#x27;0, irqWaitActive: 1&#x27;b0
     };
 endpackage</code></pre></div></details>

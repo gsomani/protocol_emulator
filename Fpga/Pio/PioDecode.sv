@@ -7,10 +7,8 @@ module PioDecode (
     /* verilator lint_off UNUSEDSIGNAL */  // bits 13-15 (opcode) and 5-7 (operand fields) are decoded elsewhere
     input  logic [15:0] cur,
     /* verilator lint_on UNUSEDSIGNAL */
-    input  logic [2:0]  sideSetCount,   // includes the enable bit when optional
-    input  logic        sideSetOpt,
-    input  logic [4:0]  pushThresh,
-    input  logic [4:0]  pullThresh,
+    PioProgramCfgIf.user progCfg,       // sideSetCount includes the enable bit when optional
+    PioShiftCfgIf.user   shiftCfg,      // push and pull thresholds
     output logic [4:0]  delayVal,
     output logic [4:0]  sideRaw,        // side-set field (enable bit included when optional)
     output logic        sideEn,         // side-set applies to this instruction
@@ -22,13 +20,13 @@ module PioDecode (
     logic [4:0] delayFld;
     assign delayFld = cur[12:8];
     logic [2:0] delayBits;
-    assign delayBits = 3'd5 - sideSetCount;
+    assign delayBits = 5 - progCfg.sideSetCount;
 
-    assign delayVal  = delayFld & ((5'd1 << delayBits) - 5'd1);
+    assign delayVal  = delayFld & ((1 << delayBits) - 1);
     assign sideRaw   = delayFld >> delayBits;
-    assign sideEn    = sideSetOpt ? sideRaw[sideSetCount - 3'd1] : 1'b1;
-    assign sideBitsN = sideSetCount - {2'b00, sideSetOpt};
-    assign bitCnt    = (cur[4:0] == 5'd0) ? 6'd32 : {1'b0, cur[4:0]};
-    assign pushThr   = (pushThresh == 5'd0) ? 6'd32 : {1'b0, pushThresh};
-    assign pullThr   = (pullThresh == 5'd0) ? 6'd32 : {1'b0, pullThresh};
+    assign sideEn    = progCfg.sideSetOpt ? sideRaw[progCfg.sideSetCount - 1] : 1'b1;
+    assign sideBitsN = progCfg.sideSetCount - {2'b00, progCfg.sideSetOpt};
+    assign bitCnt    = (cur[4:0] == 0) ? 32 : {1'b0, cur[4:0]};
+    assign pushThr   = (shiftCfg.pushThresh == 0) ? 32 : {1'b0, shiftCfg.pushThresh};
+    assign pullThr   = (shiftCfg.pullThresh == 0) ? 32 : {1'b0, shiftCfg.pullThresh};
 endmodule

@@ -6,26 +6,25 @@ module PioClockDivider (
     input  logic        clk,
     input  logic        rstN,
     input  logic        enable,
-    input  logic [15:0] clkDivInt,
-    input  logic [7:0]  clkDivFrac,
+    PioClockCfgIf.user  clkCfg,
     output logic        tick
 );
     logic [15:0] divCnt, divPeriod;
     logic [7:0]  fracAcc;
     logic [8:0]  fracSum;
-    assign fracSum = {1'b0, fracAcc} + {1'b0, clkDivFrac};
+    assign fracSum = {1'b0, fracAcc} + {1'b0, clkCfg.clkDivFrac};
 
-    assign tick = enable && (({1'b0, divCnt} + 17'd1) >= {1'b0, divPeriod});
+    assign tick = enable && (({1'b0, divCnt} + 1) >= {1'b0, divPeriod});
 
     always_ff @(posedge clk) begin
         if (!rstN || !enable) begin
             divCnt    <= 0;
             fracAcc   <= 0;
-            divPeriod <= clkDivInt;
+            divPeriod <= clkCfg.clkDivInt;
         end else if (tick) begin
             divCnt    <= 0;
             fracAcc   <= fracSum[7:0];
-            divPeriod <= clkDivInt + {15'd0, fracSum[8]};
+            divPeriod <= clkCfg.clkDivInt + {15'(0), fracSum[8]};
         end else begin
             divCnt <= divCnt + 1;
         end

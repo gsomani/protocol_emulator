@@ -59,9 +59,7 @@ module PioExecute
     logic [5:0]  bitCnt, pushThr, pullThr, inCount, outCount;
     logic [31:0] movData, inIsr, outData, outOsr;
     PioOperands operands (
-        .cur(cur), .sideSetCount(progCfg.sideSetCount), .sideSetOpt(progCfg.sideSetOpt), .inBase(pinCfg.inBase),
-        .inShiftRight(shiftCfg.inShiftRight), .outShiftRight(shiftCfg.outShiftRight), .autoPull(shiftCfg.autoPull),
-        .pushThresh(shiftCfg.pushThresh), .pullThresh(shiftCfg.pullThresh), .statusSel(shiftCfg.statusSel), .statusN(shiftCfg.statusN),
+        .cur(cur), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
         .x(st.x), .y(st.y), .osr(st.osr), .isr(st.isr), .osrCount(st.osrCount), .isrCount(st.isrCount),
         .pinsSync(pinsSync), .txRdData(txRdData), .txLevel(txLevel), .rxLevel(rxLevel),
         .delayVal(delayVal), .sideRaw(sideRaw), .sideEn(sideEn), .sideBitsN(sideCount),
@@ -98,7 +96,7 @@ module PioExecute
 
         if (tick) begin
             if (st.delayCnt != 0) begin
-                nst.delayCnt = st.delayCnt - 5'd1;
+                nst.delayCnt = st.delayCnt - 1;
             end else begin
                 case (opcode)
                 // ---------------------------------------------------- JMP
@@ -106,9 +104,9 @@ module PioExecute
                     case (jmpCond_t'(cur[7:5]))
                         JMP_ALWAYS: cond = 1'b1;
                         JMP_X_ZERO: cond = (st.x == 0);
-                        JMP_X_DEC: begin cond = (st.x != 32'd0); nst.x = st.x - 32'd1; end
+                        JMP_X_DEC: begin cond = (st.x != 0); nst.x = st.x - 1; end
                         JMP_Y_ZERO: cond = (st.y == 0);
-                        JMP_Y_DEC: begin cond = (st.y != 32'd0); nst.y = st.y - 32'd1; end
+                        JMP_Y_DEC: begin cond = (st.y != 0); nst.y = st.y - 1; end
                         JMP_X_NE_Y: cond = (st.x != st.y);
                         JMP_PIN: cond = pinsSync[pinCfg.jmpPin];
                         JMP_NOT_OSRE: cond = (st.osrCount < pullThr);
@@ -125,7 +123,7 @@ module PioExecute
                             cond = (irqFlags[flag] == cur[7]);
                             if (cond && cur[7]) nIrq[flag] = 1'b0;   // waiting for 1 clears it
                         end
-                        WAIT_JMPPIN: cond = (pinsSync[pinCfg.jmpPin + {3'd0, cur[1:0]}] == cur[7]);
+                        WAIT_JMPPIN: cond = (pinsSync[pinCfg.jmpPin + {3'(0), cur[1:0]}] == cur[7]);
                     endcase
                     stall = !cond;
                 end
@@ -212,8 +210,8 @@ module PioExecute
                 OP_SET: begin
                     case (setDest_t'(cur[7:5]))
                         SET_PINS: levelReq.setEn = 1'b1;
-                        SET_X: nst.x = {27'd0, cur[4:0]};
-                        SET_Y: nst.y = {27'd0, cur[4:0]};
+                        SET_X: nst.x = {27'(0), cur[4:0]};
+                        SET_Y: nst.y = {27'(0), cur[4:0]};
                         SET_PINDIRS: dirReq.setEn = 1'b1;
                         default: ;
                     endcase

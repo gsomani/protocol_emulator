@@ -31,7 +31,7 @@ module PioPinMerge #(
     endfunction
 
     logic [31:0] fieldMask, rotData, rotMask;
-    assign fieldMask = (count >= 6'd32) ? 32'hFFFF_FFFF : ((32'd1 << count) - 32'd1);
+    assign fieldMask = (count >= 32) ? 32'hFFFF_FFFF : ((1 << count) - 1);
     assign rotData   = rotl32(32'(data) & fieldMask, base);
     assign rotMask   = rotl32(fieldMask, base);
     assign merged    = en ? ((orig & ~rotMask) | rotData) : orig;

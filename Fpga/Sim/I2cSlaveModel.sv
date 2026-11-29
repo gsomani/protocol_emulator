@@ -36,9 +36,9 @@ module I2cSlaveModel #(
     logic       readPhase = 1'b0;   // slave is sending
     logic       gotPointer = 1'b0;
     logic       masterNak = 1'b0;
-    logic [3:0] bitCnt = 4'd0;      // rising SCL edges seen in this byte (9 = the ACK clock)
-    logic [7:0] shift = 8'd0;
-    logic [7:0] pointer = 8'd0;
+    logic [3:0] bitCnt = 0;      // rising SCL edges seen in this byte (9 = the ACK clock)
+    logic [7:0] shift = 0;
+    logic [7:0] pointer = 0;
     logic       firstByte = 1'b1;
 
     // start / repeated start: SDA falls while SCL is high
@@ -46,7 +46,7 @@ module I2cSlaveModel #(
         if (inFrame) repStartCount = repStartCount + 1; else startCount = startCount + 1;
         inFrame = 1'b1;  active = 1'b0;  firstByte = 1'b1;  readPhase = 1'b0;
         tStart = $realtime;  startPending = 1'b1;
-        gotPointer = 1'b0;  bitCnt = 4'd0;  sdaLow = 1'b0;  masterNak = 1'b0;
+        gotPointer = 1'b0;  bitCnt = 0;  sdaLow = 1'b0;  masterNak = 1'b0;
     end
 
     // stop: SDA rises while SCL is high
@@ -66,20 +66,20 @@ module I2cSlaveModel #(
     end
 
     always @(posedge scl) if (inFrame && (firstByte || active)) begin
-        if (bitCnt < 4'd8) begin
+        if (bitCnt < 8) begin
             if (!readPhase) shift = {shift[6:0], sda};
-            bitCnt = bitCnt + 4'd1;
+            bitCnt = bitCnt + 1;
         end else begin                           // the ACK clock
             if (readPhase) begin
                 masterNak = sda;
                 if (sda) nakCount = nakCount + 1;
             end
-            bitCnt = 4'd9;
+            bitCnt = 9;
         end
     end
 
     always @(negedge scl) if (inFrame && (firstByte || active)) begin
-        if (bitCnt == 4'd8 && !readPhase) begin  // a byte from the master is complete
+        if (bitCnt == 8 && !readPhase) begin  // a byte from the master is complete
             byteCount = byteCount + 1;
             if (firstByte) begin
                 firstByte = 1'b0;
@@ -91,20 +91,20 @@ module I2cSlaveModel #(
             end else if (!gotPointer) begin
                 gotPointer = 1'b1;  pointer = shift;  sdaLow = 1'b1;
             end else begin
-                mem[pointer] = shift;  pointer = pointer + 8'd1;  sdaLow = 1'b1;
+                mem[pointer] = shift;  pointer = pointer + 1;  sdaLow = 1'b1;
             end
             if (active && STRETCH_NS > 0) begin
                 sclLow = 1'b1;  #(STRETCH_NS);  sclLow = 1'b0;
             end
-        end else if (bitCnt == 4'd8 && readPhase) begin  // last data bit sent: release SDA for the master's ACK
+        end else if (bitCnt == 8 && readPhase) begin  // last data bit sent: release SDA for the master's ACK
             sdaLow = 1'b0;
-        end else if (bitCnt == 4'd9) begin               // ACK clock finished
-            sdaLow = 1'b0;  bitCnt = 4'd0;
+        end else if (bitCnt == 9) begin               // ACK clock finished
+            sdaLow = 1'b0;  bitCnt = 0;
             if (readPhase) begin
                 if (masterNak) active = 1'b0;
-                else begin shift = mem[pointer];  pointer = pointer + 8'd1;  sdaLow = !shift[7]; end
+                else begin shift = mem[pointer];  pointer = pointer + 1;  sdaLow = !shift[7]; end
             end
-        end else if (readPhase && bitCnt != 4'd0) begin  // next data bit
+        end else if (readPhase && bitCnt != 0) begin  // next data bit
             sdaLow = !shift[7 - bitCnt];
         end
     end

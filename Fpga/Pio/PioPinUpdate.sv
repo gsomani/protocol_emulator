@@ -15,9 +15,9 @@ module PioPinUpdate (
         .en(req.outEn), .orig(cur), .base(pinCfg.outBase), .count(pinCfg.outCount), .data(req.outData),
         .merged(afterOut));
     PioPinMerge #(.MAXN(5)) setMerge (
-        .en(req.setEn), .orig(afterOut), .base(pinCfg.setBase), .count({3'd0, pinCfg.setCount}), .data(req.setData),
+        .en(req.setEn), .orig(afterOut), .base(pinCfg.setBase), .count({3'(0), pinCfg.setCount}), .data(req.setData),
         .merged(afterSet));
     PioPinMerge #(.MAXN(5)) sideMerge (
-        .en(req.sideEn), .orig(afterSet), .base(pinCfg.sideBase), .count({3'd0, req.sideCount}), .data(req.sideData),
+        .en(req.sideEn), .orig(afterSet), .base(pinCfg.sideBase), .count({3'(0), req.sideCount}), .data(req.sideData),
         .merged(next));
 endmodule
