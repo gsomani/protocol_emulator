@@ -1,0 +1,54 @@
+<figure class="diagram timing">
+<svg viewBox="0 0 756 148" style="max-width:756px" role="img" aria-label="Input synchroniser">
+<line class="dGrid" x1="128" y1="22" x2="128" y2="142"/>
+<text class="dSub" x="130" y="14">-3</text>
+<line class="dGrid" x1="172" y1="22" x2="172" y2="142"/>
+<text class="dSub" x="174" y="14">-2</text>
+<line class="dGrid" x1="216" y1="22" x2="216" y2="142"/>
+<text class="dSub" x="218" y="14">-1</text>
+<line class="dGrid" x1="260" y1="22" x2="260" y2="142"/>
+<text class="dSub" x="262" y="14">0</text>
+<line class="dGrid" x1="304" y1="22" x2="304" y2="142"/>
+<text class="dSub" x="306" y="14">1</text>
+<line class="dGrid" x1="348" y1="22" x2="348" y2="142"/>
+<text class="dSub" x="350" y="14">2</text>
+<line class="dGrid" x1="392" y1="22" x2="392" y2="142"/>
+<text class="dSub" x="394" y="14">3</text>
+<line class="dGrid" x1="436" y1="22" x2="436" y2="142"/>
+<text class="dSub" x="438" y="14">4</text>
+<line class="dGrid" x1="480" y1="22" x2="480" y2="142"/>
+<text class="dSub" x="482" y="14">5</text>
+<line class="dGrid" x1="524" y1="22" x2="524" y2="142"/>
+<text class="dSub" x="526" y="14">6</text>
+<line class="dGrid" x1="568" y1="22" x2="568" y2="142"/>
+<text class="dSub" x="570" y="14">7</text>
+<line class="dGrid" x1="612" y1="22" x2="612" y2="142"/>
+<text class="dSub" x="614" y="14">8</text>
+<line class="dGrid" x1="656" y1="22" x2="656" y2="142"/>
+<text class="dSub" x="658" y="14">9</text>
+<line class="dGrid" x1="700" y1="22" x2="700" y2="142"/>
+<text class="dSub" x="702" y="14">10</text>
+<line class="dGrid" x1="744" y1="22" x2="744" y2="142"/>
+<text class="dSub" x="6" y="14">clock number</text>
+<text class="dText" x="6" y="49">instruction</text>
+<rect class="dSeg stall" x="128.5" y="30" width="43" height="30" rx="4"/>
+<text class="dSub dMid" x="150" y="49">wait</text>
+<rect class="dSeg stall" x="172.5" y="30" width="43" height="30" rx="4"/>
+<text class="dSub dMid" x="194" y="49">wait</text>
+<rect class="dSeg stall" x="216.5" y="30" width="43" height="30" rx="4"/>
+<text class="dSub dMid" x="238" y="49">wait</text>
+<rect class="dSeg stall" x="260.5" y="30" width="43" height="30" rx="4"/>
+<text class="dSub dMid" x="282" y="49">wait</text>
+<rect class="dSeg stall" x="304.5" y="30" width="43" height="30" rx="4"/>
+<text class="dSub dMid" x="326" y="49">wait</text>
+<rect class="dSeg" x="348.5" y="30" width="43" height="30" rx="4"/>
+<text class="dSub dMid" x="370" y="49">wait</text>
+<rect class="dSeg" x="392.5" y="30" width="351" height="30" rx="4"/>
+<text class="dSub dMid" x="568" y="49">set x, 7 [10]</text>
+<text class="dText" x="6" y="87">rx pin</text>
+<path class="dLine wave" d="M128 73 L172 73 L216 73 L260 73 L260 93 L304 93 L348 93 L392 93 L436 93 L480 93 L524 93 L568 93 L612 93 L656 93 L700 93 L744 93"/>
+<text class="dText" x="6" y="123">after 2 flops</text>
+<path class="dLine wave" d="M128 109 L172 109 L216 109 L260 109 L304 109 L348 109 L348 129 L392 129 L436 129 L480 129 L524 129 L568 129 L612 129 L656 129 L700 129 L744 129"/>
+</svg>
+<figcaption>The start bit of a UART frame reaches <code>wait 0 pin 0</code>. The pin goes through two flip-flops, so the engine sees the falling edge two clocks after it happened. The <code>wait</code> is stalled (dashed) until then and completes in the first clock in which the synchronised pin is low. Here the divider is 1, so a clock is a PIO cycle and the delay is two PIO cycles.</figcaption>
+</figure>

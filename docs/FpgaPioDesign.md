@@ -118,6 +118,7 @@ Tools/PioSpi.py          SPI transfers and the T7 loopback test through the load
 Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
 Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T9)
 Tools/BuildSite.py       builds the documentation website in Site/ (make docSite)
+Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
 Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.py = unit tests
 Tools/PioLink.py         serial link: send frames, read acknowledgements and data;  PioLinkTest.py
 Tools/SerialTest.py      laptop-side serial tester: loop / serve / list (pyserial)

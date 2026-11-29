@@ -217,3 +217,9 @@ hdmiTextFlash: $(buildDir)/HdmiTextTop.cst $(pioRoms)
 .PHONY: docSite
 docSite:
 	python3 Tools/BuildSite.py
+
+# The timing diagrams of the website are made from the simulation (they need the generated Verilog
+# of `make sim`). The result, Site/Src/Figures/, is committed, so docSite does not need this.
+.PHONY: timingFigures
+timingFigures: sim
+	python3 Tools/PioTimingFigures.py

@@ -3,6 +3,7 @@
 
 <h2 id="pioBasics">PIO in two minutes</h2>
 <p>A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a <b>delay</b> (extra idle cycles) and a <b>side-set</b> value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is eight cycles, so every instruction's cost plus its delay adds up to eight.</p>
+<div class="callout"><p><b>Reading the timing diagrams.</b> The diagrams on this page are made from the simulation of the engine (<code>Tools/PioTimingFigures.py</code>), not drawn by hand. Time runs to the right and one column is one PIO cycle. The <b>instruction</b> lane shows what executes: a box is one instruction and as wide as 1 + its delay, and a dashed box is a cycle in which the instruction stalled. A pin changes at the <em>end</em> of the cycle in which its instruction executes. Green triangles mark the cycles in which a read or write happens.</p></div>
 <div class="why"><b class="whyTitle">Why these five programs</b>
 <p>They stress the engine in different ways. UART needs exact timing from the divider, the FIFO handshake and a framing-error IRQ. SPI shifts in and out at the same time and exists in two clock phases. I2C needs open-drain pins, which the engine gets from the direction bit, instructions injected through the FIFO with <code>out exec</code>, clock stretching and an acknowledge check.</p></div>
 <table>
@@ -27,6 +28,7 @@
 
 <h2 id="uartTx">UartTx.pio: UART transmitter <span class="tag">8N1, LSB first</span></h2>
 <p>Idles high, blocks on <code>pull</code> until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly 8 cycles.</p>
+<include src="Figures/UartTxTiming.html"></include>
 <details class="detail" data-level="1"><summary>Cycle accounting</summary><div class="detailBody">
 <ol>
 <li><code>pull block</code> stalls with the line high until a word arrives in the TX FIFO.</li>
@@ -41,8 +43,9 @@
 
 <h2 id="uartRx">UartRx.pio: UART receiver <span class="tag">8N1, framing-error IRQ</span></h2>
 <p>Waits for the start bit, jumps to the middle of bit 0, samples one bit per 8 cycles, then checks the stop bit. A low stop bit raises IRQ flag <code>4 + SM</code> and the byte is dropped.</p>
+<include src="Figures/UartRxTiming.html"></include>
 <details class="detail" data-level="1"><summary>Why 11 cycles to the first sample?</summary><div class="detailBody">
-<p>Let t0 be the falling edge of the start bit. <code>wait 0 pin 0</code> sees the line low at about cycle 0, then <code>set x, 7 [10]</code> takes 1 + 10 = 11 cycles. The first <code>in pins, 1</code> therefore runs at cycle 12, which is <b>1.5 bit times</b> after the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes 8 cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
+<p>Let cycle 0 be the cycle in which <code>wait 0 pin 0</code> first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). <code>set x, 7 [10]</code> takes 1 + 10 = 11 cycles. The first <code>in pins, 1</code> therefore runs at cycle 12, which is <b>1.5 bit times</b> after the engine saw the edge: the middle of data bit 0. Each following <code>in</code> (1 cycle) plus <code>jmp x-- bitLoop [6]</code> (7 cycles) takes 8 cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.</p>
 <p>After the 8th bit, <code>jmp pin goodStop</code> checks the stop bit through the jmp pin. On a framing error <code>irq 4 rel</code> sets a sticky flag, <code>wait 1 pin 0</code> waits for the line to go idle and the program restarts without pushing. <code>jmp pin</code> runs at cycle 76, 9.5 bit times in (the middle of the stop bit). <code>push</code> on the good path has no delay, so the next <code>wait 0 pin 0</code> is already armed even if the sender's clock is slightly fast.</p>
 <p>With shift right, the received byte ends in ISR bits 31:24: software reads the RX word and shifts it right by 24. See <code>Pico/Docs/PioUartRxExplained.md</code>.</p></div></details>
 <snip src="Pico/src/PioPrograms/UartRx.pio" title="UartRx.pio"></snip>
@@ -53,6 +56,8 @@
   <div class="card"><h4>Mode 0 (CPOL 0, CPHA 0)</h4><p>Data changes while SCK is low; the slave samples on the rising edge. Two instructions, each with delay 1.</p></div>
   <div class="card"><h4>Mode 1 (CPOL 0, CPHA 1)</h4><p>Data changes on the rising edge; the slave samples on the falling edge. Three instructions, using <code>out x</code> then <code>mov pins, x</code>.</p></div>
 </div>
+<include src="Figures/SpiMode0Timing.html"></include>
+<include src="Figures/SpiMode1Timing.html"></include>
 <snip src="Pico/src/PioPrograms/SpiCpha0.pio" title="SpiCpha0.pio"></snip>
 <snip src="Pico/src/PioPrograms/SpiCpha1.pio" title="SpiCpha1.pio"></snip>
 <details class="detail" data-level="1"><summary>Pin mapping and why mode 1 uses <code>mov pins</code></summary><div class="detailBody">
@@ -61,6 +66,8 @@
 
 <h2 id="i2c">I2c.pio: I2C master</h2>
 <p>This is the Pico SDK's <code>pio_i2c</code> program plus a one-instruction start-up stub. It is driven by 16-bit records pushed through the TX FIFO. Starts, stops and repeated starts are not hard-wired: the host sends instruction words that the program runs with <code>out exec</code>.</p>
+<include src="Figures/I2cOverviewTiming.html"></include>
+<include src="Figures/I2cBitTiming.html"></include>
 
 <h3 id="i2cWord">Record format</h3>
 <table class="bytes">

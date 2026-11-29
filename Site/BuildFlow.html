@@ -167,6 +167,7 @@ $(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pi
 <tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
 <tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
 <tr><td><code>make docSite</code></td><td>Rebuild this website with <code>Tools/BuildSite.py</code></td></tr>
+<tr><td><code>make timingFigures</code></td><td>Regenerate the timing diagrams from the simulation (<code>Tools/PioTimingFigures.py</code>, written to <code>Site/Src/Figures/</code>). Needs <code>make sim</code> first and is only needed when the RTL or a program changes</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Useful overrides</summary><div class="detailBody">
 <table>

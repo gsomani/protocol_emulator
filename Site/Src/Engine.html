@@ -105,6 +105,7 @@
 <p>Produces <code>tick</code> once every <code>clkDivInt + clkDivFrac/256</code> clocks. The period alternates between N and N + 1 so the average matches the fraction (like the silicon).</p>
 <div class="why"><b class="whyTitle">Why a fractional divider</b>
 <p>Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FPGA clocks. A divider with an 8-bit fraction reproduces the silicon&rsquo;s, so the same <code>clock_divider_x256</code> value gives the same rate on both targets, and UART at 27&nbsp;MHz is exact (29 + 76/256 clocks per PIO cycle for 115200 baud).</p></div>
+<include src="Figures/TickDelayTiming.html"></include>
 <figure class="diagram">
 <svg viewBox="0 0 760 205" role="img" aria-label="Fractional clock divider timeline">
 <defs><marker id="arrDiv" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead" d="M0 0L10 5L0 10z"/></marker><marker id="arrDivBad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="dHead bad" d="M0 0L10 5L0 10z"/></marker></defs>
@@ -121,6 +122,7 @@
 <p>Every input pin passes through two flip-flops, as on silicon, protecting the engine from metastability. The price is a latency of two clocks, which is why SPI at divider 1 reads MISO one bit late.</p>
 <div class="why"><b class="whyTitle">Why two flops</b>
 <p>The pins are asynchronous to the FPGA clock. Two flops give a metastable first stage time to settle, as on silicon. The cost is a fixed delay of two clocks, which is why SPI needs a divider of 2 or more.</p></div>
+<include src="Figures/SyncTiming.html"></include>
 <snip src="Fpga/Pio/PioInputSync.sv" from="^module" title="Source"></snip>
 
 <h2 id="fifo">PioFifo</h2>
@@ -204,6 +206,7 @@
 </svg>
 <figcaption><code>IN</code> with autopush. A full RX FIFO stalls the instruction <em>before</em> it shifts; silicon shifts first, but the word that is pushed is the same.</figcaption>
 </figure>
+<include src="Figures/StallTiming.html"></include>
 <details class="detail" data-level="1"><summary>IN and OUT: shifting, autopush, autopull</summary><div class="detailBody">
 <p><code>IN</code> shifts <code>bitCnt</code> bits from the source mux into the ISR (<a href="#shifters">PioShiftIn</a>). With autopush, once the count reaches the threshold the ISR is pushed to the RX FIFO and cleared. If the RX FIFO is full the instruction stalls <em>before</em> shifting.</p>
 <p><code>OUT</code> first autopulls when the OSR is exhausted (<code>pullNow</code>) and stalls if the TX FIFO is empty, then shifts bits out to a destination: pins, X, Y, PINDIRS, PC, ISR or EXEC (which stores the low 16 bits as the next instruction).</p></div></details>

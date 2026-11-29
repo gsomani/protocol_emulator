@@ -16,6 +16,10 @@ pull code straight from the repository, so the documentation cannot drift from t
   title  summary text of the collapsible
   open   (flag) start expanded
 
+  <include src="Figures/UartTxTiming.html"></include>
+      inserts a generated fragment from Site/Src (the timing diagrams, made from the simulation
+      by Tools/PioTimingFigures.py)
+
 A directive whose file or pattern is not found stops the build, so a renamed file or module is
 noticed immediately. Everything is static: open Site/Index.html in a browser.
 """
@@ -51,6 +55,14 @@ languages = {".sv": "sv", ".svh": "sv", ".v": "sv", ".rs": "rust", ".py": "py", 
 
 snipPattern = re.compile(r"<snip\s+([^>]*?)\s*></snip>", re.S)
 attrPattern = re.compile(r'(\w+)(?:="([^"]*)")?')
+includePattern = re.compile(r'<include\s+src="([^"]+)"\s*></include>')
+
+
+def renderInclude(match, pageName):
+    path = srcDir / match.group(1)
+    if not path.is_file():
+        sys.exit(f"{pageName}: included file not found: {match.group(1)} (run Tools/PioTimingFigures.py)")
+    return path.read_text()
 
 
 def renderSnippet(match, pageName):
@@ -96,7 +108,7 @@ def stripTags(text):
 
 def buildSearchEntries(pageName, pageTitle, fragment):
     entries = []
-    parts = re.split(r'(<h[23] id="[^"]+"[^>]*>.*?</h[23]>)', re.sub(r"<pre>.*?</pre>", " ", fragment, flags=re.S))
+    parts = re.split(r'(<h[23] id="[^"]+"[^>]*>.*?</h[23]>)', re.sub(r"<pre>.*?</pre>|<svg.*?</svg>", " ", fragment, flags=re.S))
     for i in range(1, len(parts), 2):
         head = re.match(r'<h[23] id="([^"]+)"[^>]*>(.*?)</h[23]>', parts[i], re.S)
         body = stripTags(parts[i + 1]) if i + 1 < len(parts) else ""
@@ -174,7 +186,8 @@ def main():
         source = srcDir / f"{name}.html"
         if not source.is_file():
             sys.exit(f"missing page source {source}")
-        fragment = snipPattern.sub(lambda m: renderSnippet(m, name), source.read_text())
+        fragment = includePattern.sub(lambda m: renderInclude(m, name), source.read_text())
+        fragment = snipPattern.sub(lambda m: renderSnippet(m, name), fragment)
         prev = nxt = ""
         if position > 0:
             p = pages[position - 1]

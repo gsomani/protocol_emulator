@@ -90,7 +90,7 @@ for the Pico, picotool.
 Documentation:
 
 * [Site/Index.html](Site/Index.html): the documentation website (open it in a browser;
-  collapsible walkthroughs and source for every module; `make docSite` rebuilds it)
+  collapsible walkthroughs and source for every module; `make docSite` rebuilds it; the timing diagrams come from the simulation, `make timingFigures`)
 * [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation,
   tests and how to run on hardware
 * [Pico/README.md](Pico/README.md): the Pico firmware
