@@ -16,10 +16,9 @@ It also reads TARGETID (DP bank 2) and prints it when the target allows.
 """
 
 import argparse
-import subprocess
 import sys
-from pathlib import Path
 
+from PicoSupport import loadProgram
 from PioLink import Link, LinkError
 from PioSwd import (
     DP_ABORT,
@@ -32,9 +31,6 @@ from PioSwd import (
     readRegister,
     writeRegister,
 )
-
-TOOLS = Path(__file__).resolve().parent
-PROGRAM = TOOLS.parent / "Pico" / "src" / "PioPrograms" / "Swd.pio"
 
 # What to select, in order: nothing (a single debug port: the Raspberry Pi OpenOCD configuration for the
 # RP2350 declares one DP and reaches both cores through APs; on the board a Pico 2 answered this way, after
@@ -83,12 +79,9 @@ def checkPowerUp(ctrlStat):
     return problems
 
 
-def loadProgram(port, clkDiv=None):
+def loadSwdProgram(port, clkDiv=None):
     loadArgs = LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {clkDiv}") if clkDiv else LOAD_ARGS
-    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM), "--port", port] + loadArgs.split()
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        sys.exit(f"loading Swd.pio failed: {result.stderr.strip() or result.stdout.strip()}")
+    loadProgram("Swd.pio", port, loadArgs)
 
 
 def tryConnect(link, targetsel, dormant):
@@ -111,7 +104,7 @@ def main():
     parser.add_argument("--targetsel", type=lambda t: int(t, 0), action="append", help="TARGETSEL value to try (repeatable)")
     args = parser.parse_args()
     if args.load:
-        loadProgram(args.port, args.clkDiv)
+        loadSwdProgram(args.port, args.clkDiv)
 
     problems, dpidr, used = [], None, None
     try:

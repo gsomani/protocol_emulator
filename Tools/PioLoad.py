@@ -30,7 +30,7 @@ def assemble(pioFile, programName):
     with tempfile.TemporaryDirectory() as tmp:
         prefix = Path(tmp) / "Program"
         command = [str(ASSEMBLER), pioFile, str(prefix)] + ([programName] if programName else [])
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             sys.exit(f"assembler failed:\n{result.stderr.strip()}")
         return loadMeta(str(prefix))
@@ -100,7 +100,7 @@ def main():
         print(f"wrote {args.dry_run}")
     else:
         sendFrame(frame, args.port, args.baud)
-        print(f"loaded: the FPGA accepted the program and started it")
+        print("loaded: the FPGA accepted the program and started it")
     return 0
 
 

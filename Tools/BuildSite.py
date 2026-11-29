@@ -55,7 +55,7 @@ pages = [
 languages = {".sv": "sv", ".svh": "sv", ".v": "sv", ".rs": "rust", ".py": "py", ".pio": "pio",
              ".mk": "make", ".toml": "make", ".md": "md"}
 
-snipPattern = re.compile(r"<snip\s+([^>]*?)\s*></snip>", re.S)
+snipPattern = re.compile(r"<snip\s+([^>]*?)\s*></snip>", re.DOTALL)
 attrPattern = re.compile(r'(\w+)(?:="([^"]*)")?')
 includePattern = re.compile(r'<include\s+src="([^"]+)"\s*></include>')
 factPattern = re.compile(r"\{\{([\w.]+)\}\}")
@@ -120,9 +120,9 @@ def stripTags(text):
 
 def buildSearchEntries(pageName, pageTitle, fragment):
     entries = []
-    parts = re.split(r'(<h[23] id="[^"]+"[^>]*>.*?</h[23]>)', re.sub(r"<pre>.*?</pre>|<svg.*?</svg>", " ", fragment, flags=re.S))
+    parts = re.split(r'(<h[23] id="[^"]+"[^>]*>.*?</h[23]>)', re.sub(r"<pre>.*?</pre>|<svg.*?</svg>", " ", fragment, flags=re.DOTALL))
     for i in range(1, len(parts), 2):
-        head = re.match(r'<h[23] id="([^"]+)"[^>]*>(.*?)</h[23]>', parts[i], re.S)
+        head = re.match(r'<h[23] id="([^"]+)"[^>]*>(.*?)</h[23]>', parts[i], re.DOTALL)
         body = stripTags(parts[i + 1]) if i + 1 < len(parts) else ""
         entries.append({"page": pageName, "pageTitle": pageTitle, "id": head.group(1),
                         "title": stripTags(head.group(2)), "text": body[:400]})
@@ -144,7 +144,7 @@ def buildNav(current):
 
 
 def buildToc(fragment):
-    items = re.findall(r'<h([23]) id="([^"]+)"[^>]*>(.*?)</h[23]>', fragment, re.S)
+    items = re.findall(r'<h([23]) id="([^"]+)"[^>]*>(.*?)</h[23]>', fragment, re.DOTALL)
     return "\n".join(f'<a class="toc{lvl}" href="#{ident}">{html.escape(stripTags(text))}</a>'
                      for lvl, ident, text in items)
 
@@ -198,9 +198,9 @@ def main():
         source = srcDir / f"{name}.html"
         if not source.is_file():
             sys.exit(f"missing page source {source}")
-        fragment = includePattern.sub(lambda m: renderInclude(m, name), source.read_text())
-        fragment = factPattern.sub(lambda m: renderFact(m, name), fragment)     # before snippets: code may contain {{
-        fragment = snipPattern.sub(lambda m: renderSnippet(m, name), fragment)
+        fragment = includePattern.sub(lambda m, name=name: renderInclude(m, name), source.read_text())
+        fragment = factPattern.sub(lambda m, name=name: renderFact(m, name), fragment)     # before snippets: code may contain {{
+        fragment = snipPattern.sub(lambda m, name=name: renderSnippet(m, name), fragment)
         prev = nxt = ""
         if position > 0:
             p = pages[position - 1]

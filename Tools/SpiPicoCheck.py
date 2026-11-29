@@ -18,6 +18,7 @@ import re
 import sys
 import time
 
+from PicoSupport import PicoSerial
 from PioFrame import MAX_DATA_WORDS
 from PioLink import Link, LinkError
 from PioSpi import transfer
@@ -66,21 +67,15 @@ def checkMosi(sent, countBefore, countAfter, last):
     return problems
 
 
-class PicoLog:
+class PicoLog(PicoSerial):
     """Reads the Pico's report lines from its USB serial port."""
-
-    def __init__(self, portName):
-        import serial
-        self.port = serial.serial_for_url(portName, baudrate=115200, timeout=0.2)
-        self.text = ""
 
     def latest(self, atLeast=0, timeout=3.0):
         """The newest report with at least `atLeast` bytes received, or None after `timeout`."""
         deadline = time.monotonic() + timeout
         best = None
         while time.monotonic() < deadline:
-            self.text += self.port.read(512).decode(errors="replace")
-            self.text = self.text[-2000:]
+            self.readMore()
             for line in self.text.splitlines():
                 parsed = parsePicoLine(line)
                 if parsed and parsed[0] >= atLeast and (best is None or parsed[0] >= best[0]):
@@ -88,9 +83,6 @@ class PicoLog:
             if best is not None and best[0] >= atLeast:
                 return best
         return best
-
-    def close(self):
-        self.port.close()
 
 
 def main():

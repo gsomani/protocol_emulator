@@ -11,19 +11,16 @@ the bytes sent, with the one wrong parity bit counted and one clock inhibit per 
 
 import argparse
 import re
-import subprocess
 import sys
 import time
-from pathlib import Path
 
+from PicoSupport import PicoSerial, loadProgram
 from PioLink import Link, LinkError
 from PioPs2 import LOAD_ARGS, Ps2Error, receiveBytes, sendByte
 
 LINE = re.compile(r"Ps2Device: rx=(\d+) last=([0-9a-f]{32}) parityErrors=(\d+) sent=(\d+) inhibits=(\d+)")
 WINDOW = 16
 SCAN_CODES = bytes([0x1C, 0xF0, 0x1C, 0xE0, 0x75, 0xE0, 0xF0, 0x75])
-TOOLS = Path(__file__).resolve().parent
-PROGRAM = TOOLS.parent / "Pico" / "src" / "PioPrograms" / "Ps2.pio"
 
 # (byte, wrong parity?) in the order they are sent
 SEQUENCE = [(0xFF, False), (0xED, False), (0x02, False), (0xEE, False), (0xF2, False),
@@ -84,36 +81,20 @@ def checkPico(sequence, before, after):
     return problems
 
 
-class PicoLog:
+class PicoLog(PicoSerial):
     """Reads the Pico's report lines from its USB serial port."""
-
-    def __init__(self, portName):
-        import serial
-        self.port = serial.serial_for_url(portName, baudrate=115200, timeout=0.2)
-        self.text = ""
 
     def latest(self, settleSeconds=0.6):
         """The newest report line after waiting `settleSeconds` for the Pico to print one."""
         deadline = time.monotonic() + settleSeconds
         while time.monotonic() < deadline:
-            self.text += self.port.read(512).decode(errors="replace")
-        self.text = self.text[-2000:]
+            self.readMore()
         best = None
         for line in self.text.splitlines():
             parsed = parsePicoLine(line)
             if parsed:
                 best = parsed
         return best
-
-    def close(self):
-        self.port.close()
-
-
-def loadProgram(port):
-    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM), "--port", port] + LOAD_ARGS.split()
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        sys.exit(f"loading Ps2.pio failed: {result.stderr.strip() or result.stdout.strip()}")
 
 
 def main():
@@ -127,7 +108,7 @@ def main():
     log = PicoLog(args.pico)
     try:
         if args.load:
-            loadProgram(args.port)      # first: a program that was driving the lines before this one
+            loadProgram("Ps2.pio", args.port, LOAD_ARGS)      # first: a program that was driving the lines before this one
                                         # ends a clock inhibit the Pico was still waiting out
         before = log.latest(1.0)
         if before is None:
