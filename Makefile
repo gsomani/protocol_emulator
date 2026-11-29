@@ -10,10 +10,6 @@
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
 #   make loadTop          build Build/PioLoadTop.fs (PIO engine programmed over UART)  loadTopProg / loadTopFlash to load
-#   make hdmiSim          simulate the HDMI video timing and TMDS encoder
-#   make hdmiBar          build Build/HdmiBarTop.fs (colour bars)  hdmiProg / hdmiFlash to load
-#   make hdmiTextSim      render one text frame to Build/TextFrame.ppm
-#   make hdmiText         build Build/HdmiTextTop.fs (UART text on HDMI)  hdmiTextProg / hdmiTextFlash
 #   make clean
 #
 # Rules live in Fpga.mk (FPGA flow) and Pio.mk (PIO assembler + Pico).
@@ -217,43 +213,6 @@ loadTopProg:
 	$(MAKE) $(loadTopVars) prog
 loadTopFlash:
 	$(MAKE) $(loadTopVars) flash
-
-# ---- HDMI colour bar demo (separate top level, own constraints) ----
-hdmiTxSrc := $(call svOut,Fpga/Hdmi/HdmiClocks.sv Fpga/Hdmi/HdmiTmdsTx.sv Fpga/Hdmi/Tmds10.sv Fpga/Hdmi/TmdsEncoder.sv Fpga/Hdmi/VideoTiming.sv)
-hdmiSrc := $(call svOut,Fpga/Hdmi/HdmiBarTop.sv) $(hdmiTxSrc)
-hdmiVars := top=HdmiBarTop src="$(hdmiSrc)" cst=Fpga/Hdmi/HdmiBarTop.cst FREQ_MHZ=25
-
-.PHONY: hdmiSim hdmiBar hdmiProg hdmiFlash
-hdmiSimSrc := $(call svOut,Fpga/Sim/HdmiTb.sv Fpga/Hdmi/VideoTiming.sv Fpga/Hdmi/TmdsEncoder.sv)
-hdmiSim: $(simTimescale) $(hdmiSimSrc) | $(buildDir)
-	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/HdmiTb.vvp $(simTimescale) $(hdmiSimSrc)
-	$(fpgaEnv) vvp -n $(buildDir)/HdmiTb.vvp
-hdmiBar:
-	$(MAKE) $(hdmiVars) all
-hdmiProg:
-	$(MAKE) $(hdmiVars) prog
-hdmiFlash:
-	$(MAKE) $(hdmiVars) flash
-
-# ---- HDMI text terminal: UART bytes shown on the HDMI screen ----
-hdmiTextSrc  := $(call svOut,Fpga/Hdmi/HdmiTextTop.sv Fpga/Hdmi/TextDisplay.sv Fpga/UartEcho.sv) \
-                $(hdmiTxSrc) $(pioEngineSrc) $(pioRoms)
-hdmiTextVars := top=HdmiTextTop src="$(hdmiTextSrc)" cst=$(buildDir)/HdmiTextTop.cst FREQ_MHZ=25
-
-$(buildDir)/HdmiTextTop.cst: Fpga/FpgaTop.cst Fpga/Hdmi/HdmiPins.cst | $(buildDir)
-	cat $^ > $@
-
-.PHONY: hdmiTextSim hdmiText hdmiTextProg hdmiTextFlash
-textSimSrc   := $(call svOut,Fpga/Sim/TextDisplayTb.sv Fpga/Hdmi/TextDisplay.sv Fpga/Hdmi/VideoTiming.sv)
-hdmiTextSim: $(simTimescale) $(pioRoms) $(textSimSrc) | $(buildDir)
-	$(fpgaEnv) iverilog -g2005 -Wall -Wno-timescale -o $(buildDir)/TextDisplayTb.vvp $(simTimescale) $(textSimSrc)
-	$(fpgaEnv) vvp -n $(buildDir)/TextDisplayTb.vvp
-hdmiText: $(buildDir)/HdmiTextTop.cst $(pioRoms)
-	$(MAKE) $(hdmiTextVars) all
-hdmiTextProg: $(buildDir)/HdmiTextTop.cst $(pioRoms)
-	$(MAKE) $(hdmiTextVars) prog
-hdmiTextFlash: $(buildDir)/HdmiTextTop.cst $(pioRoms)
-	$(MAKE) $(hdmiTextVars) flash
 
 # Documentation website: Site/Src/*.html (with code snippets taken from the sources) -> Site/*.html
 .PHONY: docSite

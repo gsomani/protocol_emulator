@@ -96,7 +96,6 @@ Fpga/
   FpgaTop.sv             board top level: UartEcho with the board pins only
   FpgaTop.cst            pins used by FpgaTop
   PioLoadTop.sv/.cst     board top level for the UART-programmed engine (6.6, 6.7)
-  Hdmi/                  HDMI colour bar and UART text terminal demos
   Sim/
     PioEngineTb.sv       runs the engine test modules below side by side
     Pio{Isa,Auto,UartLoop,FrameErr,Spi}Test.sv   the engine test modules
@@ -177,7 +176,7 @@ enums for the opcode, JMP condition, WAIT source, IN/MOV source, OUT/MOV/SET
 destination and MOV operation, and `PioExecute`, `PioOperands` and `PioSourceMux`
 `case` on them. The load frame's configuration byte numbers are the `cfgReg_t` enum
 in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`,
-`HostUartRx`, `TextDisplay`) uses a `state_t` enum.
+`HostUartRx`) uses a `state_t` enum.
 
 `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
 their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the

@@ -41,8 +41,8 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
 * **Pico test frames:** each round sends `A`, `U`, a rotating printable character
   and its mirror in the printable range (`Board::testFrame`: 0x20 with 0x7E, 0x21
   with 0x7D, ...), so over 95 rounds every printable ASCII character crosses the
-  link in both roles. All bytes are printable so the traffic reads cleanly on the
-  HDMI text terminal. Non-printable byte values (and bit patterns such as 0x00 or
+  link in both roles. All bytes are printable so the traffic reads cleanly in a
+  serial terminal. Non-printable byte values (and bit patterns such as 0x00 or
   0xFF) are covered by the laptop tests T1 and T6 (`--pattern all`), not by the
   Pico tests.
 * **Flash a Pico binary:** hold BOOTSEL while plugging in USB, then

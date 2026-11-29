@@ -38,7 +38,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
 <div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">Echo and HDMI demos</a></li>
+<li><a href="Demos.html">UART echo demo</a></li>
 </ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
@@ -103,7 +103,7 @@ use pio_parser::Parser;</code></pre></div></details>
 <p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). The open tools used here (iverilog, yosys) only take Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is simulated or synthesised, and it must not be edited.</p>
 <p>Modules with an interface port (such as <code>FooIf.modport name</code>) cannot be converted alone: <code>sv2v</code> inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface and package files (<code>svSupport</code>: <code>Fpga/Interfaces/*.sv</code> plus the modules with interface ports) as extra inputs; their own <code>.v</code> outputs are empty. <code>sv2v</code> also prints a note when such a module produces no output; the Makefile prints one <code>sv2v &lt;file&gt;</code> line per conversion, filters that note out and shows any real error and deletes the failed output. It also drops <code>`timescale</code>, so simulations compile a generated <code>Build/Sv/Timescale.v</code> (1 ns / 1 ps) first.</p>
 </div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 38-63 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="38">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 34-59 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="34">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
 svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
 svSrc        := $(filter-out Fpga/Interfaces/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
 # Modules with an interface port (`FooIf.modport name`): sv2v cannot convert them on
@@ -163,7 +163,6 @@ $(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pi
 <tr><td><code>make toolsTest</code></td><td>Unit tests of the Python frame builder, serial link, and the I2C, PS/2 and SWD tools and board checks</td></tr>
 <tr><td><code>make</code> / <code>prog</code> / <code>flash</code></td><td>Bitstream for <code>FpgaTop</code> (UART echo); load to SRAM or flash</td></tr>
 <tr><td><code>make loadTop</code>, <code>loadTopProg</code>, <code>loadTopFlash</code></td><td>The UART-programmed engine <code>PioLoadTop</code></td></tr>
-<tr><td><code>make hdmiSim</code>, <code>hdmiBar</code>, <code>hdmiText</code>, <code>hdmiTextSim</code></td><td>HDMI demos</td></tr>
 <tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
 <tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
 <tr><td><code>make docSite</code></td><td>Rebuild this website with <code>Tools/BuildSite.py</code></td></tr>

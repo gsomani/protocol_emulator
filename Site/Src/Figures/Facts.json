@@ -1,5 +1,4 @@
 {
- "hdmi.framesPerSecond": 60.0,
  "hostRx.clocksPerBit": 234,
  "hostRx.startClocks": 117,
  "i2c.ackGapCycles": 31,

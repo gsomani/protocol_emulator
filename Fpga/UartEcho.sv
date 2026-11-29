@@ -12,8 +12,7 @@
 // byte shows on the LEDs.
 `default_nettype none
 
-// UART echo core. rxData/rxValid expose the received bytes to other top levels
-// (HdmiTextTop); FpgaTop is the plain board top level without them.
+// UART echo core: FpgaTop is the board top level around it.
 module UartEcho (
     input  logic       clk,      // 27 MHz
     input  logic       keyRstN,  // key2, idle high, low = restart both engines
@@ -21,9 +20,7 @@ module UartEcho (
     output logic       uartTx,   // to BL702 USB-UART bridge
     input  logic       pmodRx,   // PMOD J5 pin 5 (L9), 3.3 V, pull-up
     output logic       pmodTx,   // PMOD J5 pin 6 (N8), 3.3 V
-    output logic [3:0] ledN,     // led2..led5, active low
-    output logic [7:0] rxData,   // last received byte, valid while rxValid
-    output logic       rxValid   // one-clock strobe per received byte
+    output logic [3:0] ledN      // led2..led5, active low
 );
     // 8 PIO cycles per bit: divide = 27 MHz / (8 * 115200) = 29 + 76/256
     localparam [15:0] CLK_DIV_INT  = 29;
@@ -121,9 +118,6 @@ module UartEcho (
     assign txLine = txPins.pinsDir[0] ? txPins.pinsOut[0] : 1'b1;
     assign uartTx = txLine;
     assign pmodTx = txLine;
-
-    assign rxData  = rxFifoData;
-    assign rxValid = echo;
 
     // ---------------------------------------------------------------- LEDs
     logic [3:0] lastByte = 0;

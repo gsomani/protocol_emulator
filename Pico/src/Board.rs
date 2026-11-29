@@ -36,7 +36,7 @@ const PRINTABLE_LAST: u8 = 0x7E;
 const PRINTABLE_COUNT: u32 = (PRINTABLE_LAST - PRINTABLE_FIRST) as u32 + 1;
 
 /// Builds the test payload for `round`. Every byte is printable ASCII, so the
-/// traffic reads cleanly on the FPGA's HDMI text terminal; over 95 rounds every
+/// traffic reads cleanly in a serial terminal; over 95 rounds every
 /// printable character crosses the link as both the rotating and the mirrored byte.
 pub fn testFrame(round: u32) -> [u8; TEST_FRAME_LEN] {
     let offset = (round % PRINTABLE_COUNT) as u8;

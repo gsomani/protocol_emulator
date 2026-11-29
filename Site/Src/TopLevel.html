@@ -35,13 +35,11 @@
 <div class="why"><b class="whyTitle">Why the LEDs are what they are</b>
 <p>With no protocol in the bitstream, the board needs a way to say what the link is doing without a serial terminal. The four LEDs map to the four questions you ask first: is a program running, was my last frame rejected, is the line noisy, is anything arriving. Serial activity is only a few bit times long, so <code>PulseStretch</code> holds it for about 155&nbsp;ms to make it visible.</p></div>
 <details class="detail" data-level="1"><summary>Size and speed</summary><div class="detailBody">
-<p>From the final nextpnr builds on the GW2A-18 (20,736 LUT4, 15,552 FF, 46 BSRAM, 648 RAM16SDP4). The multipliers are unused in every design, and the HDMI designs use 1 of the 4 PLLs.</p>
+<p>From the final nextpnr builds on the GW2A-18 (20,736 LUT4, 15,552 FF, 46 BSRAM, 648 RAM16SDP4). The multipliers are unused in every design.</p>
 <table>
 <tr><th>Design</th><th>LUT4</th><th>ALU</th><th>FF</th><th>BSRAM</th><th>RAM16SDP4</th><th>Max freq (target)</th></tr>
 <tr><td><code>PioLoadTop</code></td><td>4,078 (19 %)</td><td>530</td><td>933 (5 %)</td><td>0</td><td>40 (6 %)</td><td>~40 MHz (27)</td></tr>
 <tr><td><code>FpgaTop</code></td><td>4,138 (19 %)</td><td>390</td><td>505 (3 %)</td><td>0</td><td>10</td><td>~73-75 MHz (27)</td></tr>
-<tr><td><code>HdmiTextTop</code></td><td>4,508 (21 %)</td><td>696</td><td>762</td><td>3 (6 %)</td><td>10</td><td>~76-86 MHz (25)</td></tr>
-<tr><td><code>HdmiBarTop</code></td><td>324 (1 %)</td><td>174</td><td>63</td><td>0</td><td>0</td><td>~140-166 MHz (25)</td></tr>
 </table>
 <p>In <code>PioLoadTop</code> the program RAM, both FIFOs and the data buffer sit in distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run gives a rough ranking only: <code>PioPinMerge</code> is the largest block, then <code>PioExecute</code>, then <code>PioShiftIn</code>, <code>PioShiftOut</code> and <code>PioSourceMux</code>. The UART link modules are small by comparison.</p></div></details>
 <snip src="Fpga/PioLoadTop.sv" from="^module" title="PioLoadTop source"></snip>

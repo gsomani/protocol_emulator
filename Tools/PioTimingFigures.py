@@ -987,34 +987,6 @@ def sessionFigure(w):
                   f"but the acknowledgement of the first frame is always sent first.")
 
 
-# ----------------------------------------------------------------------------- HDMI
-
-
-def hdmiFigure(_unused):
-    src = (root / "Fpga" / "Hdmi" / "VideoTiming.sv").read_text()
-    consts = {k: int(v) for k, v in re.findall(r"(H_\w+|V_\w+)\s*=\s*(\d+)", src)}
-    clockMhz = float(re.search(r"pixel clock ([\d.]+) MHz", src).group(1))
-    ha, hf, hs, ht = (consts[k] for k in ("H_ACTIVE", "H_FRONT", "H_SYNC", "H_TOTAL"))
-    va, vf, vs, vt = (consts[k] for k in ("V_ACTIVE", "V_FRONT", "V_SYNC", "V_TOTAL"))
-    hb, vb = ht - ha - hf - hs, vt - va - vf - vs
-    h = Diagram(ht, 1.1, unit="pixel clock", rulerEvery=100, rulerOrigin=0)
-    h.wave("de", [1 if k < ha else 0 for k in range(ht)])
-    h.wave("hSync", [0 if ha + hf <= k < ha + hf + hs else 1 for k in range(ht)])
-    h.spans("one line", [(0, ha, f"active {ha}"), (ha, ha + hf, f"{hf}"), (ha + hf, ha + hf + hs, f"sync {hs}"), (ha + hf + hs, ht, f"back {hb}")])
-    v = Diagram(vt, 1.7, unit="line", rulerEvery=50, rulerOrigin=0)
-    v.wave("de (rows)", [1 if k < va else 0 for k in range(vt)])
-    v.wave("vSync", [0 if va + vf <= k < va + vf + vs else 1 for k in range(vt)])
-    v.spans("one frame", [(0, va, f"active {va}"), (va, va + vf, ""), (va + vf, va + vf + vs, ""), (va + vf + vs, vt, f"back {vb}")])
-    fps = clockMhz * 1e6 / (ht * vt)
-    fact("hdmi.framesPerSecond", round(fps, 1))
-    return (figure(h, "Horizontal video timing", f"One video line of <code>VideoTiming</code>: {ha} active pixels, a front porch of {hf}, a sync pulse of {hs} (active low) and a back porch of {hb}, "
-                   f"{ht} pixel clocks in all. <code>de</code> is the data enable that tells the encoder a pixel is valid. The numbers are read from the constants in the source.")
-            + figure(v, "Vertical video timing", f"One frame: {va} active lines, a front porch of {vf} lines, vertical sync for {vs} lines (active low) and a back porch of {vb}, {vt} lines in all. "
-                     f"At {clockMhz} MHz that is {ht} &times; {vt} = {ht * vt} clocks per frame, {fps:.1f} frames per second."))
-
-
-# ----------------------------------------------------------------------------- main
-
 
 # ------------------------------------------------------------------------- PS/2 and SWD
 
@@ -1184,8 +1156,7 @@ figureList = {"UartTxTiming": (engineTrace, uartTxFigure), "UartRxTiming": (engi
               "SpiMode0Timing": (engineTrace, lambda w: spiFigure(w, 0)), "SpiMode1Timing": (engineTrace, lambda w: spiFigure(w, 1)),
               "I2cOverviewTiming": (i2cTrace, i2cOverviewFigure), "I2cBitTiming": (i2cTrace, i2cZoomFigure),
               "HostUartRxTiming": (hostRxTrace, hostRxFigure), "SessionTiming": (sessionTrace, sessionFigure),
-              "Ps2SendTiming": (ps2Trace, ps2SendFigure), "SwdRequestTiming": (swdTrace, swdFigure),
-              "HdmiTiming": (lambda: None, hdmiFigure)}
+              "Ps2SendTiming": (ps2Trace, ps2SendFigure), "SwdRequestTiming": (swdTrace, swdFigure)}
 
 
 def main():

@@ -13,6 +13,6 @@ module FpgaTop (
 );
     UartEcho core (
         .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN), .rxData(), .rxValid()
+        .pmodRx(pmodRx), .pmodTx(pmodTx), .ledN(ledN)
     );
 endmodule

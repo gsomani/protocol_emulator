@@ -46,7 +46,7 @@ pages = [
     ("HostLink", "UART host link", "Hardware, top down"),
     ("Engine", "The PIO engine", "Hardware, top down"),
     ("Interfaces", "SystemVerilog interfaces", "Hardware, top down"),
-    ("Demos", "Echo and HDMI demos", "Other designs"),
+    ("Demos", "UART echo demo", "Other designs"),
     ("HostTools", "Host tools (Python)", "Software"),
     ("PicoFirmware", "Pico firmware", "Software"),
     ("Testing", "Tests", "Verification"),

@@ -67,20 +67,6 @@
 // IO_LOC "usbStp" K11;     // USB_STP, IOT38A, bank 1
 // IO_LOC "usbClkOut" T15;  // USB_CLKOUT (60 MHz), IOR7A, bank 2
 
-// ---- HDMI TX (P/N pairs; TMDS needs a differential IO_TYPE) ----
-// IO_LOC "hdmiTx0P" H14;   // HDMI_TX0_P, IOT20A, bank 0
-// IO_LOC "hdmiTx0N" H16;   // HDMI_TX0_N, IOT20B, bank 0
-// IO_LOC "hdmiTx1P" J15;   // HDMI_TX1_P, IOT24A, bank 0
-// IO_LOC "hdmiTx1N" K16;   // HDMI_TX1_N, IOT24B, bank 0
-// IO_LOC "hdmiTx2P" K14;   // HDMI_TX2_P, IOT30A, bank 1
-// IO_LOC "hdmiTx2N" K15;   // HDMI_TX2_N, IOT30B, bank 1
-// IO_LOC "hdmiTxcP" G16;   // HDMI_TXC_P, IOT16A, bank 0
-// IO_LOC "hdmiTxcN" H15;   // HDMI_TXC_N, IOT16B, bank 0
-// IO_LOC "hdmiHpd" J11;    // HDMI_HPD, IOT32A, bank 1
-// IO_LOC "hdmiCec" L12;    // HDMI_CEC, IOT32B, bank 1
-// IO_LOC "hdmiSda" F14;    // HDMI_SDA  (shared I2C pin), IOT9A, bank 0
-// IO_LOC "hdmiScl" F16;    // HDMI_SCL  (shared I2C pin), IOT9B, bank 0
-
 // ---- Ethernet PHY RTL8201F (RMII) ----
 // IO_LOC "ethTxd0" D16;    // RTL_PHY_TXD0, IOT4A, bank 0
 // IO_LOC "ethTxd1" E14;    // RTL_PHY_TXD1, IOT4B, bank 0
