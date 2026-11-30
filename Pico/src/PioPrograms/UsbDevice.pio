@@ -1,0 +1,47 @@
+; USB low-speed device pin interface for the Pico (the counterpart of UsbHost.pio, which is the host). Two state machines
+; on the same two pins do the timing-critical part and nothing else; the USB protocol (SYNC, NRZI, stuffing, CRC, the device,
+; src/UsbDeviceCore.rs) runs on the CPU. Both run with the clock divided by 4 (37.5 MHz at 150 MHz): a low-speed bit is 25 PIO
+; cycles, which is 1.5 Mbps and fits the 5-bit delay field.
+;
+; Pins: D+ is GPIO 18 and D- GPIO 19 (the IN pins in that order, and the OUT and SET pins for the transmitter). A symbol is two
+; bits, bit 0 = D+ and bit 1 = D-: J (idle) 10, K 01, SE0 00. Both are inputs until the transmitter drives them.
+;
+; usbDeviceRx: waits for D+ to go high (the K that starts a packet's SYNC), samples every 25 cycles from the middle of that bit,
+; and pushes 16 symbols (first symbol in bits 1:0) a word, 8 words, a window of 128 symbols that holds the longest packet and
+; some idle after it; then it waits for the next K. The CPU finds the packet's EOP (the first SE0) in the words.
+;
+; usbDeviceTx: the CPU pushes the number of data words - 1 (the low 3 bits), then that many words of 16 symbols (first symbol
+; in bits 1:0, idle J padded in front so that the EOP ends the last word). It drives D+ and D-, sends the symbols, 25 cycles
+; each, and releases the pins. A sender that runs out of words holds the last symbol.
+
+.program usbDeviceRx
+
+start:
+    wait 1 pin 0                ; D+ high: the K that starts SYNC
+    nop [9]                     ; to the middle of the first bit (the wait sees it 2 to 3 cycles late, the sync adds 2)
+    set y, 7                    ; 8 words
+word:
+    set x, 14
+sym:
+    in pins, 2 [23]             ; one symbol: 25 cycles with the jmp; autopush at 32 bits
+    jmp x-- sym
+    in pins, 2 [22]             ; the 16th: 23 cycles + jmp y-- + set x = 25
+    jmp y-- word
+    jmp start                   ; the window is over: wait for the next packet
+
+.program usbDeviceTx
+
+.wrap_target
+    pull block                  ; the number of data words - 1
+    out y, 3
+    set pindirs, 3              ; drive D+ and D-
+txw:
+    pull block                  ; one word: 16 symbols
+    set x, 14
+txs:
+    out pins, 2 [23]            ; one symbol: 25 cycles with the jmp
+    jmp x-- txs
+    out pins, 2 [21]            ; the 16th: 22 cycles + jmp y-- + pull + set x = 25
+    jmp y-- txw
+    set pindirs, 0              ; release the line
+.wrap

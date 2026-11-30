@@ -797,6 +797,7 @@ uses the pins it needs.
 | T8 I2C (10.10) | `I2cSlaveRegisters` | SDA GP18, SCL GP19 (I2C1) | `make loadTopProg`, `Tools/PioI2c.py load --sdaPad 1` |
 | T12 JTAG (10.14) | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make loadTopProg`, `Tools/JtagPicoCheck.py --load` |
 | T13 SWD (10.15) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
+| T14 USB low speed (10.17) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
   only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason (one state machine:
@@ -805,3 +806,52 @@ uses the pins it needs.
   T11 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
 * The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is
   not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.
+
+### 10.17 T14: FPGA USB low-speed host against the Pico as a low-speed device
+
+**Passed on the board on 2026-11-30** (results below). The FPGA runs `PioLoadTop` with `UsbHost.pio` (6.12); the Pico runs `UsbDevicePio`
+(`Pico/src/bin/UsbDevicePio.rs`), a vendor-specific low-speed device with an 8-byte control endpoint and an interrupt IN endpoint 1 that returns an
+8-byte report (counter, its complement, `55 AA`, zeros). The Pico's USB controller is full speed only, so the device is two PIO state machines and a
+core-1 loop, at 1.5 Mbps. It also passes in simulation (`PioUsbTb`: the FPGA's host program against a C++ device, every RX word equal to the Python
+model's prediction), and the Pico's device logic agrees with the same model word for word in host-side tests.
+
+Wiring (all 3.3 V): the same two wires as the I2C test, and **one resistor**:
+
+| Signal | FPGA | Pico | Resistor |
+|---|---|---|---|
+| D+ | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) | **10 kohm from D+ to GND** (anything from 4.7 kohm to about 22 kohm; at either end) |
+| D- | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) | none |
+| GND | GND | GND | |
+
+The idle state of a low-speed bus is J: D+ low and D- high. D- idles high from the weak pull-ups the two boards already have (the FPGA pad's, and the
+one the Pico enables). D+ is the problem: the FPGA pad has a weak pull-up and the Pico a weak pull-down on the same wire, and the pull-up wins, so with no
+resistor D+ idles high, which the Pico's receiver reads as an endless series of packet starts: **without the resistor its `bad` counter climbed by about
+11,700 a second** (one false window of 128 symbols every 85 us) and nothing could be received. With 10 kohm to ground the FPGA reads a clean J (40 of 40
+samples D+ low, D- high) and so does the Pico (`pins dp=0 dm=1`), and `bad` stays at 0. A real USB bus has 15 kohm pull-downs on both lines at the host
+and a 1.5 kohm pull-up on D- at the device; this test does not need them (the host does not detect attach, and the D- pull-downs would fight the weak
+pull-ups), but a real device or host on these pins would.
+
+1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...`.
+2. `python3 Tools/UsbPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` loads `UsbHost.pio` and enumerates the device: a bus reset, GET_DESCRIPTOR
+   (8 bytes at address 0), SET_ADDRESS 5, the device descriptor (18 bytes) and the configuration descriptor (25 bytes), SET_CONFIGURATION 1, and 4
+   polls of endpoint 1. It checks the descriptors, that the reports count up by one, and that the Pico's own counters moved by exactly what the host did:
+   one reset, 6 SETUP requests, the 4 reports acknowledged, no packet it could not decode, and as many packets as the Python model counts for the run
+   (plus what the host's retries sent, if any: the host repeats a transaction that gets no answer, up to 3 attempts as a USB host does, and says so).
+   Expected: `PASS: enumerated the Pico (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`.
+3. By hand: `python3 Tools/PioUsb.py load --port /dev/ttyUSB1`, then `python3 Tools/PioUsb.py enumerate --port /dev/ttyUSB1` prints the descriptors and the reports.
+
+**Results (2026-11-30).** `UsbPicoCheck.py` passed 43 of 43 runs after the fixes below, none needing a retry; the Pico's counters over the soak: 2290 packets, `bad=0`,
+44 resets, 265 SETUP requests, 176 reports, 951 of its own replies heard on its own receiver and ignored. What the first runs showed:
+* **The answer was too late for the first packet.** The Pico decodes and replies from flash, and the first run of that code misses the cache on every line:
+  the first reply took 112 us, past the 100 us the host then waited, so the first SETUP got no answer and the retry succeeded. Fixes: the Pico runs the whole
+  exchange once at start-up to warm the cache, the host waits 250 us (a real host waits about 24 us; this device is slower than a real one), and the host retries
+  like a real one. A normal reply takes 42 to 57 us from the receiver's word that holds the EOP to the answer being in the transmitter's FIFO (`reply us` in the
+  report line), the answer starts about 9 us later.
+* **The Pico heard its own replies** as host packets (its receiver re-arms and decodes the K of its own SYNC), which showed in the packet count and could have
+  confused the device state. Windows that start while its own answer is on the bus are now ignored (`own` in the report line).
+* The check's exact packet counts are the Python model's, plus what the retries sent.
+
+Limits: see 6.12. The host sends a token and its data packet milliseconds apart and the device accepts that; the device's window holds one packet, so a host that sends
+a token and its data back to back would lose the second packet.
+If the check fails, in the order to look at things: `bad` counting up fast on an idle bus (D+ has no pull-down: add the resistor), no answer at all (D+ and D- swapped, the Pico
+not running, the FPGA program not `UsbHost.pio`), an answer that decodes with errors (a loose or long wire: the receiver samples in the middle of a 667 ns bit).

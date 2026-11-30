@@ -50,6 +50,7 @@ verified in simulation against a slave model and on the board against the Pico a
 `Tools/PioSwd.py` is an SWD (Serial Wire Debug) master on the FPGA (`Swd.pio`, section 6.10 of `docs/PioEngine.md`; verified in simulation against a multidrop debug-port model; the board test T11 reads the Pico's own debug port, T13 an SWD target that the Pico emulates with PIO, `Pico/src/bin/SwdTargetPio.rs`).
 `Tools/PioJtag.py` is a JTAG master on the FPGA (`Jtag.pio`, section 6.11 of `docs/PioEngine.md`; verified in simulation against a TAP model; the board test T12 reads an Arduino Due's JTAG debug port (`Tools/JtagDueCheck.py`) or a TAP that the Pico emulates with PIO, `Pico/src/bin/JtagTapPio.rs`).
 `Tools/PioUart.py` runs the UART programs on the loadable engine (a receiver, then a transmitter, `Tools/UartPicoCheck.py` checks both directions against the Pico on the same bitstream as the other protocols).
+`Tools/PioUsb.py` is a USB low-speed host on the FPGA (`UsbHost.pio`, section 6.12 of `docs/PioEngine.md`; verified in simulation against a device model; the board test T14 enumerates a low-speed device that the Pico emulates with PIO, `Pico/src/bin/UsbDevicePio.rs`).
 `Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
 (six tests, wiring, expected results) is section 10, `docs/HardwareTests.md`.
 

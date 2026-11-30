@@ -19,6 +19,7 @@
 //! | I2C1 SDA (I2cSlaveRegisters)  | GP18 | 24   | 1 (N8)   |
 //! | I2C1 SCL (I2cSlaveRegisters)  | GP19 | 25   | 2 (N9)   |
 //! | SPI MOSI / SCK / MISO (SpiSlaveCounter) | GP16 / GP18 / GP19 | 21 / 24 / 25 | 0 / 1 / 2 |
+//! | USB low-speed D+ / D- (UsbDevicePio) | GP18 / GP19 | 24 / 25 | 1 / 2 |
 //!
 //! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
 //! | PS/2 DATA (Ps2Device) | GP18 | 24           |

@@ -1,0 +1,68 @@
+; USB low-speed host: a symbol shifter. The host builds every packet as a stream of line symbols (SYNC, the
+; NRZI-coded and bit-stuffed data, EOP; Tools/PioUsb.py) and this program puts them on D+ and D- and, after a
+; packet, samples what the device answers. A low-speed bit is 18 PIO cycles at 27 MHz (1.5 Mbps) with a divider of 1.
+;
+; Pins: D+ is pad 1 and D- pad 2 (the OUT, SET and IN pins, in that order); D+ is also the JMP pin. A symbol is two
+; bits, bit 0 = D+ and bit 1 = D-: J (idle) 10, K 01, SE0 00. Initial values: J (D- high) and both pins released
+; (PioLoad.py --pinsOutInit 0x4 --pinsDirInit 0x0). While the pins are released something has to hold the idle state: on a
+; real bus the host's 15 kohm pull-downs and the device's 1.5 kohm pull-up on D-; against the Pico emulator the weak pull-ups
+; of the two boards hold D- high and one 10 kohm resistor from D+ to ground holds D+ low (docs/HardwareTests.md 10.17).
+;
+; One command word, then its data words:
+;   command word (low bits first): 2:0 = n, the data words to send (0 = send nothing)
+;                                  6:3 = m, the words to receive afterwards (0 = receive nothing)
+;                                  31:7 = time-out for the start of the answer, in steps of 2 PIO cycles
+;   data words: 16 symbols each, first symbol in bits 1:0. A word is always sent whole; pad with J.
+; The receiver waits for the K that starts the device's SYNC (D+ going high), samples every 18 cycles from the
+; middle of that bit, and pushes a word of 16 symbols (first symbol in bits 1:0) at a time: m words, so the
+; packet must fit in them and the rest of the last word is idle J. On a time-out it pushes one word of all ones
+; (16 symbols of 11, which a device cannot send) and goes back to the next command.
+; The pins are driven only while sending: after the last word they are released, and a sender that runs out of
+; words holds the last symbol (a long SE0, the bus reset, is made that way).
+;
+; Timing: 18 cycles per symbol, kept exact across the words by shortening the last symbol of each word by the
+; cycles the loop overhead takes.
+
+.program usbHost
+
+cmd:
+    pull block                  ; the command word
+    out y, 3                    ; n data words to send
+    out isr, 29                 ; keep the receive part (the data words overwrite the OSR)
+    jmp y-- tx                  ; n != 0: send them (y = n - 1 now)
+    jmp rx
+tx:
+    set pindirs, 3              ; drive D+ and D-
+txw:
+    pull block                  ; one word: 16 symbols
+    set x, 14
+txs:
+    out pins, 2 [16]            ; one symbol: 18 cycles with the jmp
+    jmp x-- txs
+    out pins, 2 [14]            ; the 16th: 15 cycles + jmp y-- + pull + set x = 18
+    jmp y-- txw
+    set pindirs, 0              ; release the line
+rx:
+    mov osr, isr                ; the receive part back
+    out y, 4                    ; m words to receive
+    jmp y-- rxgo                ; m != 0 (y = m - 1 now)
+    jmp cmd
+rxgo:
+    out x, 25                   ; time-out
+    mov isr, null               ; the ISR is what `in` fills
+listen:
+    jmp pin sop                 ; D+ high: the K that starts SYNC
+    jmp x-- listen               ; 2 cycles a round
+    mov isr, ~null              ; time-out: a word that cannot be an answer
+    push
+    jmp cmd
+sop:
+    nop [5]                     ; to the middle of the first bit (the jmp pin saw it 3 to 5 cycles late)
+rxw:
+    set x, 14
+rxs:
+    in pins, 2 [16]             ; one symbol; autopush at 32 bits
+    jmp x-- rxs
+    in pins, 2 [15]             ; the 16th: 16 cycles + jmp y-- + set x = 18
+    jmp y-- rxw
+    jmp cmd
