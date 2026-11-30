@@ -10,6 +10,7 @@ package HostProtocolPkg;
     // frame types: host to FPGA, then FPGA to host
     localparam logic [7:0] TYPE_LOAD    = 8'h01;   // load program
     localparam logic [7:0] TYPE_DATA    = 8'h02;   // push data
+    localparam logic [7:0] TYPE_ENGINE1 = 8'h10;   // added to a frame type (both ways) for engine 1; engine 0 frames are unchanged
     localparam logic [7:0] TYPE_ACK     = 8'h81;   // acknowledgement
     localparam logic [7:0] TYPE_RX      = 8'h82;   // words from the engine's RX FIFO
 

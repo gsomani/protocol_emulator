@@ -119,6 +119,7 @@ are the Pico's `testFrame`: `'A'`, `'U'`, a printable character c that goes up b
 damaged byte shows.
 
 1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=PioUartPartner`.
+   (The loader has two engines, so the two directions can also run at once: `UartPicoCheck.py --duplex` puts the transmitter on engine 0 and the receiver on engine 1, sends its 100 frames while the Pico's arrive, and applies both checks to the one run.)
 2. `python3 Tools/UartPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` runs both halves, each with its own program load:
    * **Pico -> FPGA:** it loads `UartRx.pio` (the receiver on pad 0, divider 29.296875 = 27 MHz / (8 * 115200)); the Pico's frames arrive at the laptop as RX words
      (the byte in bits 31:24) and the script checks 160 bytes: every whole frame is `A U c 9E-c` and c follows the frame before.

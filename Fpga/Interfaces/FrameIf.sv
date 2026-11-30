@@ -5,7 +5,8 @@
 
 interface FrameIf;
     logic       frameStart;
-    logic [7:0] frameType;
+    logic [7:0] frameType;              // TYPE_LOAD or TYPE_DATA, without the engine bit
+    logic       engine;                 // which engine the frame is for
     logic [6:0] frameLen;               // words in the frame: 1 to 64
     logic       payloadValid;
     logic [8:0] payloadIdx;             // byte number in the payload: up to 256 bytes (64 words)
@@ -14,8 +15,8 @@ interface FrameIf;
     logic       endBad;
     logic [2:0] status;
 
-    modport parser (output frameStart, frameType, frameLen, payloadValid, payloadIdx,
+    modport parser (output frameStart, frameType, engine, frameLen, payloadValid, payloadIdx,
                            payloadByte, endOk, endBad, status);
-    modport sink   (input  frameStart, frameType, frameLen, payloadValid, payloadIdx,
+    modport sink   (input  frameStart, frameType, engine, frameLen, payloadValid, payloadIdx,
                            payloadByte, endOk, endBad, status);
 endinterface

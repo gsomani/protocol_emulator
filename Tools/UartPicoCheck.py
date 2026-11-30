@@ -10,6 +10,8 @@ as two halves, each with its own program load (see docs/HardwareTests.md 10.2 an
      frames: none lost, repeated or damaged.
   2. FPGA -> Pico: UartTx.pio is loaded (the FPGA's TX is pad 1, wired to the Pico's GP18); this script sends frames
      through it, and the Pico's own report line must show exactly those bytes and frames received, none bad.
+With --duplex the two halves run at the same time on the loader's two engines: the transmitter on engine 0 and the receiver on
+engine 1 (they share the pads), the script sending its frames while the Pico's arrive, and both checks apply to the one run.
 Both halves run at 115200 baud, 8N1, with the state machine clocked at 27 MHz / 29.296875.
 """
 
@@ -66,6 +68,7 @@ def main():
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200, help="the serial link to the FPGA")
+    parser.add_argument("--duplex", action="store_true", help="both directions at once, on the two engines")
     args = parser.parse_args()
 
     log = ReportLog(args.pico, parsePicoLine)
@@ -74,20 +77,33 @@ def main():
         if log.latest(1.0) is None:
             sys.exit("no report line from the Pico: is PioUartPartner running and the port right?")
         try:
-            print(f"half 1: Pico -> FPGA: loading the receiver (divider {uartClkDiv()}), reading {RX_BYTES} bytes")
-            loadProgram("UartRx.pio", args.port, loadArgsRx())
-            with Link.open(args.port, args.baud) as link:
-                data = receiveBytes(link, RX_BYTES, timeout=15.0)
-            half1 = checkPicoToFpga(data, RX_BYTES)
-            print(f"  got {data[:8].hex()}... {len(data)} bytes: {'ok' if not half1 else '; '.join(half1)}")
-            problems += [f"Pico -> FPGA: {p}" for p in half1]
+            if args.duplex:
+                print(f"duplex: transmitter on engine 0, receiver on engine 1; {TX_ROUNDS} frames out while {RX_BYTES} bytes come in")
+                loadProgram("UartTx.pio", args.port, loadArgsTx() + " --engine 0")
+                loadProgram("UartRx.pio", args.port, loadArgsRx() + " --engine 1")
+                before = log.latest(1.0)
+                with Link.open(args.port, args.baud) as link:
+                    sendBytes(link, testBytes(0, TX_ROUNDS), engine=0, pace=0.015)       # the Pico's frames arrive meanwhile
+                    data = receiveBytes(link, RX_BYTES, timeout=15.0, engine=1)
+                after = log.latest(1.0)
+                half1 = checkPicoToFpga(data, RX_BYTES)
+                print(f"  received {data[:8].hex()}... {len(data)} bytes while sending: {'ok' if not half1 else '; '.join(half1)}")
+                problems += [f"Pico -> FPGA: {p}" for p in half1]
+            else:
+                print(f"half 1: Pico -> FPGA: loading the receiver (divider {uartClkDiv()}), reading {RX_BYTES} bytes")
+                loadProgram("UartRx.pio", args.port, loadArgsRx())
+                with Link.open(args.port, args.baud) as link:
+                    data = receiveBytes(link, RX_BYTES, timeout=15.0)
+                half1 = checkPicoToFpga(data, RX_BYTES)
+                print(f"  got {data[:8].hex()}... {len(data)} bytes: {'ok' if not half1 else '; '.join(half1)}")
+                problems += [f"Pico -> FPGA: {p}" for p in half1]
 
-            print(f"half 2: FPGA -> Pico: loading the transmitter, sending {TX_ROUNDS} frames")
-            loadProgram("UartTx.pio", args.port, loadArgsTx())
-            before = log.latest(1.0)
-            with Link.open(args.port, args.baud) as link:
-                sendBytes(link, testBytes(0, TX_ROUNDS))
-            after = log.latest(1.0)
+                print(f"half 2: FPGA -> Pico: loading the transmitter, sending {TX_ROUNDS} frames")
+                loadProgram("UartTx.pio", args.port, loadArgsTx())
+                before = log.latest(1.0)
+                with Link.open(args.port, args.baud) as link:
+                    sendBytes(link, testBytes(0, TX_ROUNDS))
+                after = log.latest(1.0)
         except LinkError as error:
             sys.exit(f"error: {error}")
         if before is None or after is None:

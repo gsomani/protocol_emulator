@@ -662,7 +662,7 @@ def i2cTrace():
     sources = [sim / "PioI2cDut.sv", sim / "I2cSlaveModel.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
     # the first transaction of PioI2cTb starts at about 9.711 ms
     return simulate("I2cWin", "PioI2cDut", sources,
-                    [("PioI2cDut.core.block.engine", 1), ("PioI2cDut.core.block.engine.execute", 1), ("PioI2cDut.bus", 0)],
+                    [("PioI2cDut.core.slice0.block.engine", 1), ("PioI2cDut.core.slice0.block.engine.execute", 1), ("PioI2cDut.bus", 0)],
                     window=(9690000, 90000), cpp=sim / "PioI2cTb.cpp")
 
 
@@ -672,7 +672,7 @@ def i2cBus(w, t, ident):
 
 
 def i2cData(w):
-    scope = "PioI2cDut.core.block.engine"
+    scope = "PioI2cDut.core.slice0.block.engine"
     eng = Engine(w, scope, scope)
     ident = w.names["PioI2cDut.bus"][0]
     cycles = eng.cycles(9690000 * 1000, 9780000 * 1000, ticksOnly=True)
@@ -1038,7 +1038,7 @@ def twoStageTrace(tb, model, name, find, lead, length, extraScopes=()):
     bus = f"{tb}.bus"
     first = simulate(f"{name}Bus", tb, sources, [(bus, 0)], cpp=cpp)
     t0 = find(first, first.names[bus][0])
-    scopes = [(f"{tb}.core.block.engine", 1), (f"{tb}.core.block.engine.execute", 1), (bus, 0)] + list(extraScopes)
+    scopes = [(f"{tb}.core.slice0.block.engine", 1), (f"{tb}.core.slice0.block.engine.execute", 1), (bus, 0)] + list(extraScopes)
     w = simulate(f"{name}Win", tb, sources, scopes, window=(t0 // 1000 - lead, length), cpp=cpp)
     w.t0, w.lead, w.length = t0, lead, length
     return w
@@ -1058,7 +1058,7 @@ def ps2Phase(pc, bounds):
 
 
 def ps2SendFigure(w):
-    scope = "PioPs2Dut.core.block.engine"
+    scope = "PioPs2Dut.core.slice0.block.engine"
     eng = Engine(w, scope, scope)
     ident = w.names["PioPs2Dut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
@@ -1124,7 +1124,7 @@ def swdTrace():
 
 
 def swdFigure(w):
-    scope = "PioSwdDut.core.block.engine"
+    scope = "PioSwdDut.core.slice0.block.engine"
     eng = Engine(w, scope, scope, extra={"dir": ("PioSwdDut.pins", "pinsDir")})
     ident = w.names["PioSwdDut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)

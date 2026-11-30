@@ -192,10 +192,17 @@ uartRxLoadArgs := --clkDiv 29.296875 --inBase 0 --jmpPin 0 --inShift right --pin
 uartTxLoadArgs := --clkDiv 29.296875 --setBase 1 --setCount 1 --outBase 1 --outCount 1 --outShift right --pinsOutInit 0x2 --pinsDirInit 0x2
 $(eval $(call loadFrame,UartRx,$(uartRxLoadArgs)))
 $(eval $(call loadFrame,UartTx,$(uartTxLoadArgs)))
-$(frameDir)/Uart_tx.hex: $(loaderTools) Tools/PioUart.py
+$(frameDir)/Uart_tx.hex $(frameDir)/Uart_tx1.hex: $(loaderTools) Tools/PioUart.py
 	@mkdir -p $(frameDir)
 	python3 Tools/PioUart.py script --dry-run $(frameDir)/Uart_
-uartFrameFiles := UartRxLoad.hex UartTxLoad.hex Uart_tx.hex
+# the same programs for engine 1 (the full-duplex part of PioUartTb: a transmitter on one engine and a receiver on the other)
+$(frameDir)/UartTxLoad1.hex: $(buildDir)/UartTx.hex $(buildDir)/UartTx.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/UartTx --dry-run $@ $(uartTxLoadArgs) --engine 1
+$(frameDir)/UartRxLoad1.hex: $(buildDir)/UartRx.hex $(buildDir)/UartRx.json $(loaderTools)
+	@mkdir -p $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/UartRx --dry-run $@ $(uartRxLoadArgs) --engine 1
+uartFrameFiles := UartRxLoad.hex UartTxLoad.hex Uart_tx.hex Uart_tx1.hex UartTxLoad1.hex UartRxLoad1.hex
 # USB low-speed host: the load frame (settings in Tools/PioUsb.py) and the script the testbench replays (Usb_<n>.hex, Usb_rx.txt, Usb_exp.txt)
 usbLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                --inShift right --outShift right --autoPush 32 --pinsOutInit 0x4 --pinsDirInit 0x0

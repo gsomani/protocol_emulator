@@ -110,6 +110,31 @@ class DataFrameTest(unittest.TestCase):
         with self.assertRaises(ValueError): buildDataFrame([1 << 32])
 
 
+class EngineTest(unittest.TestCase):
+    def testEngine1AddsTenToTheTypeAndNothingElseChanges(self):
+        a, b = buildDataFrame([1, 2], 0), buildDataFrame([1, 2], 1)
+        self.assertEqual((a[2], b[2]), (0x02, 0x12))
+        self.assertEqual(a[3:-1], b[3:-1])
+        self.assertEqual(sum(b[2:]) % 256, 0)
+        self.assertEqual(buildDataFrame([1, 2]), a)                   # engine 0 is the default and unchanged
+
+    def testLoadFrameForEngine1(self):
+        meta = ProgramMeta([0xA0C7])
+        self.assertEqual((buildFrame(meta, LoadConfig())[2], buildFrame(meta, LoadConfig(), 1)[2]), (0x01, 0x11))
+        self.assertEqual(sum(buildFrame(meta, LoadConfig(), 1)[2:]) % 256, 0)
+
+    def testBadEngine(self):
+        with self.assertRaises(ValueError): buildDataFrame([1], 2)
+
+    def testResponsesFromEngine1(self):
+        body = bytes([0x91, 1, 3])
+        ackFrame = bytes([0xA5, 0x5A]) + body + bytes([(-sum(body)) & 0xFF])
+        body = bytes([0x92, 1]) + (0xDEADBEEF).to_bytes(4, "little")
+        dataFrame = bytes([0xA5, 0x5A]) + body + bytes([(-sum(body)) & 0xFF])
+        frames, rest = parseResponses(ackFrame + dataFrame)
+        self.assertEqual((frames, rest), ([(0x91, [3]), (0x92, [0xDEADBEEF])], b""))
+
+
 class ParseTest(unittest.TestCase):
     def testAckAndData(self):
         frames, rest = parseResponses(ack(0) + rxData([0x11223344, 5]) + ack(6))

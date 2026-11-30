@@ -7,6 +7,10 @@
 //      the host as an RX word with the byte in bits 31:24, in order.
 //   2. UartTx.pio loaded: the host sends 8 bytes in one data frame and an independent UART receiver on pad 1 decodes exactly
 //      those bytes, in order, with no framing error; the pin idles high before, between and after.
+//   3. Full duplex on the loader's two engines (they share the pads): the transmitter stays on engine 0, the receiver is loaded
+//      on engine 1 (type 11 load frame); the host sends 8 bytes to engine 0 while the peer sends 12 bytes to the receiver:
+//      all of them come out of the TX pin and back as RX words of engine 1 (type 92), none lost or mixed up.
+//   4. The same with the roles swapped: the transmitter on engine 1 (type 12 data frames), the receiver on engine 0.
 //
 // C++ testbench for Verilator (top level PioUartDut).
 #include <cstdint>
@@ -74,6 +78,9 @@ int main(int argc, char **argv) {
     t.readFrameFile(0, "Build/Frames/UartRxLoad.hex");
     t.readFrameFile(1, "Build/Frames/UartTxLoad.hex");
     t.readFrameFile(2, "Build/Frames/Uart_tx.hex");
+    t.readFrameFile(3, "Build/Frames/UartRxLoad1.hex");
+    t.readFrameFile(4, "Build/Frames/UartTxLoad1.hex");
+    t.readFrameFile(5, "Build/Frames/Uart_tx1.hex");
     t.clocks(5);
     t.delay(1);
     t.dut.rstN = 1;
@@ -108,6 +115,40 @@ int main(int argc, char **argv) {
     for (size_t k = 0; k < 8 && k < t.monitored.size(); k++) t.check("sent byte", t.monitored[k], TX_BYTES[k]);
     t.check("framing errors on the TX pin", t.monErrors, 0);
     t.check("TX pin idles high at the end", (t.dut.busValue >> 1) & 1, 1);
+
+    // ---- full duplex: transmitter on engine 0 (still loaded), receiver on engine 1
+    t.sendSlot(3, "load receiver on engine 1");
+    t.clocks(50);
+    size_t monBase = t.monitored.size();
+    t.sendSlot(2, "send bytes on engine 0");                // the transmitter starts; the peer talks while it does
+    for (int k = 0; k < 12; k++) {
+        t.peerSend(PEER_BYTES[k]);
+        uint32_t word = t.nextWord();
+        t.check("duplex received byte", word >> 24, PEER_BYTES[k]);
+    }
+    for (int wait = 0; wait < 400 && t.monitored.size() < monBase + 8; wait++) t.clocks(1000);
+    t.clocks(3000);
+    t.check("duplex bytes sent", static_cast<int>(t.monitored.size() - monBase), 8);
+    for (size_t k = 0; k < 8 && monBase + k < t.monitored.size(); k++) t.check("duplex sent byte", t.monitored[monBase + k], TX_BYTES[k]);
+    t.check("duplex framing errors on the TX pin", t.monErrors, 0);
+
+    // ---- the roles swapped: transmitter on engine 1, receiver on engine 0
+    t.sendSlot(4, "load transmitter on engine 1");
+    t.sendSlot(0, "load receiver on engine 0");
+    t.clocks(50);
+    monBase = t.monitored.size();
+    t.sendSlot(5, "send bytes on engine 1");
+    for (int k = 0; k < 12; k++) {
+        t.peerSend(PEER_BYTES[k]);
+        uint32_t word = t.nextWord();
+        t.check("swapped received byte", word >> 24, PEER_BYTES[k]);
+    }
+    for (int wait = 0; wait < 400 && t.monitored.size() < monBase + 8; wait++) t.clocks(1000);
+    t.clocks(3000);
+    t.check("swapped bytes sent", static_cast<int>(t.monitored.size() - monBase), 8);
+    for (size_t k = 0; k < 8 && monBase + k < t.monitored.size(); k++) t.check("swapped sent byte", t.monitored[monBase + k], TX_BYTES[k]);
+    t.check("swapped framing errors on the TX pin", t.monErrors, 0);
+    t.check("TX pin idles high at the very end", (t.dut.busValue >> 1) & 1, 1);
 
     t.markConsumed();                                       // everything the FPGA sent has been read; nothing more may come
     t.clocks(2000);

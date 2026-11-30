@@ -11,6 +11,7 @@
 //   sendSlot(slot, name)       send frames[slot], then check the FPGA acknowledges it with status 0
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
+// Frames of engine 1 have 10h added to their type (91, 92); the two engines share the queues here.
 //   uartErrCount               framing errors counted so far
 #pragma once
 
@@ -46,7 +47,7 @@ public:
             this->errors++;
             std::puts("FAIL: no frame from the FPGA");
             gaveUp = true;
-        } else if (resp[rp + 2] == 0x81) {                      // acknowledgement: status in the first payload byte
+        } else if ((resp[rp + 2] & ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
             waitBytes(6);
             ackQ.push_back(resp[rp + 4] & 7);
             rp += 6;

@@ -157,10 +157,21 @@ that fills it from a laptop is the UART loader (6.6).
 engine over one serial line. No protocol is built in.
 
 ```
-uartRx -> HostUartRx -> FrameParser -+-> ProgramLoader -> program memory + PioConfigRegs + run
-                                     +-> DataPush      -> engine TX FIFO
-uartTx <- HostUartTx <- HostResponder <- acknowledgements, engine RX FIFO
+uartRx -> HostUartRx -> FrameParser -+-> PioSlice 0: ProgramLoader -> program memory + PioConfigRegs + run
+                                     |               DataPush      -> engine TX FIFO, PioBlock
+                                     +-> PioSlice 1: the same, for the frames whose type has 10h added
+uartTx <- HostUartTx <- HostResponder <- acknowledgements, the RX FIFOs of both engines
 ```
+
+**Two engines.** `PioLoadCore` holds two engines (`PioSlice`, each with its own program memory, settings, TX and RX FIFOs and one
+state machine) behind the one serial link, so a transmitter and a receiver can run at the same time (full duplex), or two different
+protocols. The type byte of a frame says which engine it is for: engine 0 uses `01` and `02` exactly as before (every existing tool,
+script and frame is unchanged), engine 1 adds `10h` (`11`, `12`), and the answers carry the same tag (`81` and `82` from engine 0,
+`91` and `92` from engine 1). Acknowledgements of the two engines never mix: each frame is acknowledged by the engine it was sent to,
+and a bad type byte is reported by engine 0. RX data frames alternate between the engines when both have words. The engines
+**share the pads** the way the state machines of a Pico share its GPIOs: both read every pad, a pad is driven by the engine that
+drives it, and when both drive the same pad engine 1 wins; a stopped engine drives nothing. Both engines share the 115200-baud serial
+link (the baud rate is a parameter, `BAUD`, of `PioLoadCore`).
 
 * `HostUartRx` / `HostUartTx` are plain RTL UARTs (8N1, 115200 baud at 27 MHz =
   234 clocks per bit, 0.16 % off), not PIO programs, so they work before
@@ -199,10 +210,10 @@ stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
 
 | Direction | Type | Layout after `A5 5A type` | Meaning |
 |---|---|---|---|
-| host to FPGA | `01` | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
-| host to FPGA | `02` | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..64 words into the TX FIFO |
-| FPGA to host | `81` | `01`, `status`, checksum | acknowledgement, one per host frame |
-| FPGA to host | `82` | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
+| host to FPGA | `01` (`11` engine 1) | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
+| host to FPGA | `02` (`12`) | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..64 words into the TX FIFO |
+| FPGA to host | `81` (`91`) | `01`, `status`, checksum | acknowledgement, one per host frame |
+| FPGA to host | `82` (`92`) | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
 
 **Acknowledgement status:** 0 ok, 1 bad checksum, 2 unknown frame type, 3 bad
 length, 4 timeout, 5 engine not running (data frame), 6 TX FIFO full (data frame,

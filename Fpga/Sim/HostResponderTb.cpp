@@ -1,7 +1,7 @@
 // HostResponder with a stub RX FIFO and an always-ready (or throttled) byte sink. Checks
 // the exact bytes of acknowledgements and RX data frames, the checksum, that words are
 // popped in order, acknowledgement priority over data, the cap on words per frame, and
-// that a slow transmitter (txReady low most of the time) does not corrupt anything.
+// the engine tag of engine 1 (types 91 and 92) and the alternation of data frames between the engines, that a slow transmitter (txReady low most of the time) does not corrupt anything.
 //
 // C++ testbench for Verilator (top level HostResponderDut).
 #include <cstdint>
@@ -24,8 +24,10 @@ public:
         dut.ackValid  = 0;
         dut.ackStatus = 0;
         dut.slow      = 0;
+        dut.ackEngine = 0;
         dut.tail      = 0;
-        for (int i = 0; i < 16; i++) dut.fifoMem[i] = 0;
+        dut.tail1     = 0;
+        for (int i = 0; i < 16; i++) { dut.fifoMem[i] = 0; dut.fifoMem1[i] = 0; }
     }
 
     void push(uint32_t w) {
@@ -34,8 +36,15 @@ public:
         dut.tail = tail;
     }
 
-    void ack(uint8_t st) {
+    void push1(uint32_t w) {
+        dut.fifoMem1[tail1 % 16] = w;
+        tail1++;
+        dut.tail1 = tail1;
+    }
+
+    void ack(uint8_t st, int engine = 0) {
         dut.ackStatus = st;
+        dut.ackEngine = engine;
         dut.ackValid  = 1;
         clocks(1);
         dut.ackValid = 0;
@@ -54,7 +63,7 @@ public:
     std::vector<uint8_t> out;     // every byte the sink took
 
 private:
-    uint32_t tail = 0;
+    uint32_t tail = 0, tail1 = 0;
 
 protected:
     void beforeRisingEdge() override {
@@ -125,6 +134,35 @@ int main(int argc, char **argv) {
     t.check("slow word0", t.at(base + 6 + 4), 0x04);  t.check("slow word1", t.at(base + 6 + 11), 0x05);
     t.checkSum(base + 6, base + 18, "slow data");
     t.dut.slow = 0;
+
+    // engine 1: its own type bytes and checksums
+    base = t.out.size();
+    t.ack(0, 1);  t.clocks(30);
+    t.check("ack1 type", t.at(base + 2), 0x91);  t.check("ack1 status", t.at(base + 4), 0);  t.check("ack1 cs", t.at(base + 5), 0x6E);
+    t.checkSum(base, base + 5, "ack1");
+    base = t.out.size();
+    t.push1(0xA1B2C3D4);  t.push1(0x0000FFFF);
+    t.clocks(60);
+    t.check("data1 length", t.out.size() - base, 4 + 8 + 1);
+    t.check("data1 type", t.at(base + 2), 0x92);  t.check("data1 n", t.at(base + 3), 2);
+    t.check("data1 word0 b0", t.at(base + 4), 0xD4);  t.check("data1 word0 b3", t.at(base + 7), 0xA1);
+    t.checkSum(base, base + 12, "data1");
+    t.check("fifo1 drained", t.dut.level1, 0);
+    t.check("fifo0 untouched", t.dut.level, 0);
+
+    // both engines have words: the frames alternate, and each pops its own FIFO
+    base = t.out.size();
+    t.dut.slow = 1;                           // keep the first frame busy while the other FIFO fills
+    for (uint32_t k = 0; k < 3; k++) { t.push(0x10 + k); t.push1(0x20 + k); }
+    t.clocks(3000);
+    t.dut.slow = 0;
+    t.check("both length", t.out.size() - base, 2 * (4 + 12 + 1));
+    t.check("first is one engine", t.at(base + 2) == 0x82 || t.at(base + 2) == 0x92, 1);
+    t.check("second is the other", t.at(base + 17 + 2) != t.at(base + 2) && (t.at(base + 17 + 2) == 0x82 || t.at(base + 17 + 2) == 0x92), 1);
+    const size_t zero = t.at(base + 2) == 0x82 ? base : base + 17, one = t.at(base + 2) == 0x82 ? base + 17 : base;
+    t.check("engine 0 words", t.at(zero + 4) | t.at(zero + 8) << 8 | t.at(zero + 12) << 16, 0x10 | 0x11 << 8 | 0x12 << 16);
+    t.check("engine 1 words", t.at(one + 4) | t.at(one + 8) << 8 | t.at(one + 12) << 16, 0x20 | 0x21 << 8 | 0x22 << 16);
+    t.checkSum(base, base + 16, "frame 1st");  t.checkSum(base + 17, base + 33, "frame 2nd");
 
     return t.finish("PASS: HostResponder testbench");
 }

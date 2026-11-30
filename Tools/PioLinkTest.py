@@ -32,7 +32,27 @@ class FakePort:
         self.closed = True
 
 
+def engine1(frame):
+    """The same response frame as it comes from engine 1: 10h added to the type, checksum made again."""
+    body = bytes([frame[2] | 0x10]) + frame[3:-1]
+    return frame[:2] + body + bytes([(-sum(body)) & 0xFF])
+
+
 class LinkTest(unittest.TestCase):
+    def testTheTwoEnginesAreKeptApart(self):
+        # engine 1's words and acknowledgement arrive while the link waits for engine 0's acknowledgement
+        link = Link(FakePort(engine1(rxData([0xAAAA0001, 0xAAAA0002])) + engine1(ack(0)) + rxData([7]) + ack(6)))
+        self.assertEqual(link.expectAck(1.0, engine=0), 6)
+        self.assertEqual(link.readWords(2, 1.0, engine=1), [0xAAAA0001, 0xAAAA0002])
+        self.assertEqual(link.expectAck(1.0, engine=1), 0)                     # kept from before
+        self.assertEqual(link.readWords(1, 1.0), [7])
+
+    def testWordsOfOtherEngineAreNotHandedOver(self):
+        link = Link(FakePort(engine1(rxData([5, 6, 7]))))
+        with self.assertRaises(LinkError):
+            link.readWords(1, 0.05, engine=0)
+        self.assertEqual(link.readWords(3, 0.05, engine=1), [5, 6, 7])
+
     def testWithClosesThePortEvenOnError(self):
         port = FakePort()
         with self.assertRaises(RuntimeError), Link(port):

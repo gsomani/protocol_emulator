@@ -6,6 +6,8 @@ Host to FPGA, one byte per field unless noted:
 FPGA to host:
   A5 5A  81  01   status                                                   checksum   acknowledgement
   A5 5A  82  n    <n x 4 bytes, little endian>                              checksum   words from the RX FIFO
+The loader has two engines. A frame for engine 1 has 10h added to its type (11, 12) and the answers about
+engine 1 do too (91, 92); engine 0 frames are the ones above.
 The checksum makes the sum of every byte from the type through the checksum
 equal 0 modulo 256. The configuration byte order is documented in
 Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
@@ -19,6 +21,8 @@ TYPE_LOAD = 0x01
 TYPE_DATA = 0x02
 RESP_ACK = 0x81
 RESP_DATA = 0x82
+ENGINE_BIT = 0x10      # added to a frame type (both ways) for engine 1
+ENGINES = 2
 MAX_WORDS = 32          # instruction words in a load frame
 MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
 DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
@@ -129,13 +133,18 @@ def configBytes(meta, cfg):
     return bytes(out)
 
 
-def buildFrame(meta, cfg):
-    """Returns the complete frame for loading `meta` with settings `cfg`."""
+def engineType(kind, engine):
+    """The type byte of a frame of `kind` for the engine (0 or 1)."""
+    return kind | (ENGINE_BIT * checkRange("engine", engine, 0, ENGINES - 1))
+
+
+def buildFrame(meta, cfg, engine=0):
+    """Returns the complete frame for loading `meta` with settings `cfg` into the engine."""
     if not 1 <= len(meta.words) <= MAX_WORDS:
         raise ValueError(f"program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}")
     if meta.origin not in (-1, 0):
         raise ValueError(f"program is assembled for origin {meta.origin}; the loader writes at address 0")
-    body = bytes([TYPE_LOAD, len(meta.words)]) + configBytes(meta, cfg)
+    body = bytes([engineType(TYPE_LOAD, engine), len(meta.words)]) + configBytes(meta, cfg)
     for word in meta.words:
         body += checkRange("instruction word", word, 0, 0xFFFF).to_bytes(2, "little")
     checksum = (-sum(body)) & 0xFF
@@ -147,11 +156,11 @@ def frameToHex(frame):
     return "".join(f"{b:02x}\n" for b in frame)
 
 
-def buildDataFrame(words):
-    """Frame that pushes 32-bit `words` into the engine's TX FIFO."""
+def buildDataFrame(words, engine=0):
+    """Frame that pushes 32-bit `words` into the TX FIFO of the engine."""
     if not 1 <= len(words) <= MAX_DATA_WORDS:
         raise ValueError(f"a data frame takes 1..{MAX_DATA_WORDS} words, got {len(words)}")
-    body = bytes([TYPE_DATA, len(words)])
+    body = bytes([engineType(TYPE_DATA, engine), len(words)])
     for word in words:
         body += checkRange("data word", word, 0, 0xFFFFFFFF).to_bytes(4, "little")
     return MAGIC + body + bytes([(-sum(body)) & 0xFF])
@@ -160,7 +169,7 @@ def buildDataFrame(words):
 def parseResponses(data):
     """Splits bytes from the FPGA into frames.
 
-    Returns (frames, rest): frames is a list of (type, payload) with payload =
+    Returns (frames, rest): frames is a list of (type, payload), the type 81 or 82 (91 or 92 from engine 1), with payload =
     [status] for an acknowledgement or the list of 32-bit words for RX data;
     rest is the unparsed tail (a frame still arriving). Bytes that do not start
     a valid frame (noise, a bad checksum) are skipped one at a time to resync.
@@ -173,9 +182,10 @@ def parseResponses(data):
         if len(data) - i < 4:
             return frames, data[i:]
         kind, count = data[i + 2], data[i + 3]
-        if kind == RESP_ACK and count == 1:
+        base = kind & ~ENGINE_BIT
+        if base == RESP_ACK and count == 1:
             size = 6
-        elif kind == RESP_DATA and 1 <= count <= MAX_DATA_WORDS:
+        elif base == RESP_DATA and 1 <= count <= MAX_DATA_WORDS:
             size = 5 + 4 * count
         else:
             i += 1
@@ -186,7 +196,7 @@ def parseResponses(data):
             i += 1
             continue
         body = data[i + 4:i + size - 1]
-        payload = [body[0]] if kind == RESP_ACK else [
+        payload = [body[0]] if base == RESP_ACK else [
             int.from_bytes(body[4 * k:4 * k + 4], "little") for k in range(count)]
         frames.append((kind, payload))
         i += size

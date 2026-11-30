@@ -1,9 +1,12 @@
-// A PIO engine that a laptop controls entirely over UART:
+// Two PIO engines that a laptop controls entirely over one UART:
 //
-//   uartRx -> HostUartRx -> FrameParser -+-> ProgramLoader -> program memory + PioConfigRegs + run
-//                                        +-> DataPush      -> engine TX FIFO
-//   uartTx <- HostUartTx <- HostResponder <- acknowledgements, engine RX FIFO
+//   uartRx -> HostUartRx -> FrameParser -+-> PioSlice 0: ProgramLoader, PioConfigRegs, DataPush, PioBlock
+//                                        +-> PioSlice 1: the same, for the frames whose type has TYPE_ENGINE1 added
+//   uartTx <- HostUartTx <- HostResponder <- acknowledgements, the RX FIFOs of both engines
 //
+// The engines share the pads (the pin signals below are the merged result), so a transmitter on one engine
+// and a receiver on the other make a full-duplex port on the same pins. Engine 0 alone behaves as before.
+
 // No protocol is built in. A load frame stops the engine, writes the program and
 // settings, and starts it when the checksum is good; data frames feed its TX
 // FIFO; words it pushes to its RX FIFO come back as data frames; every host
@@ -46,48 +49,50 @@ module PioLoadCore #(
     assign frameError = frame.endBad;
 
     // ---------------------------------------------------------------- program loading
-    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
-    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
-    ProgramLoader loader (
-        .clk(clk), .rstN(rstN), .frame(frame), .cfg(cfgWr), .ram(progWr),
-        .run(run), .loadOk(frameOk));
+    // two engines behind the one serial link: each acts on the frames addressed to it (type + 10h for engine 1)
+    PioPinsIf pins0 (), pins1 ();
+    RxPortIf  rxPort0 (), rxPort1 ();
+    logic [7:0] oeInvert0, oeInvert1;
+    logic       run0, run1, ok0, ok1, ackValid0, ackValid1;
+    logic [2:0] ackStatus0, ackStatus1;
+    PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS)) slice0 (
+        .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins0), .rx(rxPort0), .padOeInvert(oeInvert0),
+        .run(run0), .frameOk(ok0), .ackValid(ackValid0), .ackStatus(ackStatus0));
+    PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS)) slice1 (
+        .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins1), .rx(rxPort1), .padOeInvert(oeInvert1),
+        .run(run1), .frameOk(ok1), .ackValid(ackValid1), .ackStatus(ackStatus1));
+    assign run        = run0 || run1;
+    assign frameOk    = ok0 || ok1;
 
-    PioProgramCfgIf progCfg ();
+    // The engines share the pads, as the state machines of a Pico share its GPIOs: a pad belongs to engine 1 when it
+    // drives it (it runs, and its direction bit, inverted by its pad setting, says drive), otherwise to engine 0: when both
+    // drive the same pad engine 1 wins, as the higher state machine does on a Pico. Each engine reads the pad levels.
+    logic [31:0] drive1;
+    always_comb begin
+        drive1 = '0;
+        for (int n = 0; n < 8; n++) begin
+            drive1[n] = run1 && (pins1.pinsDir[n] ^ oeInvert1[n]);
+        end
+        for (int n = 0; n < 32; n++) begin
+            pins.pinsOut[n] = drive1[n] ? pins1.pinsOut[n] : pins0.pinsOut[n];
+            pins.pinsDir[n] = drive1[n] ? pins1.pinsDir[n] : pins0.pinsDir[n];
+        end
+        for (int n = 0; n < 8; n++) padOeInvert[n] = drive1[n] ? oeInvert1[n] : oeInvert0[n];
+    end
+    assign pins0.pinsIn = pins.pinsIn;
+    assign pins1.pinsIn = pins.pinsIn;
 
-    PioClockCfgIf clkCfg ();
-
-    PioPinCfgIf pinCfg ();
-
-    PioShiftCfgIf shiftCfg ();
-    PioConfigRegs regs (.clk(clk), .rstN(rstN), .cfgWr(cfgWr),
-    .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg));
-    assign padOeInvert = pinCfg.padOeInvert;
-
-    // ---------------------------------------------------------------- engine and its data path
-    TxPortIf txPort ();
-    RxPortIf rxPort ();
-    logic       dataDone;
-    logic [2:0] dataStatus;
-    DataPush #(.DEPTH(FIFO_DEPTH), .MAX_WORDS(MAX_FRAME_WORDS)) push (
-        .clk(clk), .rstN(rstN), .frame(frame), .run(run), .tx(txPort),
-        .done(dataDone), .status(dataStatus));
-
-    PioBlock #(.FIFO_DEPTH(FIFO_DEPTH)) block (
-        .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
-        .tx(txPort), .rx(rxPort), .irqFlags(), .irqClear(0));
-
-    // ---------------------------------------------------------------- transmit
-    // one acknowledgement per host frame: a rejected frame, a loaded program, or a data frame result
-    logic       ackValid;
+    // one acknowledgement at a time: a frame's engine is the one that reports it
+    logic       ackValid, ackEngine;
     logic [2:0] ackStatus;
-    assign ackValid  = frame.endBad || frameOk || dataDone;
-    assign ackStatus = frame.endBad ? frame.status : (dataDone ? dataStatus : 0);
+    assign ackValid  = ackValid0 || ackValid1;
+    assign ackEngine = ackValid1 && !ackValid0;
+    assign ackStatus = ackEngine ? ackStatus1 : ackStatus0;
 
     ByteStreamIf txBytes ();
     HostResponder #(.MAX_WORDS(MAX_FRAME_WORDS)) responder (
-        .clk(clk), .rstN(rstN), .ackValid(ackValid), .ackStatus(ackStatus),
-        .rx(rxPort), .out(txBytes));
+        .clk(clk), .rstN(rstN), .ackValid(ackValid), .ackStatus(ackStatus), .ackEngine(ackEngine),
+        .rx0(rxPort0), .rx1(rxPort1), .out(txBytes));
 
     HostUartTx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) uartOut (
         .clk(clk), .rstN(rstN), .bytes(txBytes), .tx(uartTx));

@@ -1,5 +1,7 @@
 // Receives host frames from a byte stream and hands out their pieces:
 //   A5 5A  type  len  payload  checksum
+// The type is 01 or 02 for engine 0 and 11 or 12 for engine 1 (TYPE_ENGINE1 added); frame.engine says which, and
+// frame.frameType is the type without that bit.
 // type 01 = load program: len = 1..MAX_LOAD_WORDS instruction words, payload =
 //           26 configuration bytes + 2 bytes per word;
 // type 02 = push data:    len = 1..MAX_DATA_WORDS words (up to 64), payload = 4 bytes per word.
@@ -32,6 +34,8 @@ module FrameParser #(
     logic [7:0]  sum, sumNext;
     logic [$clog2(TIMEOUT_CLKS+1)-1:0] idleCnt;
     logic        lenOk;
+    logic [7:0]  baseType;               // the type byte without the engine bit, or the byte itself when it has other bits set
+    assign baseType = (bytes.data & ~TYPE_ENGINE1) | ((bytes.data & 8'hE0) != 0 ? 8'h80 : 8'h00);
 
     assign sumNext = sum + bytes.data;
     assign lenOk   = (bytes.data >= 1) &&
@@ -58,9 +62,10 @@ module FrameParser #(
                     end else if (bytes.data != MAGIC0) begin
                         state <= ST_MAGIC0;
                     end
-                ST_TYPE:
-                    if (bytes.data == TYPE_LOAD || bytes.data == TYPE_DATA) begin
-                        frame.frameType  <= bytes.data;
+                ST_TYPE: begin
+                    frame.engine <= bytes.data[4] && (baseType == TYPE_LOAD || baseType == TYPE_DATA);   // a bad type is reported by engine 0
+                    if (baseType == TYPE_LOAD || baseType == TYPE_DATA) begin
+                        frame.frameType  <= baseType;
                         frame.frameStart <= 1'b1;
                         sum        <= sumNext;
                         state      <= ST_LEN;
@@ -69,6 +74,7 @@ module FrameParser #(
                         frame.status <= STATUS_BAD_TYPE;
                         state  <= ST_MAGIC0;
                     end
+                end
                 ST_LEN:
                     if (lenOk) begin
                         frame.frameLen     <= bytes.data[6:0];

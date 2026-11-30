@@ -58,6 +58,7 @@ def buildParser():
     parser.add_argument("--pinsOutInit", type=intArg, default=0, help="initial pin levels")
     parser.add_argument("--oeInvert", type=intArg, default=0,
                         help="pads that drive when their direction bit is 0 (open drain, I2C); bit n = pad n")
+    parser.add_argument("--engine", type=int, default=0, choices=[0, 1], help="which of the loader's two engines gets the program (they share the pads)")
     parser.add_argument("--pinsDirInit", type=intArg, default=0, help="initial pin directions (1 = output)")
     return parser
 
@@ -72,12 +73,12 @@ def configFromArgs(args):
         padOeInvert=args.oeInvert)
 
 
-def sendFrame(frame, portName, baud):
+def sendFrame(frame, portName, baud, engine=0):
     """Sends the frame and waits for the acknowledgement; exits on any failure."""
     try:
         with Link.open(portName, baud) as link:
             link.send(frame)
-            link.expectOk("program load")
+            link.expectOk("program load", engine=engine)
     except LinkError as error:
         sys.exit(f"error: {error}")
 
@@ -89,7 +90,7 @@ def main():
     try:
         meta = (assemble(args.program, args.name) if args.program.endswith(".pio")
                 else loadMeta(args.program))
-        frame = buildFrame(meta, configFromArgs(args))
+        frame = buildFrame(meta, configFromArgs(args), args.engine)
     except (ValueError, OSError) as error:
         sys.exit(f"error: {error}")
     print(f"{len(meta.words)} instruction word(s), frame of {len(frame)} bytes "
@@ -99,7 +100,7 @@ def main():
         Path(args.dry_run).write_text(frameToHex(frame))
         print(f"wrote {args.dry_run}")
     else:
-        sendFrame(frame, args.port, args.baud)
+        sendFrame(frame, args.port, args.baud, args.engine)
         print("loaded: the FPGA accepted the program and started it")
     return 0
 

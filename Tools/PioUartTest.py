@@ -26,21 +26,28 @@ from PioUart import (
 
 class FakeLink:
     def __init__(self, words=(), statuses=()):
-        self.words, self.statuses, self.frames = list(words), list(statuses), []
+        self.words, self.statuses, self.frames, self.engines = list(words), list(statuses), [], []
 
     def send(self, frame):
         self.frames.append(frame)
 
-    def expectAck(self, timeout=1.0):
+    def expectAck(self, timeout=1.0, engine=0):
+        self.engines.append(engine)
         return self.statuses.pop(0) if self.statuses else 0
 
-    def readWords(self, count, timeout=1.0):
+    def readWords(self, count, timeout=1.0, engine=0):
         assert len(self.words) >= count
         taken, self.words = self.words[:count], self.words[count:]
         return taken
 
 
 class PioUartTest(unittest.TestCase):
+    def testSendingThroughEngine1UsesItsFrameTypeAndItsAcknowledgements(self):
+        link = FakeLink()
+        sendBytes(link, bytes([1, 2, 3]), engine=1)
+        self.assertEqual([frame[2] for frame in link.frames], [0x12])
+        self.assertEqual(link.engines, [1])
+
     def testDividerIsExactAt27MHzAnd115200(self):
         self.assertEqual(uartClkDiv(), 29.296875)
         self.assertEqual(uartClkDiv() * 256, 7500)            # a whole number of 1/256ths: the loader's 16.8 divider holds it
