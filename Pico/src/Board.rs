@@ -14,8 +14,8 @@
 //!
 //! | Signal                | GPIO | Physical pin | FPGA pad |
 //! |-----------------------|------|--------------|----------|
-//! | PIO UART TX (PioUartFpgaLink) | GP16 | 21   | 0 (pmodRx, L9) |
-//! | PIO UART RX (PioUartFpgaLink) | GP18 | 24   | 1 (pmodTx, N8) |
+//! | PIO UART TX (PioUartPartner)  | GP16 | 21   | 0 (FPGA RX, L9) |
+//! | PIO UART RX (PioUartPartner)  | GP18 | 24   | 1 (FPGA TX, N8) |
 //! | I2C1 SDA (I2cSlaveRegisters)  | GP18 | 24   | 1 (N8)   |
 //! | I2C1 SCL (I2cSlaveRegisters)  | GP19 | 25   | 2 (N9)   |
 //! | SPI MOSI / SCK / MISO (SpiSlaveCounter) | GP16 / GP18 / GP19 | 21 / 24 / 25 | 0 / 1 / 2 |

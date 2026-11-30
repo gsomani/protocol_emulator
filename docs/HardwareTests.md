@@ -110,12 +110,27 @@ FPGA is missing or not echoing the rounds time out and the LED blinks. Without
 the FPGA, a jumper from GP2 to GP3 runs the same binary Pico-only (a useful
 baseline that isolates the Pico side).
 
-**On the shared wires (2026-11-30).** `PioUartFpgaLink` is the same test with the Pico's PIO TX on GP16 (to J5 pin 5, pmodRx) and its PIO
-RX on GP18 (from J5 pin 6, pmodTx), the wires of T9 to T13 (section 10.16), instead of GP2 and GP3. Load the echo design with `make prog` (it replaces
-the loadable engine of the other tests: run `make loadTopProg` again afterwards), then `make -C Pico flash BIN=PioUartFpgaLink`. The Pico's USB
-serial line reads `PioUartFpgaLink: PASS rounds=<n> pass=<n> fail=0 (timeout=0 mismatch=0 uartError=0)`. It passed: 551 of 551 rounds, covering
-all 95 rotating characters several times. The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3
-keeps GP0 and GP1.
+**On the shared wires, on the loadable-engine bitstream (2026-11-30).** The same link, checked as two halves so that it runs on the
+ordinary `make loadTopProg` bitstream like every other Pico test (the echo design above is a different bitstream, and the engine has one
+state machine, so it cannot be a receiver and a transmitter at once). The Pico runs `PioUartPartner` (`Pico/src/bin/PioUartPartner.rs`): a PIO
+UART transmitter on GP16 (to J5 pin 5, the FPGA's RX, pad 0) sending a test frame every 25 ms, and a PIO UART receiver on GP18 (from J5 pin 6, the
+FPGA's TX, pad 1) that checks every frame it gets (`Pico/src/UartFrames.rs`); these are the wires of T8 to T13 (section 10.16). The frames
+are the Pico's `testFrame`: `'A'`, `'U'`, a printable character c that goes up by one each frame, and `0x9E - c`, so a lost, repeated or
+damaged byte shows.
+
+1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=PioUartPartner`.
+2. `python3 Tools/UartPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` runs both halves, each with its own program load:
+   * **Pico -> FPGA:** it loads `UartRx.pio` (the receiver on pad 0, divider 29.296875 = 27 MHz / (8 * 115200)); the Pico's frames arrive at the laptop as RX words
+     (the byte in bits 31:24) and the script checks 160 bytes: every whole frame is `A U c 9E-c` and c follows the frame before.
+   * **FPGA -> Pico:** it loads `UartTx.pio` (the transmitter on pad 1, driven high at start), sends 100 frames (400 bytes) from the laptop, and compares the Pico's
+     report line before and after: 400 bytes and 100 frames received, none bad, at most one sequence break (the numbering starts again).
+   Expected: `PASS: 160 bytes from the Pico and 400 bytes to it, every frame intact, on one bitstream`.
+3. By hand: `python3 Tools/PioUart.py load rx --port /dev/ttyUSB1` and `receive 40`, or `load tx` and `send 4155207e`. The Pico's USB serial line reads
+   `PioUartPartner: sent=<n> rxBytes=<n> rxFrames=<n> rxBad=<n> rxSeqBreaks=<n>`.
+
+**Result (2026-11-30).** `UartPicoCheck.py` passed on the first run and in 15 more runs out of 15: 160 bytes from the Pico and 400 bytes to it each time,
+every frame intact, 0 bad bytes. The simulation (`PioUartTb`: a UART peer on pad 0 and a monitor on pad 1, both halves loaded through the loader) passes too.
+The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3 keeps GP0 and GP1 and the echo bitstream.
 
 Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
 `sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver
@@ -776,16 +791,17 @@ uses the pins it needs.
 
 | Test | Pico binary (`make -C Pico flash BIN=...`) | Pico pins | FPGA bitstream, program |
 |---|---|---|---|
-| T2 PIO UART (10.2) | `PioUartFpgaLink` | TX GP16, RX GP18 | `make prog` (UART echo), no program to load |
+| T2 PIO UART (10.2) | `PioUartPartner` | TX GP16, RX GP18 | `make loadTopProg`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
 | T9 SPI (10.11) | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make loadTopProg`, `SpiCpha1.pio` |
 | T10 PS/2 (10.12) | `Ps2Device` | CLK GP16, DATA GP18 | `make loadTopProg`, `Ps2.pio` |
 | T8 I2C (10.10) | `I2cSlaveRegisters` | SDA GP18, SCL GP19 (I2C1) | `make loadTopProg`, `Tools/PioI2c.py load --sdaPad 1` |
 | T12 JTAG (10.14) | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make loadTopProg`, `Tools/JtagPicoCheck.py --load` |
 | T13 SWD (10.15) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
 
-* The loadable engine (`loadTopProg`) runs one program at a time, so the loadable-engine tests only need the right program loaded for each; the UART
-  echo design is a different bitstream. Switch with `make prog` and `make loadTopProg`.
-* Not on this wiring: T3 (the Pico's hardware UART0: its TX is GP16 but its RX is GP17, so one wire would move to GP17), T4 (a laptop adapter),
+* **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
+  only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason (one state machine:
+  a receiver, then a transmitter). The old UART echo design (`make prog`) is only needed for the laptop-side tests (T1, T3 to T6).
+* Not on this wiring: T3 (the Pico's hardware UART0: its TX is GP16 but its RX is GP17, so one wire would move to GP17, and it needs the echo bitstream), T4 (a laptop adapter),
   T11 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
 * The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is
   not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.

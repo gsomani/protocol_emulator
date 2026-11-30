@@ -184,7 +184,16 @@ $(frameDir)/SwdSlowLoad.hex: $(buildDir)/Swd.hex $(buildDir)/Swd.json $(loaderTo
 	@mkdir -p $(frameDir)
 	python3 Tools/PioLoad.py $(buildDir)/Swd --dry-run $@ $(subst --clkDiv 2,--clkDiv 4,$(swdLoadArgs))
 jtagFrameFiles := SwdSlowLoad.hex JtagSlowLoad.hex JtagLoad.hex Jtag_rx.txt Jtag_prims.txt Jtag_scan.txt $(foreach i,0 1 2 3 4 5 6 7 8,Jtag_$(i).hex)
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles))
+# UART through the loadable engine: the receiver and the transmitter load frames (settings in Tools/PioUart.py) and the bytes the testbench sends
+uartRxLoadArgs := --clkDiv 29.296875 --inBase 0 --jmpPin 0 --inShift right --pinsDirInit 0x0
+uartTxLoadArgs := --clkDiv 29.296875 --setBase 1 --setCount 1 --outBase 1 --outCount 1 --outShift right --pinsOutInit 0x2 --pinsDirInit 0x2
+$(eval $(call loadFrame,UartRx,$(uartRxLoadArgs)))
+$(eval $(call loadFrame,UartTx,$(uartTxLoadArgs)))
+$(frameDir)/Uart_tx.hex: $(loaderTools) Tools/PioUart.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioUart.py script --dry-run $(frameDir)/Uart_
+uartFrameFiles := UartRxLoad.hex UartTxLoad.hex Uart_tx.hex
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
 # primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
@@ -204,6 +213,9 @@ toolsTest:
 	python3 Tools/Ps2PicoCheckTest.py
 	python3 Tools/PioSwdTest.py
 	python3 Tools/PioJtagTest.py
+	python3 Tools/PioUartTest.py
+	python3 Tools/UartPicoCheckTest.py
+	rustc --edition 2021 --test Pico/src/UartFrames.rs -o $(buildDir)/UartFramesTest && $(buildDir)/UartFramesTest
 	python3 Tools/JtagPicoCheckTest.py
 	python3 Tools/JtagDueCheckTest.py
 	rustc --edition 2021 --test Pico/src/JtagTapCore.rs -o $(buildDir)/JtagTapCoreTest && $(buildDir)/JtagTapCoreTest
@@ -216,7 +228,7 @@ toolsTest:
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioLoadTopTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -242,6 +254,8 @@ top_PioJtagTapPioTb  := PioJtagTapPioDut
 src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/JtagTapModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv) $(buildDir)/JtagTap.v
 top_PioSwdTargetPioTb := PioSwdTargetPioDut
 src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv Fpga/Sim/SwdTargetModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv) $(buildDir)/SwdTarget.v
+top_PioUartTb        := PioUartDut
+src_PioUartTb        := Fpga/Sim/PioUartTb.cpp Fpga/Sim/PioUartDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_FpgaTopTb        := FpgaTopDut
