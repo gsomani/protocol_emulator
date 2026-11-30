@@ -495,8 +495,9 @@ The tests T1 to T14 (wiring, expected results, the Pico firmware each one uses) 
 
 ## 11. Limitations and future work
 
-* One state machine per engine, no FIFO joining. The UART host link (6.6) loads
-  one program and its settings; there is no run-time register read-back.
+* One state machine per engine, no FIFO joining; the loader has two engines (6.6) that share the pads and the one 115200-baud
+  serial link (a higher baud rate is a `BAUD` parameter, not tested). The UART host link (6.6) loads
+  one program and its settings per engine; there is no run-time register read-back.
 * **I2C** (6.8) passed on the board against the Pico as a slave (T8, 10.10), at up to about
   100 kHz with only the weak internal pull-ups, but no real I2C device other than that and no
   logic-analyser capture yet. A NAK halts the program and only a reload recovers (the host

@@ -131,6 +131,11 @@ damaged byte shows.
 
 **Result (2026-11-30).** `UartPicoCheck.py` passed on the first run and in 15 more runs out of 15: 160 bytes from the Pico and 400 bytes to it each time,
 every frame intact, 0 bad bytes. The simulation (`PioUartTb`: a UART peer on pad 0 and a monitor on pad 1, both halves loaded through the loader) passes too.
+**Full duplex on two engines (2026-11-30).** The loader has two engines (6.6), so the two halves can also run at once:
+`UartPicoCheck.py --duplex` loads the transmitter on engine 0 and the receiver on engine 1 (`PioLoad.py --engine`), sends the 100 frames paced 15 ms apart while the Pico's
+frames arrive, and applies both checks to the one run. It passed 4 runs out of 4 (160 bytes in while 400 bytes went out, every frame intact, the Pico counting 400 bytes and
+100 frames with none bad), and the two-halves run still passes on the same bitstream. The simulation (`PioUartTb`) has the same duplex run in both role assignments.
+The serial link to the laptop is shared by both engines and stays at 115200 baud, which this test does not stress; a faster link is a `BAUD` parameter of `PioLoadCore`, untested.
 The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3 keeps GP0 and GP1 and the echo bitstream.
 
 Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
@@ -801,7 +806,7 @@ uses the pins it needs.
 | T14 USB low speed (10.17) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
-  only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason (one state machine:
+  only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine:
   a receiver, then a transmitter). The old UART echo design (`make prog`) is only needed for the laptop-side tests (T1, T3 to T6).
 * Not on this wiring: T3 (the Pico's hardware UART0: its TX is GP16 but its RX is GP17, so one wire would move to GP17, and it needs the echo bitstream), T4 (a laptop adapter),
   T11 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
