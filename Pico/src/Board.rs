@@ -16,6 +16,8 @@
 //! | JTAG TDI (JtagTapPio) | GP18 | 24           |
 //! | JTAG TMS (JtagTapPio) | GP19 | 25           |
 //! | JTAG TDO (JtagTapPio) | GP20 | 26           |
+//! | SWD SWCLK (SwdTargetPio) | GP16 | 21        |
+//! | SWD SWDIO (SwdTargetPio) | GP18 | 24        |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;

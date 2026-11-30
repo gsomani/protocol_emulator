@@ -14,9 +14,8 @@ the register values it ended up with.
 import argparse
 import re
 import sys
-import time
 
-from PicoSupport import PicoSerial, loadProgram
+from PicoSupport import ReportLog, loadProgram
 from PioJtag import LOAD_ARGS, JtagError, bitsToInt, exchange, scriptPhases, toPrims
 from PioLink import Link, LinkError
 
@@ -73,26 +72,6 @@ def runScript(link, phases, userBefore=0):
     return problems, checked
 
 
-class PicoLog(PicoSerial):
-    """Reads the Pico's report lines from its USB serial port."""
-
-    def latest(self, settleSeconds=0.6):
-        """The newest report line, from lines the Pico printed after this call: the input buffer holds the lines printed
-        while nobody was reading (a scan takes seconds, five lines a second pile up), and the newest of those can be older
-        than the counters it must be compared with, so it is thrown away first."""
-        self.port.reset_input_buffer()
-        self.text = ""
-        deadline = time.monotonic() + settleSeconds
-        while time.monotonic() < deadline:
-            self.readMore()
-        best = None
-        for line in self.text.splitlines():
-            parsed = parsePicoLine(line)
-            if parsed:
-                best = parsed
-        return best
-
-
 def main():
     parser = argparse.ArgumentParser(description="JTAG test against the Pico as a JTAG device")
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
@@ -103,7 +82,7 @@ def main():
                         help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.42 MHz; 2 gives 1.69 MHz)")
     args = parser.parse_args()
 
-    log = PicoLog(args.pico)
+    log = ReportLog(args.pico, parsePicoLine)
     try:
         if args.load:
             loadProgram("Jtag.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {args.clkDiv}"))

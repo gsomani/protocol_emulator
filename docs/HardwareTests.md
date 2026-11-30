@@ -666,3 +666,68 @@ The CPU has the high phase of TCK to answer (1.2 us at divider 8, 0.3 us at divi
 If it fails, in the order to look at things: all scans read `ffffffff` (TDO not connected, or the Pico not running; the pad's
 pull-up reads 1), scans shifted by a bit or wrong in a few bits (TCK too fast for the step time: raise `--clkDiv`, or look at TCK
 and TDO on a logic analyser), counters that are too high by a few clocks (noise on TCK: check the ground wire).
+
+### 10.15 T13: FPGA SWD master against the Pico as an SWD debug port
+
+**Passed on the board on 2026-11-30** (results below); it also passes in simulation against the real master and in host-side unit
+tests of the target logic. The Pico runs `SwdTargetPio` (`Pico/src/bin/SwdTargetPio.rs`), an SWD debug-port emulator, and the FPGA runs
+`PioLoadTop` with `Swd.pio` (6.10); it needs the bitstream with the pad release (6.8). Unlike T11 (the Pico's own debug port, which
+nothing can make answer WAIT or fault on demand) the emulator is a known, repeatable target: a PIO state machine
+(`Pico/src/PioPrograms/SwdTarget.pio`) samples SWDIO at every rising edge of SWCLK and drives or releases it with the answer the
+CPU gives it, and core 1 runs the debug port (`Pico/src/SwdTargetCore.rs`, a port of `Fpga/Sim/SwdTargetModel.sv`) in a tight loop
+from RAM, so the acknowledge and the data are decided there and can depend on the request. Core 0 only prints the report.
+
+The debug port: multidrop (a TARGETSEL write with `01002927` selects it, as for the RP2040's core 0), DPIDR `0BC12477`, ABORT,
+CTRL/STAT (the power-up request bits are echoed as acknowledge bits), SELECT and RDBUFF, even data parity, and a WAIT in answer to the
+first request after each selection, then OK, so every run exercises the master's WAIT handling. The Pico's report, five times a second
+on `/dev/ttyACM0`, is two lines: `SwdTargetPio: step cycles max=<n> avg=<n> over <n> clocks` and `SwdTarget: clocks=<n> resets=<n>
+badRequests=<n> tsels=<n> selected=<0|1> requests=<n> waits=<n> oks=<n> dataParityErrors=<n> ctrlStat=<hex> select=<hex> lastWriteData=<hex>`.
+
+Wiring (all 3.3 V): the same two wires as the T11 wiring and as TCK and TDI of T12, so nothing has to move (GP19 and GP20 are not used):
+
+| Signal | FPGA | Pico |
+|---|---|---|
+| SWCLK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
+| SWDIO | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| GND | GND | GND |
+
+1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=SwdTargetPio`.
+2. `python3 Tools/SwdTargetCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Swd.pio` with a divider of 4 (SWCLK 0.75 MHz) and
+   runs the script of the simulation testbench: line reset, JTAG-to-SWD, line reset, TARGETSEL, a DPIDR read that gets WAIT and then OK
+   (`0bc12477`), a CTRL/STAT write of `50000000` that reads back `f0000000`, a SELECT write. Expected: `PASS: 14 word(s) came back right, and
+   the Pico counted exactly those clocks, requests and register values`, with the Pico's counters changing by the script's clocks, 2 line
+   resets, 1 or 2 bad requests (the select sequence looks like one; on a second run the first 1 of the line reset does too), 1 TARGETSEL,
+   6 requests, 1 WAIT, 4 OK and no data parity errors, ending with `selected=1`, `ctrlStat=50000000` and `select=00000010`.
+   `--clkDiv <d>` loads another divider.
+3. `python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1 --load` (the T11 script, written for real debug ports) should also pass: it finds the
+   target with the TARGETSEL `01002927` it tries, and checks the DPIDR fields and parity, the power-up acknowledges and a stable second read.
+4. By hand: `python3 Tools/PioSwd.py dpidr --port /dev/ttyUSB1 --targetsel 0x01002927` prints `DPIDR 0bc12477`.
+
+The CPU has most of a clock period, from the sample to its answer, before the master looks (the master samples at the end of the low
+phase). In simulation the stand-in for core 1 could take up to 0.8 us at divider 4 before a word went wrong.
+
+**Results (2026-11-30, a Pico 2 at 150 MHz, the FPGA at 27 MHz, the T12 jumper wires).** Each divider: `SwdTargetCheck.py --load --clkDiv <d>`
+and then runs without reloading, every result counted.
+
+| Master divider | SWCLK | Runs passed |
+|---|---|---|
+| 8 | 375 kHz | 30 of 30 |
+| 6 | 500 kHz | 30 of 30 |
+| 4 | 750 kHz | 30 of 30 (and 100 of 100 in a separate soak) |
+| 3 | 1.0 MHz | 30 of 30 |
+| 2 | 1.5 MHz | 0 of 30 |
+| 1 | 3.0 MHz | 0 of 30 |
+
+* The step (from reading a sample to having the answer in the TX FIFO, measured by core 1 with its cycle counter) takes 41 cycles on
+  average (0.27 us) and 100 at most (0.67 us), over 178,811 clocks. At divider 2 a clock is 0.67 us, so the slowest step is as long as a
+  whole clock: if the step in which the request is decoded (or the one that fetches the read data) takes that long, the PIO program is
+  still waiting at `pull` when the next rising edge comes and misses it, and the target runs a clock behind from then on. That is the
+  likely reason for the failures at 2 and 1, but the heaviest step was not identified, so it is a hypothesis. A lighter step (parity
+  from a table or computed ahead, fewer counters on the hot path) is the way to 1.5 MHz.
+* `SwdPicoCheck.py --load --clkDiv 4` (the T11 script for real debug ports) passes against the emulator: it finds the target with the TARGETSEL
+  `01002927` it tries, reads DPIDR `0bc12477` (version 2, designer ARM), gets `CTRL/STAT f0000000` and the same DPIDR twice. It prints
+  `TARGETID f0000000`, which is the CTRL/STAT value again: the emulator has no DP banks, so the bank select to read TARGETID has no effect.
+  With its default divider of 2 it fails, as the table says.
+* The check scripts were hardened by these runs: the Pico's report is now read until two consecutive lines are identical (the Pico
+  publishes its counters when the bus has been idle, so that means nothing is running); before that, a few runs in the sweeps compared
+  against a stale line and reported impossible counts (304 OK answers in one run). The same reader is used by `JtagPicoCheck.py`.

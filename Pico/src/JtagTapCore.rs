@@ -6,6 +6,8 @@
 //! No timing and no pins here: the binaries call [`Tap::clock`] once per rising edge of TCK and put
 //! [`Tap::tdo`] on the pin before the next falling edge.
 
+#![allow(non_snake_case)] // org convention: camelCase for functions, variables and fields
+
 pub const IDCODE: u32 = 0x1BA0_0477;
 const INSTR_IDCODE: u8 = 0x1;
 const INSTR_USER: u8 = 0x2;

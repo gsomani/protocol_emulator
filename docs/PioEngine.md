@@ -499,6 +499,11 @@ the next READ releases it.
 CTRL/STAT (the power-up requests are echoed as acknowledge bits), SELECT and RDBUFF, WAIT injection
 and the protocol's turnaround timing.
 
+The Pico can be the other end of this program too (`SwdTargetPio`): `Pico/src/PioPrograms/SwdTarget.pio` samples SWDIO at every
+rising edge of SWCLK and drives or releases it with the word the CPU answers, and the debug port (`Pico/src/SwdTargetCore.rs`, a
+port of `SwdTargetModel.sv`) runs on core 1. `PioSwdTargetPioTb` runs that program on the FPGA's engine against this master
+(section 6 of `docs/FpgaPioDesign.md`).
+
 ### 6.11 JTAG master
 
 `Pico/src/PioPrograms/Jtag.pio` is a bit shifter for JTAG (IEEE 1149.1; 8 words, one state machine).

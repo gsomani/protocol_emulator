@@ -1,0 +1,28 @@
+; SWD target pin interface for the Pico (the counterpart of Swd.pio, which is the master). The program does
+; the timing-critical part of a target and nothing else: at every rising edge of SWCLK it samples SWDIO, hands the
+; sample to the CPU and puts the CPU's answer on the pin. The protocol (line reset, request decode, ACK, data,
+; parity, TARGETSEL, src/SwdTargetCore.rs) runs on the CPU, one bit behind.
+;
+; Pins: SWCLK = GPIO 16 (read with `wait ... gpio 16`), SWDIO = GPIO 18, both the IN pin and the OUT pin (the program
+; drives it as an output or releases it with the pin direction; the pull-ups on both ends hold it high).
+;
+; Per SWCLK clock, one word each way:
+;   RX word (program -> CPU): the SWDIO sample, autopushed in bit 31 (word >> 31).
+;   TX word (CPU -> program): bit 0 = the level to drive, bit 1 = 1 to drive SWDIO, 0 to release it. The word is
+;                             the answer to the sample of the same edge, so there is nothing in the TX FIFO to
+;                             start with: the program waits at `pull` until the CPU has stepped the target.
+;
+; Timing: the state machine runs at the system clock (divider 1). A target drives its bit after the rising edge, and
+; Swd.pio samples it at the end of the following low phase, so the CPU has most of a clock period, from the sample to
+; the push of its answer, before the master looks. If the CPU is late the program waits at `pull` and the bit is late.
+
+.program swdTarget
+
+.wrap_target
+    wait 0 gpio 16             ; falling edge: the master changes SWDIO now, nothing to do
+    wait 1 gpio 16             ; rising edge of SWCLK: the target samples
+    in pins, 1                 ; SWDIO; autopush at 1 bit
+    pull block                 ; what to drive after this edge (waits for the CPU)
+    out pins, 1                ; level
+    out pindirs, 1             ; drive or release
+.wrap

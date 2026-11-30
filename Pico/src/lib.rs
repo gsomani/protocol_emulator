@@ -5,6 +5,7 @@
 //! * [`JtagTapCore`]: the JTAG TAP of the `JtagTapPio` emulator.
 //! * [`CustomPioUartTx`]: a UART transmitter built from our own PIO program.
 //! * [`CustomPioUartRx`]: a UART receiver built from our own PIO program.
+//! * [`SwdTargetCore`]: the SWD target of the `SwdTargetPio` emulator.
 //! * [`StatusLed`]: pass/fail indication on the onboard LED.
 //! * [`UsbLog`]: text output to the laptop over a USB serial port (works on a Pico 2 W).
 //! * [`RoundStats`]: counts test rounds and prints a summary line once a second.
@@ -21,4 +22,5 @@ pub mod HwUart;
 pub mod JtagTapCore;
 pub mod RoundStats;
 pub mod StatusLed;
+pub mod SwdTargetCore;
 pub mod UsbLog;
