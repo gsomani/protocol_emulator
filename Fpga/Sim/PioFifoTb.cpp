@@ -1,27 +1,31 @@
-// PioFifo against a reference queue, at depths 2, 8, 64 and 512 (the last two are block RAM), under random traffic.
-// On every clock, before the edge, each instance must show exactly what a plain queue of its depth would:
+// PioFifo against a reference queue, under random traffic, at the depth it was built with (-DFIFO_DEPTH, and the module
+// parameter DEPTH: the Makefile builds it for 2, 8, 64 and 512; the last two are block RAM).
+// On every clock, before the edge, the FIFO must show exactly what a plain queue of its depth would:
 //   full when the queue holds DEPTH words, empty when it holds none, level the queue's size, and while it is not empty
 //   rdData the oldest word (first-word fall-through, which the PIO engine relies on: a pull takes the word on the clock it sees it).
 // The traffic comes in phases that reach the corners: filling against a reader that is mostly idle, draining, a push and a pop
 // on the same clock at every level including empty, one word and full, a write into a full FIFO and a read from an empty one
 // (both must be ignored), bursts, and a clear at random moments (dropping everything).
 //
-// C++ testbench for Verilator (top level PioFifoDut).
+// C++ testbench for Verilator (top level PioFifo itself, no wrapper: it has plain ports).
 #include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <random>
 
 #include "ClockBench.h"
-#include "VPioFifoDut.h"
+#include "VPioFifo.h"
 
 namespace {
 
 constexpr double HALF_CLK_NS = 18.5185;
 constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    DEPTHS[4]   = {2, 8, 64, 512};
+#ifndef FIFO_DEPTH
+#error "build with -DFIFO_DEPTH=<the DEPTH of the PioFifo>"
+#endif
+constexpr int    DEPTH       = FIFO_DEPTH;
 
-class Bench : public ClockBench<VPioFifoDut> {
+class Bench : public ClockBench<VPioFifo> {
 public:
     Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS), rng(12345) {
         dut.rstN = 0;
@@ -30,65 +34,46 @@ public:
         dut.rdEn = 0;
     }
 
-    // what the testbench does to the inputs for the next edge: a probability of write and of read per instance
-    int writeChance[4] = {50, 50, 50, 50};
-    int readChance[4]  = {50, 50, 50, 50};
-    int clearChance    = 0;                     // out of 100000
+    // what the testbench does to the inputs for the next edge: a probability of write and of read
+    int writeChance  = 50;
+    int readChance   = 50;
+    int clearChance  = 0;                       // out of 100000
     long checks = 0, mismatches = 0;
-    long maxLevel[4] = {0, 0, 0, 0};
-    long popped[4] = {0, 0, 0, 0};
-    long wroteWhenFull[4] = {0, 0, 0, 0}, readWhenEmpty[4] = {0, 0, 0, 0}, bothAtOnce[4] = {0, 0, 0, 0};
+    long maxLevel = 0, popped = 0, wroteWhenFull = 0, readWhenEmpty = 0, bothAtOnce = 0;
     bool modelOn = false;
 
 protected:
     void beforeRisingEdge() override {
         if (!modelOn) return;
         // the inputs the DUT sees at this edge (set here, before it)
-        uint32_t clearBits = 0, wrBits = 0, rdBits = 0;
-        for (int i = 0; i < 4; i++) {
-            if (static_cast<int>(rng() % 100000) < clearChance) clearBits |= 1u << i;
-            if (static_cast<int>(rng() % 100) < writeChance[i]) wrBits |= 1u << i;
-            if (static_cast<int>(rng() % 100) < readChance[i]) rdBits |= 1u << i;
-        }
-        dut.clear = clearBits;
-        dut.wrEn  = wrBits;
-        dut.rdEn  = rdBits;
-        dut.wrData0 = rng();
-        dut.wrData1 = rng();
-        dut.wrData2 = rng();
-        dut.wrData3 = rng();
-        const uint32_t full  = dut.full, empty = dut.empty;
-        const uint32_t rd[4] = {dut.rdData0, dut.rdData1, dut.rdData2, dut.rdData3};
-        const uint32_t lv[4] = {dut.level0, dut.level1, dut.level2, dut.level3};
-        for (int i = 0; i < 4; i++) {
-            std::deque<uint32_t> &q = model[i];
-            checks++;
-            bool ok = ((full >> i) & 1) == (q.size() == static_cast<size_t>(DEPTHS[i])) && ((empty >> i) & 1) == q.empty() &&
-                      lv[i] == q.size() && (q.empty() || rd[i] == q.front());
-            if (!ok && mismatches++ < 10)
-                std::printf("MISMATCH depth %d at clock %ld: full %u empty %u level %u data %08x, model size %zu front %08x\n", DEPTHS[i],
-                            checks / 4, (full >> i) & 1, (empty >> i) & 1, lv[i], rd[i], q.size(), q.empty() ? 0 : q.front());
-            // the edge: what the inputs set before it do to the queue
-            const bool clr = (dut.clear >> i) & 1, wr = (dut.wrEn >> i) & 1, rdEn = (dut.rdEn >> i) & 1;
-            const uint32_t wdata = i == 0 ? dut.wrData0 : i == 1 ? dut.wrData1 : i == 2 ? dut.wrData2 : dut.wrData3;
-            if (clr) {
-                q.clear();
-            } else {
-                bool doWr = wr && q.size() < static_cast<size_t>(DEPTHS[i]);
-                bool doRd = rdEn && !q.empty();
-                if (wr && !doWr) wroteWhenFull[i]++;
-                if (rdEn && !doRd) readWhenEmpty[i]++;
-                if (doWr && doRd) bothAtOnce[i]++;
-                if (doRd) { q.pop_front(); popped[i]++; }
-                if (doWr) q.push_back(wdata);
-                if (static_cast<long>(q.size()) > maxLevel[i]) maxLevel[i] = q.size();
-            }
+        dut.clear  = static_cast<int>(rng() % 100000) < clearChance;
+        dut.wrEn   = static_cast<int>(rng() % 100) < writeChance;
+        dut.rdEn   = static_cast<int>(rng() % 100) < readChance;
+        dut.wrData = rng();
+        checks++;
+        const bool ok = dut.full == (model.size() == static_cast<size_t>(DEPTH)) && dut.empty == model.empty() &&
+                        dut.level == model.size() && (model.empty() || dut.rdData == model.front());
+        if (!ok && mismatches++ < 10)
+            std::printf("MISMATCH depth %d at clock %ld: full %u empty %u level %u data %08x, model size %zu front %08x\n", DEPTH, checks,
+                        dut.full, dut.empty, dut.level, dut.rdData, model.size(), model.empty() ? 0 : model.front());
+        // the edge: what the inputs set before it do to the queue
+        if (dut.clear) {
+            model.clear();
+        } else {
+            const bool doWr = dut.wrEn && model.size() < static_cast<size_t>(DEPTH);
+            const bool doRd = dut.rdEn && !model.empty();
+            if (dut.wrEn && !doWr) wroteWhenFull++;
+            if (dut.rdEn && !doRd) readWhenEmpty++;
+            if (doWr && doRd) bothAtOnce++;
+            if (doRd) { model.pop_front(); popped++; }
+            if (doWr) model.push_back(dut.wrData);
+            if (static_cast<long>(model.size()) > maxLevel) maxLevel = model.size();
         }
     }
 
 private:
     std::mt19937        rng;
-    std::deque<uint32_t> model[4];
+    std::deque<uint32_t> model;
 };
 
 }  // namespace
@@ -114,21 +99,20 @@ int main(int argc, char **argv) {
         {"nearly always full",             99, 40,   0, 30000},
     };
     for (const Phase &p : phases) {
-        for (int i = 0; i < 4; i++) { t.writeChance[i] = p.wr; t.readChance[i] = p.rd; }
+        t.writeChance = p.wr;
+        t.readChance  = p.rd;
         t.clearChance = p.clear;
         t.clocks(p.clocks);
     }
     t.modelOn = false;
 
     t.check("mismatches", static_cast<int>(t.mismatches), 0);
-    for (int i = 0; i < 4; i++) {
-        std::printf("depth %3d: reached level %ld, %ld words popped, %ld writes into full, %ld reads from empty, %ld push+pop on one clock\n", DEPTHS[i],
-                    t.maxLevel[i], t.popped[i], t.wroteWhenFull[i], t.readWhenEmpty[i], t.bothAtOnce[i]);
-        t.check("reached full", t.maxLevel[i], DEPTHS[i]);
-        t.check("popped plenty", t.popped[i] > 20000, 1);
-        t.check("write into full exercised", t.wroteWhenFull[i] > 0, 1);
-        t.check("read from empty exercised", t.readWhenEmpty[i] > 0, 1);
-        t.check("push and pop together exercised", t.bothAtOnce[i] > 100, 1);
-    }
+    std::printf("depth %3d: reached level %ld, %ld words popped, %ld writes into full, %ld reads from empty, %ld push+pop on one clock\n", DEPTH,
+                t.maxLevel, t.popped, t.wroteWhenFull, t.readWhenEmpty, t.bothAtOnce);
+    t.check("reached full", t.maxLevel, DEPTH);
+    t.check("popped plenty", t.popped > 20000, 1);
+    t.check("write into full exercised", t.wroteWhenFull > 0, 1);
+    t.check("read from empty exercised", t.readWhenEmpty > 0, 1);
+    t.check("push and pop together exercised", t.bothAtOnce > 100, 1);
     return t.finish("PASS: PioFifo testbench");
 }

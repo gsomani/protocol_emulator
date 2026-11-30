@@ -1,14 +1,14 @@
 // FpgaTop echo test at real timing: 27 MHz clock, 115200 baud 8N1. Sends bytes
 // into uartRx and decodes what the PIO engines send back on uartTx.
 //
-// C++ testbench for Verilator (top level FpgaTopDut). The uartTx decoder runs on the clock:
+// C++ testbench for Verilator (top level FpgaTop itself). The uartTx decoder runs on the clock:
 // it notes the falling edge and samples every bit in the middle of the bit time.
 #include <cstdint>
 #include <cstdio>
 #include <vector>
 
 #include "ClockBench.h"
-#include "VFpgaTopDut.h"
+#include "VFpgaTop.h"
 
 namespace {
 
@@ -16,9 +16,10 @@ constexpr double BIT_NS      = 8680.5556;   // 115200 baud
 constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 50000000.0;
 
-class Bench : public ClockBench<VFpgaTopDut> {
+class Bench : public ClockBench<VFpgaTop> {
 public:
     Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS) {
+        dut.keyRstN = 1;          // the power-on reset does the rest
         dut.uartRx = 1;
         dut.pmodRx = 1;
     }

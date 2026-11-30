@@ -63,8 +63,9 @@ sv2v: $(call svOut,$(svSrc))
 $(synthOut): $(pioRoms)
 
 # ---- Simulation (Verilator) ----
-# Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving a SystemVerilog
-# top level with plain ports (Fpga/Sim/<Name>Dut.sv: the design, and where a test needs them the
+# Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving the design itself when it has
+# plain ports (FpgaTop, PioFifo) or else a thin SystemVerilog top level with plain ports
+# (Fpga/Sim/<Name>Dut.sv: the interfaces of the design, and where a test needs them the
 # device models and the open-drain buses). Verilator compiles both into its own executable,
 # Build/Verilator/<Name>Tb/V<Name>Tb, which is run from the repository root (the testbenches read
 # Build/Frames/*.hex). `make -j sim` builds them in parallel. The models of the devices have `#`
@@ -241,7 +242,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioFifoTb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -271,12 +272,17 @@ top_PioUartTb        := PioUartDut
 src_PioUartTb        := Fpga/Sim/PioUartTb.cpp Fpga/Sim/PioUartDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioUsbTb         := PioUsbDut
 src_PioUsbTb         := Fpga/Sim/PioUsbTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
-top_PioFifoTb        := PioFifoDut
-src_PioFifoTb        := Fpga/Sim/PioFifoTb.cpp Fpga/Sim/PioFifoDut.sv Fpga/Pio/PioFifo.sv
+# PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
+define fifoTb
+top_PioFifoD$(1)Tb := PioFifo
+src_PioFifoD$(1)Tb := Fpga/Sim/PioFifoTb.cpp Fpga/Pio/PioFifo.sv
+vlx_PioFifoD$(1)Tb := -GDEPTH=$(1) -CFLAGS -DFIFO_DEPTH=$(1)
+endef
+$(foreach d,2 8 64 512,$(eval $(call fifoTb,$(d))))
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
-top_FpgaTopTb        := FpgaTopDut
-src_FpgaTopTb        := Fpga/Sim/FpgaTopTb.cpp Fpga/Sim/FpgaTopDut.sv $(uartSv) $(pioEngineSv) $(pioRoms)
+top_FpgaTopTb        := FpgaTop
+src_FpgaTopTb        := Fpga/Sim/FpgaTopTb.cpp $(uartSv) $(pioEngineSv) $(pioRoms)
 # the engine tests: one wrapper per test (Fpga/Sim/PioEngine<Test>Dut.sv) inside the top level PioEngineDut
 top_PioEngineTb      := PioEngineDut
 src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp $(wildcard Fpga/Sim/PioEngine*Dut.sv) Fpga/Sim/SpiSlaveModel.sv $(pioEngineSv) $(simRoms) $(pioRoms)
@@ -291,7 +297,7 @@ define cppTbRule
 $$(simDir)/$(1)/V$(1): $$(src_$(1)) $$(svIfaces) $$(wildcard Fpga/Sim/*.h)
 	@mkdir -p $$(simDir)
 	@echo "verilator $(1)"
-	@verilator $$(vlCppFlags) --top-module $$(top_$(1)) -o V$(1) -Mdir $$(simDir)/$(1) $$(svIfaces) $$(src_$(1)) > $$(simDir)/$(1).log 2>&1 || { cat $$(simDir)/$(1).log >&2; exit 1; }
+	@verilator $$(vlCppFlags) --top-module $$(top_$(1)) $$(vlx_$(1)) -o V$(1) -Mdir $$(simDir)/$(1) $$(svIfaces) $$(src_$(1)) > $$(simDir)/$(1).log 2>&1 || { cat $$(simDir)/$(1).log >&2; exit 1; }
 endef
 $(foreach t,$(cppTbName),$(eval $(call cppTbRule,$(t))))
 
