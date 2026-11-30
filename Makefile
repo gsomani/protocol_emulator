@@ -133,7 +133,7 @@ $(eval $(call dataFrame,DataFour,11223344))
 
 # I2C: the load frame and the data frames of the transactions the testbench runs
 # (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...)
-i2cLoadArgs  := --clkDiv 2 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
+i2cLoadArgs  := --clkDiv 2 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 --jmpPin 0 \
                 --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
 $(eval $(call loadFrame,I2c,$(i2cLoadArgs)))
 # one command per transaction writes all its chunks (grouped targets)

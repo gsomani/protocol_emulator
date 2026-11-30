@@ -8,7 +8,27 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import I2cTransaction as i2c
+from PioI2c import loadArgs
 from PioLink import LinkError
+
+
+class LoadArgsTest(unittest.TestCase):
+    def testPadZeroIsTheSimulationSetting(self):
+        # the string the testbench's frames are built with (Makefile, i2cLoadArgs)
+        self.assertEqual(loadArgs(0, 2),
+                         "--clkDiv 2 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 --jmpPin 0 "
+                         "--inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3")
+
+    def testSdaOnPadOneMovesEveryPinSetting(self):
+        args = loadArgs(1, 42).split()
+        value = lambda name: args[args.index(name) + 1]
+        self.assertEqual([value(n) for n in ("--inBase", "--outBase", "--setBase", "--sideBase", "--jmpPin")], ["1", "1", "1", "2", "1"])
+        self.assertEqual((value("--pinsDirInit"), value("--oeInvert"), value("--clkDiv")), ("0x6", "0x6", "42"))
+
+    def testEveryAllowedPad(self):
+        for pad in range(4):
+            args = loadArgs(pad).split()
+            self.assertEqual(args[args.index("--pinsDirInit") + 1], hex(3 << pad))
 
 
 class FakeLink:

@@ -1,9 +1,13 @@
 //! I2C slave test: the Pico is an I2C device with a 256-byte register file, and the
 //! FPGA's PIO I2C master (`Pico/src/PioPrograms/I2c.pio`, `Tools/PioI2c.py`) talks to it.
 //!
-//!   GP4 (pin 6): I2C0 SDA   <-> FPGA pin L9 (J5 pin 5, PIO pad 0)
-//!   GP5 (pin 7): I2C0 SCL   <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP18 (pin 24): I2C1 SDA <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP19 (pin 25): I2C1 SCL <-> FPGA pin N9 (J5 pin 7, PIO pad 2)
 //!   GND to GND. Both sides are 3.3 V.
+//!   These are the wires of the SPI, PS/2, JTAG and SWD tests (GP18 and GP19 carry SCK and MISO, TDI and TMS), so one
+//!   wiring serves them all. On the RP2350 SDA and SCL have to be pins of the same I2C block: GP16/GP18 are not a pair,
+//!   GP18 and GP19 are (I2C1). The FPGA's I2C program wants SCL one pad above SDA, which pads 1 and 2 are: load it with
+//!   `PioI2c.py load --sdaPad 1`.
 //!
 //! The device answers at address 0x50 like a small register EEPROM:
 //!   write [reg, data...]            stores the data from `reg` on, the pointer advances
@@ -139,9 +143,9 @@ async fn main(spawner: Spawner) {
     let mut config = Config::default();
     config.addr = SLAVE_ADDRESS;
     config.general_call = false;
-    let mut i2c = I2cSlave::new(peripherals.I2C0, peripherals.PIN_5, peripherals.PIN_4, Irqs, config);
+    let mut i2c = I2cSlave::new(peripherals.I2C1, peripherals.PIN_19, peripherals.PIN_18, Irqs, config);
 
-    usbPrintln!("I2cSlaveRegisters: address {:#04x}, SDA GP4, SCL GP5", SLAVE_ADDRESS);
+    usbPrintln!("I2cSlaveRegisters: address {:#04x}, SDA GP18, SCL GP19", SLAVE_ADDRESS);
     spawner.spawn(reportTask().unwrap());
     serve(&mut i2c, &mut led).await
 }

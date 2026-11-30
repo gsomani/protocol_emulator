@@ -110,6 +110,13 @@ FPGA is missing or not echoing the rounds time out and the LED blinks. Without
 the FPGA, a jumper from GP2 to GP3 runs the same binary Pico-only (a useful
 baseline that isolates the Pico side).
 
+**On the shared wires (2026-11-30).** `PioUartFpgaLink` is the same test with the Pico's PIO TX on GP16 (to J5 pin 5, pmodRx) and its PIO
+RX on GP18 (from J5 pin 6, pmodTx), the wires of T9 to T13 (section 10.16), instead of GP2 and GP3. Load the echo design with `make prog` (it replaces
+the loadable engine of the other tests: run `make loadTopProg` again afterwards), then `make -C Pico flash BIN=PioUartFpgaLink`. The Pico's USB
+serial line reads `PioUartFpgaLink: PASS rounds=<n> pass=<n> fail=0 (timeout=0 mismatch=0 uartError=0)`. It passed: 551 of 551 rounds, covering
+all 95 rotating characters several times. The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3
+keeps GP0 and GP1.
+
 Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
 `sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver
 samples mid-bit, so a small baud mismatch is tolerated.
@@ -305,17 +312,19 @@ used: the input synchroniser delays MISO by two clocks, so SPI reads one bit lat
 
 ### 10.10 T8: FPGA I2C master against the Pico as an I2C slave
 
-Passed on 2026-11-27 (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C
+Passed on 2026-11-27 and again on 2026-11-30 on the shared wires (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C
 device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`.
 The FPGA runs `PioLoadTop` with the `I2c.pio` program (6.8) and the laptop drives it with
 `PioI2c.py`.
 
-Wiring (all 3.3 V):
+Wiring (all 3.3 V). **Moved on 2026-11-30 to the shared wires** (section 10.16), so the same wiring serves T8 to T13: the Pico's
+I2C1 on GP18 and GP19 (the first test used I2C0 on GP4 and GP5). SDA and SCL have to be pins of the same I2C block on the RP2350,
+and GP16 and GP18 are not a pair; GP18 and GP19 are. The FPGA's I2C program wants SCL one pad above SDA, which pads 1 and 2 are:
 
 | Pico | FPGA (PMOD J5) |
 |---|---|
-| GP4 (pin 6) SDA | pin L9 (J5 pin 5, PIO pad 0) |
-| GP5 (pin 7) SCL | pin N8 (J5 pin 6, PIO pad 1) |
+| GP18 (pin 24) I2C1 SDA | pin N8 (J5 pin 6, PIO pad 1) |
+| GP19 (pin 25) I2C1 SCL | pin N9 (J5 pin 7, PIO pad 2) |
 | GND | GND |
 
 Both sides have weak internal pull-ups (about 50 kohm each), so start at 20 kHz. For 100 kHz fit
@@ -323,14 +332,14 @@ Both sides have weak internal pull-ups (about 50 kohm each), so start at 20 kHz.
 
 1. FPGA: `make loadTop`, then `make loadTopProg`.
 2. Pico: hold BOOTSEL while plugging in USB, then `make -C Pico flash BIN=I2cSlaveRegisters`.
-   Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50 ...` and a counter line every second.
-3. Load the I2C program at 20 kHz (`--clkDiv 42` = 27 MHz / 42 / 32 PIO cycles per bit):
+   Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50, SDA GP18, SCL GP19` and a counter line every second.
+3. Load the I2C program at 20 kHz (`--clkDiv 42` = 27 MHz / 42 / 32 PIO cycles per bit) with SDA on pad 1 and SCL on pad 2:
    ```
-   python3 Tools/PioLoad.py Pico/src/PioPrograms/I2c.pio --port /dev/ttyUSB1 \
-           --clkDiv 42 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 \
-           --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
+   python3 Tools/PioI2c.py load --sdaPad 1 --clkDiv 42 --port /dev/ttyUSB1
    ```
-   led2 lights (running).
+   `PioI2c.py load` runs `PioLoad.py` with `loadArgs()` of `Tools/PioI2c.py`: the pins (SDA is the OUT, SET, IN and JMP pin, and the
+   JMP pin reads the acknowledge, so it has to move with SDA), the open-drain pad inversion for the two pads, and the shift settings.
+   With `--sdaPad 0` (the default) it is the simulation's setting.
 4. Checks, each from the laptop:
 
 | Command | Expected |
@@ -344,6 +353,13 @@ Both sides have weak internal pull-ups (about 50 kohm each), so start at 20 kHz.
 | load the program again (step 3), then `probe 50` | `50: ack`: the reload recovered the bus |
 
 5. Repeat steps 3 and 4 with `--clkDiv 16` (about 53 kHz) and `--clkDiv 8.4` (about 100 kHz).
+
+**Result on the shared wires (2026-11-30).** The first attempt, with the FPGA's JMP pin left on pad 0, read a NAK for every address (`probe 50: no
+answer`) because the ACK is read through the JMP pin; with `--jmpPin` on SDA everything below passed. At `--clkDiv 42`: `probe 50` ack,
+`writeread 50 10 4` returned `737a8188`, `write 50 20AABBCC` then `writeread 50 20 3` returned `aabbcc`, a 32-byte round trip passed. At `--clkDiv 16`
+and `--clkDiv 8.4`: `probe 50` ack, `writeread 50 10 4` and a 48-byte round trip passed with only the internal pull-ups. `probe 52` reported no answer
+and a reload recovered; the Pico's log showed `errors 0`. The results below are from the first wiring (I2C0 on GP4 and GP5), which passed the same way.
+
 
 **Result.** At `--clkDiv 42` (20 kHz): `probe 50` ack; `writeread 50 10 4` returned
 `737a8188`; `write 50 20AABBCC` then `writeread 50 20 3` returned `aabbcc`; round trips of
@@ -743,3 +759,33 @@ and then runs without reloading, every result counted.
   loop but fewer events per transaction: a PIO program that frames the request and shifts the ACK and the data itself, with the CPU
   involved once per packet. It does not fit one PIO block with the line-reset detection (about 45 instructions against 32), so it would
   need a second state machine in another block; it was not built.
+
+### 10.16 One wiring for the Pico tests
+
+The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and
+GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary
+uses the pins it needs.
+
+| FPGA PMOD J5 | pad | FPGA pin | Pico | pin |
+|---|---|---|---|---|
+| 5 | 0 | L9 | GP16 | 21 |
+| 6 | 1 | N8 | GP18 | 24 |
+| 7 | 2 | N9 | GP19 | 25 |
+| 8 | 3 | N7 | GP20 | 26 |
+| 3 or 4 | | GND | GND | 3, 8, 13, ... |
+
+| Test | Pico binary (`make -C Pico flash BIN=...`) | Pico pins | FPGA bitstream, program |
+|---|---|---|---|
+| T2 PIO UART (10.2) | `PioUartFpgaLink` | TX GP16, RX GP18 | `make prog` (UART echo), no program to load |
+| T9 SPI (10.11) | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make loadTopProg`, `SpiCpha1.pio` |
+| T10 PS/2 (10.12) | `Ps2Device` | CLK GP16, DATA GP18 | `make loadTopProg`, `Ps2.pio` |
+| T8 I2C (10.10) | `I2cSlaveRegisters` | SDA GP18, SCL GP19 (I2C1) | `make loadTopProg`, `Tools/PioI2c.py load --sdaPad 1` |
+| T12 JTAG (10.14) | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make loadTopProg`, `Tools/JtagPicoCheck.py --load` |
+| T13 SWD (10.15) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
+
+* The loadable engine (`loadTopProg`) runs one program at a time, so the loadable-engine tests only need the right program loaded for each; the UART
+  echo design is a different bitstream. Switch with `make prog` and `make loadTopProg`.
+* Not on this wiring: T3 (the Pico's hardware UART0: its TX is GP16 but its RX is GP17, so one wire would move to GP17), T4 (a laptop adapter),
+  T11 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
+* The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is
+  not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.

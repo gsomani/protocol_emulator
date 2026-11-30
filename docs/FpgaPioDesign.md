@@ -358,14 +358,16 @@ Everything lives in `Pico/` (see `Pico/README.md`).
 | `src/CustomPioUartTx.rs` | loads `UartTx.pio`, configures the state machine, `write()` queues bytes |
 | `src/CustomPioUartRx.rs` | loads `UartRx.pio`, pin pull-up, in/jmp pin, shift right, RX FIFO joined, `read()` returns `word >> 24` |
 | `src/bin/PioUartLoopback.rs` | PIO TX on GP2 -> PIO RX on GP3 (jumper, FPGA, or laptop adapter); each round sends a 4-byte frame and checks the echo; LED shows pass/fail (T2, T4) |
+| `src/bin/PioUartFpgaLink.rs` | PIO TX on GP16 and RX on GP18 against the FPGA's PIO UART echo design, on the shared wires of section 10.16 (T2) |
 | `src/bin/HwUartFpgaLink.rs` | hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same frames and LED indication (T3) |
 | `src/bin/SpiSlaveCounter.rs` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low), the partner of the FPGA's SPI master (T9, 10.11) |
-| `src/bin/I2cSlaveRegisters.rs` | I2C0 slave at 0x50 (SDA GP4, SCL GP5) with a 256-byte register file, the partner of the FPGA's I2C master (T8, 10.10) |
+| `src/bin/I2cSlaveRegisters.rs` | I2C1 slave at 0x50 (SDA GP18, SCL GP19) with a 256-byte register file, the partner of the FPGA's I2C master (T8, 10.10) |
 | `src/StatusLed.rs` | onboard LED (GP25): off = idle, steady = all pass, blinking = failure seen |
 | `src/bin/PioUartCustom.rs`, `UartCompare.rs`, `PicoUart.rs` | earlier comparison binaries (hardware UART vs PIO UART) |
 
 Pin map (Pico 2): GP0/GP1 hardware UART0 TX/RX, GP2 PIO UART TX, GP3 PIO UART RX,
-GP4/GP5 I2C0 SDA/SCL (`I2cSlaveRegisters`), GP16-GP19 SPI0 RX/CSn/SCK/TX (`SpiSlaveCounter`).
+GP16, GP18, GP19 and GP20 are the shared FPGA-link wires (`docs/HardwareTests.md` 10.16): PIO UART TX/RX on GP16/GP18 (`PioUartFpgaLink`), I2C1 SDA/SCL on
+GP18/GP19 (`I2cSlaveRegisters`), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (`SpiSlaveCounter`), and the PS/2, JTAG and SWD emulators.
 Baud rate 115200, payload `AU`, 10 ms interval (`src/Board.rs`).
 
 ## 9. Tests
@@ -486,7 +488,7 @@ Python tools and the Verilog fails the end-to-end test. `PioLoadTb` and
 ## 10. Hardware test plan
 
 The tests T1 to T13 (wiring, expected results, the Pico firmware each one uses) are in
-[HardwareTests.md](HardwareTests.md); sections 10.1 to 10.15 keep their numbers there.
+[HardwareTests.md](HardwareTests.md); sections 10.1 to 10.16 keep their numbers there.
 
 ## 11. Limitations and future work
 

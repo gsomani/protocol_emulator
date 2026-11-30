@@ -8,8 +8,18 @@
 //! | Hardware UART0 RX   | GP1  | 2            |
 //! | PIO UART / clock TX | GP2  | 4            |
 //! | PIO UART RX         | GP3  | 5            |
-//! | I2C0 SDA (slave)    | GP4  | 6            |
-//! | I2C0 SCL (slave)    | GP5  | 7            |
+//!
+//! The FPGA-link tests share one set of wires (FPGA PMOD J5 pins 5 to 8 = PIO pads 0 to 3, plus ground), so the Pico
+//! side of each one is on the same pins: GP16, GP18, GP19 and GP20.
+//!
+//! | Signal                | GPIO | Physical pin | FPGA pad |
+//! |-----------------------|------|--------------|----------|
+//! | PIO UART TX (PioUartFpgaLink) | GP16 | 21   | 0 (pmodRx, L9) |
+//! | PIO UART RX (PioUartFpgaLink) | GP18 | 24   | 1 (pmodTx, N8) |
+//! | I2C1 SDA (I2cSlaveRegisters)  | GP18 | 24   | 1 (N8)   |
+//! | I2C1 SCL (I2cSlaveRegisters)  | GP19 | 25   | 2 (N9)   |
+//! | SPI MOSI / SCK / MISO (SpiSlaveCounter) | GP16 / GP18 / GP19 | 21 / 24 / 25 | 0 / 1 / 2 |
+//!
 //! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
 //! | PS/2 DATA (Ps2Device) | GP18 | 24           |
 //! | JTAG TCK (JtagTapPio) | GP16 | 21           |
@@ -22,7 +32,7 @@
 
 use embassy_rp::bind_interrupts;
 use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
-use embassy_rp::peripherals::{I2C0, PIO0, USB};
+use embassy_rp::peripherals::{I2C0, I2C1, PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
 
 /// Baud rate used by every UART in this project.
@@ -67,10 +77,11 @@ pub const SEND_INTERVAL_MS: u64 = 10;
 pub const ROUND_INTERVAL_MS: u64 = 100;
 
 bind_interrupts!(
-    /// Interrupt bindings required by the PIO0, I2C0 and USB drivers.
+    /// Interrupt bindings required by the PIO0, I2C0, I2C1 and USB drivers.
     pub struct Irqs {
         PIO0_IRQ_0 => InterruptHandler<PIO0>;
         I2C0_IRQ => I2cInterruptHandler<I2C0>;
+        I2C1_IRQ => I2cInterruptHandler<I2C1>;
         USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<USB>;
     }
 );
