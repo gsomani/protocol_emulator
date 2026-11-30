@@ -6,7 +6,7 @@ interface RxPortIf;
     logic        rdEn;
     logic [31:0] rdData;
     logic        empty;
-    logic [3:0]  level;
+    logic [9:0]  level;
 
     modport consumer (output rdEn, input  rdData, empty, level);
     modport fifo     (input  rdEn, output rdData, empty, level);

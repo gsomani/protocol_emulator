@@ -19,7 +19,7 @@ import sys
 import time
 
 from PicoSupport import PicoSerial
-from PioFrame import MAX_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS
 from PioLink import Link, LinkError
 from PioSpi import transfer
 
@@ -45,7 +45,7 @@ def expectedMiso(position):
     return 0x00 if position == 0 else FIRST_TX_BYTE + position - 1
 
 
-def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
+def firstCounterBreak(miso, chunk=DEFAULT_DATA_WORDS):
     """Index of the first byte that is not what expectedMiso gives for its place, or None.
 
     The Pico restarts at the start of every burst, and the host sends the bytes in

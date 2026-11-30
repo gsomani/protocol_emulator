@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import MAX_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS
 from PioLink import LinkError
 from PioSwd import (
     ACK_FAULT,
@@ -199,7 +199,7 @@ class PioSwdTest(unittest.TestCase):
     def testGroupsNeverSplitAPrimitiveAndFitAFrame(self):
         prims = [writeBits(32, 1)] * 5 + [readBits(4)] * 3
         for group in groups(prims):
-            self.assertLessEqual(sum(len(primWords(p)) for p in group), MAX_DATA_WORDS)
+            self.assertLessEqual(sum(len(primWords(p)) for p in group), DEFAULT_DATA_WORDS)
         self.assertEqual([p for g in groups(prims) for p in g], prims)
         self.assertEqual(sum(rxCount(g) for g in groups(prims)), 3)
 
@@ -286,7 +286,7 @@ class PioSwdTest(unittest.TestCase):
             self.assertEqual(len(counts), count)
             self.assertEqual(sum(counts), 14)               # the words the testbench expects back
             self.assertTrue(all(Path(f"{tmp}/Swd_{i}.hex").exists() for i in range(count)))
-            self.assertTrue(all(len(Path(f"{tmp}/Swd_{i}.hex").read_text().split()) <= 4 + 4 * MAX_DATA_WORDS + 1
+            self.assertTrue(all(len(Path(f"{tmp}/Swd_{i}.hex").read_text().split()) <= 4 + 4 * DEFAULT_DATA_WORDS + 1
                                 for i in range(count)))
 
 if __name__ == "__main__":

@@ -20,7 +20,8 @@ TYPE_DATA = 0x02
 RESP_ACK = 0x81
 RESP_DATA = 0x82
 MAX_WORDS = 32          # instruction words in a load frame
-MAX_DATA_WORDS = 8      # words in a data frame (the FPGA's FIFO depth)
+MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
+DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
 HEADER_BYTES = 26
 
 STATUS_NAMES = {0: "ok", 1: "bad checksum", 2: "bad frame type", 3: "bad length",

@@ -130,6 +130,8 @@ $(eval $(call dataFrame,DataB,12345678))
 $(eval $(call dataFrame,DataC,DEADBEEF))
 $(eval $(call dataFrame,DataEight,0102030405060708))
 $(eval $(call dataFrame,DataFour,11223344))
+# 64 words in one frame (bytes 01..40): the loader's largest data frame
+$(eval $(call dataFrame,DataDeep,0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40))
 
 # I2C: the load frame and the data frames of the transactions the testbench runs
 # (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...)
@@ -201,7 +203,7 @@ $(frameDir)/Usb_rx.txt $(frameDir)/Usb_exp.txt &: $(loaderTools) Tools/PioUsb.py
 	@mkdir -p $(frameDir)
 	python3 Tools/PioUsb.py script --dry-run $(frameDir)/Usb_
 usbFrameFiles := UsbHostLoad.hex Usb_rx.txt Usb_exp.txt
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles))
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
 # primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
@@ -239,7 +241,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioFifoTb PioLoadTopTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -269,6 +271,8 @@ top_PioUartTb        := PioUartDut
 src_PioUartTb        := Fpga/Sim/PioUartTb.cpp Fpga/Sim/PioUartDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioUsbTb         := PioUsbDut
 src_PioUsbTb         := Fpga/Sim/PioUsbTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioFifoTb        := PioFifoDut
+src_PioFifoTb        := Fpga/Sim/PioFifoTb.cpp Fpga/Sim/PioFifoDut.sv Fpga/Pio/PioFifo.sv
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_FpgaTopTb        := FpgaTopDut

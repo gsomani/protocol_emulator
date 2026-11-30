@@ -11,11 +11,11 @@ Everything else is built here: SYNC, the NRZI coding and bit stuffing, the CRC5 
 packet, EOP, and the transactions (SETUP, IN, OUT, ACK) and control transfers made of them.
 
 Limits of this design, stated plainly:
-  * A packet has to fit in one primitive: at most 7 data words (112 symbols), because the engine's TX FIFO holds 8 words
-    and a frame cannot carry more. A SETUP token and its data packet are therefore two primitives with the laptop link
-    (milliseconds) between them, and the host's ACK after a data packet comes milliseconds late. The emulated device
-    (Pico/src/bin/UsbDevicePio.rs) accepts that; a real low-speed device would time out after the token. The device's own
-    answer to a packet (ACK, or data for an IN) is received by the same primitive, so that one is at full speed.
+  * A primitive sends up to 15 data words (240 symbols): the engine's TX FIFO is 512 words of block RAM and a data frame
+    carries up to 64. A SETUP or OUT token and its data packet therefore go out back to back in one primitive (8 idle
+    symbols between them), and the device's answer (ACK, or data for an IN) is received by the same primitive. What stays
+    slow is the host's ACK after a data packet from the device: it is a separate primitive, so it comes milliseconds
+    late. The emulated device (Pico/src/bin/UsbDevicePio.rs) accepts that; a real low-speed device would resend.
   * The receiver samples at a fixed rate from the start of the device's SYNC, so a device whose clock is off by more than
     about 1 % (a cheap RC oscillator) would drift out of the bit over a long packet; a crystal-clocked device is fine.
 """
@@ -25,15 +25,17 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PioFrame import MAX_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
+from PioFrame import STATUS_NAMES, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 # line symbols: bit 0 is D+, bit 1 is D-
 J, K, SE0, SE1 = 0b10, 0b01, 0b00, 0b11
 SYMBOLS_PER_WORD = 16
 TIMEOUT_WORD = 0xFFFFFFFF                # sixteen SE1 symbols: what the program pushes when no answer starts
-MAX_TX_WORDS = MAX_DATA_WORDS - 1        # the command word takes a slot of the FIFO
-MAX_RX_WORDS = 8
+MAX_TX_WORDS = 15                      # data words one primitive sends (the 4-bit n of the command word)
+MAX_RX_WORDS = 15                      # words one primitive receives (the 4-bit m)
+ANSWER_WORDS = 8                       # what the host listens for after an IN token: a data packet of 8 bytes is 7 words
+PACKET_GAP = 8                         # idle J symbols between two packets sent in one primitive (about 5 us)
 CLOCK_HZ = 27_000_000
 BIT_CYCLES = 18                          # 1.5 Mbps
 
@@ -227,13 +229,13 @@ def wordsToSymbols(words):
 def commandWord(txWords, rxWords, timeoutUs):
     """The command word of UsbHost.pio: n data words to send, m words to receive, the time-out in 2-cycle steps."""
     if not 0 <= txWords <= MAX_TX_WORDS:
-        raise UsbError(f"a primitive sends at most {MAX_TX_WORDS} words (112 symbols), not {txWords}")
+        raise UsbError(f"a primitive sends at most {MAX_TX_WORDS} words ({16 * MAX_TX_WORDS} symbols), not {txWords}")
     if not 0 <= rxWords <= MAX_RX_WORDS:
         raise UsbError(f"a primitive receives at most {MAX_RX_WORDS} words")
     steps = round(timeoutUs * 1e-6 * CLOCK_HZ / 2)
-    if not 0 <= steps < 1 << 25:
+    if not 0 <= steps < 1 << 24:
         raise UsbError("time-out out of range")
-    return txWords | (rxWords << 3) | (steps << 7)
+    return txWords | (rxWords << 4) | (steps << 8)
 
 
 def sendWords(link, words):
@@ -264,9 +266,14 @@ class UsbHost:
         self.link, self.log = link, log or (lambda text: None)
 
     def primitive(self, packet, rxWords=0):
-        """Sends one packet (or nothing) and receives the answer in the same primitive: returns the answer as a Packet,
-        or None when the device did not answer in time (or when no answer was asked for)."""
-        words = symbolsToWords(encode(packet), front=True) if packet is not None else []
+        """Sends one packet (a list of packets goes out back to back with PACKET_GAP idle symbols between them, a token
+        and its data packet for one) or nothing, and receives the answer in the same primitive: returns the answer as a
+        Packet, or None when the device did not answer in time (or when no answer was asked for)."""
+        packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
+        symbols = []
+        for one in packets:
+            symbols += ([J] * PACKET_GAP if symbols else []) + encode(one)
+        words = symbolsToWords(symbols, front=True) if symbols else []
         sendWords(self.link, [commandWord(len(words), rxWords, self.ANSWER_TIMEOUT_US)] + words)
         if not rxWords:
             return None
@@ -311,15 +318,14 @@ class UsbHost:
     def setup(self, address, request):
         """The SETUP stage: the token, then the 8 request bytes in a DATA0 packet, which the device acknowledges."""
         def transaction():
-            self.token(PID_SETUP, address, 0)
-            self.expect(self.primitive(dataPacket(PID_DATA0, request), 2), PID_ACK, "SETUP")
+            self.expect(self.primitive([tokenPacket(PID_SETUP, address, 0), dataPacket(PID_DATA0, request)], 2), PID_ACK, "SETUP")
         self.retried("SETUP", transaction, packets=2, setups=1)
 
     def inData(self, address, endpoint, toggle, what="IN"):
         """An IN token and the data packet the device answers with, acknowledged: returns the data. The DATA PID must
         be DATA0 or DATA1 as the toggle says."""
         def transaction():
-            answer = self.primitive(tokenPacket(PID_IN, address, endpoint), MAX_RX_WORDS)
+            answer = self.primitive(tokenPacket(PID_IN, address, endpoint), ANSWER_WORDS)
             if answer is None:
                 raise NoAnswerError(f"{what}: no answer")
             if answer.pid == PID_NAK:
@@ -343,8 +349,7 @@ class UsbHost:
             if len(chunk) < 8:
                 break
         def status():
-            self.token(PID_OUT, address, 0)
-            self.expect(self.primitive(dataPacket(PID_DATA1, b""), 2), PID_ACK, "control status")
+            self.expect(self.primitive([tokenPacket(PID_OUT, address, 0), dataPacket(PID_DATA1, b"")], 2), PID_ACK, "control status")
         self.retried("control status", status, packets=2)
         return data[:length]
 

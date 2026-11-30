@@ -104,9 +104,9 @@ class DataFrameTest(unittest.TestCase):
         self.assertEqual(sum(frame[2:]) % 256, 0)
 
     def testLimits(self):
-        buildDataFrame([0] * 8)
+        buildDataFrame([0] * 64)
         with self.assertRaises(ValueError): buildDataFrame([])
-        with self.assertRaises(ValueError): buildDataFrame([0] * 9)
+        with self.assertRaises(ValueError): buildDataFrame([0] * 65)
         with self.assertRaises(ValueError): buildDataFrame([1 << 32])
 
 
@@ -133,7 +133,7 @@ class ParseTest(unittest.TestCase):
         self.assertEqual((frames, rest), ([(0x81, [0])], b"\xA5"))
 
     def testBadLengthIsNotAFrame(self):
-        body = bytes([0x82, 9]) + bytes(36)
+        body = bytes([0x82, 65]) + bytes(260)
         raw = bytes([0xA5, 0x5A]) + body + bytes([(-sum(body)) & 0xFF])
         self.assertEqual(parseResponses(raw + ack(1))[0], [(0x81, [1])])
 

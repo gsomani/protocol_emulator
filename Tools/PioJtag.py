@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 # PioLoad.py arguments for Jtag.pio: TCK is pad 0 (side-set), TDI and TMS pads 1 and 2 (OUT pins), TDO
@@ -84,7 +84,7 @@ def bitsToInt(bits):
     return sum(b << i for i, b in enumerate(bits))
 
 
-def groups(prims, maxWords=MAX_DATA_WORDS):
+def groups(prims, maxWords=DEFAULT_DATA_WORDS):
     """Splits primitives into runs that each fit one data frame (a primitive is never split)."""
     per = maxWords // 2
     return [prims[i:i + per] for i in range(0, len(prims), per)]

@@ -110,7 +110,9 @@ FIFOs through `TxPortIf` / `RxPortIf`; the signal names are the same.
 None of these affect the UART programs; they matter if you port other programs.
 
 * TX/RX FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4, the Pico's
-  `FifoJoin::TxOnly` gives 8).
+  `FifoJoin::TxOnly` gives 8). The loadable engine (`PioLoadCore`) uses 512 words each, in
+  block RAM (`PioFifo` with a registered write-to-read bypass; 6 of the 46 block RAMs of the chip
+  with the program RAM, 48 MHz against the 27 MHz clock).
 * Autopull refills **lazily**, when an `OUT` needs data, rather than right after
   the `OUT` that emptied the OSR. `jmp !osre` can therefore read "empty" one
   instruction earlier than on silicon.
@@ -198,7 +200,7 @@ stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
 | Direction | Type | Layout after `A5 5A type` | Meaning |
 |---|---|---|---|
 | host to FPGA | `01` | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
-| host to FPGA | `02` | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..8 words into the TX FIFO |
+| host to FPGA | `02` | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..64 words into the TX FIFO |
 | FPGA to host | `81` | `01`, `status`, checksum | acknowledgement, one per host frame |
 | FPGA to host | `82` | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
 
@@ -207,7 +209,7 @@ length, 4 timeout, 5 engine not running (data frame), 6 TX FIFO full (data frame
 nothing pushed). The protocol is stop-and-wait: send a frame, read its
 acknowledgement, then send the next. `HostResponder` can hold one extra
 acknowledgement, so a host that does this never loses one. RX data frames carry
-whatever is in the RX FIFO when they start (at most 8 words), so one engine
+whatever is in the RX FIFO when they start (at most 64 words), so one engine
 output can arrive split over several frames; the host counts words.
 
 **How the status reaches the host.** Each acknowledgement is the 6-byte frame
@@ -402,7 +404,7 @@ The engine has no way to clear the flag from the host, so load the program again
 a load restarts the engine and releases both lines. `probe` uses this and leaves
 the bus released only if the device answered.
 
-Frames are chunked (8 words per data frame). A chunk the TX FIFO cannot take is
+Frames are chunked (8 words per data frame, a protocol tool's choice: the loader takes up to 64). A chunk the TX FIFO cannot take is
 refused with status 6 and `PioI2c.py` retries it.
 
 **Status.** Simulated (`PioI2cTb`, 9.5) and run on the board against the Pico as an I2C slave (T8, 10.10).
@@ -552,8 +554,8 @@ the EOP and the bus reset). A bit is exactly 18 cycles of the 27 MHz engine cloc
 * D+ is PIO pad 1 and D- pad 2 (the OUT, SET and IN pins, in that order; D+ is also the JMP pin), so a symbol is two bits, bit 0 = D+ and
   bit 1 = D-: J `10`, K `01`, SE0 `00`. The pins are driven only while sending and released after, so the host's pull-downs and the
   device's pull-up hold the idle state.
-* One **command word**, then its data words: the low 3 bits are the data words to send (0 = send nothing), the next 4 the words to
-  receive afterwards (0 = receive nothing) and the other 25 a time-out for the start of the answer, in steps of 2 cycles. A data
+* One **command word**, then its data words: the low 4 bits are the data words to send (0 = send nothing, up to 15), the next 4 the words to
+  receive afterwards (0 = receive nothing) and the other 24 a time-out for the start of the answer, in steps of 2 cycles. A data
   word is 16 symbols, first symbol in bits 1:0. Padding is idle J **in front** of the packet (so that the EOP ends on the end of the
   last word and the host releases the bus then; behind the EOP it would still be driving J when the device starts to answer).
 * The **receiver** waits for D+ to go high (the K that starts the device's SYNC), samples from the middle of that bit every 18 cycles and
@@ -566,11 +568,11 @@ the EOP and the bus reset). A bit is exactly 18 cycles of the 27 MHz engine cloc
   transactions (SETUP, IN, OUT, ACK) and control transfers made of them. `PioUsb.py enumerate` does what an operating system does: reset,
   the device descriptor, SET_ADDRESS, the device and configuration descriptors, SET_CONFIGURATION, and polls of the interrupt endpoint.
 
-**Limits, plainly.** The engine's TX FIFO holds 8 words and a data frame cannot carry more, while the laptop link takes milliseconds
-per frame, so a packet has to fit in one primitive: at most 7 data words (112 symbols). The largest low-speed packet, 8 data bytes of
-`ff` with all its stuffed zeros, is 111 symbols, so everything fits, but a SETUP token and its data packet are two primitives with
-milliseconds between them, and so is the host's ACK after a data packet. The emulated device accepts that. A real low-speed device
-would time out after the token, so this host cannot complete transactions with one. The answers to a packet (the ACK of a SETUP data
+**Limits, plainly.** A primitive sends up to 15 data words (240 symbols), and the engine's FIFOs (512 words) and a data frame (64 words)
+are larger, so a SETUP or OUT token and its data packet go out back to back in one primitive, 8 idle symbols apart, and the device's
+answer is received by the same primitive. The largest low-speed packet, 8 data bytes of `ff` with all its stuffed zeros, is 111
+symbols (7 words). What stays slow is the host's ACK after a data packet from the device: it is a primitive of its own, milliseconds
+later. The emulated device accepts that; a real low-speed device would resend its data. The answers to a packet (the ACK of a SETUP data
 packet, the data of an IN) are received by the same primitive and so are at full speed; the host waits 250 us for an answer to start (a real
 host about 24 us, the Pico's takes 50 to 60) and repeats a transaction that gets none, up to 3 attempts. The receiver also samples at a fixed rate from
 the start of SYNC, so a device whose clock is off by more than about 1 % would drift out of the bit over a long packet; a crystal clock
@@ -581,5 +583,6 @@ the start of SYNC, so a device whose clock is off by more than about 1 % would d
 returns with the Python model's prediction, `make toolsTest` replays the same frames through the Rust core, so the three agree bit for bit.
 
 The Pico's device (`UsbDevicePio`) is built from `Pico/src/PioPrograms/UsbDevice.pio`, two state machines on D+ and D- with the clock
-divided by 4 (37.5 MHz, 25 cycles a bit): a receiver that samples a window of 128 symbols after each K and pushes it as 8 words, and a
-transmitter; the protocol runs on core 1. The Pico's own USB controller is full speed only, so it cannot be a low-speed device.
+divided by 4 (37.5 MHz, 25 cycles a bit): a receiver that samples a window of 256 symbols after each K and pushes it as 16 words, and a
+transmitter; the protocol runs on core 1, which handles every packet it finds in the window (a token and its data packet
+back to back, or a lone packet) and answers as soon as the packet that needs an answer has ended. The Pico's own USB controller is full speed only, so it cannot be a low-speed device.

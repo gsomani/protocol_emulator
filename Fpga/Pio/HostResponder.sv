@@ -12,7 +12,7 @@
 `default_nettype none
 
 module HostResponder #(
-    parameter int MAX_WORDS = 8
+    parameter int MAX_WORDS = 8                // words in an RX frame (up to 64)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -35,13 +35,13 @@ module HostResponder #(
     logic        ackPending;
     logic [2:0]  pendingStatus, curStatus;
     logic [2:0]  idx;                   // byte index within the current part
-    logic [3:0]  wordsLeft, n;
+    logic [6:0]  wordsLeft, n;
     logic [31:0] wordReg;
     logic [7:0]  sum;
-    logic [3:0]  levelCapped;
+    logic [6:0]  levelCapped;
     logic        accepted;
 
-    assign levelCapped = (rx.level > 4'(MAX_WORDS)) ? 4'(MAX_WORDS) : rx.level;
+    assign levelCapped = (rx.level > 10'(MAX_WORDS)) ? 7'(MAX_WORDS) : 7'(rx.level);
     assign accepted    = txValid && txReady;
     assign rx.rdEn      = (state == ST_LOAD);
 
@@ -64,7 +64,7 @@ module HostResponder #(
                     0:    txByte = MAGIC0;
                     1:    txByte = MAGIC1;
                     2:    txByte = TYPE_RX;
-                    default: txByte = {4'(0), n};
+                    default: txByte = {1'b0, n};
                 endcase
             ST_WORD: txByte = wordReg[8 * idx[1:0] +: 8];
             ST_SUM:  txByte = 0 - sum;
@@ -91,7 +91,7 @@ module HostResponder #(
                         state      <= ST_ACK;
                     end else if (!rx.empty) begin
                         n     <= levelCapped;
-                        sum   <= TYPE_RX + {4'(0), levelCapped};
+                        sum   <= TYPE_RX + {1'b0, levelCapped};
                         idx   <= 0;
                         state <= ST_HDR;
                     end

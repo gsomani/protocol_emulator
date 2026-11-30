@@ -28,7 +28,7 @@ module PioLoadDut (
     assign miso = csN[0] ? misoW[1] : misoW[0];
 
     assign pins.pinsIn = {29'(0), miso, sck, mosi};
-    PioLoadCore core (
+    PioLoadCore #(.FIFO_DEPTH(8), .MAX_FRAME_WORDS(8)) core (            // the old sizes: this testbench checks the "TX FIFO full" status at 8 words
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

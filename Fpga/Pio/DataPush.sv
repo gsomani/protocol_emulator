@@ -1,12 +1,16 @@
 // Handles data frames (type 02) from FrameParser: the words are held until the
-// checksum is good, then pushed into the engine's TX FIFO, one per clock.
+// checksum is good, then pushed into the engine's TX FIFO, one per clock: a whole frame
+// (up to MAX_WORDS words) is in the FIFO within MAX_WORDS clocks of its last byte, long
+// before the engine has used the first words of it, so a frame can carry a whole
+// sequence of commands that has to run without a break (see the USB host).
 // A frame is refused whole (nothing pushed) when the engine is not running
 // (status 5) or the FIFO cannot take all of it (status 6). `done` pulses with the
 // result in `status` (0 = pushed), which becomes the acknowledgement.
 `default_nettype none
 
 module DataPush #(
-    parameter int DEPTH = 8              // TX FIFO depth in words
+    parameter int DEPTH     = 8,         // TX FIFO depth in words
+    parameter int MAX_WORDS = 8          // words in a frame (the parser's MAX_DATA_WORDS)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -20,10 +24,10 @@ module DataPush #(
 );
     import HostProtocolPkg::*;
 
-    localparam int BUF_BITS = $clog2(4*DEPTH);
-    logic [7:0] dataBuf [0:4*DEPTH-1];
+    localparam int BUF_BITS = $clog2(4*MAX_WORDS);
+    logic [7:0] dataBuf [0:4*MAX_WORDS-1];
     logic       pushing;
-    logic [5:0] count, idx;
+    logic [6:0] count, idx;
     logic [BUF_BITS-1:0] base;          // index of the first byte of word idx
     assign base = BUF_BITS'({idx, 2'b00});
 
@@ -52,7 +56,7 @@ module DataPush #(
                 if (!run) begin
                     done   <= 1'b1;
                     status <= STATUS_NOT_RUNNING;
-                end else if ({2'b00, tx.level} + frame.frameLen > 6'(DEPTH)) begin
+                end else if (12'(tx.level) + 12'(frame.frameLen) > 12'(DEPTH)) begin
                     done   <= 1'b1;
                     status <= STATUS_TX_FULL;
                 end else begin

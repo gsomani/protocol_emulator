@@ -7,8 +7,8 @@
 ; bits, bit 0 = D+ and bit 1 = D-: J (idle) 10, K 01, SE0 00. Both are inputs until the transmitter drives them.
 ;
 ; usbDeviceRx: waits for D+ to go high (the K that starts a packet's SYNC), samples every 25 cycles from the middle of that bit,
-; and pushes 16 symbols (first symbol in bits 1:0) a word, 8 words, a window of 128 symbols that holds the longest packet and
-; some idle after it; then it waits for the next K. The CPU finds the packet's EOP (the first SE0) in the words.
+; and pushes 16 symbols (first symbol in bits 1:0) a word, 16 words, a window of 256 symbols that holds a token, its data packet
+; and some idle after them; then it waits for the next K. The CPU finds each packet's EOP (the first SE0) in the words.
 ;
 ; usbDeviceTx: the CPU pushes the number of data words - 1 (the low 3 bits), then that many words of 16 symbols (first symbol
 ; in bits 1:0, idle J padded in front so that the EOP ends the last word). It drives D+ and D-, sends the symbols, 25 cycles
@@ -19,7 +19,7 @@
 start:
     wait 1 pin 0                ; D+ high: the K that starts SYNC
     nop [9]                     ; to the middle of the first bit (the wait sees it 2 to 3 cycles late, the sync adds 2)
-    set y, 7                    ; 8 words
+    set y, 15                   ; 16 words
 word:
     set x, 14
 sym:

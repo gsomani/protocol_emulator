@@ -6,7 +6,7 @@ interface TxPortIf;
     logic        wrEn;
     logic [31:0] wrData;
     logic        full;
-    logic [3:0]  level;
+    logic [9:0]  level;
 
     modport producer (output wrEn, wrData, input  full, level);
     modport fifo     (input  wrEn, wrData, output full, level);

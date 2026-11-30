@@ -6,9 +6,9 @@
 interface FrameIf;
     logic       frameStart;
     logic [7:0] frameType;
-    logic [5:0] frameLen;
+    logic [6:0] frameLen;               // words in the frame: 1 to 64
     logic       payloadValid;
-    logic [6:0] payloadIdx;
+    logic [8:0] payloadIdx;             // byte number in the payload: up to 256 bytes (64 words)
     logic [7:0] payloadByte;
     logic       endOk;
     logic       endBad;

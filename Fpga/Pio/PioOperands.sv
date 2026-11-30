@@ -15,7 +15,7 @@ module PioOperands
     input  logic [31:0] x, y, osr, isr,
     input  logic [5:0]  osrCount, isrCount,
     input  logic [31:0] pinsSync, txRdData,
-    input  logic [3:0]  txLevel, rxLevel,
+    input  logic [9:0]  txLevel, rxLevel,
     // decoded fields
     output logic [4:0]  delayVal, sideRaw,
     output logic        sideEn,
@@ -62,8 +62,8 @@ module PioOperands
     logic [31:0] pinsRot;
     assign pinsRot = rotr32(pinsSync, pinCfg.inBase);
     logic statusLow;
-    assign statusLow = shiftCfg.statusSel ? ({28'(0), rxLevel} < {28'(0), shiftCfg.statusN})
-                                      : ({28'(0), txLevel} < {28'(0), shiftCfg.statusN});
+    assign statusLow = shiftCfg.statusSel ? ({22'(0), rxLevel} < {28'(0), shiftCfg.statusN})
+                                      : ({22'(0), txLevel} < {28'(0), shiftCfg.statusN});
     logic [31:0] statusVal;
     assign statusVal = statusLow ? 32'hFFFF_FFFF : 0;
 

@@ -54,6 +54,7 @@ int main(int argc, char **argv) {
 
     t.readFrameFile(0, "Build/Frames/SpiCpha0.hex");
     t.readFrameFile(1, "Build/Frames/DataEight.hex");
+    t.readFrameFile(2, "Build/Frames/DataDeep.hex");
     const std::vector<uint8_t> &loadFrame = t.frames[0];
     const std::vector<uint8_t> &dataFrame = t.frames[1];
     const int loadLen = static_cast<int>(loadFrame.size());
@@ -91,6 +92,31 @@ int main(int argc, char **argv) {
             words++;
         }
         i += 5 + 4 * n;
+    }
+
+    // the largest data frame, 64 words, twice: all of them come back in order, in frames of up to 64 words
+    for (int round = 0; round < 2; round++) {
+        t.sendFrame(t.frames[2], -1);
+        t.waitRaw(i + 6);
+        t.check("deep ack status", t.rawAt(i + 4), 0);
+        i += 6;
+        uint32_t got = 0;
+        while (got < 64) {
+            t.waitRaw(i + 4);
+            if (t.raw.size() < i + 4) {
+                t.errors++;
+                std::puts("FAIL: no deep data frame");
+                break;
+            }
+            size_t n = t.raw[i + 3];
+            t.waitRaw(i + 5 + 4 * n);
+            for (size_t k = 0; k < n; k++) {
+                t.check("deep loopback byte", t.rawAt(i + 7 + 4 * k) << 24 | t.rawAt(i + 6 + 4 * k) << 16 | t.rawAt(i + 5 + 4 * k) << 8 | t.rawAt(i + 4 + 4 * k), got + 1);
+                got++;
+            }
+            i += 5 + 4 * n;
+        }
+        t.check("deep words", got, 64);
     }
 
     // a corrupted frame lights the rejected LED until the next good load

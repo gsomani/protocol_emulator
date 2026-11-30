@@ -2,7 +2,7 @@
 //   A5 5A  type  len  payload  checksum
 // type 01 = load program: len = 1..MAX_LOAD_WORDS instruction words, payload =
 //           26 configuration bytes + 2 bytes per word;
-// type 02 = push data:    len = 1..MAX_DATA_WORDS words, payload = 4 bytes per word.
+// type 02 = push data:    len = 1..MAX_DATA_WORDS words (up to 64), payload = 4 bytes per word.
 // The checksum makes the sum of every byte from the type through the checksum
 // 0 modulo 256. Payload bytes are passed on as they arrive, before the checksum
 // is known; consumers must not act on them until endOk.
@@ -28,7 +28,7 @@ module FrameParser #(
     typedef enum logic [2:0] {ST_MAGIC0, ST_MAGIC1, ST_TYPE, ST_LEN, ST_PAYLOAD, ST_SUM} state_t;
 
     state_t      state;
-    logic [6:0]  idx, payloadTotal;
+    logic [8:0]  idx, payloadTotal;
     logic [7:0]  sum, sumNext;
     logic [$clog2(TIMEOUT_CLKS+1)-1:0] idleCnt;
     logic        lenOk;
@@ -71,9 +71,9 @@ module FrameParser #(
                     end
                 ST_LEN:
                     if (lenOk) begin
-                        frame.frameLen     <= bytes.data[5:0];
-                        payloadTotal <= (frame.frameType == TYPE_LOAD) ? 7'(HEADER_BYTES) + {bytes.data[5:0], 1'b0}
-                                                                 : {bytes.data[4:0], 2'b00};
+                        frame.frameLen     <= bytes.data[6:0];
+                        payloadTotal <= (frame.frameType == TYPE_LOAD) ? 9'(HEADER_BYTES) + {1'b0, bytes.data[6:0], 1'b0}
+                                                                 : {bytes.data[6:0], 2'b00};
                         idx   <= 0;
                         sum   <= sumNext;
                         state <= ST_PAYLOAD;

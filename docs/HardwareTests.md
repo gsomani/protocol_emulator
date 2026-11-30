@@ -826,7 +826,7 @@ Wiring (all 3.3 V): the same two wires as the I2C test, and **one resistor**:
 The idle state of a low-speed bus is J: D+ low and D- high. D- idles high from the weak pull-ups the two boards already have (the FPGA pad's, and the
 one the Pico enables). D+ is the problem: the FPGA pad has a weak pull-up and the Pico a weak pull-down on the same wire, and the pull-up wins, so with no
 resistor D+ idles high, which the Pico's receiver reads as an endless series of packet starts: **without the resistor its `bad` counter climbed by about
-11,700 a second** (one false window of 128 symbols every 85 us) and nothing could be received. With 10 kohm to ground the FPGA reads a clean J (40 of 40
+11,700 a second** (one false window every 85 us) and nothing could be received. With 10 kohm to ground the FPGA reads a clean J (40 of 40
 samples D+ low, D- high) and so does the Pico (`pins dp=0 dm=1`), and `bad` stays at 0. A real USB bus has 15 kohm pull-downs on both lines at the host
 and a 1.5 kohm pull-up on D- at the device; this test does not need them (the host does not detect attach, and the D- pull-downs would fight the weak
 pull-ups), but a real device or host on these pins would.
@@ -839,6 +839,11 @@ pull-ups), but a real device or host on these pins would.
    (plus what the host's retries sent, if any: the host repeats a transaction that gets no answer, up to 3 attempts as a USB host does, and says so).
    Expected: `PASS: enumerated the Pico (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`.
 3. By hand: `python3 Tools/PioUsb.py load --port /dev/ttyUSB1`, then `python3 Tools/PioUsb.py enumerate --port /dev/ttyUSB1` prints the descriptors and the reports.
+
+**Update (BRAM FIFOs, 2026-11-30).** The engine's FIFOs became 512 words of block RAM and data frames up to 64 words, so the host now sends a SETUP or OUT token and its
+data packet back to back in one primitive (8 idle symbols apart), as a real host does. That needed a wider command word in `UsbHost.pio` (4 bits of words to send,
+4 to receive, a 24-bit time-out) and a longer receive window in `UsbDevicePio` (16 words, every packet in it handled). With both loaded `UsbPicoCheck.py` passes;
+with the old Pico firmware the back-to-back SETUP got no answer (its window ended after the token's first packet).
 
 **Results (2026-11-30).** `UsbPicoCheck.py` passed 43 of 43 runs after the fixes below, none needing a retry; the Pico's counters over the soak: 2290 packets, `bad=0`,
 44 resets, 265 SETUP requests, 176 reports, 951 of its own replies heard on its own receiver and ignored. What the first runs showed:

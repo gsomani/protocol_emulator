@@ -153,7 +153,7 @@ class BusModel:
         produced = []
         for word in words:
             if self.command is None:
-                self.command = (word & 7, (word >> 3) & 15)
+                self.command = (word & 15, (word >> 4) & 15)
                 self.txWords = []
                 if self.command[0] == 0:
                     produced += self.execute()
@@ -172,11 +172,15 @@ class BusModel:
             if symbols[:16].count(SE0) == 16 or symbols.count(SE0) > 16:      # a long SE0: the bus reset
                 self.device.reset()
             else:
-                try:
-                    first = symbols.index(K)                                    # the idle J in front of SYNC is not part of it
-                    answer = self.device.handle(decode(symbols[first:]))
-                except UsbError:
-                    answer = None
+                position = 0
+                while K in symbols[position:]:                                  # one packet after another (a token and its data)
+                    first = symbols.index(K, position)                          # the idle J in front of SYNC is not part of it
+                    end = next((i + 3 for i in range(first, len(symbols) - 2) if symbols[i:i + 3] == [SE0, SE0, J]), len(symbols))
+                    try:
+                        answer = self.device.handle(decode(symbols[first:end]))
+                    except UsbError:
+                        answer = None
+                    position = end
         if not nRx:
             return []
         if answer is None:

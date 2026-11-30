@@ -626,9 +626,9 @@ mod tests {
             for &word in words {
                 match self.command {
                     None => {
-                        self.command = Some(((word & 7) as usize, ((word >> 3) & 15) as usize));
+                        self.command = Some(((word & 15) as usize, ((word >> 4) & 15) as usize));
                         self.tx.clear();
-                        if word & 7 == 0 {
+                        if word & 15 == 0 {
                             produced.extend(self.execute());
                         }
                     }
@@ -650,8 +650,16 @@ mod tests {
                 let symbols: Vec<u8> = self.tx.iter().flat_map(|w| (0..16).map(move |i| ((w >> (2 * i)) & 3) as u8)).collect();
                 if symbols[..16].iter().all(|&s| s == SE0) || symbols.iter().filter(|&&s| s == SE0).count() > 16 {
                     self.device.reset();
-                } else if let Some(first) = symbols.iter().position(|&s| s == K) {
-                    answer = decode(&symbols[first..]).and_then(|p| self.device.handle(&p));
+                } else {
+                    let mut position = 0;
+                    while let Some(offset) = symbols[position..].iter().position(|&s| s == K) {
+                        let first = position + offset;
+                        let end = (first..symbols.len().saturating_sub(2))
+                            .find(|&i| symbols[i] == SE0 && symbols[i + 1] == SE0 && symbols[i + 2] == J)
+                            .map_or(symbols.len(), |i| i + 3);
+                        answer = decode(&symbols[first..end]).and_then(|p| self.device.handle(&p));
+                        position = end;
+                    }
                 }
             }
             if nRx == 0 {

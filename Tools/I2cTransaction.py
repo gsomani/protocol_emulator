@@ -16,7 +16,7 @@ makes the program halt (IRQ 0) before it, so a missing marker means "no acknowle
 import random
 import time
 
-from PioFrame import MAX_DATA_WORDS, buildDataFrame
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame
 from PioLink import LinkError
 
 # set pindirs, <sda> side <scl> [7]  (side-set: enable bit 12, value bit 11, delay 10:8)
@@ -159,7 +159,7 @@ def probeTransaction(address):
 
 
 def chunks(words):
-    return [words[i:i + MAX_DATA_WORDS] for i in range(0, len(words), MAX_DATA_WORDS)]
+    return [words[i:i + DEFAULT_DATA_WORDS] for i in range(0, len(words), DEFAULT_DATA_WORDS)]
 
 
 def sendWords(link, words, retries=40, pause=0.01):

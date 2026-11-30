@@ -22,7 +22,7 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 CLOCK_HZ = 27_000_000
@@ -104,10 +104,10 @@ def receiveBytes(link, count, timeout=10.0):
 
 
 def sendBytes(link, data, timeout=5.0):
-    """Sends bytes through the loaded transmitter, as TX words in frames of up to MAX_DATA_WORDS. A byte takes 87 us on the
+    """Sends bytes through the loaded transmitter, as TX words in frames of up to DEFAULT_DATA_WORDS. A byte takes 87 us on the
     wire and a frame about 3 ms to reach the FPGA at 115200 baud, so the transmitter always keeps up."""
-    for start in range(0, len(data), MAX_DATA_WORDS):
-        frame = buildDataFrame(list(data[start:start + MAX_DATA_WORDS]))
+    for start in range(0, len(data), DEFAULT_DATA_WORDS):
+        frame = buildDataFrame(list(data[start:start + DEFAULT_DATA_WORDS]))
         for attempt in range(RESEND_ATTEMPTS):
             link.send(frame)
             status = link.expectAck(timeout)

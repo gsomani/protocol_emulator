@@ -16,7 +16,7 @@ import random
 import sys
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 
@@ -27,8 +27,8 @@ def toWords(data, justify):
 def transfer(link, data, justify):
     """Sends `data` in FIFO-sized steps and returns the bytes read back."""
     received = []
-    for start in range(0, len(data), MAX_DATA_WORDS):
-        chunk = data[start:start + MAX_DATA_WORDS]
+    for start in range(0, len(data), DEFAULT_DATA_WORDS):
+        chunk = data[start:start + DEFAULT_DATA_WORDS]
         link.send(buildDataFrame(toWords(chunk, justify)))
         link.expectOk("data frame")
         received += [w & 0xFF for w in link.readWords(len(chunk))]

@@ -28,7 +28,7 @@ module PioExecute
     input  logic [31:0] pinsSync,
     input  logic        txEmpty, rxFull,
     input  logic [31:0] txRdData,
-    input  logic [3:0]  txLevel, rxLevel,
+    input  logic [9:0]  txLevel, rxLevel,
 
     output logic [7:0]  nIrq,
 

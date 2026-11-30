@@ -16,7 +16,8 @@ module PioLoadCore #(
     parameter int CLK_HZ       = 27_000_000,
     parameter int BAUD         = 115_200,
     parameter int TIMEOUT_CLKS = 270_000,      // abandon a frame that stalls this long
-    parameter int FIFO_DEPTH   = 8             // engine FIFO depth, words (power of 2, at most 8)
+    parameter int FIFO_DEPTH   = 512,          // engine FIFO depth, words, TX and RX (power of 2, at most 512; block RAM from 64)
+    parameter int MAX_FRAME_WORDS = 64         // words in a data frame, both ways (at most 64, and at most FIFO_DEPTH)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -40,7 +41,7 @@ module PioLoadCore #(
     assign byteValid = rxBytes.valid;
 
     FrameIf frame ();
-    FrameParser #(.TIMEOUT_CLKS(TIMEOUT_CLKS), .MAX_DATA_WORDS(FIFO_DEPTH)) parser (
+    FrameParser #(.TIMEOUT_CLKS(TIMEOUT_CLKS), .MAX_DATA_WORDS(MAX_FRAME_WORDS)) parser (
         .clk(clk), .rstN(rstN), .bytes(rxBytes), .frame(frame));
     assign frameError = frame.endBad;
 
@@ -67,7 +68,7 @@ module PioLoadCore #(
     RxPortIf rxPort ();
     logic       dataDone;
     logic [2:0] dataStatus;
-    DataPush #(.DEPTH(FIFO_DEPTH)) push (
+    DataPush #(.DEPTH(FIFO_DEPTH), .MAX_WORDS(MAX_FRAME_WORDS)) push (
         .clk(clk), .rstN(rstN), .frame(frame), .run(run), .tx(txPort),
         .done(dataDone), .status(dataStatus));
 
@@ -84,7 +85,7 @@ module PioLoadCore #(
     assign ackStatus = frame.endBad ? frame.status : (dataDone ? dataStatus : 0);
 
     ByteStreamIf txBytes ();
-    HostResponder #(.MAX_WORDS(FIFO_DEPTH)) responder (
+    HostResponder #(.MAX_WORDS(MAX_FRAME_WORDS)) responder (
         .clk(clk), .rstN(rstN), .ackValid(ackValid), .ackStatus(ackStatus),
         .rx(rxPort), .out(txBytes));
 

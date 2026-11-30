@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import MAX_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS
 from PioLink import LinkError
 from PioUart import (
     SIM_TX_BYTES,
@@ -103,7 +103,7 @@ class PioUartTest(unittest.TestCase):
         link = FakeLink()
         sendBytes(link, bytes(range(20)))
         self.assertEqual(len(link.frames), 3)                      # 8 + 8 + 4 words
-        self.assertTrue(all(frame[3] <= MAX_DATA_WORDS for frame in link.frames))
+        self.assertTrue(all(frame[3] <= DEFAULT_DATA_WORDS for frame in link.frames))
         words = [int.from_bytes(f[4 + 4 * i:8 + 4 * i], "little") for f in link.frames for i in range(f[3])]
         self.assertEqual(words, list(range(20)))                   # one byte per word, in the low 8 bits
 

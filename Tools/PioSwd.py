@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 # PioLoad.py arguments for Swd.pio: SWCLK is pad 0 (side-set), SWDIO pad 1; 1.5 MHz SWCLK
@@ -158,7 +158,7 @@ def abortPhase():
     return [readBits(1)] + idle()
 
 
-def groups(prims, maxWords=MAX_DATA_WORDS):
+def groups(prims, maxWords=DEFAULT_DATA_WORDS):
     """Splits primitives into runs that each fit one data frame (a primitive is never split)."""
     result, current, count = [], [], 0
     for prim in prims:

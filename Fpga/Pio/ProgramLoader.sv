@@ -22,7 +22,7 @@ module ProgramLoader (
     logic [5:0] wordByte;               // payload index counted from the first word byte
     logic [7:0] lowByte;
     assign isLoad   = (frame.frameType == TYPE_LOAD);
-    assign wordByte = 6'(frame.payloadIdx - 7'(HEADER_BYTES));
+    assign wordByte = 6'(frame.payloadIdx - 9'(HEADER_BYTES));
 
     always_ff @(posedge clk) begin
         cfg.wrEn <= 1'b0;
@@ -35,7 +35,7 @@ module ProgramLoader (
             if (frame.frameStart && frame.frameType == TYPE_LOAD) run <= 1'b0;
 
             if (frame.payloadValid && isLoad) begin
-                if (frame.payloadIdx < 7'(HEADER_BYTES)) begin
+                if (frame.payloadIdx < 9'(HEADER_BYTES)) begin
                     cfg.wrEn <= 1'b1;
                     cfg.addr <= frame.payloadIdx[4:0];
                     cfg.data <= frame.payloadByte;

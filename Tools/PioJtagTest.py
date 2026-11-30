@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import MAX_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS
 from PioJtag import (
     JtagError,
     LinkError,
@@ -203,7 +203,7 @@ class PioJtagTest(unittest.TestCase):
 
     def testGroupsFitAFrame(self):
         for group in groups(toPrims(idleClocks(500))):
-            self.assertLessEqual(2 * len(group), MAX_DATA_WORDS)
+            self.assertLessEqual(2 * len(group), DEFAULT_DATA_WORDS)
 
     def testDamagedFramesAreResentAndHaveNoEffect(self):
         link = FakeLink(FakeTap(), statuses=[1, 4, 6])             # bad checksum, timeout, FIFO full, then good
@@ -244,7 +244,7 @@ class PioJtagTest(unittest.TestCase):
             lines = Path(f"{tmp}/Jtag_scan.txt").read_text().splitlines()
             self.assertEqual(len(lines), 7)
             self.assertEqual(lines[0].split(), ["9", "32", "1ba00477"])
-            self.assertTrue(all(len(Path(f"{tmp}/Jtag_{i}.hex").read_text().split()) <= 4 + 4 * MAX_DATA_WORDS + 1
+            self.assertTrue(all(len(Path(f"{tmp}/Jtag_{i}.hex").read_text().split()) <= 4 + 4 * DEFAULT_DATA_WORDS + 1
                                 for i in range(count)))
 
 

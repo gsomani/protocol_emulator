@@ -19,8 +19,8 @@
 //!     first one measured 112); the host waits 250 us for it.
 //!     A bus reset is a long SE0, which the receiver cannot see (no K), so the loop also reads the two pins.
 //!
-//! Limits: a window holds one packet (a host that sends a token and its data packet back to back would lose the second;
-//! the FPGA host sends them milliseconds apart), and there is no check of the host's inter-packet timing.
+//! Limits: a window holds 16 words (256 symbols) and the loop handles every packet in it, so a token and its data packet sent
+//! back to back (one primitive of the FPGA host) are both handled; there is no check of the host's inter-packet timing.
 //!
 //! Result: a line five times a second over USB serial (`/dev/ttyACM0`):
 //!   UsbDevicePio: packets=<n> bad=<n> resets=<n> setups=<n> reports=<n> address=<a> config=<c>
@@ -41,12 +41,12 @@ use embassy_time::{Duration, Instant, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
 use PicoPio::Board::Irqs;
-use PicoPio::UsbDeviceCore::{dataPacket, decode, encode, handshake, symbolsToWordsFront, tokenPacket, Device, MAX_SYMBOLS, PID_ACK, PID_DATA0, PID_IN, PID_SETUP, SE0};
+use PicoPio::UsbDeviceCore::{dataPacket, decode, encode, handshake, symbolsToWordsFront, tokenPacket, Device, MAX_SYMBOLS, PID_ACK, PID_DATA0, PID_IN, PID_SETUP, K, SE0};
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
 const REPORT_INTERVAL_MS: u64 = 200;
-const WINDOW_WORDS: usize = 8; // 16 symbols each: the receiver's window
+const WINDOW_WORDS: usize = 16; // 16 symbols each: the receiver's window
 const RESET_POLLS: u32 = 400; // consecutive polls with both pins low (SE0): a bus reset (a packet's EOP is 2 bit times)
 const DP_PIN: usize = 18;
 const DM_PIN: usize = 19;
@@ -123,6 +123,8 @@ fn deviceLoop() -> ! {
     let mut bad = 0u32;
     let mut words = [0u32; WINDOW_WORDS];
     let mut count = 0usize;
+    let mut parsedTo = 0usize; // symbols of the window that packets already took
+    let mut handled = false; // a packet of this window has been handled
     let mut discard = 0usize;
     let mut se0Polls = 0u32;
     let mut ignoreUntil = 0u64; // microseconds: a window that starts before this is the device's own answer
@@ -145,10 +147,16 @@ fn deviceLoop() -> ! {
             count += 1;
             let mut symbols = [0u8; WINDOW_WORDS * 16];
             expand(&words[..count], &mut symbols);
-            if symbols[..count * 16].contains(&SE0) {
+            // the packets of the window, one after another (a token and its data packet come back to back)
+            let mut windowOver = false;
+            while let Some(offset) = symbols[parsedTo..count * 16].iter().position(|&s| s == K) {
+                let first = parsedTo + offset;
+                let Some(eop) = symbols[first..count * 16].iter().position(|&s| s == SE0) else { break };
                 let seen = Instant::now();
-                match decode(&symbols[..count * 16]) {
+                parsedTo = first + eop + 3; // SE0 SE0 J
+                match decode(&symbols[first..count * 16]) {
                     Some(packet) => {
+                        handled = true;
                         if let Some(answer) = device.handle(&packet) {
                             let mut out = [0u8; MAX_SYMBOLS];
                             let n = encode(&answer, &mut out);
@@ -167,16 +175,30 @@ fn deviceLoop() -> ! {
                             // the answer is on the bus for its symbols (667 ns each, the padding in front included) and the receiver
                             // hears it: a window that starts before it is over is the answer, not the host
                             ignoreUntil = pushed.as_micros() + (nWords as u64 * 16 * 2 / 3) + 40;
+                            windowOver = true; // the host waits for the answer: nothing follows in this window
+                            break;
                         }
                     }
-                    None => bad += 1,
+                    None => {
+                        bad += 1;
+                        windowOver = true;
+                        break;
+                    }
                 }
+            }
+            if windowOver {
                 discard = WINDOW_WORDS - count;
                 count = 0;
+                parsedTo = 0;
+                handled = false;
                 publish(&device, bad);
             } else if count == WINDOW_WORDS {
-                bad += 1; // a whole window without an EOP: noise
+                if !handled {
+                    bad += 1; // a whole window without a packet: noise
+                }
                 count = 0;
+                parsedTo = 0;
+                handled = false;
                 publish(&device, bad);
             }
             continue;
@@ -189,6 +211,8 @@ fn deviceLoop() -> ! {
             if se0Polls == RESET_POLLS {
                 device.reset();
                 count = 0;
+                parsedTo = 0;
+                handled = false;
                 discard = 0;
                 while pio.fstat().read().rxempty() & 1 == 0 {
                     pio.rxf(0).read();
@@ -251,7 +275,7 @@ async fn main(spawner: Spawner) {
     rxConfig.shift_in.direction = ShiftDirection::Right;
     rxConfig.shift_in.auto_fill = true;
     rxConfig.shift_in.threshold = 32;
-    rxConfig.fifo_join = FifoJoin::RxOnly; // 8 deep: the whole window
+    rxConfig.fifo_join = FifoJoin::RxOnly; // 8 deep: the CPU reads the words as they come
     rxConfig.clock_divider_x256 = 4 * 256; // 37.5 MHz: 25 cycles a bit
     sm0.set_config(&rxConfig);
 

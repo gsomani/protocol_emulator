@@ -9,9 +9,9 @@
 ; of the two boards hold D- high and one 10 kohm resistor from D+ to ground holds D+ low (docs/HardwareTests.md 10.17).
 ;
 ; One command word, then its data words:
-;   command word (low bits first): 2:0 = n, the data words to send (0 = send nothing)
-;                                  6:3 = m, the words to receive afterwards (0 = receive nothing)
-;                                  31:7 = time-out for the start of the answer, in steps of 2 PIO cycles
+;   command word (low bits first): 3:0 = n, the data words to send (0 = send nothing, up to 15)
+;                                  7:4 = m, the words to receive afterwards (0 = receive nothing)
+;                                  31:8 = time-out for the start of the answer, in steps of 2 PIO cycles (up to 1.2 s)
 ;   data words: 16 symbols each, first symbol in bits 1:0. A word is always sent whole; pad with J.
 ; The receiver waits for the K that starts the device's SYNC (D+ going high), samples every 18 cycles from the
 ; middle of that bit, and pushes a word of 16 symbols (first symbol in bits 1:0) at a time: m words, so the
@@ -27,8 +27,8 @@
 
 cmd:
     pull block                  ; the command word
-    out y, 3                    ; n data words to send
-    out isr, 29                 ; keep the receive part (the data words overwrite the OSR)
+    out y, 4                    ; n data words to send
+    out isr, 28                 ; keep the receive part (the data words overwrite the OSR)
     jmp y-- tx                  ; n != 0: send them (y = n - 1 now)
     jmp rx
 tx:
@@ -48,7 +48,7 @@ rx:
     jmp y-- rxgo                ; m != 0 (y = m - 1 now)
     jmp cmd
 rxgo:
-    out x, 25                   ; time-out
+    out x, 24                   ; time-out
     mov isr, null               ; the ISR is what `in` fills
 listen:
     jmp pin sop                 ; D+ high: the K that starts SYNC

@@ -9,7 +9,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import PioUsb as usb
-from PioFrame import MAX_DATA_WORDS
 from PioUsb import (
     J, K, SE0, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_NAK, PID_OUT, PID_SETUP, PID_STALL, TIMEOUT_WORD, Packet, RecordingLink,
     UsbError, UsbHost, commandWord, crc16, crc5, dataBytes, dataPacket, decode, encode, handshake, nrzi, stuff, symbolsToWords,
@@ -122,16 +121,16 @@ class CodecTest(unittest.TestCase):
         h.enumerate(polls=1)
         for frame in link.frames:
             words = [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
-            if words[0] & 7 in (1, 2, 3, 4, 5, 6, 7) and words[1] != 0 and words[-1] != 0xAAAAAAAA:    # a packet frame, not the reset
+            if words[0] & 15 in range(1, 16) and words[1] != 0 and words[-1] != 0xAAAAAAAA:    # a packet frame, not the reset
                 self.assertEqual(wordsToSymbols(words[-1:])[-3:], [SE0, SE0, J])
 
     def testCommandWord(self):
         word = commandWord(3, 2, 100)
-        self.assertEqual((word & 7, (word >> 3) & 15, word >> 7), (3, 2, round(100e-6 * 27e6 / 2)))
-        with self.assertRaisesRegex(UsbError, "at most 7"):
-            commandWord(8, 0, 10)
+        self.assertEqual((word & 15, (word >> 4) & 15, word >> 8), (3, 2, round(100e-6 * 27e6 / 2)))
+        with self.assertRaisesRegex(UsbError, "at most 15"):
+            commandWord(16, 0, 10)
         with self.assertRaises(UsbError):
-            commandWord(1, 9, 10)
+            commandWord(1, 16, 10)
 
     def testTheEightByteSetupPacketsOfTheEnumerationFit(self):
         for request in (bytes([0x80, 6, 0, 1, 0, 0, 8, 0]), bytes([0, 5, 5, 0, 0, 0, 0, 0]), bytes([0x80, 6, 0, 2, 0, 0, 25, 0])):
@@ -252,17 +251,17 @@ class BusAndHostTest(unittest.TestCase):
         self.assertEqual(found["address"], 5)
         self.assertEqual(found["reports"], [report(0), report(1), report(2)])
 
-    def testEveryFrameFitsTheFifoAndEveryPacketTheCommand(self):
+    def testEveryFrameIsOneCommandAndAtMost15Words(self):
         h, link = host()
         h.enumerate(polls=2)
-        self.assertGreater(len(link.frames), 30)
-        self.assertTrue(all(1 <= frame[3] <= MAX_DATA_WORDS for frame in link.frames))
+        self.assertGreater(len(link.frames), 20)
+        self.assertTrue(all(1 <= frame[3] <= 16 for frame in link.frames))
 
     def testResetIsOneLongSe0(self):
         h, link = host()
         h.reset()
         words = [int.from_bytes(f[4 + 4 * i:8 + 4 * i], "little") for f in link.frames for i in range(f[3])]
-        self.assertEqual(words[0] & 7, 7)                                           # the command: 7 words to send
+        self.assertEqual(words[0] & 15, 7)                                           # the command: 7 words to send
         self.assertEqual(words[1:-1], [0] * 6)                                      # SE0 words
         self.assertEqual(words[-1], 0xAAAAAAAA)                                      # the last is idle J
         self.assertEqual(len(link.frames), 2)                                       # the second frame is what ends the hold
