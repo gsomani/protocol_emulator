@@ -669,7 +669,7 @@ and TDO on a logic analyser), counters that are too high by a few clocks (noise 
 
 ### 10.15 T13: FPGA SWD master against the Pico as an SWD debug port
 
-**Passed on the board on 2026-11-30** (results below); it also passes in simulation against the real master and in host-side unit
+**Passed on the board on 2026-11-30**, up to SWCLK 1.5 MHz (results below); it also passes in simulation against the real master and in host-side unit
 tests of the target logic. The Pico runs `SwdTargetPio` (`Pico/src/bin/SwdTargetPio.rs`), an SWD debug-port emulator, and the FPGA runs
 `PioLoadTop` with `Swd.pio` (6.10); it needs the bitstream with the pad release (6.8). Unlike T11 (the Pico's own debug port, which
 nothing can make answer WAIT or fault on demand) the emulator is a known, repeatable target: a PIO state machine
@@ -711,23 +711,35 @@ and then runs without reloading, every result counted.
 
 | Master divider | SWCLK | Runs passed |
 |---|---|---|
-| 8 | 375 kHz | 30 of 30 |
-| 6 | 500 kHz | 30 of 30 |
-| 4 | 750 kHz | 30 of 30 (and 100 of 100 in a separate soak) |
-| 3 | 1.0 MHz | 30 of 30 |
-| 2 | 1.5 MHz | 0 of 30 |
-| 1 | 3.0 MHz | 0 of 30 |
+| 8, 6, 4 | 375 to 750 kHz | 30 of 30 each (100 of 100 more at divider 4) |
+| 3 | 1.0 MHz | 20 of 20 (30 of 30 earlier) |
+| 2 | 1.5 MHz | 100 of 100 |
+| 1 | 3.0 MHz | 0 of 10 |
 
-* The step (from reading a sample to having the answer in the TX FIFO, measured by core 1 with its cycle counter) takes 41 cycles on
-  average (0.27 us) and 100 at most (0.67 us), over 178,811 clocks. At divider 2 a clock is 0.67 us, so the slowest step is as long as a
-  whole clock: if the step in which the request is decoded (or the one that fetches the read data) takes that long, the PIO program is
-  still waiting at `pull` when the next rising edge comes and misses it, and the target runs a clock behind from then on. That is the
-  likely reason for the failures at 2 and 1, but the heaviest step was not identified, so it is a hypothesis. A lighter step (parity
-  from a table or computed ahead, fewer counters on the hot path) is the way to 1.5 MHz.
-* `SwdPicoCheck.py --load --clkDiv 4` (the T11 script for real debug ports) passes against the emulator: it finds the target with the TARGETSEL
-  `01002927` it tries, reads DPIDR `0bc12477` (version 2, designer ARM), gets `CTRL/STAT f0000000` and the same DPIDR twice. It prints
+* **The per-clock budget is the whole story.** The target does one step per SWCLK edge, and everything has to fit in one SWCLK period:
+  100 CPU cycles (0.67 us) at divider 2. The loop was brought down to that in three steps, each measured on the board:
+  1. The first version ran the loop from flash and published nine counters on every clock: steps of about 1 us, failing from divider 6 down.
+  2. Running from RAM, with direct FIFO register access and counters published only when the bus is idle, gave a fast step (41 cycles
+     on average) and passed down to divider 3. Divider 2 failed.
+  3. `step` was split from `settle`: the step only moves a counter, shifts a bit in or picks a bit out, and the answer is pushed before
+     `settle` does the heavy work (request decode, register fetch, write finish, counters) in the gap before the next edge. A request
+     table in RAM replaces the decode branches (decode settle 103 -> 73 cycles). Measured with the cycle counter: step 36 cycles on
+     average and 54 at most; settle at most 73 (decode), 38 (fetch), 29 (parity), 48 (finish), 35 (count).
+* **The measurement itself broke it.** With the cycle counter on, every loop iteration read it three times and updated a max, a sum and a
+  per-kind array: about 25 more cycles per clock, a quarter of the 100-cycle budget. At divider 2 the Pico then missed SWCLK edges (431 of 443 clocks
+  counted, found by sending the script's stages one at a time: continuous clocking was counted exactly, the TARGETSEL write lost 9 of its 32
+  data edges) and the target was never selected. `MEASURE` in `SwdTargetPio.rs` is now off; turn it on to get the step times above.
+* **The turnaround bit.** The first sweeps at divider 2 failed in two words only, the `READ(2)` tails after the data, which read `00000000`
+  instead of `80000000`. That is the turnaround clock, read after the target has released a line a parity bit of 0 left low: the weak pull-ups
+  raise it over microseconds, and the master samples it 0.2 us after the release. A real host ignores that bit; the simulation's ideal pull-up
+  hid it. The check now ignores bit 31 of those two words (the parity bit and every other word stay exact) and all of the above passes.
+* `SwdPicoCheck.py --load` (the T11 script for real debug ports, default divider 2) passes against the emulator: it finds the target with the
+  TARGETSEL `01002927` it tries, reads DPIDR `0bc12477` (version 2, designer ARM), gets `CTRL/STAT f0000000` and the same DPIDR twice. It prints
   `TARGETID f0000000`, which is the CTRL/STAT value again: the emulator has no DP banks, so the bank select to read TARGETID has no effect.
-  With its default divider of 2 it fails, as the table says.
 * The check scripts were hardened by these runs: the Pico's report is now read until two consecutive lines are identical (the Pico
   publishes its counters when the bus has been idle, so that means nothing is running); before that, a few runs in the sweeps compared
   against a stale line and reported impossible counts (304 OK answers in one run). The same reader is used by `JtagPicoCheck.py`.
+* **What limits it now:** 3 MHz fails (the whole period is 50 cycles, about the length of one step). The way past that is not a faster
+  loop but fewer events per transaction: a PIO program that frames the request and shifts the ACK and the data itself, with the CPU
+  involved once per packet. It does not fit one PIO block with the line-reset detection (about 45 instructions against 32), so it would
+  need a second state machine in another block; it was not built.

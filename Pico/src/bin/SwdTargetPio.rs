@@ -18,11 +18,11 @@
 //! (the RP2040's core 0 ID); `SwdPicoCheck.py` finds it with that ID and `SwdTargetCheck.py` is the exact script of
 //! the simulation testbench with the Pico's own counters compared afterwards.
 //!
-//! Measured on a Pico 2 (150 MHz): a step takes 41 cycles on average and 100 at most (0.27 and 0.67 us); the check passed
-//! 30 of 30 runs at each master divider from 8 to 3 (SWCLK 1.0 MHz) and failed at 2 (1.5 MHz) and 1.
+//! Measured on a Pico 2 (150 MHz): a step takes 36 cycles on average and 54 at most (MEASURE on); the check passed
+//! 100 of 100 runs at master divider 2 (SWCLK 1.5 MHz) and at each divider from 3 to 8, and fails at 1 (3 MHz).
 //!
 //! Result: two lines five times a second over USB serial (`/dev/ttyACM0`):
-//!   SwdTargetPio: step cycles max=<n> avg=<n> over <n> clocks
+//!   SwdTargetPio: step cycles max=<n> avg=<n> over <n> clocks, settle max decode=<n> fetch=<n> parity=<n> finish=<n> count=<n>
 //!   SwdTarget: clocks=<n> resets=<n> badRequests=<n> tsels=<n> selected=<0|1> requests=<n> waits=<n> oks=<n>
 //!              dataParityErrors=<n> ctrlStat=<hex> select=<hex> lastWriteData=<hex>
 
@@ -68,12 +68,15 @@ static CTRL_STAT: AtomicU32 = AtomicU32::new(0);
 static SELECT: AtomicU32 = AtomicU32::new(0);
 static LAST_WRITE_DATA: AtomicU32 = AtomicU32::new(0);
 /// How long core 1 takes from reading a sample to having the answer in the TX FIFO, in CPU cycles (the DWT cycle
-/// counter): the largest, the sum and the count of all steps, for the average.
+/// counter): the largest, the sum and the count of all steps, for the average; and the largest settle (the work
+/// done after the answer is pushed, which has to fit before the next edge).
 static STEP_MAX: AtomicU32 = AtomicU32::new(0);
 static STEP_SUM: AtomicU32 = AtomicU32::new(0);
 static STEP_COUNT: AtomicU32 = AtomicU32::new(0);
+/// The largest settle of each kind (index: 1 decode, 2 fetch, 3 parity, 4 finish, 5 count).
+static SETTLE_MAX: [AtomicU32; 6] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 
-fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32) {
+fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32, settleMax: &[u32; 6]) {
     CLOCKS.store(stats.clocks, Ordering::Relaxed);
     RESETS.store(stats.resets, Ordering::Relaxed);
     BAD_REQUESTS.store(stats.badRequests, Ordering::Relaxed);
@@ -89,41 +92,67 @@ fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32) {
     STEP_MAX.store(stepMax, Ordering::Relaxed);
     STEP_SUM.store(stepSum, Ordering::Relaxed);
     STEP_COUNT.store(stepCount, Ordering::Relaxed);
+    for kind in 1..6 {
+        SETTLE_MAX[kind].store(settleMax[kind], Ordering::Relaxed);
+    }
 }
+
+/// Time every step with the cycle counter and report the largest (see the report). It costs about 25 cycles per clock
+/// (three counter reads and the bookkeeping), which is a quarter of the budget at SWCLK 1.5 MHz (100 cycles), so it is
+/// off: with it on, the target loses SWCLK edges at 1.5 MHz.
+const MEASURE: bool = false;
 
 /// Core 1's loop, run from RAM (`.data` is copied there at start-up) so that no step waits for a flash fetch, and
 /// with the FIFO registers read directly (state machine 0 of PIO0), so that nothing in it calls code in flash.
 /// Everything it uses is `#[inline(always)]`.
+///
+/// The answer to a sample is pushed as soon as `step` has it; the heavier work that step leaves pending (decoding a
+/// request, fetching a register, checking a write) is done afterwards by `settle`, in the gap before the next edge.
+/// The whole iteration has to fit in one SWCLK period (100 cycles at 1.5 MHz), so it does nothing else.
 #[inline(never)]
 #[link_section = ".data.swdTargetLoop"]
 fn swdTargetLoop(mut target: Target) -> ! {
     let pio = pac::PIO0;
+    let mut clocks = 0u32;
+    let mut publishedClocks = 0u32;
+    let mut idlePolls = 0u32;
     let mut stepMax = 0u32;
     let mut stepSum = 0u32;
-    let mut stepCount = 0u32;
-    let mut idlePolls = 0u32;
-    let mut published = true;
+    let mut settleMax = [0u32; 6];
     loop {
         if pio.fstat().read().rxempty() & 1 != 0 {
             idlePolls = idlePolls.wrapping_add(1);
-            if idlePolls == IDLE_POLLS_BEFORE_PUBLISH && !published {
-                publish(&target.stats, stepMax, stepSum, stepCount);
-                published = true;
+            if idlePolls == IDLE_POLLS_BEFORE_PUBLISH && clocks != publishedClocks {
+                target.stats.clocks = clocks;
+                publish(&target.stats, stepMax, stepSum, clocks, &settleMax);
+                publishedClocks = clocks;
             }
             continue;
         }
-        let sample = pio.rxf(0).read() >> 31 != 0;
-        let started = DWT::cycle_count();
-        let drive = target.step(sample);
-        pio.txf(0).write_value(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
-        let took = DWT::cycle_count().wrapping_sub(started);
-        if took > stepMax {
-            stepMax = took;
-        }
-        stepSum = stepSum.wrapping_add(took);
-        stepCount = stepCount.wrapping_add(1);
         idlePolls = 0;
-        published = false;
+        let sample = pio.rxf(0).read() >> 31 != 0;
+        if MEASURE {
+            let started = DWT::cycle_count();
+            let drive = target.step(sample);
+            pio.txf(0).write_value(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
+            let pushed = DWT::cycle_count();
+            let kind = target.settle() as usize;
+            let settled = DWT::cycle_count();
+            let took = pushed.wrapping_sub(started);
+            let settleTook = settled.wrapping_sub(pushed);
+            if took > stepMax {
+                stepMax = took;
+            }
+            if settleTook > settleMax[kind] {
+                settleMax[kind] = settleTook;
+            }
+            stepSum = stepSum.wrapping_add(took);
+        } else {
+            let drive = target.step(sample);
+            pio.txf(0).write_value(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
+            target.settle();
+        }
+        clocks = clocks.wrapping_add(1);
     }
 }
 
@@ -134,12 +163,21 @@ async fn reportTask() -> ! {
     loop {
         ticker.next().await;
         let count = STEP_COUNT.load(Ordering::Relaxed);
-        usbPrintln!(
-            "SwdTargetPio: step cycles max={} avg={} over {} clocks",
+        if !MEASURE {
+            usbPrintln!("SwdTargetPio: step times not measured (MEASURE is off)");
+        } else {
+            usbPrintln!(
+            "SwdTargetPio: step cycles max={} avg={} over {} clocks, settle max decode={} fetch={} parity={} finish={} count={}",
             STEP_MAX.load(Ordering::Relaxed),
             if count > 0 { STEP_SUM.load(Ordering::Relaxed) / count } else { 0 },
-            count
+            count,
+            SETTLE_MAX[1].load(Ordering::Relaxed),
+            SETTLE_MAX[2].load(Ordering::Relaxed),
+            SETTLE_MAX[3].load(Ordering::Relaxed),
+            SETTLE_MAX[4].load(Ordering::Relaxed),
+            SETTLE_MAX[5].load(Ordering::Relaxed)
         );
+        }
         usbPrintln!(
             "SwdTarget: clocks={} resets={} badRequests={} tsels={} selected={} requests={} waits={} oks={} dataParityErrors={} ctrlStat={:08x} select={:08x} lastWriteData={:08x}",
             CLOCKS.load(Ordering::Relaxed),

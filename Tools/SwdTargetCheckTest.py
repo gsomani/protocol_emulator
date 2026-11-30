@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PioSwd import rxCount, scriptPhases
 from PioSwdTest import FakeLink, FakeTarget
-from SwdTargetCheck import EXPECTED_WORDS, TARGET_ID, checkPico, expectedCounts, parsePicoLine, runScript
+from SwdTargetCheck import EXPECTED_WORDS, IGNORE_TURNAROUND, TARGET_ID, checkPico, expectedCounts, parsePicoLine, runScript
 
 LINE = ("SwdTarget: clocks=1000 resets=2 badRequests=1 tsels=1 selected=1 requests=6 waits=1 oks=4 "
         "dataParityErrors=0 ctrlStat=50000000 select=00000010 lastWriteData=00000010")
@@ -41,6 +41,37 @@ class SwdTargetCheckTest(unittest.TestCase):
         self.assertEqual(EXPECTED_WORDS[10], 0xF0000000)                      # CTRL/STAT 50000000 and the two ack bits it requests
         for i in (1, 3, 6, 8, 11, 13):
             self.assertEqual(EXPECTED_WORDS[i], 0x80000000)                   # turnaround reads (and parity 0) from the top
+
+    def testTheTurnaroundBitOfTheReadTailsIsIgnored(self):
+        self.assertEqual(sorted(IGNORE_TURNAROUND), [6, 11])
+        for index in IGNORE_TURNAROUND:
+            self.assertEqual(EXPECTED_WORDS[index], 0x80000000)               # parity 0, turnaround 1
+        # a line that is still low reads 0 there: accepted; a wrong parity bit (bit 30) is not
+        class OneWord:
+            def __init__(self, words):
+                self.words = words
+        from SwdTargetCheck import runScript as run
+        phases = scriptPhases(TARGET_ID)
+        import SwdTargetCheck as check
+        original = check.exchange
+        try:
+            def fake(link, phase, timeout=2.0):
+                fake.calls += 1
+                return fake.answers[fake.calls - 1]
+            fake.calls = 0
+            wanted = [list(EXPECTED_WORDS)]
+            for index in IGNORE_TURNAROUND:
+                wanted[0][index] &= ~0x80000000                                   # the slow pull-up
+            fake.answers = [wanted[0]] + [[] for _ in phases[1:]]
+            check.exchange = fake
+            problems, _ = run(None, phases)
+            self.assertEqual(problems, [])
+            wanted[0][6] |= 0x40000000                                            # parity bit wrong
+            fake.calls = 0
+            problems, _ = run(None, phases)
+            self.assertEqual(len(problems), 1)
+        finally:
+            check.exchange = original
 
     def testAWrongWordIsReported(self):
         problems, _ = runScript(FakeLink(FakeTarget(waits=0)), scriptPhases(TARGET_ID))   # no WAIT: the answers shift

@@ -45,6 +45,14 @@ EXPECTED_WORDS = [
 ]
 
 
+# The turnaround clock after a read's data is the second bit of READ(2) (bit 31 of the word): nobody drives it, and the
+# simulation's ideal pull-up makes it read 1. On a board the target has just released the line (a parity bit of 0 leaves
+# it low) and the weak pull-ups raise it over microseconds, so at SWCLK 1.5 MHz it can still read 0 when the master
+# samples it 0.2 us after the release. A real host ignores that bit, so the check does too; the parity bit stays checked.
+TURNAROUND_BIT = 0x80000000
+IGNORE_TURNAROUND = {6: TURNAROUND_BIT, 11: TURNAROUND_BIT}      # indexes into EXPECTED_WORDS (the READ(2) tails)
+
+
 def parsePicoLine(text):
     """The counters of a report line as a dict, or None."""
     found = LINE.search(text)
@@ -86,8 +94,10 @@ def runScript(link, phases):
     if len(words) != len(EXPECTED_WORDS):
         problems.append(f"{len(words)} words came back, {len(EXPECTED_WORDS)} were expected")
     for index, (got, want) in enumerate(zip(words, EXPECTED_WORDS)):
-        print(f"word {index}: got {got:08x} (expected {want:08x})")
-        if got != want:
+        ignore = IGNORE_TURNAROUND.get(index, 0)
+        note = " (turnaround bit ignored)" if ignore else ""
+        print(f"word {index}: got {got:08x} (expected {want:08x}){note}")
+        if (got & ~ignore) != (want & ~ignore):
             problems.append(f"word {index} was {got:08x}, expected {want:08x}")
     return problems, len(words)
 
