@@ -613,8 +613,8 @@ back to back, or a lone packet) and answers as soon as the packet that needs an 
 #### 6.12.1 A transmitter with NRZI and bit stuffing in the program (`UsbHostNrzi.pio`)
 
 `UsbHost.pio` sends line symbols, so `PioUsb.py` does the NRZI coding and the bit stuffing. `Pico/src/PioPrograms/UsbHostNrzi.pio` is the
-transmit side with both done in the program (27 words), to see whether they fit in the 18 cycles of a low-speed bit without any new instruction. They do.
-`Tools/PioUsbNrzi.py` sends the bits of a packet as they are: a command word (bits 3:0 the idle J bit times before the packet, minus 1; bit 4 "an answer is expected", 6.12.2) and one TX word
+transmit side with both done in the program, and the bus reset (32 words, all of them), to see whether they fit in the 18 cycles of a low-speed bit without any new instruction. They do.
+`Tools/PioUsbNrzi.py` sends the bits of a packet as they are: a command word (bit 0 = 0 for a packet; bit 1 = "an answer is expected", 6.12.2) and one TX word
 per byte, bit 8 set on the last byte (SYNC `80`, the PID byte, the payload with its CRC). The program toggles the line for every 0 (`mov pins, ~pins`
 reads the pads back, so they must show what is driven), counts the 1s in `y` and, after six, sends a 0 that is not a data bit, and ends with the EOP (SE0 SE0 J)
 and the release of the bus. `OUT` shifts right with autopull at 8 bits; after the eighth bit of a byte the OSR holds the rest of the word, which is the last-byte flag
@@ -625,21 +625,28 @@ Every pass through the bit loop is exactly 18 cycles, a data 0, a data 1, the si
 paid by a `nop [1]` on the other path.
 
 `PioUsbNrziTb` runs it at real timing on a bus with no device: 23 packets (tokens, handshakes, empty and 8-byte data, runs of ones, 31 stuffed bits, three packets that end in
-a stuffed 0, idle times of 1 to 5 bit times) and checks that every run on the bus is a whole number of 18-clock bits and that the symbols are exactly
+a stuffed 0) and checks that every run on the bus is a whole number of 18-clock bits and that the symbols are exactly
 `PioUsb.encode(packet)`. Changing one delay by one cycle (the stuffing pass, the loop test) or stuffing after five 1s instead of six makes it fail, as it should.
 Only simulated so far: not run on the board.
+
+**The bus reset** is a command word of its own: bit 0 = 1, and bits 31:1 are the number of cycles of SE0 (12 ms = 324000 cycles at 27 MHz). The program drives J, then SE0, counts the cycles down one a round, goes back to J for one bit time (it joins the EOP's last
+step there) and releases the bus; no byte words follow and nothing is expected back. `PioUsbNrziTb` checks two resets of 12 ms in the script: SE0 for 3 clocks more than asked (the program's own), then J for exactly 18 clocks. The host has to wait for the
+reset and for the device to recover (up to 10 ms) before it sends the next command, because the transmitter would start a queued command the moment the reset is over (`TwoEngineUsbHost.reset` sleeps; the simulation script does not).
+
+**The idle time before a packet is fixed**: 40 clocks of J (about 2.2 bit times) after the J bit time of the previous EOP, about 3.4 bit times between packets, which is inside what USB asks of a host (2 to 6.5). It used to be set per packet in the command word; the
+reset needed the words (and 3.4 bit times is closer to the spec than the 8 the host used to send between a token and its data packet).
 
 **Limits, plainly.** There is no receiver in this program: it and the receiver of `UsbHost.pio` do not fit in the 32 words of one engine. The receiver is a second program on the other engine (6.12.2), which
 needs the shared IRQ flags (6.6.1) to know when the bus is free.
 A byte takes a TX word (8 bit times per word), so a packet needs about twice the words that `UsbHost.pio` needs for the same symbols (16 symbols per word); the 512-word FIFO and the 64-word frame
-are large enough for the packets of the test. The bus reset (12 ms of SE0) is not here. The CRC is still computed by the host.
+are large enough for the packets of the test. The CRC is still computed by the host.
 
 #### 6.12.2 The transmitter and the receiver on the two engines (`UsbHostNrzi.pio` and `UsbHostRx.pio`)
 
 The receiver goes on the other engine. The two programs are small enough for 32 words each (27 and 17), so both are absolute-jump programs that would also run on silicon, and they hand over the bus through the IRQ flags the two engines
 share (6.6.1):
 
-* **Engine 0, `UsbHostNrzi.pio`**, after the EOP and the release of the bus: if bit 4 of the command word said that an answer is expected, `irq set 0`. A token that is followed by its data packet, and an ACK, say no.
+* **Engine 0, `UsbHostNrzi.pio`**, after the EOP and the release of the bus: if bit 1 of the command word said that an answer is expected, `irq set 0`. A token that is followed by its data packet, and an ACK, say no.
 * **Engine 1, `UsbHostRx.pio`**, never drives a pin. `wait 1 irq 0` (which clears the flag), then it listens for the K that starts the device's SYNC; if none comes within a fixed time (32 rounds of 32 polls of 2 cycles, about 78 us) it pushes one word of
   all ones (16 symbols of 11, which a device cannot send) and waits again. Otherwise it samples both pins every 18 cycles from the middle of that bit and pushes **8 words of raw symbols**, 128 symbols, which is more than the longest low-speed packet
   (a data packet of 8 bytes with all its stuffed zeros is 111). Its first instruction clears flag 0 once, so that a flag left set by an earlier run (the flags survive a reload) does not start a listen nobody wants.
@@ -649,7 +656,7 @@ That is what keeps the receiver short; the price is that an ACK after a SETUP da
 comes microseconds after the EOP, a frame over the serial link milliseconds).
 
 `Tools/PioUsbNrzi.py` has `TwoEngineUsbHost`, `PioUsb.UsbHost` with its primitive rebuilt for the pair, so the whole enumeration of `PioUsb.py` runs on it (packets go to engine 0, the 8 words are read from engine 1), and `TwoEngineBusModel`, which says what the
-engines do with the words. `PioUsbTwoTb` loads both engines, replays an enumeration (40 data frames, 200 RX words) against the C++ device model at real timing and checks every RX word against the prediction, and that the device ends at address 5, configuration 1, with three reports
-acknowledged and no packet it could not decode. Cutting the flag from the transmitter to the receiver makes it fail (the receiver never wakes).
+engines do with the words. `PioUsbTwoTb` loads both engines, replays an enumeration (41 data frames, 200 RX words, the bus reset in front) against the C++ device model at real timing and checks every RX word against the prediction, and that the device ends at address 5, configuration 1, with three reports
+acknowledged and no packet it could not decode, and that the device saw exactly one bus reset. Cutting the flag from the transmitter to the receiver makes it fail (the receiver never wakes).
 
-Not here: the bus reset (12 ms of SE0); the board; and the receiver cannot be pointed at a different time-out or size without loading another program.
+Not here: the board; and the receiver cannot be pointed at a different time-out or size without loading another program. The transmitter has no spare word left.

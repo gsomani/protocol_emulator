@@ -1,20 +1,23 @@
 // UsbHostNrzi (USB low-speed transmitter with NRZI and bit stuffing in the PIO program) through PioLoadCore at real timing (27 MHz clock,
 // 115200 baud serial link, 1.5 Mbps bus). The program and the data frames come from Tools/PioLoad.py and Tools/PioUsbNrzi.py
 // (Build/Frames/UsbHostNrziLoad.hex, UsbNrzi_<n>.hex, UsbNrzi_exp.txt): the host sends the bits of every packet as they are, one
-// byte to a TX word, and the program has to put the NRZI-coded, bit-stuffed packet and its EOP on D+ and D-.
+// byte to a TX word, and the program has to put the NRZI-coded, bit-stuffed packet and its EOP on D+ and D-; a bus reset is a command word
+// of its own (SE0 for the number of cycles in it).
 //
 // The bus is the one of PioUsbDut with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
-// and cuts the recording into one episode per packet (the program releases the bus after every EOP). For every packet it checks:
-//   * the first run is idle J for the idle time the command word asked for (plus a few cycles of the program's own);
+// and cuts the recording into one episode per command (the program releases the bus after every EOP and every reset). For every packet it checks:
+//   * the first run is idle J, for the fixed idle time of the program (about 40 clocks);
 //   * every other run is a whole number of bit times, 18 clocks each: so every pass through the loop took 18 clocks, with a bit
 //     stuffed in or not, and the pins changed in the same cycle of every pass;
 //   * the symbols, one per 18 clocks, are exactly PioUsb.encode(packet): SYNC, the NRZI-coded and stuffed PID, payload and CRC, the EOP
 //     (SE0 SE0 J) and nothing else, including the packets whose last bit is a stuffed 0.
+// For a bus reset: a short J, then SE0 for the cycles the command asked for (plus a few of the program's own), then one bit time of J (18 clocks).
 // Then the bus must idle as J with the host not driving.
 //
 // C++ testbench for Verilator (top level PioUsbDut).
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -58,8 +61,9 @@ private:
 };
 
 struct Expected {
-    int         gap;          // idle J bit times before the packet
-    std::string symbols;      // 2 = J, 1 = K, 0 = SE0
+    char        kind;         // 'P' a packet, 'R' a bus reset
+    int         cycles;       // a reset: the clocks of SE0 it asked for
+    std::string symbols;      // a packet: 2 = J, 1 = K, 0 = SE0
 };
 
 struct Run {
@@ -83,9 +87,12 @@ int main(int argc, char **argv) {
 
     std::vector<Expected> expected;
     if (std::FILE *f = std::fopen("Build/Frames/UsbNrzi_exp.txt", "r")) {
-        int  gap;
-        char symbols[1024];
-        while (std::fscanf(f, "%d %1023s", &gap, symbols) == 2) expected.push_back({gap, symbols});
+        char kind;
+        char text[1024];
+        while (std::fscanf(f, " %c %1023s", &kind, text) == 2) {
+            if (kind == 'R') expected.push_back({kind, std::atoi(text), ""});
+            else expected.push_back({kind, 0, text});
+        }
         std::fclose(f);
     }
     int frameCount = 0;
@@ -100,7 +107,7 @@ int main(int argc, char **argv) {
     t.dut.rstN = 1;
     t.clocks(10);
     t.check("frames read", frameCount >= 1, 1);
-    t.check("packets read", expected.size() > 20, 1);
+    t.check("commands read", expected.size() > 20, 1);
     t.check("load frame", t.frames[0].size() > 40, 1);
     t.check("bus idles as J before the load: D+", t.dut.dpLine, 0);
     t.check("bus idles as J before the load: D-", t.dut.dmLine, 1);
@@ -112,22 +119,38 @@ int main(int argc, char **argv) {
     t.check("episodes before the first frame", static_cast<int>(t.episodes.size()), 0);
 
     for (int i = 0; i < frameCount; i++) t.sendSlot(i + 1, "frame");
-    for (int wait = 0; wait < 400 && t.episodes.size() < expected.size(); wait++) t.clocks(2000);
+    for (int wait = 0; wait < 1500 && t.episodes.size() < expected.size(); wait++) t.clocks(2000);      // the resets alone take 650,000 clocks
     t.clocks(200);
-    t.check("one episode per packet", static_cast<int>(t.episodes.size()), static_cast<int>(expected.size()));
+    t.check("one episode per command", static_cast<int>(t.episodes.size()), static_cast<int>(expected.size()));
 
-    int wrong = 0, notWholeBits = 0, firstRunWrong = 0;
-    int firstRunExtraMin = 1 << 30, firstRunExtraMax = -1;
+    int wrong = 0, notWholeBits = 0, firstRunWrong = 0, resetWrong = 0, resets = 0;
+    int firstRunMin = 1 << 30, firstRunMax = -1, se0Min = 1 << 30, se0Max = -1;
     int bitsChecked = 0;
     for (size_t i = 0; i < t.episodes.size() && i < expected.size(); i++) {
         std::vector<Run> runs = runsOf(t.episodes[i]);
         const Expected &e     = expected[i];
+        if (e.kind == 'R') {
+            // J (the pins are driven before SE0), SE0 for the cycles asked for and a few more, J for one bit time
+            resets++;
+            bool ok = runs.size() == 3 && runs[0].symbol == SYM_J && runs[1].symbol == SYM_SE0 && runs[2].symbol == SYM_J && runs[2].length == BIT_CLOCKS &&
+                      runs[1].length >= e.cycles && runs[1].length <= e.cycles + 8;
+            if (runs.size() == 3) {
+                if (runs[1].length - e.cycles < se0Min) se0Min = runs[1].length - e.cycles;
+                if (runs[1].length - e.cycles > se0Max) se0Max = runs[1].length - e.cycles;
+            }
+            if (!ok) {
+                resetWrong++;
+                std::printf("  command %zu (a reset of %d clocks): %zu runs", i, e.cycles, runs.size());
+                for (const Run &r : runs) std::printf(", symbol %d for %d", r.symbol, r.length);
+                std::printf("\n");
+            }
+            continue;
+        }
         bool ok = !runs.empty() && runs[0].symbol == SYM_J;
         if (ok) {
-            int extra = runs[0].length - BIT_CLOCKS * e.gap;
-            if (extra < firstRunExtraMin) firstRunExtraMin = extra;
-            if (extra > firstRunExtraMax) firstRunExtraMax = extra;
-            if (extra < 0 || extra > 8) {
+            if (runs[0].length < firstRunMin) firstRunMin = runs[0].length;
+            if (runs[0].length > firstRunMax) firstRunMax = runs[0].length;
+            if (runs[0].length < 30 || runs[0].length > 50) {
                 firstRunWrong++;
                 ok = false;
             }
@@ -150,10 +173,11 @@ int main(int argc, char **argv) {
         }
         if (!ok) wrong++;
     }
-    std::printf("  %zu packets, %d symbols checked; the first J run is %d to %d clocks longer than the idle time asked for\n",
-                t.episodes.size(), bitsChecked, firstRunExtraMin, firstRunExtraMax);
+    std::printf("  %zu commands (%d resets), %d symbols checked; the idle J before a packet is %d to %d clocks; SE0 of a reset is %d to %d clocks longer than asked\n",
+                t.episodes.size(), resets, bitsChecked, firstRunMin, firstRunMax, se0Min, se0Max);
+    t.check("resets whose SE0 or J is not as asked", resetWrong, 0);
     t.check("runs that are not a whole number of bit times", notWholeBits, 0);
-    t.check("first runs that are not idle J for the time asked", firstRunWrong, 0);
+    t.check("packets whose idle J before them is not the fixed time", firstRunWrong, 0);
     t.check("packets whose symbols are not encode(packet)", wrong, 0);
 
     t.check("bus idles as J at the end: D+", t.dut.dpLine, 0);

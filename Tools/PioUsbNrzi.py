@@ -24,10 +24,11 @@ script of a whole enumeration can be written without the board.
 import argparse
 import random
 import sys
+import time
 from pathlib import Path
 
 from PioFrame import MAX_DATA_WORDS, buildDataFrame, frameToHex
-from PioUsb import (PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, TIMEOUT_WORD, Packet, RecordingLink,
+from PioUsb import (CLOCK_HZ, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, TIMEOUT_WORD, Packet, RecordingLink,
                     UsbError, UsbHost, bitsOf, bytesOf, dataPacket, decode, encode, handshake, pidByte, sendWords, symbolsToWords,
                     tokenPacket, wordsToSymbols)
 
@@ -37,9 +38,8 @@ LOAD_ARGS = ("--clkDiv 1 --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCo
 # and of the receiver's (UsbHostRx.pio, engine 1): it only reads
 RX_LOAD_ARGS = "--engine 1 --clkDiv 1 --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0"
 LAST_BYTE = 1 << 8
-ANSWER_EXPECTED = 1 << 4                 # command word bit 4
-MIN_GAP_BITS = 1                         # the program drives at least one idle J bit time before a packet
-MAX_GAP_BITS = 16
+RESET_COMMAND = 1                        # command word bit 0: a bus reset; bits 31:1 are then the cycles of SE0 less one
+ANSWER_EXPECTED = 1 << 1                 # command word bit 1 of a packet
 RX_WORDS = 8                             # what the receiver captures after the start of an answer: 128 symbols, a data packet of 8 bytes is 111
 
 
@@ -48,17 +48,28 @@ def packetBytes(packet):
     return [bytesOf(SYNC_BITS)[0], pidByte(packet.pid)] + list(packet.payload)
 
 
-def commandWord(gapBits=MIN_GAP_BITS, answer=False):
-    """The command word of UsbHostNrzi.pio: the idle J bit times before the packet, and whether an answer is expected."""
-    if not MIN_GAP_BITS <= gapBits <= MAX_GAP_BITS:
-        raise ValueError(f"{MIN_GAP_BITS} to {MAX_GAP_BITS} idle bit times before a packet, not {gapBits}")
-    return (gapBits - 1) | (ANSWER_EXPECTED if answer else 0)
+def resetCycles(microseconds):
+    """The cycles the transmitter holds SE0 for a reset of that many microseconds."""
+    return round(microseconds * 1e-6 * CLOCK_HZ)
 
 
-def packetWords(packet, gapBits=MIN_GAP_BITS, answer=False):
+def resetWord(microseconds):
+    """The command word of a bus reset: SE0 for that long (a 12 ms reset is 324000 cycles; the loop counts them down one at a time)."""
+    cycles = resetCycles(microseconds)
+    if not 1 <= cycles <= 1 << 31:
+        raise ValueError(f"a reset of {microseconds} us is not between 1 and 2**31 cycles")
+    return RESET_COMMAND | ((cycles - 1) << 1)
+
+
+def commandWord(answer=False):
+    """The command word of a packet: whether an answer is expected (the transmitter then sets IRQ flag 0 when it has released the bus)."""
+    return ANSWER_EXPECTED if answer else 0
+
+
+def packetWords(packet, answer=False):
     """The command word and one TX word per byte, for one packet."""
     data = packetBytes(packet)
-    return [commandWord(gapBits, answer)] + [b | (LAST_BYTE if i == len(data) - 1 else 0) for i, b in enumerate(data)]
+    return [commandWord(answer)] + [b | (LAST_BYTE if i == len(data) - 1 else 0) for i, b in enumerate(data)]
 
 
 def expectedSymbols(packet):
@@ -79,29 +90,35 @@ def trailingStuff(packet):
 
 def packetsForScript(seed=7):
     """Packets that cover the program: tokens, handshakes, empty and 8-byte data, runs of ones (stuffing in the middle, and a
-    stuffed 0 as the last bit), with different idle times."""
+    stuffed 0 as the last bit)."""
     rnd = random.Random(seed)
-    packets = [(tokenPacket(PID_IN, 0, 0), 3), (tokenPacket(PID_SETUP, 5, 1), 4), (tokenPacket(PID_IN, 0x7F, 0xF), 1),
-               (dataPacket(PID_DATA1, b""), 2), (handshake(PID_ACK), 1),
-               (dataPacket(PID_DATA0, bytes([0xFF] * 8)), 2), (dataPacket(PID_DATA1, bytes([0x7F, 0xFE, 0x3F, 0xFC, 0x1F, 0xF8, 0x0F, 0xF0])), 1),
-               (dataPacket(PID_DATA0, bytes([0x00] * 8)), 5)]
-    packets += [(dataPacket(PID_DATA0 if i % 2 == 0 else PID_DATA1, bytes(rnd.randrange(256) for _ in range(rnd.randrange(1, 9)))), 1 + i % 4)
-                for i in range(12)]
+    packets = [tokenPacket(PID_IN, 0, 0), tokenPacket(PID_SETUP, 5, 1), tokenPacket(PID_IN, 0x7F, 0xF), dataPacket(PID_DATA1, b""), handshake(PID_ACK),
+               dataPacket(PID_DATA0, bytes([0xFF] * 8)), dataPacket(PID_DATA1, bytes([0x7F, 0xFE, 0x3F, 0xFC, 0x1F, 0xF8, 0x0F, 0xF0])),
+               dataPacket(PID_DATA0, bytes([0x00] * 8))]
+    packets += [dataPacket(PID_DATA0 if i % 2 == 0 else PID_DATA1, bytes(rnd.randrange(256) for _ in range(rnd.randrange(1, 9)))) for i in range(12)]
     # packets whose last bit is a stuffed 0: found by trying
     found = 0
     while found < 3:
         candidate = dataPacket(PID_DATA0, bytes(rnd.randrange(256) for _ in range(rnd.randrange(0, 9))))
         if trailingStuff(candidate):
-            packets.append((candidate, 1 + found))
+            packets.append(candidate)
             found += 1
     return packets
 
 
-def framesForScript(packets, maxWords=MAX_DATA_WORDS):
-    """The packets' words in as few data frames as the frame size allows, a packet never split."""
+SCRIPT_RESET_US = 12000
+
+
+def scriptItems():
+    """What the script sends: a bus reset, then the packets, then another reset (two resets leave the bus as it should be both times)."""
+    return [("reset", SCRIPT_RESET_US)] + [("packet", p) for p in packetsForScript()] + [("reset", SCRIPT_RESET_US)]
+
+
+def framesForScript(items, maxWords=MAX_DATA_WORDS):
+    """The words of the items in as few data frames as the frame size allows, a packet never split."""
     frames, current = [], []
-    for packet, gap in packets:
-        words = packetWords(packet, gap)
+    for kind, value in items:
+        words = [resetWord(value)] if kind == "reset" else packetWords(value)
         if len(current) + len(words) > maxWords:
             frames.append(current)
             current = []
@@ -111,24 +128,25 @@ def framesForScript(packets, maxWords=MAX_DATA_WORDS):
 
 
 def writeScript(prefix):
-    """<prefix><n>.hex: the data frames; <prefix>exp.txt: one line per packet, the idle bit times before it and the symbols it
-    must put on the bus as the digits 2 (J), 1 (K) and 0 (SE0)."""
-    packets = packetsForScript()
+    """<prefix><n>.hex: the data frames; <prefix>exp.txt: one line per command: `R <cycles>` for a reset (the SE0 the bus must show) and
+    `P <symbols>` for a packet, the symbols it must put on the bus as the digits 2 (J), 1 (K) and 0 (SE0)."""
+    items = scriptItems()
     Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    frames = framesForScript(packets)
+    frames = framesForScript(items)
     for i, words in enumerate(frames):
         Path(f"{prefix}{i}.hex").write_text(frameToHex(buildDataFrame(words)))
-    lines = [f"{gap} {''.join(str(s) for s in expectedSymbols(packet))}\n" for packet, gap in packets]
+    lines = [f"R {resetCycles(value)}\n" if kind == "reset" else f"P {''.join(str(s) for s in expectedSymbols(value))}\n" for kind, value in items]
     Path(f"{prefix}exp.txt").write_text("".join(lines))
     Path(f"{prefix}frames.txt").write_text(f"{len(frames)}\n")
-    return len(frames), len(packets)
+    return len(frames), len(items)
 
 
 # ---------------------------------------------------------------------------- both engines: UsbHostNrzi.pio and UsbHostRx.pio
 class TwoEngineBusModel:
     """UsbHostNrzi.pio, UsbHostRx.pio and the wire to a UsbDevice, as far as the words go: it takes the TX words the host sends to the transmitter (a
-    command word and the byte words of its packet, up to the one with the last-byte flag) and returns the RX words the receiver would push: nothing for a
-    packet that expects no answer, otherwise RX_WORDS words of raw symbols, or the one word of all ones when the device stays silent."""
+    command word and the byte words of its packet, up to the one with the last-byte flag; a reset is a command word alone) and returns the RX words the
+    receiver would push: nothing for a packet that expects no answer, otherwise RX_WORDS words of raw symbols, or the one word of all ones when the
+    device stays silent."""
 
     def __init__(self, device):
         self.device = device
@@ -138,7 +156,10 @@ class TwoEngineBusModel:
         produced = []
         for word in words:
             if self.command is None:
-                self.command, self.packet = word, []
+                if word & RESET_COMMAND:
+                    self.device.reset()
+                else:
+                    self.command, self.packet = word, []
                 continue
             self.packet.append(word & 0xFF)
             if word & LAST_BYTE:
@@ -182,8 +203,7 @@ class TwoEngineUsbHost(UsbHost):
         packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
         words = []
         for i, one in enumerate(packets):
-            last = i == len(packets) - 1
-            words += packetWords(one, PACKET_GAP if i else MIN_GAP_BITS, answer=last and rxWords > 0)
+            words += packetWords(one, answer=i == len(packets) - 1 and rxWords > 0)
         if words:
             sendWords(self.link, words)
         if not rxWords:
@@ -193,8 +213,15 @@ class TwoEngineUsbHost(UsbHost):
             return None
         return decode(wordsToSymbols(first + self.link.readWords(RX_WORDS - 1, 5.0, engine=1)))
 
+    RESET_RECOVERY_US = 10000            # the device may need up to 10 ms after the end of a reset before it answers (USB 2.0, 7.1.7.5)
+    realTime = True                      # wait for the reset on the bus; a script for the simulation does not
+
     def reset(self):
-        """The transmitter has no bus reset (12 ms of SE0): the device must be in its reset state already."""
+        """A bus reset: the transmitter holds SE0 for RESET_US, then the host waits for the device to recover. The next command is not queued before that: the
+        transmitter would start it the moment the reset is over."""
+        sendWords(self.link, [resetWord(self.RESET_US)])
+        if self.realTime:
+            time.sleep((self.RESET_US + self.RESET_RECOVERY_US) / 1e6)
 
 
 def writeEnumerationScript(prefix):
@@ -202,7 +229,9 @@ def writeEnumerationScript(prefix):
     frame) and <prefix>exp.txt (every RX word the receiver must return, in order), for the simulation testbench."""
     from UsbDeviceModel import UsbDevice
     link = TwoEngineRecordingLink(UsbDevice())
-    TwoEngineUsbHost(link).enumerate(polls=3)
+    host = TwoEngineUsbHost(link)
+    host.realTime = False                # the testbench's serial link and the simulated bus take the time
+    host.enumerate(polls=3)
     Path(prefix).parent.mkdir(parents=True, exist_ok=True)
     for i, frame in enumerate(link.frames):
         Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))

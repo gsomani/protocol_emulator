@@ -4,14 +4,14 @@
 // command word, a fixed time-out). The programs and the frames come from Tools/PioLoad.py and Tools/PioUsbNrzi.py (Build/Frames/UsbHostRxLoad.hex and
 // UsbHostNrziLoad.hex, the script UsbTwo_<n>.hex, UsbTwo_rx.txt, UsbTwo_exp.txt). D+ is pad 1 and D- pad 2, on a bus (PioUsbDut) with the host's pull-downs, the
 // device's pull-up and a C++ device (UsbDeviceModel.h) that decodes the host's packets and answers them.
-// The script is a whole enumeration (PioUsbNrzi.py TwoEngineUsbHost.enumerate, the host of PioUsb.py on this pair): GET_DESCRIPTOR for the first 8 bytes of the
+// The script is a whole enumeration (PioUsbNrzi.py TwoEngineUsbHost.enumerate, the host of PioUsb.py on this pair): the bus reset, GET_DESCRIPTOR for the first 8 bytes of the
 // device descriptor at address 0, SET_ADDRESS 5, the device descriptor and the configuration descriptor at address 5, SET_CONFIGURATION 1 and three polls of the
-// interrupt endpoint. There is no bus reset in the transmitter: the device starts in its reset state.
+// interrupt endpoint, with the bus reset (a command word of its own, 12 ms of SE0) in front.
 // The testbench checks:
 //   * every RX word the receiver returns is the word the Python model predicted (UsbTwo_exp.txt): the device's answers, SYNC to EOP and the idle J behind
 //     it, or the all-ones word of a time-out, so the packets the transmitter made (NRZI, stuffing, EOP) were understood by the C++ device, which checks SYNC, the bit
 //     stuffing, the PID, CRC5 and CRC16, and the receiver woke up at the right moment every time;
-//   * the device ended up as the script says: address 5, configuration 1, three reports acknowledged, no packet it could not decode, and the host and the device
+//   * the device ended up as the script says: reset once, address 5, configuration 1, three reports acknowledged, no packet it could not decode, and the host and the device
 //     never drove the bus at the same time;
 //   * the bus is idle J before the load and after the last transaction, and nothing stray came back.
 //
@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
 
     t.clocks(3000);
     // what the device saw and did
-    t.check("bus resets seen (the transmitter has none)", t.wire.device.resets, 0);
+    t.check("bus resets seen", t.wire.device.resets, 1);
     t.check("device address", t.wire.device.address, 5);
     t.check("device configuration", t.wire.device.config, 1);
     t.check("reports acknowledged", static_cast<int>(t.wire.device.counter), 3);
