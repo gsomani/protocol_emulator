@@ -7,6 +7,7 @@
 //   runFrameErr     UartRx framing error
 //   runSpi          SPI master programs loaded into the generic PioBlock
 //   runStall        a stalled IN into a full RX FIFO must not shift the ISR
+//   runRel          relative jumps in a 57-word program: forward and backward across address 32, a conditional jump and `out pc` above 31, a wrap above 31
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -56,9 +57,11 @@ public:
     void runFrameErr();
     void runSpi();
     void runStall();
+    void runRel();
 
     Drain isaDrain[2];
     Drain autoDrain;
+    Drain relDrain;
     Drain uartDrain[2];
     Drain spiDrain;
     Feeder uartFeed[2];
@@ -80,6 +83,9 @@ protected:
 
         // auto
         dut.autoRdEn = autoDrain.onEdge(dut.autoRxEmpty, dut.autoRxData);
+
+        // relative jumps
+        dut.relRdEn = relDrain.onEdge(dut.relRxEmpty, dut.relRxData);
 
         // UART loop: transmit feeders and receive drains
         {
@@ -288,6 +294,20 @@ void Bench::runStall() {
     }
 }
 
+// Relative jumps (TestRel.pio, assembled with `; PioToHex: relative`, 57 words): every region a jump has to skip is filled with `set x, 31`, so a wrong target
+// changes a later push. The engine reads one TX word, 46, for `out pc, 6`: a jump to an address above 31, which silicon's 5 bits cannot reach.
+void Bench::runRel() {
+    dut.relEn = 1;
+    clocks(3);
+    dut.relWrEn = 1;  dut.relWrData = 46;
+    clocks(1);        dut.relWrEn = 0;
+    clocks(300);
+
+    static const uint32_t expect[10] = {7, 2, 1, 0, 0, 9, 3, 2, 1, 0};
+    check("rel count", relDrain.words.size(), 10);
+    for (int n = 0; n < 10; n++) check("rel word", relDrain.at(n), expect[n]);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -301,6 +321,7 @@ int main(int argc, char **argv) {
     t.runFrameErr();
     t.runSpi();
     t.runStall();
+    t.runRel();
 
     return t.finish("PASS: PioEngine testbench");
 }

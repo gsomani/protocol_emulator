@@ -3,18 +3,20 @@
 //
 //   0 wrapBottom           9 setBase              16-19 pinsOutInit (little endian)
 //   1 wrapTop             10 setCount             20-23 pinsDirInit (little endian)
-//   2 side-set: [2:0] count (includes the enable bit when optional), [3] optional, [4] pindirs
+//   2 side-set: [2:0] count (includes the enable bit when optional), [3] optional, [4] pindirs, [5] relativeJumps
+//     (JMP's address field is a signed offset from the jump, not an absolute address: programs longer than 32 words)
 //   3 clkDivInt low       11 sideBase             24 status: [0] statusSel, [4:1] statusN
 //   4 clkDivInt high      12 jmpPin
 //   5 clkDivFrac          13 shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull
 //   6 inBase              14 pushThresh (0 = 32)
 //   7 outBase             15 pullThresh (0 = 32)
 //   8 outCount            25 padOeInvert: bit n inverts the output enable of pad n (open drain)
+// wrapBottom and wrapTop are PROG_ADDR_BITS wide (PioIsaPkg).
 // Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).
 `default_nettype none
 
 module PioConfigRegs
-    import HostProtocolPkg::*;
+    import HostProtocolPkg::*, PioIsaPkg::PROG_ADDR_BITS;
 (
     input  logic        clk,
     input  logic        rstN,
@@ -26,7 +28,7 @@ module PioConfigRegs
 );
     always_ff @(posedge clk) begin
         if (!rstN) begin
-            progCfg.wrapBottom <= 0;   progCfg.wrapTop <= 31;
+            progCfg.wrapBottom <= 0;   progCfg.wrapTop <= 31;   progCfg.relativeJumps <= 1'b0;
             progCfg.sideSetCount <= 0; progCfg.sideSetOpt <= 1'b0;  progCfg.sideSetPindirs <= 1'b0;
             clkCfg.clkDivInt <= 1;   clkCfg.clkDivFrac <= 0;
             pinCfg.inBase <= 0;       pinCfg.outBase <= 0;     pinCfg.outCount <= 0;
@@ -38,12 +40,13 @@ module PioConfigRegs
             pinCfg.pinsOutInit <= 0; pinCfg.pinsDirInit <= 0;  pinCfg.padOeInvert <= 0;
         end else if (cfgWr.wrEn) begin
             case (cfgReg_t'(cfgWr.addr))
-                CFG_WRAP_BOTTOM:    progCfg.wrapBottom <= cfgWr.data[4:0];
-                CFG_WRAP_TOP:       progCfg.wrapTop    <= cfgWr.data[4:0];
+                CFG_WRAP_BOTTOM:    progCfg.wrapBottom <= cfgWr.data[PROG_ADDR_BITS-1:0];
+                CFG_WRAP_TOP:       progCfg.wrapTop    <= cfgWr.data[PROG_ADDR_BITS-1:0];
                 CFG_SIDE_SET:       begin
                     progCfg.sideSetCount   <= cfgWr.data[2:0];
                     progCfg.sideSetOpt     <= cfgWr.data[3];
                     progCfg.sideSetPindirs <= cfgWr.data[4];
+                    progCfg.relativeJumps  <= cfgWr.data[5];
                 end
                 CFG_CLKDIV_INT_LO:  clkCfg.clkDivInt[7:0]  <= cfgWr.data;
                 CFG_CLKDIV_INT_HI:  clkCfg.clkDivInt[15:8] <= cfgWr.data;

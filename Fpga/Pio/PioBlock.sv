@@ -31,7 +31,7 @@ module PioBlock #(
     output logic [7:0]  irqFlags,
     input  logic [7:0]  irqClear
 );
-    logic [4:0]  instrAddr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] instrAddr;
     logic [15:0] instr;
 
     PioProgramRam programRam (.clk(clk), .wr(prog), .rdAddr(instrAddr), .rdData(instr));

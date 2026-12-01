@@ -14,7 +14,7 @@ pioDir   ?= Pico/src/PioPrograms
 pioNames ?= UartTx UartRx
 # Test programs for the Verilog engine (simulation only, not run on the Pico).
 simPioDir   ?= Fpga/Sim/Programs
-simPioNames ?= TestIsaA TestIsaB TestAuto SpiCpha0 SpiCpha1
+simPioNames ?= TestIsaA TestIsaB TestAuto TestRel SpiCpha0 SpiCpha1
 simRoms     := $(foreach n,$(simPioNames),$(buildDir)/$(n).v)
 pioTool  := Tools/PioToHex/target/release/PioToHex
 pioRoms  := $(foreach n,$(pioNames),$(buildDir)/$(n).v)

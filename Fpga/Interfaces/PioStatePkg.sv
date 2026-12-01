@@ -3,8 +3,10 @@
 `default_nettype none
 
 package PioStatePkg;
+    import PioIsaPkg::PROG_ADDR_BITS;
+
     typedef struct packed {
-        logic [4:0]  pc;
+        logic [PROG_ADDR_BITS-1:0] pc;
         logic [31:0] x;
         logic [31:0] y;
         logic [31:0] osr;

@@ -8,17 +8,18 @@ module ProgramLoaderDut (
     input  logic        rstN,
     input  logic        byteValid,
     input  logic [7:0]  byteData,
-    input  logic [4:0]  rdAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  rdAddr,
     output logic [15:0] rdData,
     output logic        loadOk,
     output logic        run,
     output logic        endBad,
     output logic [2:0]  status,
-    output logic [4:0]  wrapBottom,
-    output logic [4:0]  wrapTop,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottom,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTop,
     output logic [2:0]  sideSetCount,
     output logic        sideSetOpt,
     output logic        sideSetPindirs,
+    output logic        relativeJumps,
     output logic [15:0] clkDivInt,
     output logic [7:0]  clkDivFrac,
     output logic [4:0]  inBase,
@@ -49,7 +50,7 @@ module ProgramLoaderDut (
     assign status = parsed.status;
 
     WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
-    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
+    WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) progWr ();
     ProgramLoader loader (
         .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
 
@@ -67,6 +68,7 @@ module ProgramLoaderDut (
     assign sideSetCount   = progCfg.sideSetCount;
     assign sideSetOpt     = progCfg.sideSetOpt;
     assign sideSetPindirs = progCfg.sideSetPindirs;
+    assign relativeJumps  = progCfg.relativeJumps;
     assign clkDivInt      = clkCfg.clkDivInt;
     assign clkDivFrac     = clkCfg.clkDivFrac;
     assign inBase         = pinCfg.inBase;

@@ -27,7 +27,7 @@ module DataPushDut (
     assign status = parsed.status;
 
     WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
-    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
+    WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) progWr ();
     ProgramLoader loader (
         .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
 

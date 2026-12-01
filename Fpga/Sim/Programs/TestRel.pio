@@ -1,0 +1,75 @@
+; PioToHex: relative
+; Relative jumps (PioToHex: relative): 57 words, so most of it is above the 32 words of silicon. Config: shift right, no autopush/pull.
+; The TX FIFO holds one word, 46. Every region that a jump must skip is filled with `set x, 31`: if one of them ever ran, a later push would show it.
+; Expected RX words: 7, 2, 1, 0, 0, 9, 3, 2, 1, 0 (see PioEngineTb.cpp, runRel).
+;   forward jumps of +15 and +9 (the first lands on 19, the second on 28), a backward loop from 35 to 29 across the boundary at 32,
+;   a conditional jump at 37 (above 31), `out pc` with the address 46, and a wrap from 54 back to 50 (wrap points above 31).
+
+.program testRel
+        set y, 2
+        set x, 7
+        mov isr, x
+        push                   ; R0 = 7
+        jmp hop1               ; +15, the longest forward jump
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+hop1:
+    jmp hop2               ; +9
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+hop2:
+    nop
+loop:
+    mov isr, y
+        push                   ; R1..R3 = 2, 1, 0
+        nop
+        nop
+        nop
+        nop
+        jmp y-- loop           ; -6, backwards across address 32
+        set x, 0
+        jmp !x c1              ; +3, a conditional jump above 31
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+c1:
+    mov isr, x
+        push                   ; R4 = 0 (the fillers were skipped)
+        pull block             ; the TX word is 46
+        out pc, 6              ; absolute, 6 bits wide in relative mode
+        set x, 31              ; filler: must never run
+        set x, 31              ; filler: must never run
+d1:
+    set x, 9
+        mov isr, x
+        push                   ; R5 = 9
+        set y, 3
+.wrap_target
+w0:
+    mov isr, y             ; wrap target: 50
+        push                   ; R6..R9 = 3, 2, 1, 0
+        jmp !y done            ; +4
+        jmp y-- w4             ; +1
+w4:
+    nop                    ; wrap source: 54
+.wrap
+        set x, 31              ; filler: past the wrap, must never run
+done:
+    jmp done               ; the end

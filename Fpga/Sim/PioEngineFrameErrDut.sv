@@ -12,8 +12,8 @@ module PioEngineFrameErrDut (
     output logic [3:0] rxLevel,
     output logic [7:0] irq
 );
-    logic [4:0] feAddr; logic [15:0] feInstr;
-    logic [4:0] feWb, feWt; logic [2:0] feSc; logic feSo, feSp;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] feAddr; logic [15:0] feInstr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] feWb, feWt; logic [2:0] feSc; logic feSo, feSp;
     UartRxRom feRom(.addr(feAddr), .instr(feInstr), .wrapBottom(feWb), .wrapTop(feWt),
                     .sideSetCount(feSc), .sideSetOpt(feSo), .sideSetPindirs(feSp));
     PioProgramCfgIf progCfg ();

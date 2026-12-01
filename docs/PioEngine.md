@@ -22,7 +22,7 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
 | `PioClockDivider` | 16.8 fractional divider producing `tick` |
 | `PioInputSync` | two-flop input synchroniser |
 | `PioFifo` | TX and RX FIFOs |
-| `PioProgramRam` | 32 x 16-bit program memory with a host write port |
+| `PioProgramRam` | `PROG_WORDS` (64) x 16-bit program memory with a host write port (6.13) |
 | `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (`UartEcho`, testbenches) |
 | `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
 | `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
@@ -75,7 +75,7 @@ Encoding is the RP2040/RP2350 one: `[15:13]` opcode, `[12:8]` delay/side-set,
 
 | Opcode | Instruction | Behaviour in the engine |
 |---|---|---|
-| `000` | `JMP` | conditions: always, `!x`, `x--` (decrements even when not taken), `!y`, `y--`, `x!=y`, `pin` (via `jmpPin`), `!osre` |
+| `000` | `JMP` | conditions: always, `!x`, `x--` (decrements even when not taken), `!y`, `y--`, `x!=y`, `pin` (via `jmpPin`), `!osre`. The 5-bit address is absolute, or a signed offset when `relativeJumps` is set (6.13) |
 | `001` | `WAIT` | polarity + source: GPIO (absolute), PIN (`inBase`-relative), IRQ (waiting for 1 clears the flag), JMPPIN. Stalls until satisfied |
 | `010` | `IN` | sources pins (rotated by `inBase`), X, Y, NULL, ISR, OSR; shifts into ISR left or right; autopush at `pushThresh` |
 | `011` | `OUT` | destinations pins, X, Y, NULL, PINDIRS, PC, ISR, EXEC; shifts from OSR; autopull at `pullThresh` |
@@ -97,7 +97,7 @@ FIFOs through `TxPortIf` / `RxPortIf`; the signal names are the same.
 |---|---|---|
 | Run | `clk`, `rstN`, `enable` | `set_enable` |
 | Divider | `clkDivInt[15:0]`, `clkDivFrac[7:0]` | `clock_divider_x256` = `int << 8 \| frac` |
-| ROM | `instrAddr`, `instr`, `wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs` | `use_program` (from the generated ROM) |
+| ROM | `instrAddr`, `instr`, `wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs`, `relativeJumps` | `use_program` (from the generated ROM); `relativeJumps` has no equivalent |
 | Pin mapping | `inBase`, `outBase`+`outCount`, `setBase`+`setCount`, `sideBase`, `jmpPin` | `set_in_pins`, `set_out_pins`, `set_set_pins`, side-set pins, `set_jmp_pin` |
 | Shifting | `inShiftRight`, `outShiftRight`, `autoPush`, `autoPull`, `pushThresh`, `pullThresh` | `shift_in` / `shift_out` (direction, auto_fill, threshold); thresholds of 0 mean 32 |
 | Status | `statusSel`, `statusN` | `status_sel`, `status_n` |
@@ -127,6 +127,8 @@ None of these affect the UART programs; they matter if you port other programs.
   There is one state machine per `PioEngine` instance, its flags are not shared with
   any other instance, and there is no neighbouring PIO block for the previous and
   next modes to address.
+* The program memory is 64 words, not 32, and a program longer than 32 words runs with relative jumps (6.13). A program of up to 32 words
+  with absolute jumps behaves exactly as on silicon. Programs that use the extra words or relative jumps run only here.
 * `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
   program memory. The UART demo top levels still use generated ROMs.
 * The input synchroniser (two flops, always on) has no bypass, so a program that
@@ -138,7 +140,7 @@ None of these affect the UART programs; they matter if you port other programs.
 
 `PioBlock` is `PioEngine` plus `PioProgramRam`. It has no protocol in it:
 
-1. With `enable` low, write the 32-word program through `progWrEn` /
+1. With `enable` low, write the program (up to 64 words) through `progWrEn` /
    `progWrAddr` / `progWrData`.
 2. Set the program-dependent inputs (`wrapBottom`, `wrapTop`, `sideSetCount`,
    `sideSetOpt`, `sideSetPindirs`), which a generated ROM module would otherwise
@@ -210,7 +212,7 @@ stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
 
 | Direction | Type | Layout after `A5 5A type` | Meaning |
 |---|---|---|---|
-| host to FPGA | `01` (`11` engine 1) | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
+| host to FPGA | `01` (`11` engine 1) | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..64 words (more than 32 only with `relativeJumps`), written from address 0 |
 | host to FPGA | `02` (`12`) | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..64 words into the TX FIFO |
 | FPGA to host | `81` (`91`) | `01`, `status`, checksum | acknowledgement, one per host frame |
 | FPGA to host | `82` (`92`) | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
@@ -252,7 +254,7 @@ reference):
 |---|---|---|---|
 | 0 | wrapBottom | 13 | shift flags: bit 0 inShiftRight, 1 outShiftRight, 2 autoPush, 3 autoPull |
 | 1 | wrapTop | 14 | pushThresh (0 = 32) |
-| 2 | side-set: bits 2:0 count (includes the enable bit when optional), bit 3 optional, bit 4 pindirs | 15 | pullThresh (0 = 32) |
+| 2 | side-set: bits 2:0 count (includes the enable bit when optional), bit 3 optional, bit 4 pindirs; **bit 5 relativeJumps** | 15 | pullThresh (0 = 32) |
 | 3-4 | clkDivInt, little endian | 16-19 | pinsOutInit, little endian |
 | 5 | clkDivFrac | 20-23 | pinsDirInit, little endian |
 | 6 | inBase | 24 | status: bit 0 statusSel, bits 4:1 statusN |
@@ -617,7 +619,53 @@ a stuffed 0, idle times of 1 to 5 bit times) and checks that every run on the bu
 `PioUsb.encode(packet)`. Changing one delay by one cycle (the stuffing pass, the loop test) or stuffing after five 1s instead of six makes it fail, as it should.
 Only simulated so far: not run on the board.
 
-**Limits, plainly.** There is no receiver: it and the receiver of `UsbHost.pio` do not fit in the 32 words of one engine, and the two engines of the loader cannot
+**Limits, plainly.** There is no receiver in this program: it and the receiver of `UsbHost.pio` do not fit in the 32 words of silicon (6.12.2 does it with relative jumps), and the two engines of the loader cannot
 signal each other (their IRQ flags are not connected, and each sees the pads on its own), so a transmitter on one and a receiver on the other cannot hand over the bus.
 A byte takes a TX word (8 bit times per word), so a packet needs about twice the words that `UsbHost.pio` needs for the same symbols (16 symbols per word); the 512-word FIFO and the 64-word frame
 are large enough for the packets of the test. The bus reset (12 ms of SE0) is not here. The CRC is still computed by the host.
+
+#### 6.12.2 Transmitter and receiver in one engine (`UsbHostNrziRx.pio`)
+
+`Pico/src/PioPrograms/UsbHostNrziRx.pio` puts the transmitter of 6.12.1 and the receiver of `UsbHost.pio` in one engine: 42 words, so it needs the 64-word memory and
+relative jumps (6.13); it declares that with the line `; PioToHex: relative`. Every jump is local. The two jumps back to the start of the program are forward jumps (+14
+and +7) to the last word, a `nop`, where the wrap returns to the command. The command word is that of `UsbHost.pio` with the first field changed: bits 3:0 = idle J bit times before the packet
+minus 1, 7:4 = words to receive, 31:8 = the time-out; the byte words are those of 6.12.1. What it receives is raw symbols, as before, so the
+decoding and the CRC stay on the host.
+
+`Tools/PioUsbNrzi.py` has `NrziUsbHost`, `PioUsb.UsbHost` with its primitive rebuilt for this program, so the whole enumeration of `PioUsb.py` runs on it, and
+`NrziBusModel`, which says what the program does with the words. `PioUsbNrziRxTb` replays an enumeration (40 data frames, 140 RX words) against the C++ device model at real timing:
+GET_DESCRIPTOR, SET_ADDRESS, both descriptors, SET_CONFIGURATION and three polls. Every RX word is the predicted one, and the device (which checks SYNC, bit stuffing, PID, CRC5 and CRC16 of
+what the program transmits) ends at address 5, configuration 1, with three reports acknowledged and no packet it could not decode. With the `relativeJumps` bit cleared in the load
+frame the same test fails (148 errors), so the mode bit is what makes it work.
+
+Not here: the bus reset (12 ms of SE0), and anything on the board. The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
+
+### 6.13 A bigger program memory and relative jumps
+
+Silicon has 32 instruction words, and a JMP carries a 5-bit absolute address. The engine keeps the instruction format and widens everything around it:
+
+* **The program counter, the wrap points and the program memory are `PROG_ADDR_BITS` wide** (`Fpga/Interfaces/PioIsaPkg.sv`, 6 = 64 words). `PioToHex` (`PROG_ADDR_BITS` in `main.rs`) and
+  `Tools/PioFrame.py` have the same constant; `PioFrameTest.py` fails if the three differ. Unwritten words are `jmp 0`. The frame parser accepts load frames of up to `PROG_WORDS` words.
+* **`relativeJumps`** (config byte 2, bit 5, `PioProgramCfgIf`; `PioRomConfig` has a parameter `RELATIVE_JUMPS`) changes what a JMP's 5-bit field means. Off (the reset value): the address,
+  0 to 31, exactly as on silicon. On: a signed offset, -16 to +15, from the address of the JMP itself, modulo the size of the memory; offset 0 is a jump to itself. The conditions, the
+  delay and the side-set are unchanged. A jump that is taken still replaces the wrap. An EXEC'd JMP takes its offset from the address of the next instruction to fetch.
+* **`OUT PC` and `MOV PC`** take the low 5 bits when `relativeJumps` is off (as on silicon) and a full `PROG_ADDR_BITS`-wide absolute address when it is on, so a computed jump reaches the whole memory.
+* **The wrap** works at any address: `.wrap_target` and `.wrap` may be above 31. After the last word of the memory the counter goes back to 0.
+
+The mode is a property of the loaded program, not of the instruction, because every encoding of JMP is already in use. A program is either all-absolute (up to 32 words, runs on silicon too) or all-relative.
+
+**`PioToHex`** assembles a program with relative jumps when it is given `--relative` or finds the line `; PioToHex: relative` in the source. `pio-core` resolves a label as 8 bits but encodes it in 5, so a jump to a label above 31
+would corrupt the condition; the sources are therefore rewritten first: every `jmp` target becomes its 5-bit offset and the assembler only sees numbers. It refuses a jump that is out of reach
+(`the label 'top' is -20 words away, a relative jump reaches -16 to +15`), a jump to something that is not a label, and an absolute program of more than 32 words. The `.json` has `relativeJumps`, `PioLoad.py` sends it, and the `.v` ROM
+modules are 6 bits wide (set `RELATIVE_JUMPS` in `PioRomConfig` for a relative program).
+
+**The reach of ±16 words** is the constraint to design around: a loop or a branch has to be local. A jump from the end of the program back to the start does not fit; let the wrap do it (the
+last word is the wrap source, and a forward jump to it ends a path early, as `UsbHostNrziRx.pio` does).
+
+**What it costs.** `make loadTop` (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz) before and after: LUT4 10,411 (50 %) to 12,146 (58 %), MUX2_LUT5 2,715 to 3,564, RAM16SDP4 16 to 32 (the program RAMs are
+distributed RAM and now twice as deep, read combinationally, so the instruction fetch is a wider mux), flip-flops 1,618 to 1,726, block RAM unchanged at 12 of 46. The maximum clock goes from 47 and 52 MHz (the two clock nets) to 42.4 and 45.7 MHz; both
+pass at 27 MHz. A smaller `PROG_ADDR_BITS` gives part of that back.
+
+**Tests.** `PioEngineTb` `runRel` runs `TestRel.pio`, 57 words: forward jumps of +15 and +9 across the boundary at 32, a backward loop from 35 to 29, a conditional jump at 37, `OUT PC` with the address 46 and a wrap from 54 to 50; every region a jump must
+skip is filled with `set x, 31`, so a wrong target changes a pushed word. Relative mode off, a base of pc + 1, and a 5-bit `OUT PC` each make it fail. `ProgramLoaderTb` loads 64 words (the upper half read back),
+a wrap point of 37 and the `relativeJumps` bit, and refuses 65 words. `PioToHexTest.py` checks the conversion against the absolute words of the same program and the error cases, `PioFrameTest.py` the config byte, the limits and the shared constant.

@@ -45,8 +45,8 @@ module PioEngineUartLoopDut (
 
     generate
         for (g = 0; g < 2; g = g + 1) begin : pair
-            logic [4:0] txAddr, rxAddr; logic [15:0] txInstr, rxInstr;
-            logic [4:0] txWb, txWt, rxWb, rxWt; logic [2:0] txSc, rxSc;
+            logic [PioIsaPkg::PROG_ADDR_BITS-1:0] txAddr, rxAddr; logic [15:0] txInstr, rxInstr;
+            logic [PioIsaPkg::PROG_ADDR_BITS-1:0] txWb, txWt, rxWb, rxWt; logic [2:0] txSc, rxSc;
             logic txSo, txSp, rxSo, rxSp;
             UartTxRom txRom(.addr(txAddr), .instr(txInstr), .wrapBottom(txWb), .wrapTop(txWt),
                             .sideSetCount(txSc), .sideSetOpt(txSo), .sideSetPindirs(txSp));
