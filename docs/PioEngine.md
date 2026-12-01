@@ -531,7 +531,7 @@ primitive and the protocol lives in `Tools/PioJtag.py`:
   (`word >> (32 - n)` holds the samples with the first at bit 0, like the SWD reads).
 
 TCK is the side-set pin (pad 0), TDI and TMS the OUT pins (pads 1 and 2), TDO the IN pin (pad 3); the
-pads are push-pull. A clock takes 8 PIO cycles, so `--clkDiv 2` at 27 MHz gives a 1.69 MHz TCK. TDI and
+pads are push-pull. A clock takes 9 PIO cycles (4 + 4 + the `jmp`, as the timing diagram on the documentation site shows), so `--clkDiv 2` at 27 MHz gives a 1.5 MHz TCK. TDI and
 TMS change while TCK goes low and the target samples them on the rising edge; TDO is sampled in the last
 cycles of the low phase, just before the rising edge (OpenOCD's timing), so a target that changes TDO on
 the falling edge, as the standard says, has it settled, even with the input synchroniser's two cycles of

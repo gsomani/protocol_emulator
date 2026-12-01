@@ -1,11 +1,11 @@
-<p class="lead">Seven programs, each only a handful of PIO instructions. The same files run on the Pico and on the FPGA engine.</p>
+<p class="lead">Nine programs, each only a handful of PIO instructions. The same files run on the Pico and on the FPGA engine.</p>
 <p class="crumb"><b>Level 1 &middot; System.</b> The workload of the design: <a href="Design.html#goals">the same program on two targets</a>. Each program section explains the protocol first, then the instructions.</p>
 
 <h2 id="pioBasics">PIO in two minutes</h2>
 <p>A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a <b>delay</b> (extra idle cycles) and a <b>side-set</b> value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is eight cycles, so every instruction's cost plus its delay adds up to eight.</p>
 <div class="callout"><p><b>Reading the timing diagrams.</b> The diagrams on this page are made from the simulation of the engine (<code>Tools/PioTimingFigures.py</code>), not drawn by hand. Time runs to the right and one column is one PIO cycle. The <b>instruction</b> lane shows what executes: a box is one instruction and as wide as 1 + its delay, and a dashed box is a cycle in which the instruction stalled. A pin changes at the <em>end</em> of the cycle in which its instruction executes. Green triangles mark the cycles in which a read or write happens.</p></div>
-<div class="why"><b class="whyTitle">Why these seven programs</b>
-<p>They stress the engine in different ways. UART needs exact timing from the divider, the FIFO handshake and a framing-error IRQ. SPI shifts in and out at the same time and exists in two clock phases. I2C needs open-drain pins, which the engine gets from the direction bit, instructions injected through the FIFO with <code>out exec</code>, clock stretching and an acknowledge check. PS/2 has a clock the device generates, so the program follows edges instead of keeping time, and it receives and sends in one polling loop. SWD changes the direction of one pin in the middle of a transaction and is built from two primitives, with the protocol decisions made on the host.</p></div>
+<div class="why"><b class="whyTitle">Why these programs</b>
+<p>They stress the engine in different ways. UART needs exact timing from the divider, the FIFO handshake and a framing-error IRQ. SPI shifts in and out at the same time and exists in two clock phases. I2C needs open-drain pins, which the engine gets from the direction bit, instructions injected through the FIFO with <code>out exec</code>, clock stretching and an acknowledge check. PS/2 has a clock the device generates, so the program follows edges instead of keeping time, and it receives and sends in one polling loop. SWD changes the direction of one pin in the middle of a transaction and is built from two primitives, with the protocol decisions made on the host. JTAG is the plainest bit shifter of all (one primitive, four wires), and USB low speed asks for the opposite of a UART: a 1.5 Mbps differential pair whose symbols, NRZI coding and bit stuffing are built on the host, while the program only puts symbols on the pins and samples the answer.</p></div>
 <table>
 <tr><th>Resource</th><th>Role</th></tr>
 <tr><td><code>X</code>, <code>Y</code></td><td>32-bit scratch registers, used as loop counters (<code>jmp x--</code>)</td></tr>
@@ -129,3 +129,39 @@
 <p><code>SwdCapture.pio</code> runs on the Pico, not the FPGA. It waits for the falling edge of SWCLK, lets the line settle for about 90 ns and samples SWDIO once per SWCLK cycle, 32 samples per word (autopush 32). The firmware <code>SwdCapture.rs</code> sends the words as text over USB and <code>Tools/SwdCapture.py</code> decodes the traffic. The design doc (10.13) describes how this found the real bug in the first board runs: eight idle zeros between the line reset and the select sequence, which keeps a Cortex-M debug port in JTAG mode.</p></div></details>
 <snip src="Pico/src/PioPrograms/Swd.pio" title="Swd.pio"></snip>
 <snip src="Pico/src/PioPrograms/SwdCapture.pio" title="SwdCapture.pio"></snip>
+
+<h2 id="jtag">Jtag.pio: JTAG master <span class="tag">one primitive, the TAP walk is on the host</span></h2>
+<p>JTAG (IEEE 1149.1) is a synchronous four-wire protocol: TCK, TMS and TDI from the host and TDO from the target. Every operation, the reset, a walk through the 16-state TAP controller and the scan of an instruction or data register, is a sequence of TMS values with TDI data, so the program has one primitive (8 words) and the protocol lives in <code>Tools/PioJtag.py</code>. A primitive is two TX words and one RX word:</p>
+<table class="bytes">
+<tr><th>Command word</th><td>bits 4:0</td></tr>
+<tr><th>Field</th><td>n &minus; 1 (1 to 16 clocks)</td></tr>
+</table>
+<ul>
+<li>The <b>data word</b> holds one bit pair per clock, first clock in the low bits: bit 2k is TDI and bit 2k + 1 is TMS for clock k (<code>out pins, 2</code> with TDI and TMS as the two OUT pins).</li>
+<li>The <b>RX word</b> has TDO sampled at every clock, the first sample at bit 32 &minus; n.</li>
+</ul>
+<p>TCK is the side-set pin (pad 0), TDI and TMS the OUT pins (pads 1 and 2), TDO the IN pin (pad 3); the pads are push-pull. A clock takes {{jtag.bitCycles}} PIO cycles, so <code>--clkDiv 2</code> at 27&nbsp;MHz gives a {{jtag.clockMHz}}&nbsp;MHz TCK. TDI and TMS change while TCK goes low and the target samples them on the rising edge; TDO is read just before the rising edge, as OpenOCD does, so a target that changes TDO on the falling edge, as the standard says, has settled.</p>
+<include src="Figures/JtagScanTiming.html"></include>
+<details class="detail" data-level="1"><summary>What PioJtag.py builds from the primitive</summary><div class="detailBody">
+<p>Test-Logic-Reset is five clocks of TMS high, then one low for Run-Test/Idle. A <b>scan</b> from Run-Test/Idle is TMS 1, (1 for the instruction register), 0, 0 to reach Shift, the bits with TMS high on the last one, then 1, 0 through Update back to Idle, which is what the figure shows. The first TDO sample that counts is the first clock in Shift. A long scan is cut into primitives of 16 clocks and frames of four primitives. <code>PioJtag.py idcode</code>, <code>ir &lt;value&gt; &lt;bits&gt;</code>, <code>dr &lt;value&gt; &lt;bits&gt;</code> and <code>swd-to-jtag</code> run it from a laptop.</p>
+<p>The testbench <code>PioJtagTb</code> uses <code>JtagTapModel.sv</code>: the full TAP state machine, a 4-bit instruction register that captures <code>0001</code>, IDCODE <code>1BA00477</code>, a 32-bit scratch register and BYPASS. On the board (T12) the target is an Arduino Due's debug port or the Pico, which emulates a TAP (<code>JtagTapPio</code>) with <code>JtagTap.pio</code>, the target-side program: it puts TDO on the pin at every falling edge of TCK and hands TDI and TMS to the CPU at every rising edge.</p></div></details>
+<snip src="Pico/src/PioPrograms/Jtag.pio" title="Jtag.pio"></snip>
+<snip src="Pico/src/PioPrograms/JtagTap.pio" title="JtagTap.pio (the Pico's TAP emulator, Pico only)"></snip>
+
+<h2 id="usb">UsbHost.pio: USB low-speed host <span class="tag">a symbol shifter, packets are built on the host</span></h2>
+<p>Low-speed USB is 1.5 Mbps on a differential pair. The idle state is J (D+ low, D- high), the other symbol is K, and SE0 (both low) makes the EOP and the bus reset. A bit is exactly {{usb.bitCycles}} cycles of the 27 MHz engine clock (divider 1). The program (31 words, one state machine) only puts symbols on the pins and samples the answer; SYNC, the NRZI coding, bit stuffing, CRC5, CRC16 and the transactions are built by <code>Tools/PioUsb.py</code>.</p>
+<ul>
+<li>D+ is pad 1 and D- pad 2 (the OUT, SET and IN pins; D+ is also the JMP pin), so a symbol is two bits: bit 0 = D+, bit 1 = D-. J is <code>10</code>, K <code>01</code>, SE0 <code>00</code>. The pins are driven only while sending, so the pull-downs and the device's pull-up hold the idle state.</li>
+<li>The <b>command word</b>: bits 3:0 = data words to send (up to 15), 7:4 = words to receive afterwards, 31:8 = the time-out for the start of the answer, in steps of 2 cycles. A data word is 16 symbols, first symbol in bits 1:0.</li>
+<li>The <b>receiver</b> waits for D+ to go high (the K that starts the device's SYNC), samples every {{usb.bitCycles}} cycles and pushes words of 16 symbols. On a time-out it pushes one word of all ones, which a device cannot send.</li>
+</ul>
+<include src="Figures/UsbTokenTiming.html"></include>
+<div class="why"><b class="whyTitle">Why the padding is in front of the packet</b>
+<p>A word is always sent whole, so a packet of 35 symbols goes out in three words of 16. The 13 spare symbols are idle J <em>before</em> the packet: the EOP then ends on the end of the last word and the program releases the bus at once. Padding behind the EOP would keep the host driving J while the device starts to answer.</p></div>
+<include src="Figures/UsbAnswerTiming.html"></include>
+<details class="detail" data-level="1"><summary>Limits, stated plainly</summary><div class="detailBody">
+<p>A primitive sends up to 15 data words (240 symbols), and the engine's FIFOs (512 words) and a data frame (64 words) are larger, so a SETUP or OUT token and its data packet go out back to back, 8 idle symbols apart, and the device's answer is received by the same primitive. The host's ACK after a data packet from the device is a primitive of its own, milliseconds later: the Pico's emulated device accepts that, a real low-speed device would resend its data. The host waits 250 &micro;s for an answer to start (a real host about 24 &micro;s) and tries a transaction up to three times. The receiver samples at a fixed rate from the start of SYNC, so a device clock more than about 1 % off drifts out of the bit over a long packet; a crystal clock, like the Pico's, is fine.</p></div></details>
+<details class="detail" data-level="1"><summary>The device side: UsbDevice.pio on the Pico, and the models</summary><div class="detailBody">
+<p>The Pico's own USB controller is full speed only, so it cannot be a low-speed device. <code>UsbDevice.pio</code> uses two state machines on D+ and D- with the clock divided by 4 (25 cycles a bit): a receiver that samples a window of 256 symbols after each K and a transmitter; the protocol runs on core 1 (<code>UsbDeviceCore.rs</code>). In simulation the device is <code>UsbDeviceModel.h</code>, a C++ twin of <code>Tools/UsbDeviceModel.py</code> and of the Rust core, and <code>PioUsbTb</code> compares every RX word with the Python model's prediction. The board test is T14.</p></div></details>
+<snip src="Pico/src/PioPrograms/UsbHost.pio" title="UsbHost.pio"></snip>
+<snip src="Pico/src/PioPrograms/UsbDevice.pio" title="UsbDevice.pio (the Pico's device emulator, Pico only)"></snip>

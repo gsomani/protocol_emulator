@@ -176,6 +176,8 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <tr><td><code>HwUartFpgaLink</code></td><td>Hardware UART0 against the FPGA's PIO UART (test T3).</td></tr>
 <tr><td><code>SpiSlaveCounter</code></td><td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T9).</td></tr>
 <tr><td><code>Ps2Device</code></td><td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T10).</td></tr>
+<tr><td><code>JtagTapPio</code></td><td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test T12): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td></tr>
+<tr><td><code>UsbDevicePio</code></td><td>A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test T14): <code>UsbDevice.pio</code> at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground.</td></tr>
 <tr><td><code>SwdCapture</code></td><td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test T11).</td></tr>
 <tr><td><code>I2cSlaveRegisters</code></td><td>I2C0 slave at 0x50 with a 256-byte register file (test T8).</td></tr>
 </table>
@@ -185,7 +187,7 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <p>The Pico answers at address 0x50 like a small register EEPROM. <code>write [reg, data...]</code> stores data from <code>reg</code> with the pointer advancing. <code>write [reg], restart, read n</code> returns n registers. Register <i>i</i> starts as <code>(7 i + 3) mod 256</code>, the same file <code>I2cSlaveModel</code> has in simulation. Internal pull-ups are weak; for a bus faster than about 20 kHz fit 4.7 k&Omega; pull-ups to 3.3 V on both lines.</p></div></details>
 
 <h2 id="shared">Shared helpers</h2>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-70 (70)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-88 (88)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
 //!
 //! Pin map (Pico 2):
 //!
@@ -195,15 +197,32 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 //! | Hardware UART0 RX   | GP1  | 2            |
 //! | PIO UART / clock TX | GP2  | 4            |
 //! | PIO UART RX         | GP3  | 5            |
-//! | I2C0 SDA (slave)    | GP4  | 6            |
-//! | I2C0 SCL (slave)    | GP5  | 7            |
+//!
+//! The FPGA-link tests share one set of wires (FPGA PMOD J5 pins 5 to 8 = PIO pads 0 to 3, plus ground), so the Pico
+//! side of each one is on the same pins: GP16, GP18, GP19 and GP20.
+//!
+//! | Signal                | GPIO | Physical pin | FPGA pad |
+//! |-----------------------|------|--------------|----------|
+//! | PIO UART TX (PioUartPartner)  | GP16 | 21   | 0 (FPGA RX, L9) |
+//! | PIO UART RX (PioUartPartner)  | GP18 | 24   | 1 (FPGA TX, N8) |
+//! | I2C1 SDA (I2cSlaveRegisters)  | GP18 | 24   | 1 (N8)   |
+//! | I2C1 SCL (I2cSlaveRegisters)  | GP19 | 25   | 2 (N9)   |
+//! | SPI MOSI / SCK / MISO (SpiSlaveCounter) | GP16 / GP18 / GP19 | 21 / 24 / 25 | 0 / 1 / 2 |
+//! | USB low-speed D+ / D- (UsbDevicePio) | GP18 / GP19 | 24 / 25 | 1 / 2 |
+//!
 //! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
 //! | PS/2 DATA (Ps2Device) | GP18 | 24           |
+//! | JTAG TCK (JtagTapPio) | GP16 | 21           |
+//! | JTAG TDI (JtagTapPio) | GP18 | 24           |
+//! | JTAG TMS (JtagTapPio) | GP19 | 25           |
+//! | JTAG TDO (JtagTapPio) | GP20 | 26           |
+//! | SWD SWCLK (SwdTargetPio) | GP16 | 21        |
+//! | SWD SWDIO (SwdTargetPio) | GP18 | 24        |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;
 use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
-use embassy_rp::peripherals::{I2C0, PIO0, USB};
+use embassy_rp::peripherals::{I2C0, I2C1, PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
 
 /// Baud rate used by every UART in this project.
@@ -248,10 +267,11 @@ pub const SEND_INTERVAL_MS: u64 = 10;
 pub const ROUND_INTERVAL_MS: u64 = 100;
 
 bind_interrupts!(
-    /// Interrupt bindings required by the PIO0, I2C0 and USB drivers.
+    /// Interrupt bindings required by the PIO0, I2C0, I2C1 and USB drivers.
     pub struct Irqs {
         PIO0_IRQ_0 =&gt; InterruptHandler&lt;PIO0&gt;;
         I2C0_IRQ =&gt; I2cInterruptHandler&lt;I2C0&gt;;
+        I2C1_IRQ =&gt; I2cInterruptHandler&lt;I2C1&gt;;
         USBCTRL_IRQ =&gt; embassy_rp::usb::InterruptHandler&lt;USB&gt;;
     }
 );</code></pre></div></details>

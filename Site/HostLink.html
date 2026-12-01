@@ -443,7 +443,7 @@ endmodule</code></pre></div></details>
 <li><code>ST_SUM</code>: the running sum must be 0: <code>endOk</code>, else <code>endBad</code> with status 1.</li>
 </ol>
 <p>A frame that stalls for <code>TIMEOUT_CLKS</code> (270 000 clocks = 10 ms at 27 MHz) is abandoned with status 4. The timeout counter restarts on every byte.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/FrameParser.sv &middot; lines 15-117 (103)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module FrameParser #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/FrameParser.sv &middot; lines 17-123 (107)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="17">module FrameParser #(
     parameter int TIMEOUT_CLKS   = 270_000,   // 10 ms at 27 MHz
     parameter int MAX_LOAD_WORDS = 32,
     parameter int MAX_DATA_WORDS = 8
@@ -459,10 +459,12 @@ endmodule</code></pre></div></details>
     typedef enum logic [2:0] {ST_MAGIC0, ST_MAGIC1, ST_TYPE, ST_LEN, ST_PAYLOAD, ST_SUM} state_t;
 
     state_t      state;
-    logic [6:0]  idx, payloadTotal;
+    logic [8:0]  idx, payloadTotal;
     logic [7:0]  sum, sumNext;
     logic [$clog2(TIMEOUT_CLKS+1)-1:0] idleCnt;
     logic        lenOk;
+    logic [7:0]  baseType;               // the type byte without the engine bit, or the byte itself when it has other bits set
+    assign baseType = (bytes.data &amp; ~TYPE_ENGINE1) | ((bytes.data &amp; 8&#x27;hE0) != 0 ? 8&#x27;h80 : 8&#x27;h00);
 
     assign sumNext = sum + bytes.data;
     assign lenOk   = (bytes.data &gt;= 1) &amp;&amp;
@@ -489,9 +491,10 @@ endmodule</code></pre></div></details>
                     end else if (bytes.data != MAGIC0) begin
                         state &lt;= ST_MAGIC0;
                     end
-                ST_TYPE:
-                    if (bytes.data == TYPE_LOAD || bytes.data == TYPE_DATA) begin
-                        frame.frameType  &lt;= bytes.data;
+                ST_TYPE: begin
+                    frame.engine &lt;= bytes.data[4] &amp;&amp; (baseType == TYPE_LOAD || baseType == TYPE_DATA);   // a bad type is reported by engine 0
+                    if (baseType == TYPE_LOAD || baseType == TYPE_DATA) begin
+                        frame.frameType  &lt;= baseType;
                         frame.frameStart &lt;= 1&#x27;b1;
                         sum        &lt;= sumNext;
                         state      &lt;= ST_LEN;
@@ -500,11 +503,12 @@ endmodule</code></pre></div></details>
                         frame.status &lt;= STATUS_BAD_TYPE;
                         state  &lt;= ST_MAGIC0;
                     end
+                end
                 ST_LEN:
                     if (lenOk) begin
-                        frame.frameLen     &lt;= bytes.data[5:0];
-                        payloadTotal &lt;= (frame.frameType == TYPE_LOAD) ? 7&#x27;(HEADER_BYTES) + {bytes.data[5:0], 1&#x27;b0}
-                                                                 : {bytes.data[4:0], 2&#x27;b00};
+                        frame.frameLen     &lt;= bytes.data[6:0];
+                        payloadTotal &lt;= (frame.frameType == TYPE_LOAD) ? 9&#x27;(HEADER_BYTES) + {1&#x27;b0, bytes.data[6:0], 1&#x27;b0}
+                                                                 : {bytes.data[6:0], 2&#x27;b00};
                         idx   &lt;= 0;
                         sum   &lt;= sumNext;
                         state &lt;= ST_PAYLOAD;
@@ -567,7 +571,7 @@ endmodule</code></pre></div></details>
     logic [5:0] wordByte;               // payload index counted from the first word byte
     logic [7:0] lowByte;
     assign isLoad   = (frame.frameType == TYPE_LOAD);
-    assign wordByte = 6&#x27;(frame.payloadIdx - 7&#x27;(HEADER_BYTES));
+    assign wordByte = 6&#x27;(frame.payloadIdx - 9&#x27;(HEADER_BYTES));
 
     always_ff @(posedge clk) begin
         cfg.wrEn &lt;= 1&#x27;b0;
@@ -580,7 +584,7 @@ endmodule</code></pre></div></details>
             if (frame.frameStart &amp;&amp; frame.frameType == TYPE_LOAD) run &lt;= 1&#x27;b0;
 
             if (frame.payloadValid &amp;&amp; isLoad) begin
-                if (frame.payloadIdx &lt; 7&#x27;(HEADER_BYTES)) begin
+                if (frame.payloadIdx &lt; 9&#x27;(HEADER_BYTES)) begin
                     cfg.wrEn &lt;= 1&#x27;b1;
                     cfg.addr &lt;= frame.payloadIdx[4:0];
                     cfg.data &lt;= frame.payloadByte;
@@ -689,8 +693,9 @@ endmodule</code></pre></div></details>
 <p>Consumes data frames. Words are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused <em>whole</em> (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). <code>done</code> pulses with the result, which becomes the acknowledgement.</p>
 <div class="why"><b class="whyTitle">Why a frame is refused whole</b>
 <p>If part of a frame could be pushed, the host would not know which words arrived and a retry would duplicate them. Refusing the whole frame (status 5 or 6) leaves the FIFO untouched, so the host resends the same chunk. Tools that move long transactions rely on this.</p></div>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 8-64 (57)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module DataPush #(
-    parameter int DEPTH = 8              // TX FIFO depth in words
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/DataPush.sv &middot; lines 11-68 (58)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="11">module DataPush #(
+    parameter int DEPTH     = 8,         // TX FIFO depth in words
+    parameter int MAX_WORDS = 8          // words in a frame (the parser&#x27;s MAX_DATA_WORDS)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -704,10 +709,10 @@ endmodule</code></pre></div></details>
 );
     import HostProtocolPkg::*;
 
-    localparam int BUF_BITS = $clog2(4*DEPTH);
-    logic [7:0] dataBuf [0:4*DEPTH-1];
+    localparam int BUF_BITS = $clog2(4*MAX_WORDS);
+    logic [7:0] dataBuf [0:4*MAX_WORDS-1];
     logic       pushing;
-    logic [5:0] count, idx;
+    logic [6:0] count, idx;
     logic [BUF_BITS-1:0] base;          // index of the first byte of word idx
     assign base = BUF_BITS&#x27;({idx, 2&#x27;b00});
 
@@ -736,7 +741,7 @@ endmodule</code></pre></div></details>
                 if (!run) begin
                     done   &lt;= 1&#x27;b1;
                     status &lt;= STATUS_NOT_RUNNING;
-                end else if ({2&#x27;b00, tx.level} + frame.frameLen &gt; 6&#x27;(DEPTH)) begin
+                end else if (12&#x27;(tx.level) + 12&#x27;(frame.frameLen) &gt; 12&#x27;(DEPTH)) begin
                     done   &lt;= 1&#x27;b1;
                     status &lt;= STATUS_TX_FULL;
                 end else begin
@@ -768,15 +773,17 @@ endmodule</code></pre></div></details>
 <tr><td><code>ST_WORD</code></td><td>Sends its 4 bytes, little endian, adding to the checksum</td></tr>
 <tr><td><code>ST_SUM</code></td><td>Sends the checksum byte, <code>0 - sum</code></td></tr>
 </table></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostResponder.sv &middot; lines 14-133 (120)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module HostResponder #(
-    parameter int MAX_WORDS = 8
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostResponder.sv &middot; lines 15-150 (136)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module HostResponder #(
+    parameter int MAX_WORDS = 8                // words in an RX frame (up to 64)
 ) (
     input  logic        clk,
     input  logic        rstN,
     // acknowledgement request
     input  logic        ackValid,
     input  logic [2:0]  ackStatus,
-    RxPortIf.consumer   rx,              // engine RX FIFO
+    input  logic        ackEngine,       // which engine&#x27;s frame is acknowledged
+    RxPortIf.consumer   rx0,             // RX FIFO of engine 0
+    RxPortIf.consumer   rx1,             // RX FIFO of engine 1
     ByteStreamIf.source out              // to HostUartTx
 );
     import HostProtocolPkg::*;
@@ -791,16 +798,26 @@ endmodule</code></pre></div></details>
     state_t      state;
     logic        ackPending;
     logic [2:0]  pendingStatus, curStatus;
+    logic        pendingEngine, curEngine;        // the engine of the acknowledgement, and of the data frame being sent
+    logic        lastData;                         // the engine whose data frame went out last: the other one goes first now
+    logic [7:0]  typeAck, typeRx;
     logic [2:0]  idx;                   // byte index within the current part
-    logic [3:0]  wordsLeft, n;
+    logic [6:0]  wordsLeft, n;
     logic [31:0] wordReg;
     logic [7:0]  sum;
-    logic [3:0]  levelCapped;
+    logic [6:0]  levelCapped;
     logic        accepted;
 
-    assign levelCapped = (rx.level &gt; 4&#x27;(MAX_WORDS)) ? 4&#x27;(MAX_WORDS) : rx.level;
+    logic        pickEngine;                       // the engine whose data goes next
+    logic [9:0]  pickLevel;
+    assign pickEngine  = rx0.empty ? 1&#x27;b1 : rx1.empty ? 1&#x27;b0 : !lastData;
+    assign pickLevel   = pickEngine ? rx1.level : rx0.level;
+    assign levelCapped = (pickLevel &gt; 10&#x27;(MAX_WORDS)) ? 7&#x27;(MAX_WORDS) : 7&#x27;(pickLevel);
     assign accepted    = txValid &amp;&amp; txReady;
-    assign rx.rdEn      = (state == ST_LOAD);
+    assign rx0.rdEn    = (state == ST_LOAD) &amp;&amp; !curEngine;
+    assign rx1.rdEn    = (state == ST_LOAD) &amp;&amp; curEngine;
+    assign typeAck     = TYPE_ACK | (curEngine ? TYPE_ENGINE1 : 8&#x27;h00);
+    assign typeRx      = TYPE_RX  | (curEngine ? TYPE_ENGINE1 : 8&#x27;h00);
 
     // byte on offer in each state
     always_comb begin
@@ -811,17 +828,17 @@ endmodule</code></pre></div></details>
                 case (idx)
                     0:    txByte = MAGIC0;
                     1:    txByte = MAGIC1;
-                    2:    txByte = TYPE_ACK;
+                    2:    txByte = typeAck;
                     3:    txByte = 8&#x27;h01;
                     4:    txByte = {5&#x27;(0), curStatus};
-                    default: txByte = 0 - (TYPE_ACK + 8&#x27;h01 + {5&#x27;(0), curStatus});
+                    default: txByte = 0 - (typeAck + 8&#x27;h01 + {5&#x27;(0), curStatus});
                 endcase
             ST_HDR:
                 case (idx[1:0])
                     0:    txByte = MAGIC0;
                     1:    txByte = MAGIC1;
-                    2:    txByte = TYPE_RX;
-                    default: txByte = {4&#x27;(0), n};
+                    2:    txByte = typeRx;
+                    default: txByte = {1&#x27;b0, n};
                 endcase
             ST_WORD: txByte = wordReg[8 * idx[1:0] +: 8];
             ST_SUM:  txByte = 0 - sum;
@@ -837,18 +854,22 @@ endmodule</code></pre></div></details>
             if (ackValid) begin
                 ackPending    &lt;= 1&#x27;b1;
                 pendingStatus &lt;= ackStatus;
+                pendingEngine &lt;= ackEngine;
             end
 
             case (state)
                 ST_IDLE:
                     if (ackPending || ackValid) begin    // an acknowledgement requested now wins over data
                         curStatus  &lt;= ackPending ? pendingStatus : ackStatus;
+                        curEngine  &lt;= ackPending ? pendingEngine : ackEngine;
                         ackPending &lt;= ackPending &amp;&amp; ackValid;   // a second request stays pending
                         idx        &lt;= 0;
                         state      &lt;= ST_ACK;
-                    end else if (!rx.empty) begin
+                    end else if (!rx0.empty || !rx1.empty) begin
+                        curEngine &lt;= pickEngine;
+                        lastData  &lt;= pickEngine;
                         n     &lt;= levelCapped;
-                        sum   &lt;= TYPE_RX + {4&#x27;(0), levelCapped};
+                        sum   &lt;= TYPE_RX + (pickEngine ? TYPE_ENGINE1 : 8&#x27;h00) + {1&#x27;b0, levelCapped};
                         idx   &lt;= 0;
                         state &lt;= ST_HDR;
                     end
@@ -867,7 +888,7 @@ endmodule</code></pre></div></details>
                         end
                     end
                 ST_LOAD: begin                           // rxRdEn pops this word now
-                    wordReg &lt;= rx.rdData;
+                    wordReg &lt;= curEngine ? rx1.rdData : rx0.rdData;
                     idx     &lt;= 0;
                     state   &lt;= ST_WORD;
                 end

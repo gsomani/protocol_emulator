@@ -78,7 +78,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><b>The program</b> is assembled on the laptop (<a href="BuildFlow.html">Build flow</a>) and written into the engine's program RAM in a <em>load frame</em>, together with 26 settings (clock divider, pin mapping, shift configuration).</li>
 <li><b>The data</b> the program works on travels in <em>data frames</em> into the TX FIFO and comes back through the RX FIFO.</li>
 </ul>
-<p>The FPGA bitstream contains no protocol at all. That is why one bitstream, <code>PioLoadTop</code>, can run UART, SPI, I2C, PS/2 and SWD in turn.</p>
+<p>The FPGA bitstream contains no protocol at all. That is why one bitstream, <code>PioLoadTop</code>, can run UART, SPI, I2C, PS/2, SWD, JTAG and USB in turn.</p>
 
 <h2 id="decisions">Decisions and the reasons for them</h2>
 <table class="decisions">

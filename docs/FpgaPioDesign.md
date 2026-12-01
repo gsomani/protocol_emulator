@@ -8,7 +8,7 @@ This project runs the **same PIO programs** on two targets:
 
 You write a protocol once in PIO assembly (`.pio`). The Pico build and the FPGA
 build both start from that one source file, so the two cannot drift apart.
-Seven programs exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host, an SWD master and a JTAG master.
+Eight protocols exist today: an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host, an SWD master, a JTAG master and a USB low-speed host (`UsbHost.pio`; the Pico's side is a low-speed device emulator, `UsbDevice.pio`).
 
 Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
 [3 Repository layout](#3-repository-layout) | [4 Build flow](#4-build-flow) |
@@ -104,14 +104,17 @@ Fpga/
     PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     FpgaTopTb            FpgaTop echo testbench at real timing
     PioEngineTb          the engine tests (PioEngineDut.sv holds the six PioEngine<Test>Dut.sv wrappers)
-    SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv   behavioural device models
+    SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv, UsbDeviceModel.h   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio, UsbHost.pio  <- shared with the FPGA
+                         (Pico-only emulator programs: JtagTap.pio, UsbDevice.pio, SwdTarget.pio)
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
+Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T12)
+Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T14); UsbDeviceModel.py = device reference model
 Tools/PioSpi.py          SPI transfers and the T7 loopback test through the loaded program
 Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
 Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T9)
@@ -292,8 +295,8 @@ the word in the RX FIFO (read it and shift right by 24). Sampling happens
 ## 6. PioEngine (`Fpga/Pio/PioEngine.sv`)
 
 The state machine itself (structure, instruction set, ports, differences from silicon, the UART host link,
-the SPI, I2C, PS/2, SWD and JTAG programs' engine-side details) is described in [PioEngine.md](PioEngine.md);
-sections 6.1 to 6.10 keep their numbers there.
+the SPI, I2C, PS/2, SWD, JTAG (6.11) and USB low-speed host (6.12) programs' engine-side details) is described in [PioEngine.md](PioEngine.md);
+sections 6.1 to 6.12 keep their numbers there.
 
 ## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
 

@@ -4,6 +4,8 @@
  "i2c.ackGapCycles": 31,
  "i2c.bitCycles": 32,
  "i2c.highCycles": 16,
+ "jtag.bitCycles": 9,
+ "jtag.clockMHz": 1.5,
  "ps2.clockPeriodUs": 80,
  "ps2.inhibitUs": 134,
  "session.byteMicroseconds": 86.8,
@@ -30,5 +32,9 @@
  "uartRx.setLength": 11,
  "uartRx.stopCheck": 76,
  "uartRx.stopCheckBits": 9.5,
- "uartTx.bitCycles": 8
+ "uartTx.bitCycles": 8,
+ "usb.answerLatencyCycles": 38,
+ "usb.bitCycles": 18,
+ "usb.firstSampleCycle": 9,
+ "usb.idlePadSymbols": 13
 }

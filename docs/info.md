@@ -15,7 +15,7 @@ machine (all nine instructions, side-set, delay, wrap, fractional clock divider,
 TX/RX FIFOs, autopush/autopull). The programs are ordinary `.pio` files that also
 run unmodified on a Pico; both builds assemble the same source.
 
-The included programs are an 8N1 UART transmitter and receiver. The FPGA top
+The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, PS/2, SWD, JTAG and USB low-speed host programs (loaded over the UART; see `docs/PioEngine.md` sections 6.6-6.12). The FPGA top
 level wires two engines into a UART echo: bytes received on the serial line are
 sent straight back.
 

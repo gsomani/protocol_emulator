@@ -48,7 +48,7 @@ src/
   RoundStats.rs           pass/fail counters and the once-a-second summary line
   CustomPioUartTx.rs      CustomPioUartTx: PIO state machine setup + write()
   CustomPioUartRx.rs      CustomPioUartRx: PIO state machine setup + read()
-  PioPrograms/*.pio       the PIO assembly programs (UartTx, UartRx), also run on the FPGA
+  PioPrograms/*.pio       the PIO assembly programs (UartTx, UartRx, SPI, I2C, PS/2, SWD, Jtag, UsbHost: also run on the FPGA; JtagTap, UsbDevice, SwdTarget: Pico-side emulators)
   bin/                    the example binaries (see above)
 Makefile                  `make build` / `make flash`
 memory.x                  RP2350 flash/RAM layout + boot-block sections

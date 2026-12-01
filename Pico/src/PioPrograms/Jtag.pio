@@ -13,10 +13,10 @@
 ; pads are push-pull. Initial values: TCK high, TDI and TMS low, directions TCK, TDI and TMS out and
 ; TDO in (PioLoad.py --pinsOutInit 0x1 --pinsDirInit 0x7).
 ;
-; Timing: a clock takes 8 PIO cycles. TDI and TMS change while TCK goes low and the target samples
+; Timing: a clock takes 9 PIO cycles (4 + 4 + the jmp). TDI and TMS change while TCK goes low and the target samples
 ; them on the rising edge. A target changes TDO on the falling edge, and the host samples it in the
 ; last cycles of the low phase, just before the rising edge, as OpenOCD does. With --clkDiv 2 at
-; 27 MHz TCK is 1.69 MHz. TCK is left high between primitives and stays still while the program
+; 27 MHz TCK is 1.5 MHz. TCK is left high between primitives and stays still while the program
 ; waits for the host; the TDI and TMS of the last clock stay on the pins.
 
 .program jtag

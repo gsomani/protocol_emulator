@@ -256,11 +256,11 @@ class Diagram:
     labelWidth = 128
     laneGap = 10
 
-    def __init__(self, samples, cellWidth=None, unit="PIO cycle", rulerEvery=8, rulerOrigin=0):
+    def __init__(self, samples, cellWidth=None, unit="PIO cycle", rulerEvery=8, rulerOrigin=0, labelEvery=1):
         # without a cell width the diagram is about 1000 units wide, which is close to the page width
         cellWidth = cellWidth or (1000 - self.labelWidth - 12) / samples
         self.n, self.cw, self.unit = samples, cellWidth, unit
-        self.rulerEvery, self.rulerOrigin = rulerEvery, rulerOrigin
+        self.rulerEvery, self.rulerOrigin, self.labelEvery = rulerEvery, rulerOrigin, labelEvery
         self.y = 30
         self.parts = []
         self.grid = []
@@ -344,7 +344,7 @@ class Diagram:
         for k in range(self.n + 1):
             if (k - self.rulerOrigin) % self.rulerEvery == 0:
                 head.append(f'<line class="dGrid" x1="{self.x(k):g}" y1="22" x2="{self.x(k):g}" y2="{height - 6}"/>')
-                if k < self.n:
+                if k < self.n and ((k - self.rulerOrigin) // self.rulerEvery) % self.labelEvery == 0:
                     head.append(f'<text class="dSub" x="{self.x(k) + 2:g}" y="14">{k - self.rulerOrigin}</text>')
         for k in self.grid:
             head.append(f'<line class="dCut" x1="{self.x(k):g}" y1="22" x2="{self.x(k):g}" y2="{height - 6}"/>')
@@ -1175,13 +1175,274 @@ def swdFigure(w):
                   f"the turnaround bit, then the three acknowledge bits, which are {ack[0]}{ack[1]}{ack[2]} here, read LSB first as <b>{answer}</b>.")
 
 
+# ------------------------------------------------------------------------- JTAG and USB
+
+
+def busBits(w, t, ident, width):
+    """The pads of a bus just before time t, pad 0 first (x and z read as the pulled-up 1)."""
+    value = w.at(ident, t).rjust(width, "0").replace("x", "1").replace("z", "1")
+    return [int(value[width - 1 - i]) for i in range(width)]
+
+
+JTAG_WALK = [1, 1, 0, 0, 0, 0, 0, 1, 1, 0]       # TMS of an instruction register scan of 4 bits from Run-Test/Idle: Select-DR, Select-IR,
+                                                 # Capture-IR, Shift-IR (4 clocks, the last with TMS high), Update-IR, back to Run-Test/Idle
+JTAG_STATES = ["Run-Test/Idle", "Select-DR", "Select-IR", "Capture-IR", "Shift-IR", "Shift-IR", "Shift-IR", "Shift-IR", "Exit1-IR", "Update-IR"]
+
+
+def jtagTrace():
+    def find(w, ident):
+        times, _ = w.changes[ident]
+        rises = []
+        for t in times[1:]:
+            before, after = busBits(w, t, ident, 4), busBits(w, t + 1, ident, 4)
+            if before[0] == 0 and after[0] == 1:                    # TCK rises: TDI and TMS are what the target samples
+                rises.append((t, before[2], before[1]))
+        tms = [r[1] for r in rises]
+        i = next(i for i in range(len(tms) - 9) if tms[i:i + 10] == JTAG_WALK and [r[2] for r in rises[i + 4:i + 8]] == [0, 1, 0, 0])
+        return rises[i][0]
+    return twoStageTrace("PioJtagDut", "JtagTapModel", "Jtag", find, lead=2000, length=12000)
+
+
+def jtagFigure(w):
+    scope = "PioJtagDut.core.slice0.block.engine"
+    eng = Engine(w, scope, scope)
+    ident = w.names["PioJtagDut.bus"][0]
+    cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
+    tck, tdi, tms, tdo = zip(*[busBits(w, c["t"], ident, 4) for c in cycles])
+    text = programLines("Jtag")
+    rises = [k for k in range(1, len(cycles)) if tck[k] == 1 and tck[k - 1] == 0]
+    falls = [k for k in range(1, len(cycles)) if tck[k] == 0 and tck[k - 1] == 1]
+    first = next(i for i in range(len(rises) - 9) if [tms[r - 1] for r in rises[i:i + 10]] == JTAG_WALK)
+    clockRises = rises[first:first + 10]
+    gaps = {b - a for a, b in zip(clockRises, clockRises[1:])}
+    assert len(gaps) == 1, f"the TCK period is not constant: {sorted(gaps)}"
+    period = gaps.pop()
+    sampled = [tdo[r - 1] for r in clockRises[4:8]]
+    assert sampled == [1, 0, 0, 0], f"the Capture-IR value 0001 should shift out, LSB first: {sampled}"
+    cutFalls = [next(f for f in reversed(falls) if f < r) for r in clockRises]
+    cutFalls.append(clockRises[-1] + period // 2)
+    cyclePs = statistics.median(b["t"] - a["t"] for a, b in zip(cycles, cycles[1:]))
+    mhz = fact("jtag.clockMHz", round(1e6 / (period * cyclePs), 2))
+    fact("jtag.bitCycles", period)
+    sampleCycles = [k for k, c in enumerate(cycles) if c["tick"] and c["st"]["delayCnt"] == 0 and text[c["st"]["pc"]].startswith("in pins")]
+    marksTdo = [k for k in sampleCycles if cutFalls[4] <= k < cutFalls[8]]
+    assert len(marksTdo) == 4, "the host should sample TDO four times in Shift-IR"
+    lo, hi = cutFalls[0] - 6, min(len(cycles), cutFalls[10] + 6)
+    cycles, tck, tdi, tms, tdo = cycles[lo:hi], tck[lo:hi], tdi[lo:hi], tms[lo:hi], tdo[lo:hi]
+    shift = lambda xs: [x - lo for x in xs]
+    clockRises, cutFalls, marksTdo = shift(clockRises), shift(cutFalls), shift(marksTdo)
+    n = len(cycles)
+    d = Diagram(n, None, rulerEvery=period, rulerOrigin=cutFalls[0] % period)
+    d.segments("instruction", segments(cycles, text))
+    d.wave("TCK (pad 0)", tck)
+    d.wave("TMS (pad 2)", tms)
+    d.wave("TDI (pad 1)", tdi)
+    d.wave("TDO (pad 3)", tdo)
+    d.spans("TAP state", [(cutFalls[j], cutFalls[j + 1], JTAG_STATES[j]) for j in range(10)])
+    d.spans("TDI bit", [(cutFalls[4 + j], cutFalls[5 + j], str([0, 1, 0, 0][j])) for j in range(4)])
+    d.spans("TDO bit", [(cutFalls[4 + j], cutFalls[5 + j], str(sampled[j])) for j in range(4)])
+    d.marks("target samples", clockRises)
+    d.marks("host samples TDO", marksTdo)
+    d.vlines([cutFalls[0], cutFalls[4], cutFalls[8]])
+    return figure(d, "JTAG instruction register scan",
+                  f"One instruction register scan of the JTAG test, IR &larr; 2 (USER), from Run-Test/Idle, with the TAP model as the target. "
+                  f"The program is the one primitive of <code>Jtag.pio</code>: <code>out pins, 2 side 0</code> puts the clock's TDI and TMS on the pins while TCK goes low, "
+                  f"<code>in pins, 1 side 1</code> reads TDO and raises TCK, which is when the target samples. A clock is {period} PIO cycles, so TCK is {mhz:g} MHz at this divider. "
+                  f"The walk through the TAP is only TMS: 1, 1, 0, 0 from Run-Test/Idle to Shift-IR (Select-DR, Select-IR, Capture-IR), then the four bits with TMS high on the last, "
+                  f"then 1, 0 through Update-IR back to Run-Test/Idle; the TAP state lane is the model's own. The bits of the value 2 go out on TDI, LSB first (0, 1, 0, 0), and the TDO samples "
+                  f"are what Capture-IR loaded, 0001 shifted out LSB first: 1, 0, 0, 0. The host reads them as the value <b>1</b>, as the testbench expects.")
+
+
+USB_BIT = 18                                        # PIO cycles per low-speed bit at 27 MHz
+
+
+def usbBursts(w, dp, dm):
+    """The packets on the bus of a trace: (time of the K that starts SYNC, symbols to the EOP, decoded packet or None)."""
+    import PioUsb as U
+    bitPs = USB_BIT / 27e6 * 1e12
+    out, busy = [], 0
+    times, values = w.changes[dp]
+    for t, v in zip(times, values):
+        if t < busy or v != "1" or w.at(dm, t + 1) != "0":
+            continue
+        symbols = []
+        while len(symbols) < 400:
+            ts = t + (len(symbols) + 0.5) * bitPs
+            symbol = int(w.at(dp, ts)) | int(w.at(dm, ts)) << 1
+            if symbol == U.SE0:
+                break
+            symbols.append(symbol)
+        try:
+            packet = U.decode(symbols + [U.SE0])
+        except U.UsbError:
+            packet = None
+        out.append((t, len(symbols), packet))
+        busy = t + (len(symbols) + 3) * bitPs
+    return out
+
+
+def usbTrace():
+    import PioUsb as U
+    tb = "PioUsbDut"
+    sources = [sim / f"{tb}.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    cpp = sim / "PioUsbTb.cpp"
+    first = simulate("UsbBus", tb, sources, [(f"{tb}.dpLine", 0), (f"{tb}.dmLine", 0)], cpp=cpp)
+    packets = usbBursts(first, first.names[f"{tb}.dpLine"][0], first.names[f"{tb}.dmLine"][0])
+    # the status stage of SET_ADDRESS: an IN token, answered at once with a zero-length DATA1 packet
+    i = next(i for i in range(len(packets) - 1)
+             if packets[i][2] and packets[i][2].pid == U.PID_IN and packets[i + 1][2] and packets[i + 1][2].pid == U.PID_DATA1
+             and packets[i + 1][2].payload == bytes(2) and packets[i + 1][0] - packets[i][0] < 100e6)
+    t0 = packets[i][0]
+    lead, length = 11000, 71000
+    engine = f"{tb}.core.slice0.block.engine"
+    w = simulate("UsbWin", tb, sources, [(engine, 1), (engine + ".execute", 1), (tb, 1)], window=(t0 // 1000 - lead, length), cpp=cpp)
+    w.t0, w.lead, w.length = t0, lead, length
+    return w
+
+
+def usbCycles(w):
+    """The engine's cycles of the USB window with the bus: cached on the trace."""
+    if hasattr(w, "usb"):
+        return w.usb
+    import PioUsb as U
+    tb = "PioUsbDut"
+    eng = Engine(w, f"{tb}.core.slice0.block.engine", f"{tb}.core.slice0.block.engine")
+    cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
+    ids = {k: w.names[f"{tb}.{k}"][0] for k in ("dpLine", "dmLine", "hostDriving", "devOe")}
+    dp = [int(w.at(ids["dpLine"], c["t"])) for c in cycles]
+    dm = [int(w.at(ids["dmLine"], c["t"])) for c in cycles]
+    host = [int(w.at(ids["hostDriving"], c["t"])) for c in cycles]
+    dev = [int(w.at(ids["devOe"], c["t"])) for c in cycles]
+    symbol = [dp[k] | dm[k] << 1 for k in range(len(cycles))]
+    n = len(cycles)
+    ks = next(k for k in range(n) if dp[k] == 1 and dm[k] == 0)                       # the K that starts the host's SYNC
+    packets = []
+    k = ks
+    while k < n:
+        k = next((j for j in range(k, n) if dp[j] == 1 and dm[j] == 0), None)
+        if k is None:
+            break
+        syms = []
+        while True:
+            idx = k + USB_BIT * len(syms) + USB_BIT // 2
+            if idx >= n or symbol[idx] == U.SE0:
+                break
+            syms.append(symbol[idx])
+        packets.append((k, syms))
+        k = k + USB_BIT * (len(syms) + 3)
+    assert len(packets) >= 2, "the window should hold the IN token and the answer"
+    for (start, syms), want in zip(packets[:2], ("token", "data")):
+        decoded = U.decode(syms + [U.SE0])
+        assert U.encode(decoded)[:-3] == syms, f"the {want} packet on the bus is not what the codec makes of it"
+        assert len(syms) == 32, f"the {want} packet should have 32 symbols (no bit stuffing)"
+    w.usb = {"cycles": cycles, "dp": dp, "dm": dm, "host": host, "dev": dev, "symbol": symbol, "packets": packets,
+             "decoded": [U.decode(p[1] + [U.SE0]) for p in packets[:2]], "text": programLines("UsbHost")}
+    return w.usb
+
+
+def usbPhases(cycles):
+    names = ("fetch", "send", "release", "listen", "time-out", "receive")
+    bounds = [lineIndex("UsbHost", p) for p in ("set pindirs, 3", "set pindirs, 0", "jmp pin sop", "mov isr, ~null", "nop [5]")]
+    phase = lambda pc: names[sum(pc >= b for b in bounds)]
+    out, start = [], 0
+    for k in range(1, len(cycles) + 1):
+        if k == len(cycles) or phase(cycles[k]["st"]["pc"]) != phase(cycles[start]["st"]["pc"]):
+            out.append((start, k, phase(cycles[start]["st"]["pc"])))
+            start = k
+    return out
+
+
+def usbDiagram(u, lo, hi, packets, label, phaseMin, extraMarks=()):
+    """The lanes shared by the two USB figures for the samples lo..hi; `packets` = [(start sample, [(name, first bit, bits)], packet name)]."""
+    cycles = u["cycles"][lo:hi]
+    shift = lambda xs: [x - lo for x in xs]
+    n = len(cycles)
+    d = Diagram(n, None, rulerEvery=USB_BIT, rulerOrigin=(packets[0][0] - lo) % USB_BIT, labelEvery=4)
+    phases = [(max(a, lo) - lo, min(b, hi) - lo, name if (min(b, hi) - max(a, lo)) >= phaseMin else "") for a, b, name in usbPhases(u["cycles"]) if b > lo and a < hi]
+    d.spans("program is in", phases)
+    d.wave("D+ (pad 1)", u["dp"][lo:hi])
+    d.wave("D- (pad 2)", u["dm"][lo:hi])
+    d.wave("host drives", u["host"][lo:hi])
+    d.wave("device drives", u["dev"][lo:hi])
+    names = {0b10: "J", 0b01: "K", 0b00: "SE0", 0b11: "SE1"}
+    d.bus("line symbol", u["symbol"][lo:hi], lambda v: names[v])
+    return d, n
+
+
+def usbTokenFigure(w):
+    import PioUsb as U
+    u = usbCycles(w)
+    ks = u["packets"][0][0]
+    token = u["decoded"][0]
+    address, endpoint = U.tokenFields(token)
+    firstDrive = next(k for k, v in enumerate(u["host"]) if v)
+    lo, hi = max(0, firstDrive - 12), ks + 35 * USB_BIT + 12
+    d, n = usbDiagram(u, lo, hi, [(ks, None, None)], "token", phaseMin=60)
+    bits = U.bitsOf(bytes([U.pidByte(token.pid)]) + token.payload)
+    fields = [("SYNC", 0, 8), (f"PID {U.PID_NAMES[token.pid]}", 8, 16), (f"ADDR {address}", 16, 23), (f"ENDP {endpoint}", 23, 27), ("CRC5", 27, 32), ("EOP", 32, 35)]
+    symbols = u["packets"][0][1]
+    raw = U.SYNC_BITS + bits
+    assert U.nrzi(raw) == symbols, "the symbols are not the NRZI code of the token's bits"
+    at = lambda j: ks - lo + j * USB_BIT
+    d.spans("bit (NRZI decoded)", [(at(j), at(j + 1), str(raw[j])) for j in range(32)] + [(at(32), at(34), "SE0 SE0"), (at(34), at(35), "J")])
+    d.spans("field", [(at(a), at(b), text) for text, a, b in fields])
+    d.vlines([at(0), at(32)])
+    idleJ = (ks - firstDrive) // USB_BIT
+    fact("usb.idlePadSymbols", idleJ)
+    fact("usb.bitCycles", USB_BIT)
+    return figure(d, "USB low-speed IN token",
+                  f"The host sends the IN token of the status stage of SET_ADDRESS (address {address}, endpoint {endpoint}) in the USB test; the device model is the one that answers in the next figure. "
+                  f"The program <code>UsbHost.pio</code> takes one command word and three data words of 16 symbols each (48 symbols, bits 1:0 = D+ and D-). It sets both pins to outputs and sends every symbol with "
+                  f"<code>out pins, 2 [16]</code>, which is {USB_BIT} PIO cycles, so one low-speed bit is {USB_BIT} cycles at 27 MHz (1.5 Mbps). The first {idleJ} symbols are idle J, the padding, so that the packet ends on the end of the last word; "
+                  f"then the K that starts SYNC, and SYNC is 0000 0001 in NRZI (every 0 toggles the line, a 1 keeps it: KJKJKJKK). The line symbols are the NRZI code of the bit lane: "
+                  f"the PID byte {token.pid | (~token.pid & 0xF) << 4:#04x} (the PID and its complement), the 7-bit address, the 4-bit endpoint and the CRC5, all least significant bit first. "
+                  f"The EOP is two SE0 symbols and a J. After the last word the program executes <code>set pindirs, 0</code> and releases the bus: the host's pull-downs and the device's pull-up on D- hold J.")
+
+
+def usbAnswerFigure(w):
+    import PioUsb as U
+    u = usbCycles(w)
+    ks, kd = u["packets"][0][0], u["packets"][1][0]
+    answer = u["decoded"][1]
+    text = u["text"]
+    lo, hi = ks + 31 * USB_BIT, kd + 35 * USB_BIT + 12
+    d, n = usbDiagram(u, lo, hi, [(kd, None, None)], "answer", phaseMin=30)
+    cycles = u["cycles"]
+    samples = [k for k in range(lo, hi) if cycles[k]["tick"] and cycles[k]["st"]["delayCnt"] == 0 and text[cycles[k]["st"]["pc"]].startswith("in pins")]
+    firstSample = samples[0] - kd
+    assert 0 <= firstSample < USB_BIT, "the first sample should be inside the first bit"
+    sampled = [u["symbol"][k + 2] for k in samples[:32]]                   # the pins as the engine sees them: two cycles behind (input synchroniser)
+    assert sampled == u["packets"][1][1][:len(sampled)], "the host samples what the device sent"
+    pushes = [k for k in range(lo, hi) if cycles[k]["rxPush"]]
+    wait = kd - (ks + 35 * USB_BIT)
+    fact("usb.answerLatencyCycles", wait)
+    fact("usb.firstSampleCycle", firstSample)
+    bits = U.bitsOf(bytes([U.pidByte(answer.pid)]) + answer.payload)
+    raw = U.SYNC_BITS + bits
+    assert U.nrzi(raw) == u["packets"][1][1], "the symbols are not the NRZI code of the packet's bits"
+    at = lambda j: kd - lo + j * USB_BIT
+    d.spans("bit (NRZI decoded)", [(at(j), at(j + 1), str(raw[j])) for j in range(32)] + [(at(32), at(34), "SE0 SE0"), (at(34), at(35), "J")])
+    d.spans("field", [(at(0), at(8), "SYNC"), (at(8), at(16), f"PID {U.PID_NAMES[answer.pid]}"), (at(16), at(32), "CRC16 of no data"), (at(32), at(35), "EOP")])
+    d.marks("host samples", [k - lo for k in samples if k < hi])
+    d.marks("word pushed", [k - lo for k in pushes])
+    d.vlines([at(0), at(32)])
+    return figure(d, "USB low-speed answer",
+                  f"The device's answer to the IN token: a DATA1 packet with no data (the status stage of SET_ADDRESS), that is SYNC, the PID, and the CRC16 of nothing, which is 0000. The figure starts in the host's EOP. "
+                  f"With the last word sent the program is in <code>listen</code>: <code>jmp pin sop</code> looks at D+ every other cycle (the time-out in X counts down, here 250 &micro;s). "
+                  f"The device model starts {wait} PIO cycles ({wait / 27:.1f} &micro;s) after the host's EOP ended. The first K of its SYNC takes the program to <code>sop</code>, a delay of five cycles that puts the first sample at cycle {firstSample} of that bit; "
+                  f"from there <code>in pins, 2 [16]</code> samples the two pins every {USB_BIT} cycles, so a sample falls near the middle of every following bit (the marks), and "
+                  f"after 16 symbols the autopush hands the first word to the RX FIFO. The program reads for as many words as the command said (eight here, so after the EOP it keeps sampling idle J); "
+                  f"the Python side decodes the symbols that come back.")
+
+
 figureList = {"UartTxTiming": (engineTrace, uartTxFigure), "UartRxTiming": (engineTrace, uartRxFigure),
               "TickDelayTiming": (engineTrace, tickFigure), "SyncTiming": (engineTrace, syncFigure),
               "StallTiming": (engineTrace, stallFigures),
               "SpiMode0Timing": (engineTrace, lambda w: spiFigure(w, 0)), "SpiMode1Timing": (engineTrace, lambda w: spiFigure(w, 1)),
               "I2cOverviewTiming": (i2cTrace, i2cOverviewFigure), "I2cBitTiming": (i2cTrace, i2cZoomFigure),
               "HostUartRxTiming": (hostRxTrace, hostRxFigure), "SessionTiming": (sessionTrace, sessionFigure),
-              "Ps2SendTiming": (ps2Trace, ps2SendFigure), "SwdRequestTiming": (swdTrace, swdFigure)}
+              "Ps2SendTiming": (ps2Trace, ps2SendFigure), "SwdRequestTiming": (swdTrace, swdFigure),
+              "JtagScanTiming": (jtagTrace, jtagFigure), "UsbTokenTiming": (usbTrace, usbTokenFigure), "UsbAnswerTiming": (usbTrace, usbAnswerFigure)}
 
 
 def main():

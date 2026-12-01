@@ -55,6 +55,8 @@
 <tr><td><code>HwUartFpgaLink</code></td><td>Hardware UART0 against the FPGA's PIO UART (test T3).</td></tr>
 <tr><td><code>SpiSlaveCounter</code></td><td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T9).</td></tr>
 <tr><td><code>Ps2Device</code></td><td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T10).</td></tr>
+<tr><td><code>JtagTapPio</code></td><td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test T12): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td></tr>
+<tr><td><code>UsbDevicePio</code></td><td>A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test T14): <code>UsbDevice.pio</code> at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground.</td></tr>
 <tr><td><code>SwdCapture</code></td><td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test T11).</td></tr>
 <tr><td><code>I2cSlaveRegisters</code></td><td>I2C0 slave at 0x50 with a 256-byte register file (test T8).</td></tr>
 </table>

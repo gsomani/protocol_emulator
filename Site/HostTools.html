@@ -64,8 +64,11 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>I2cTransaction.py</code></td><td>Builds I2C transactions as FIFO words and runs them</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioPs2.py</code></td><td>PS/2 host: send a byte, receive frames, decode and check parity and stop bits</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioSwd.py</code></td><td>SWD master: builds line reset, JTAG-to-SWD, dormant wake-up, TARGETSEL and register reads and writes out of two primitives</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioJtag.py</code></td><td>JTAG master: Test-Logic-Reset, instruction and data register scans, IDCODE and SWD-to-JTAG out of one primitive</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioUsb.py</code></td><td>USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and <code>enumerate</code>; <code>UsbDeviceModel.py</code> is the device it is tested against</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>SwdCapture.py</code></td><td>Decodes an SWD capture (from the Pico's <code>SwdCapture</code> firmware, a VCD or a CSV) into requests, acknowledges and data</td><td>&mdash;</td></tr>
 <tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T10), the SWD master against a Pico or Arduino Due debug port (T11)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
+<tr><td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td><td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T12), the USB host against the Pico as a low-speed device (T14)</td><td><code>PioJtag</code>, <code>PioUsb</code></td></tr>
 <tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
 <tr><td><code>SerialTest.py</code>, <code>StreamCompare.py</code></td><td>Laptop-side tests of the UART echo (loop, serve, list)</td><td>pyserial</td></tr>
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
@@ -86,7 +89,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><code>buildFrame</code> prepends <code>A5 5A 01 len</code>, appends the words (little endian) and the checksum <code>(-sum(body)) &amp; 0xFF</code>. It rejects programs that need an origin other than 0, because the loader writes at address 0.</li>
 </ol>
 <p><code>buildDataFrame(words)</code> does the same for type <code>02</code>. <code>parseResponses(data)</code> decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 99-128 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="99">def configBytes(meta, cfg):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 104-133 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="104">def configBytes(meta, cfg):
     &quot;&quot;&quot;The 26 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
     pushOn, pushField = thresholdField(&quot;autoPush&quot;, cfg.autoPush)
@@ -116,13 +119,13 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     out.append(checkRange(&quot;padOeInvert&quot;, cfg.padOeInvert, 0, 0xFF))
     assert len(out) == HEADER_BYTES
     return bytes(out)</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">buildFrame</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 131-144 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="131">def buildFrame(meta, cfg):
-    &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg`.&quot;&quot;&quot;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">buildFrame</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 141-154 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="141">def buildFrame(meta, cfg, engine=0):
+    &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg` into the engine.&quot;&quot;&quot;
     if not 1 &lt;= len(meta.words) &lt;= MAX_WORDS:
         raise ValueError(f&quot;program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}&quot;)
     if meta.origin not in (-1, 0):
         raise ValueError(f&quot;program is assembled for origin {meta.origin}; the loader writes at address 0&quot;)
-    body = bytes([TYPE_LOAD, len(meta.words)]) + configBytes(meta, cfg)
+    body = bytes([engineType(TYPE_LOAD, engine), len(meta.words)]) + configBytes(meta, cfg)
     for word in meta.words:
         body += checkRange(&quot;instruction word&quot;, word, 0, 0xFFFF).to_bytes(2, &quot;little&quot;)
     checksum = (-sum(body)) &amp; 0xFF
@@ -130,7 +133,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 
 def frameToHex(frame):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-191 (191)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-202 (202)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
 
 Host to FPGA, one byte per field unless noted:
   A5 5A  01  len  &lt;26 configuration bytes&gt;  &lt;len x 2 bytes, little endian&gt;  checksum   load a program
@@ -138,6 +141,8 @@ Host to FPGA, one byte per field unless noted:
 FPGA to host:
   A5 5A  81  01   status                                                   checksum   acknowledgement
   A5 5A  82  n    &lt;n x 4 bytes, little endian&gt;                              checksum   words from the RX FIFO
+The loader has two engines. A frame for engine 1 has 10h added to its type (11, 12) and the answers about
+engine 1 do too (91, 92); engine 0 frames are the ones above.
 The checksum makes the sum of every byte from the type through the checksum
 equal 0 modulo 256. The configuration byte order is documented in
 Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
@@ -151,8 +156,11 @@ TYPE_LOAD = 0x01
 TYPE_DATA = 0x02
 RESP_ACK = 0x81
 RESP_DATA = 0x82
+ENGINE_BIT = 0x10      # added to a frame type (both ways) for engine 1
+ENGINES = 2
 MAX_WORDS = 32          # instruction words in a load frame
-MAX_DATA_WORDS = 8      # words in a data frame (the FPGA&#x27;s FIFO depth)
+MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
+DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
 HEADER_BYTES = 26
 
 STATUS_NAMES = {0: &quot;ok&quot;, 1: &quot;bad checksum&quot;, 2: &quot;bad frame type&quot;, 3: &quot;bad length&quot;,
@@ -260,13 +268,18 @@ def configBytes(meta, cfg):
     return bytes(out)
 
 
-def buildFrame(meta, cfg):
-    &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg`.&quot;&quot;&quot;
+def engineType(kind, engine):
+    &quot;&quot;&quot;The type byte of a frame of `kind` for the engine (0 or 1).&quot;&quot;&quot;
+    return kind | (ENGINE_BIT * checkRange(&quot;engine&quot;, engine, 0, ENGINES - 1))
+
+
+def buildFrame(meta, cfg, engine=0):
+    &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg` into the engine.&quot;&quot;&quot;
     if not 1 &lt;= len(meta.words) &lt;= MAX_WORDS:
         raise ValueError(f&quot;program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}&quot;)
     if meta.origin not in (-1, 0):
         raise ValueError(f&quot;program is assembled for origin {meta.origin}; the loader writes at address 0&quot;)
-    body = bytes([TYPE_LOAD, len(meta.words)]) + configBytes(meta, cfg)
+    body = bytes([engineType(TYPE_LOAD, engine), len(meta.words)]) + configBytes(meta, cfg)
     for word in meta.words:
         body += checkRange(&quot;instruction word&quot;, word, 0, 0xFFFF).to_bytes(2, &quot;little&quot;)
     checksum = (-sum(body)) &amp; 0xFF
@@ -278,11 +291,11 @@ def frameToHex(frame):
     return &quot;&quot;.join(f&quot;{b:02x}\n&quot; for b in frame)
 
 
-def buildDataFrame(words):
-    &quot;&quot;&quot;Frame that pushes 32-bit `words` into the engine&#x27;s TX FIFO.&quot;&quot;&quot;
+def buildDataFrame(words, engine=0):
+    &quot;&quot;&quot;Frame that pushes 32-bit `words` into the TX FIFO of the engine.&quot;&quot;&quot;
     if not 1 &lt;= len(words) &lt;= MAX_DATA_WORDS:
         raise ValueError(f&quot;a data frame takes 1..{MAX_DATA_WORDS} words, got {len(words)}&quot;)
-    body = bytes([TYPE_DATA, len(words)])
+    body = bytes([engineType(TYPE_DATA, engine), len(words)])
     for word in words:
         body += checkRange(&quot;data word&quot;, word, 0, 0xFFFFFFFF).to_bytes(4, &quot;little&quot;)
     return MAGIC + body + bytes([(-sum(body)) &amp; 0xFF])
@@ -291,7 +304,7 @@ def buildDataFrame(words):
 def parseResponses(data):
     &quot;&quot;&quot;Splits bytes from the FPGA into frames.
 
-    Returns (frames, rest): frames is a list of (type, payload) with payload =
+    Returns (frames, rest): frames is a list of (type, payload), the type 81 or 82 (91 or 92 from engine 1), with payload =
     [status] for an acknowledgement or the list of 32-bit words for RX data;
     rest is the unparsed tail (a frame still arriving). Bytes that do not start
     a valid frame (noise, a bad checksum) are skipped one at a time to resync.
@@ -304,9 +317,10 @@ def parseResponses(data):
         if len(data) - i &lt; 4:
             return frames, data[i:]
         kind, count = data[i + 2], data[i + 3]
-        if kind == RESP_ACK and count == 1:
+        base = kind &amp; ~ENGINE_BIT
+        if base == RESP_ACK and count == 1:
             size = 6
-        elif kind == RESP_DATA and 1 &lt;= count &lt;= MAX_DATA_WORDS:
+        elif base == RESP_DATA and 1 &lt;= count &lt;= MAX_DATA_WORDS:
             size = 5 + 4 * count
         else:
             i += 1
@@ -317,18 +331,18 @@ def parseResponses(data):
             i += 1
             continue
         body = data[i + 4:i + size - 1]
-        payload = [body[0]] if kind == RESP_ACK else [
+        payload = [body[0]] if base == RESP_ACK else [
             int.from_bytes(body[4 * k:4 * k + 4], &quot;little&quot;) for k in range(count)]
         frames.append((kind, payload))
         i += size</code></pre></div></details>
 
 <h2 id="pioLink">PioLink.py: the serial link</h2>
 <p><code>Link</code> wraps a pyserial port (or any object with <code>read</code> and <code>write</code>, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost. <code>Link</code> is a context manager (<code>with Link.open(port, baud) as link:</code>), so the port is closed even when a tool fails; the tools use it that way. The unit test checks the port is closed on an error.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLink.py &middot; lines 1-90 (90)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Serial link to the FPGA loader: sends frames, reads acknowledgements and data.&quot;&quot;&quot;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLink.py &middot; lines 1-108 (108)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Serial link to the FPGA loader: sends frames, reads acknowledgements and data.&quot;&quot;&quot;
 
 import time
 
-from PioFrame import RESP_ACK, RESP_DATA, STATUS_NAMES, parseResponses
+from PioFrame import ENGINE_BIT, ENGINES, RESP_ACK, RESP_DATA, STATUS_NAMES, parseResponses
 
 
 class LinkError(Exception):
@@ -336,13 +350,25 @@ class LinkError(Exception):
 
 
 class Link:
-    &quot;&quot;&quot;Wraps a pyserial port (or any object with read/write) for the frame protocol.&quot;&quot;&quot;
+    &quot;&quot;&quot;Wraps a pyserial port (or any object with read/write) for the frame protocol. The loader has two engines
+    (ENGINES); what comes back from each is kept apart, so a program of one can be waited for while the other runs:
+    expectAck, expectOk and readWords take `engine` (0 by default, as before).&quot;&quot;&quot;
 
     def __init__(self, port):
         self.port = port
         self.buffer = b&quot;&quot;
         self.frames = []
-        self.words = []             # RX words that arrived while waiting for an acknowledgement
+        self.rxWords = [[] for _ in range(ENGINES)]       # RX words that arrived while waiting for something else, per engine
+        self.acks = [[] for _ in range(ENGINES)]          # acknowledgements that arrived early, per engine
+
+    @property
+    def words(self):
+        &quot;&quot;&quot;The waiting RX words of engine 0.&quot;&quot;&quot;
+        return self.rxWords[0]
+
+    @words.setter
+    def words(self, value):
+        self.rxWords[0] = value
 
     @classmethod
     def open(cls, portName, baud=115200):
@@ -381,38 +407,44 @@ class Link:
                 return None
         return self.frames.pop(0)
 
-    def expectAck(self, timeout=1.0):
-        &quot;&quot;&quot;Waits for an acknowledgement and returns its status code.
+    def sort(self, frame):
+        &quot;&quot;&quot;Files a frame under its engine: words in rxWords, a status in acks.&quot;&quot;&quot;
+        engine, kind = (frame[0] &amp; ENGINE_BIT) // ENGINE_BIT, frame[0] &amp; ~ENGINE_BIT
+        if kind == RESP_DATA:
+            self.rxWords[engine] += frame[1]
+        elif kind == RESP_ACK:
+            self.acks[engine].append(frame[1][0])
+        else:
+            raise LinkError(f&quot;expected an acknowledgement, got frame type {frame[0]:02x}&quot;)
 
-        RX data frames that arrive first (words the engine produced for an earlier
+    def expectAck(self, timeout=1.0, engine=0):
+        &quot;&quot;&quot;Waits for an acknowledgement of the engine and returns its status code.
+
+        RX data frames that arrive first (words an engine produced for an earlier
         frame) are kept for readWords.&quot;&quot;&quot;
-        while True:
+        while not self.acks[engine]:
             frame = self.nextFrame(timeout)
             if frame is None:
                 raise LinkError(&quot;no acknowledgement (is the bitstream loaded and the right port open?)&quot;)
-            if frame[0] == RESP_DATA:
-                self.words += frame[1]
-            elif frame[0] == RESP_ACK:
-                return frame[1][0]
-            else:
-                raise LinkError(f&quot;expected an acknowledgement, got frame type {frame[0]:02x}&quot;)
+            self.sort(frame)
+        return self.acks[engine].pop(0)
 
-    def expectOk(self, what, timeout=1.0):
-        status = self.expectAck(timeout)
+    def expectOk(self, what, timeout=1.0, engine=0):
+        status = self.expectAck(timeout, engine)
         if status != 0:
             raise LinkError(f&quot;{what} refused: {STATUS_NAMES.get(status, status)}&quot;)
 
-    def readWords(self, count, timeout=1.0):
-        &quot;&quot;&quot;Reads RX data frames until `count` words have arrived.&quot;&quot;&quot;
-        words, self.words = self.words[:count], self.words[count:]
+    def readWords(self, count, timeout=1.0, engine=0):
+        &quot;&quot;&quot;Reads RX data frames until `count` words of the engine have arrived.&quot;&quot;&quot;
+        words, self.rxWords[engine] = self.rxWords[engine][:count], self.rxWords[engine][count:]
         while len(words) &lt; count:
             frame = self.nextFrame(timeout)
             if frame is None:
                 raise LinkError(f&quot;timeout: got {len(words)} of {count} word(s) from the engine&quot;)
-            if frame[0] == RESP_DATA:
-                words += frame[1]
-        if len(words) &gt; count:                       # a frame carried more than asked for
-            words, self.words = words[:count], words[count:] + self.words
+            self.sort(frame)
+            take = self.rxWords[engine][:count - len(words)]
+            words += take
+            self.rxWords[engine] = self.rxWords[engine][len(take):]
         return words</code></pre></div></details>
 
 <h2 id="pioLoad">PioLoad.py: load a program</h2>
@@ -420,7 +452,7 @@ class Link:
            --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
            --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3</pre>
 <p>Accepts a <code>.pio</code> file (assembled through <code>PioToHex</code> into a temporary directory) or the prefix of an already assembled <code>Build/Name</code>. <code>--dry-run FILE</code> writes the frame as hex text, one byte per line, which the end-to-end testbenches read with <code>$readmemh</code>. When sending, it waits for the acknowledgement and reports the status name.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLoad.py &middot; lines 1-108 (108)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">#!/usr/bin/env python3
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLoad.py &middot; lines 1-109 (109)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">#!/usr/bin/env python3
 &quot;&quot;&quot;Loads an assembled PIO program into the FPGA over the USB serial port.
 
   PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \\
@@ -480,6 +512,7 @@ def buildParser():
     parser.add_argument(&quot;--pinsOutInit&quot;, type=intArg, default=0, help=&quot;initial pin levels&quot;)
     parser.add_argument(&quot;--oeInvert&quot;, type=intArg, default=0,
                         help=&quot;pads that drive when their direction bit is 0 (open drain, I2C); bit n = pad n&quot;)
+    parser.add_argument(&quot;--engine&quot;, type=int, default=0, choices=[0, 1], help=&quot;which of the loader&#x27;s two engines gets the program (they share the pads)&quot;)
     parser.add_argument(&quot;--pinsDirInit&quot;, type=intArg, default=0, help=&quot;initial pin directions (1 = output)&quot;)
     return parser
 
@@ -494,12 +527,12 @@ def configFromArgs(args):
         padOeInvert=args.oeInvert)
 
 
-def sendFrame(frame, portName, baud):
+def sendFrame(frame, portName, baud, engine=0):
     &quot;&quot;&quot;Sends the frame and waits for the acknowledgement; exits on any failure.&quot;&quot;&quot;
     try:
         with Link.open(portName, baud) as link:
             link.send(frame)
-            link.expectOk(&quot;program load&quot;)
+            link.expectOk(&quot;program load&quot;, engine=engine)
     except LinkError as error:
         sys.exit(f&quot;error: {error}&quot;)
 
@@ -511,7 +544,7 @@ def main():
     try:
         meta = (assemble(args.program, args.name) if args.program.endswith(&quot;.pio&quot;)
                 else loadMeta(args.program))
-        frame = buildFrame(meta, configFromArgs(args))
+        frame = buildFrame(meta, configFromArgs(args), args.engine)
     except (ValueError, OSError) as error:
         sys.exit(f&quot;error: {error}&quot;)
     print(f&quot;{len(meta.words)} instruction word(s), frame of {len(frame)} bytes &quot;
@@ -521,7 +554,7 @@ def main():
         Path(args.dry_run).write_text(frameToHex(frame))
         print(f&quot;wrote {args.dry_run}&quot;)
     else:
-        sendFrame(frame, args.port, args.baud)
+        sendFrame(frame, args.port, args.baud, args.engine)
         print(&quot;loaded: the FPGA accepted the program and started it&quot;)
     return 0
 
@@ -538,8 +571,8 @@ if __name__ == &quot;__main__&quot;:
 def transfer(link, data, justify):
     &quot;&quot;&quot;Sends `data` in FIFO-sized steps and returns the bytes read back.&quot;&quot;&quot;
     received = []
-    for start in range(0, len(data), MAX_DATA_WORDS):
-        chunk = data[start:start + MAX_DATA_WORDS]
+    for start in range(0, len(data), DEFAULT_DATA_WORDS):
+        chunk = data[start:start + DEFAULT_DATA_WORDS]
         link.send(buildDataFrame(toWords(chunk, justify)))
         link.expectOk(&quot;data frame&quot;)
         received += [w &amp; 0xFF for w in link.readWords(len(chunk))]
@@ -666,7 +699,7 @@ def runProbe(link, address):</code></pre></div></details>
 PioI2c.py writeread 50 10 3 --port /dev/ttyUSB1      # write register, repeated start, read 3
 PioI2c.py probe 50 --port /dev/ttyUSB1               # does a device answer?
 PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ... # write random bytes, read them back</pre>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Command to transaction</span><span class="snipMeta">Tools/PioI2c.py &middot; lines 36-46 (11)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="36">def buildTransaction(args):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Command to transaction</span><span class="snipMeta">Tools/PioI2c.py &middot; lines 48-58 (11)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="48">def buildTransaction(args):
     if args.command == &quot;write&quot;:
         return writeTransaction(args.address, bytes.fromhex(args.hexbytes), not args.nostop)
     if args.command == &quot;read&quot;:
@@ -740,7 +773,7 @@ def describeMismatch(sent, received):
 
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 48-70 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="48">def firstCounterBreak(miso, chunk=MAX_DATA_WORDS):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 48-70 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="48">def firstCounterBreak(miso, chunk=DEFAULT_DATA_WORDS):
     &quot;&quot;&quot;Index of the first byte that is not what expectedMiso gives for its place, or None.
 
     The Pico restarts at the start of every burst, and the host sends the bytes in

@@ -96,20 +96,21 @@ endinterface</code></pre></div></details>
 
 <h3 id="frameIf">FrameIf</h3>
 <p>The parser's outputs as pulses: <code>frameStart</code> (type accepted), <code>payloadValid</code> per byte with its <code>payloadIdx</code>, then exactly one of <code>endOk</code> or <code>endBad</code> (with a <code>status</code> code). Payload bytes are passed on before the checksum is known, so consumers must not act on them until <code>endOk</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/FrameIf.sv &middot; lines 6-21 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface FrameIf;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/FrameIf.sv &middot; lines 6-22 (17)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface FrameIf;
     logic       frameStart;
-    logic [7:0] frameType;
-    logic [5:0] frameLen;
+    logic [7:0] frameType;              // TYPE_LOAD or TYPE_DATA, without the engine bit
+    logic       engine;                 // which engine the frame is for
+    logic [6:0] frameLen;               // words in the frame: 1 to 64
     logic       payloadValid;
-    logic [6:0] payloadIdx;
+    logic [8:0] payloadIdx;             // byte number in the payload: up to 256 bytes (64 words)
     logic [7:0] payloadByte;
     logic       endOk;
     logic       endBad;
     logic [2:0] status;
 
-    modport parser (output frameStart, frameType, frameLen, payloadValid, payloadIdx,
+    modport parser (output frameStart, frameType, engine, frameLen, payloadValid, payloadIdx,
                            payloadByte, endOk, endBad, status);
-    modport sink   (input  frameStart, frameType, frameLen, payloadValid, payloadIdx,
+    modport sink   (input  frameStart, frameType, engine, frameLen, payloadValid, payloadIdx,
                            payloadByte, endOk, endBad, status);
 endinterface</code></pre></div></details>
 
@@ -193,7 +194,7 @@ endinterface</code></pre></div></details>
     logic        wrEn;
     logic [31:0] wrData;
     logic        full;
-    logic [3:0]  level;
+    logic [9:0]  level;
 
     modport producer (output wrEn, wrData, input  full, level);
     modport fifo     (input  wrEn, wrData, output full, level);
@@ -203,7 +204,7 @@ endinterface</code></pre></div></details>
     logic        rdEn;
     logic [31:0] rdData;
     logic        empty;
-    logic [3:0]  level;
+    logic [9:0]  level;
 
     modport consumer (output rdEn, input  rdData, empty, level);
     modport fifo     (input  rdEn, output rdData, empty, level);
@@ -212,13 +213,14 @@ endinterface</code></pre></div></details>
 <h2 id="packages">Packages</h2>
 <h3 id="hostProtocolPkg">HostProtocolPkg</h3>
 <p>The frame constants (magic bytes <code>A5 5A</code>, frame types <code>01 02 81 82</code>, the 26-byte header size and the six status codes) live in one place, imported by <code>FrameParser</code>, <code>ProgramLoader</code>, <code>DataPush</code> and <code>HostResponder</code>. <code>Tools/PioFrame.py</code> holds the same values on the Python side.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-55 (50)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-56 (51)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
     localparam logic [7:0] MAGIC0       = 8&#x27;hA5;
     localparam logic [7:0] MAGIC1       = 8&#x27;h5A;
 
     // frame types: host to FPGA, then FPGA to host
     localparam logic [7:0] TYPE_LOAD    = 8&#x27;h01;   // load program
     localparam logic [7:0] TYPE_DATA    = 8&#x27;h02;   // push data
+    localparam logic [7:0] TYPE_ENGINE1 = 8&#x27;h10;   // added to a frame type (both ways) for engine 1; engine 0 frames are unchanged
     localparam logic [7:0] TYPE_ACK     = 8&#x27;h81;   // acknowledgement
     localparam logic [7:0] TYPE_RX      = 8&#x27;h82;   // words from the engine&#x27;s RX FIFO
 

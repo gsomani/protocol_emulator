@@ -507,8 +507,9 @@ endmodule</code></pre></div></details>
 <p>A synchronous FIFO of 32-bit words. The read is <em>asynchronous</em>: <code>rdData</code> always shows the oldest word, so the engine can use it in the same cycle it pops. <code>level</code> is a counter, so <code>full</code> and <code>empty</code> are simple compares. <code>DEPTH</code> must be a power of two. The engine has one FIFO per direction and neither can be joined with the other.</p>
 <div class="why"><b class="whyTitle">Why the read is asynchronous</b>
 <p>An instruction such as <code>OUT</code> or <code>PULL</code> has to consume the oldest word in the same cycle it completes. With a registered read the engine would need an extra cycle per pop, or a prefetch stage. The price is that the FIFO memory is built from distributed RAM, which is why the depth stays small.</p></div>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioFifo.sv &middot; lines 6-47 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioFifo #(
-    parameter int DEPTH = 4
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioFifo.sv &middot; lines 14-75 (62)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module PioFifo #(
+    parameter int DEPTH    = 4,
+    parameter int BRAM_MIN = 64              // depths from here on are inferred as block RAM
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -519,34 +520,53 @@ endmodule</code></pre></div></details>
     input  logic        rdEn,
     output logic [31:0] rdData,
     output logic        empty,
-    output logic [3:0]  level
+    output logic [9:0]  level
 );
     localparam int ADDR_BITS = $clog2(DEPTH);
 
-    logic [31:0]          mem [DEPTH];
-    logic [ADDR_BITS-1:0] wrPtr, rdPtr;
+    logic [ADDR_BITS-1:0] wrPtr, rdPtr, rdAddr;
+    logic [31:0]          memRd, bypassData;
+    logic                 bypass;
 
-    assign full   = (32&#x27;(level) == DEPTH);
-    assign empty  = (level == 0);
-    assign rdData = mem[rdPtr];
+    assign full  = (32&#x27;(level) == DEPTH);
+    assign empty = (level == 0);
 
     logic doWr, doRd;
-    assign doWr = wrEn &amp;&amp; !full;
-    assign doRd = rdEn &amp;&amp; !empty;
+    assign doWr   = wrEn &amp;&amp; !full;
+    assign doRd   = rdEn &amp;&amp; !empty;
+    assign rdAddr = doRd ? rdPtr + 1&#x27;b1 : rdPtr;           // the read pointer after this clock
+
+    generate
+        if (DEPTH &gt;= BRAM_MIN) begin : g
+            (* ram_style = &quot;block&quot; *) logic [31:0] mem [DEPTH];
+            always_ff @(posedge clk) begin
+                if (doWr) mem[wrPtr] &lt;= wrData;
+                memRd &lt;= mem[rdAddr];
+            end
+        end else begin : g
+            logic [31:0] mem [DEPTH];
+            always_ff @(posedge clk) begin
+                if (doWr) mem[wrPtr] &lt;= wrData;
+                memRd &lt;= mem[rdAddr];
+            end
+        end
+    endgenerate
+
+    assign rdData = bypass ? bypassData : memRd;
 
     always_ff @(posedge clk) begin
         if (!rstN || clear) begin
-            wrPtr &lt;= &#x27;0;
-            rdPtr &lt;= &#x27;0;
-            level &lt;= &#x27;0;
+            wrPtr  &lt;= &#x27;0;
+            rdPtr  &lt;= &#x27;0;
+            level  &lt;= &#x27;0;
+            bypass &lt;= 1&#x27;b0;
         end else begin
-            if (doWr) begin
-                mem[wrPtr] &lt;= wrData;
-                wrPtr      &lt;= wrPtr + 1&#x27;b1;
-            end
+            if (doWr) wrPtr &lt;= wrPtr + 1&#x27;b1;
             if (doRd) rdPtr &lt;= rdPtr + 1&#x27;b1;
-            level &lt;= level + 4&#x27;(doWr) - 4&#x27;(doRd);
+            level  &lt;= level + 10&#x27;(doWr) - 10&#x27;(doRd);
+            bypass &lt;= doWr &amp;&amp; (wrPtr == rdAddr);
         end
+        bypassData &lt;= wrData;
     end
 endmodule</code></pre></div></details>
 
@@ -981,7 +1001,7 @@ module PioExecute
     input  logic [31:0] pinsSync,
     input  logic        txEmpty, rxFull,
     input  logic [31:0] txRdData,
-    input  logic [3:0]  txLevel, rxLevel,
+    input  logic [9:0]  txLevel, rxLevel,
 
     output logic [7:0]  nIrq,
 
@@ -1222,7 +1242,7 @@ endmodule</code></pre></div></details>
     input  logic [31:0] x, y, osr, isr,
     input  logic [5:0]  osrCount, isrCount,
     input  logic [31:0] pinsSync, txRdData,
-    input  logic [3:0]  txLevel, rxLevel,
+    input  logic [9:0]  txLevel, rxLevel,
     // decoded fields
     output logic [4:0]  delayVal, sideRaw,
     output logic        sideEn,
@@ -1269,8 +1289,8 @@ endmodule</code></pre></div></details>
     logic [31:0] pinsRot;
     assign pinsRot = rotr32(pinsSync, pinCfg.inBase);
     logic statusLow;
-    assign statusLow = shiftCfg.statusSel ? ({28&#x27;(0), rxLevel} &lt; {28&#x27;(0), shiftCfg.statusN})
-                                      : ({28&#x27;(0), txLevel} &lt; {28&#x27;(0), shiftCfg.statusN});
+    assign statusLow = shiftCfg.statusSel ? ({22&#x27;(0), rxLevel} &lt; {28&#x27;(0), shiftCfg.statusN})
+                                      : ({22&#x27;(0), txLevel} &lt; {28&#x27;(0), shiftCfg.statusN});
     logic [31:0] statusVal;
     assign statusVal = statusLow ? 32&#x27;hFFFF_FFFF : 0;
 

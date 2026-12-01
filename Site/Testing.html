@@ -1115,7 +1115,7 @@ struct FrameBuild {
     assign miso = csN[0] ? misoW[1] : misoW[0];
 
     assign pins.pinsIn = {29&#x27;(0), miso, sck, mosi};
-    PioLoadCore core (
+    PioLoadCore #(.FIFO_DEPTH(8), .MAX_FRAME_WORDS(8)) core (            // the old sizes: this testbench checks the &quot;TX FIFO full&quot; status at 8 words
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
@@ -1188,7 +1188,7 @@ endmodule</code></pre></div></details>
     assign bStartHoldOk   = slaveB.minStartHold &gt;= 500.0;
     assign bStopSetupOk   = slaveB.minStopSetup &gt;= 500.0;
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-131 (131)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-132 (132)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
 // top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).
 //
 // The model (the `Dut` wrapper of the testbench) must have these ports:
@@ -1201,6 +1201,7 @@ endmodule</code></pre></div></details>
 //   sendSlot(slot, name)       send frames[slot], then check the FPGA acknowledges it with status 0
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
+// Frames of engine 1 have 10h added to their type (91, 92); the two engines share the queues here.
 //   uartErrCount               framing errors counted so far
 #pragma once
 
@@ -1236,7 +1237,7 @@ public:
             this-&gt;errors++;
             std::puts(&quot;FAIL: no frame from the FPGA&quot;);
             gaveUp = true;
-        } else if (resp[rp + 2] == 0x81) {                      // acknowledgement: status in the first payload byte
+        } else if ((resp[rp + 2] &amp; ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
             waitBytes(6);
             ackQ.push_back(resp[rp + 4] &amp; 7);
             rp += 6;
