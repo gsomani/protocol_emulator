@@ -1,0 +1,167 @@
+// UsbHostNrzi (USB low-speed transmitter with NRZI and bit stuffing in the PIO program) through PioLoadCore at real timing (27 MHz clock,
+// 115200 baud serial link, 1.5 Mbps bus). The program and the data frames come from Tools/PioLoad.py and Tools/PioUsbNrzi.py
+// (Build/Frames/UsbHostNrziLoad.hex, UsbNrzi_<n>.hex, UsbNrzi_exp.txt): the host sends the bits of every packet as they are, one
+// byte to a TX word, and the program has to put the NRZI-coded, bit-stuffed packet and its EOP on D+ and D-.
+//
+// The bus is the one of PioUsbDut with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
+// and cuts the recording into one episode per packet (the program releases the bus after every EOP). For every packet it checks:
+//   * the first run is idle J for the idle time the command word asked for (plus a few cycles of the program's own);
+//   * every other run is a whole number of bit times, 18 clocks each: so every pass through the loop took 18 clocks, with a bit
+//     stuffed in or not, and the pins changed in the same cycle of every pass;
+//   * the symbols, one per 18 clocks, are exactly PioUsb.encode(packet): SYNC, the NRZI-coded and stuffed PID, payload and CRC, the EOP
+//     (SE0 SE0 J) and nothing else, including the packets whose last bit is a stuffed 0.
+// Then the bus must idle as J with the host not driving.
+//
+// C++ testbench for Verilator (top level PioUsbDut).
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "HostLink.h"
+#include "VPioUsbDut.h"
+
+namespace {
+
+constexpr double BIT_NS      = 8680.5556;   // 115200 baud
+constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
+constexpr double TIMEOUT_NS  = 4000000000.0;
+constexpr int    WAIT_CLOCKS = 6000000;
+constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
+constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
+
+class Bench : public HostLinkBench<VPioUsbDut> {
+public:
+    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+        dut.rstN  = 0;
+        dut.devOe = 0;
+        dut.devDp = 0;
+        dut.devDm = 0;
+    }
+
+    // one entry per time the host drove the bus: its symbol (D+ in bit 0, D- in bit 1) at every clock
+    std::vector<std::vector<uint8_t>> episodes;
+
+protected:
+    void beforeRisingEdge() override {
+        if (dut.hostDriving) {
+            current.push_back(static_cast<uint8_t>((dut.dpLine & 1) | ((dut.dmLine & 1) << 1)));
+        } else if (!current.empty()) {
+            episodes.push_back(current);
+            current.clear();
+        }
+        HostLinkBench::beforeRisingEdge();
+    }
+
+private:
+    std::vector<uint8_t> current;
+};
+
+struct Expected {
+    int         gap;          // idle J bit times before the packet
+    std::string symbols;      // 2 = J, 1 = K, 0 = SE0
+};
+
+struct Run {
+    int symbol;
+    int length;
+};
+
+std::vector<Run> runsOf(const std::vector<uint8_t> &samples) {
+    std::vector<Run> runs;
+    for (uint8_t s : samples) {
+        if (!runs.empty() && runs.back().symbol == s) runs.back().length++;
+        else runs.push_back({s, 1});
+    }
+    return runs;
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+    Bench t(argc, argv);
+
+    std::vector<Expected> expected;
+    if (std::FILE *f = std::fopen("Build/Frames/UsbNrzi_exp.txt", "r")) {
+        int  gap;
+        char symbols[1024];
+        while (std::fscanf(f, "%d %1023s", &gap, symbols) == 2) expected.push_back({gap, symbols});
+        std::fclose(f);
+    }
+    int frameCount = 0;
+    if (std::FILE *f = std::fopen("Build/Frames/UsbNrzi_frames.txt", "r")) {
+        if (std::fscanf(f, "%d", &frameCount) != 1) frameCount = 0;
+        std::fclose(f);
+    }
+    t.readFrameFile(0, "Build/Frames/UsbHostNrziLoad.hex");
+    for (int i = 0; i < frameCount; i++) t.readFrameFile(i + 1, "Build/Frames/UsbNrzi_" + std::to_string(i) + ".hex");
+    t.clocks(5);
+    t.delay(1);
+    t.dut.rstN = 1;
+    t.clocks(10);
+    t.check("frames read", frameCount >= 1, 1);
+    t.check("packets read", expected.size() > 20, 1);
+    t.check("load frame", t.frames[0].size() > 40, 1);
+    t.check("bus idles as J before the load: D+", t.dut.dpLine, 0);
+    t.check("bus idles as J before the load: D-", t.dut.dmLine, 1);
+
+    t.sendSlot(0, "load");
+    t.check("run", t.dut.run, 1);
+    t.clocks(50);
+    t.check("host not driving after the load", t.dut.hostDriving, 0);
+    t.check("episodes before the first frame", static_cast<int>(t.episodes.size()), 0);
+
+    for (int i = 0; i < frameCount; i++) t.sendSlot(i + 1, "frame");
+    for (int wait = 0; wait < 400 && t.episodes.size() < expected.size(); wait++) t.clocks(2000);
+    t.clocks(200);
+    t.check("one episode per packet", static_cast<int>(t.episodes.size()), static_cast<int>(expected.size()));
+
+    int wrong = 0, notWholeBits = 0, firstRunWrong = 0;
+    int firstRunExtraMin = 1 << 30, firstRunExtraMax = -1;
+    int bitsChecked = 0;
+    for (size_t i = 0; i < t.episodes.size() && i < expected.size(); i++) {
+        std::vector<Run> runs = runsOf(t.episodes[i]);
+        const Expected &e     = expected[i];
+        bool ok = !runs.empty() && runs[0].symbol == SYM_J;
+        if (ok) {
+            int extra = runs[0].length - BIT_CLOCKS * e.gap;
+            if (extra < firstRunExtraMin) firstRunExtraMin = extra;
+            if (extra > firstRunExtraMax) firstRunExtraMax = extra;
+            if (extra < 0 || extra > 8) {
+                firstRunWrong++;
+                ok = false;
+            }
+        } else {
+            firstRunWrong++;
+        }
+        std::string got;
+        for (size_t r = 1; r < runs.size(); r++) {
+            if (runs[r].length % BIT_CLOCKS != 0) {
+                notWholeBits++;
+                std::printf("  packet %zu: a run of symbol %d is %d clocks, not a multiple of %d\n", i, runs[r].symbol, runs[r].length, BIT_CLOCKS);
+                ok = false;
+            }
+            got.append(static_cast<size_t>(runs[r].length / BIT_CLOCKS), static_cast<char>('0' + runs[r].symbol));
+        }
+        bitsChecked += static_cast<int>(got.size());
+        if (got != e.symbols) {
+            ok = false;
+            std::printf("  packet %zu: symbols differ\n    got  %s\n    want %s\n", i, got.c_str(), e.symbols.c_str());
+        }
+        if (!ok) wrong++;
+    }
+    std::printf("  %zu packets, %d symbols checked; the first J run is %d to %d clocks longer than the idle time asked for\n",
+                t.episodes.size(), bitsChecked, firstRunExtraMin, firstRunExtraMax);
+    t.check("runs that are not a whole number of bit times", notWholeBits, 0);
+    t.check("first runs that are not idle J for the time asked", firstRunWrong, 0);
+    t.check("packets whose symbols are not encode(packet)", wrong, 0);
+
+    t.check("bus idles as J at the end: D+", t.dut.dpLine, 0);
+    t.check("bus idles as J at the end: D-", t.dut.dmLine, 1);
+    t.check("host not driving at the end", t.dut.hostDriving, 0);
+    t.check("host and device never drove together", t.dut.contention, 0);
+    t.check("uart errors", t.uartErrCount, 0);
+    t.check("no unread acknowledgements", static_cast<int>(t.pendingAcks()), 0);
+
+    return t.finish("PASS: PioUsbNrzi testbench");
+}

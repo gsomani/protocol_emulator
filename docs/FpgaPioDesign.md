@@ -101,13 +101,13 @@ Fpga/
     HostLink.h           host side of the UART link for the loader testbenches (frames, acks, RX words)
     FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
-    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
+    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     FpgaTopTb            FpgaTop echo testbench at real timing
     PioEngineTb          the engine tests (PioEngineDut.sv holds the six PioEngine<Test>Dut.sv wrappers)
     SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv, UsbDeviceModel.h   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio, UsbHost.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio, UsbHost.pio, UsbHostNrzi.pio  <- shared with the FPGA
                          (Pico-only emulator programs: JtagTap.pio, UsbDevice.pio, SwdTarget.pio)
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
@@ -115,6 +115,7 @@ Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .js
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
 Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T12)
 Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T14); UsbDeviceModel.py = device reference model
+Tools/PioUsbNrzi.py      packets for the transmit-only program with NRZI and bit stuffing in PIO (UsbHostNrzi.pio, 6.12.1)
 Tools/PioSpi.py          SPI transfers and the T7 loopback test through the loaded program
 Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
 Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T9)

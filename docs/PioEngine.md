@@ -597,3 +597,27 @@ The Pico's device (`UsbDevicePio`) is built from `Pico/src/PioPrograms/UsbDevice
 divided by 4 (37.5 MHz, 25 cycles a bit): a receiver that samples a window of 256 symbols after each K and pushes it as 16 words, and a
 transmitter; the protocol runs on core 1, which handles every packet it finds in the window (a token and its data packet
 back to back, or a lone packet) and answers as soon as the packet that needs an answer has ended. The Pico's own USB controller is full speed only, so it cannot be a low-speed device.
+
+#### 6.12.1 A transmitter with NRZI and bit stuffing in the program (`UsbHostNrzi.pio`)
+
+`UsbHost.pio` sends line symbols, so `PioUsb.py` does the NRZI coding and the bit stuffing. `Pico/src/PioPrograms/UsbHostNrzi.pio` is the
+transmit side with both done in the program (23 words), to see whether they fit in the 18 cycles of a low-speed bit without any new instruction. They do.
+`Tools/PioUsbNrzi.py` sends the bits of a packet as they are: a command word (the idle J bit times before the packet, minus 1) and one TX word
+per byte, bit 8 set on the last byte (SYNC `80`, the PID byte, the payload with its CRC). The program toggles the line for every 0 (`mov pins, ~pins`
+reads the pads back, so they must show what is driven), counts the 1s in `y` and, after six, sends a 0 that is not a data bit, and ends with the EOP (SE0 SE0 J)
+and the release of the bus. `OUT` shifts right with autopull at 8 bits; after the eighth bit of a byte the OSR holds the rest of the word, which is the last-byte flag
+(`mov x, osr`), so the program never looks at the FIFO and the command of the next packet can already be in it.
+
+Every pass through the bit loop is exactly 18 cycles, a data 0, a data 1, the sixth 1 and the stuffed 0 alike, and the pins change in the third cycle of every pass
+(the comments in the file count the paths). Padding is done with delays, not with extra words: the cost of the loop test at a byte end (`mov`, `jmp`) is
+paid by a `nop [1]` on the other path.
+
+`PioUsbNrziTb` runs it at real timing on a bus with no device: 23 packets (tokens, handshakes, empty and 8-byte data, runs of ones, 31 stuffed bits, three packets that end in
+a stuffed 0, idle times of 1 to 5 bit times) and checks that every run on the bus is a whole number of 18-clock bits and that the symbols are exactly
+`PioUsb.encode(packet)`. Changing one delay by one cycle (the stuffing pass, the loop test) or stuffing after five 1s instead of six makes it fail, as it should.
+Only simulated so far: not run on the board.
+
+**Limits, plainly.** There is no receiver: it and the receiver of `UsbHost.pio` do not fit in the 32 words of one engine, and the two engines of the loader cannot
+signal each other (their IRQ flags are not connected, and each sees the pads on its own), so a transmitter on one and a receiver on the other cannot hand over the bus.
+A byte takes a TX word (8 bit times per word), so a packet needs about twice the words that `UsbHost.pio` needs for the same symbols (16 symbols per word); the 512-word FIFO and the 64-word frame
+are large enough for the packets of the test. The bus reset (12 ms of SE0) is not here. The CRC is still computed by the host.

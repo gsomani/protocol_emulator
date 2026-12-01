@@ -1,0 +1,60 @@
+; USB low-speed host, transmit side with NRZI coding and bit stuffing in the program (UsbHost.pio leaves both to the laptop).
+; The host sends the bits of a packet as they are (SYNC, PID, payload, CRC: Tools/PioUsbNrzi.py) and this program puts them on D+ and D-:
+; every 0 toggles the line (NRZI), after six 1s in a row it inserts a 0 that is not a data bit (bit stuffing), and at the end it
+; sends the EOP (two SE0 and a J) and releases the bus. A bit is 18 PIO cycles at 27 MHz (1.5 Mbps) with a divider of 1, on every path.
+;
+; There is no receiver here: this program and the receiver of UsbHost.pio do not fit in the 32 words of one engine together.
+;
+; Pins: D+ is pad 1 and D- pad 2 (the OUT, SET and IN pins, in that order); a symbol is two bits, bit 0 = D+ and bit 1 = D-:
+; J (idle) 10, K 01, SE0 00. The program reads the pins back (`mov pins, ~pins` toggles J and K), so the pads must show what is
+; driven. Initial values: J and both pins released (PioLoad.py --pinsOutInit 0x4 --pinsDirInit 0x0).
+; Shift settings: OUT shifts right, autopull at 8 bits (--autoPull 8).
+;
+; One packet is a command word followed by one TX word per byte of the packet:
+;   command word: the number of idle J bit times before the packet, minus 1 (so every packet is preceded by at least one)
+;   byte word:    bits 7:0 = the byte, sent least significant bit first; bit 8 = 1 on the last byte of the packet
+; The command word of the next packet can already be in the FIFO: nothing here looks at the FIFO, the last-byte flag ends the packet.
+;
+; Timing: every pass through the bit loop (a data bit, or the stuffed 0 after six 1s) takes exactly 18 cycles, and the pins change at
+; the same cycle of every pass (the third), so two changes are always a whole number of bit times apart. The paths are balanced:
+;   data 0:      out, jmp (taken), mov pins, set y, then the loop test                    -> the test starts in cycle 4
+;   data 1:      out, jmp, jmp y-- (taken), jmp                                           -> the test starts in cycle 4
+;   sixth 1:     out, jmp, jmp y-- (not taken), jmp with a delay of 14 = 18 cycles, then the stuffed 0 as a pass of its own
+;   loop test:   `jmp !osre skip [11]` + `nop [1]` = 14 cycles after cycle 4; at a byte end the `mov` and `jmp` take their place
+; Registers: X holds the data bit, then the last-byte flag; Y counts the 1s still allowed in a row (5, 4, ... 0).
+
+.program usbHostNrzi
+.wrap_target
+
+cmd:
+    pull block                  ; the command word
+    out x, 32                   ; x = idle bit times - 1
+    set y, 5                    ; ones allowed before a stuffed 0
+    set pindirs, 3              ; drive the bus: it holds J
+gap:
+    nop [16]                    ; one idle J bit time: 17 + the jmp
+    jmp x-- gap
+skip:
+    nop [1]                     ; the loop test's jump lands here: pads the pass to 18 cycles
+bit:
+    out x, 1                    ; the next data bit (an autopull brings the next byte)
+    jmp !x zero                 ; a 0 toggles the line
+    jmp y-- oneCont             ; a 1: fewer left before a stuffed 0
+    jmp stuffEntry [14]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
+oneCont:
+    jmp tail
+stuffEntry:
+    nop [1]                     ; two cycles, so that the toggle below is in the third cycle of the pass, as for a data 0
+zero:
+    mov pins, ~pins             ; NRZI: J <-> K
+    set y, 5                    ; a 0 starts the count again
+tail:
+    jmp !osre skip [11]         ; bits left in this byte: next pass
+    mov x, osr                  ; byte end: what is above the byte is the last-byte flag
+    jmp !x bit                  ; 0: another byte follows
+    nop [1]                     ; the last byte is out: EOP, which also changes the pins in the third cycle of its pass
+    set pins, 0 [17]            ; SE0, 1st bit time
+    nop [17]                    ;      2nd bit time
+    set pins, 2 [17]            ; J, one bit time: the EOP ends and the bus is left as it should idle
+    set pindirs, 0              ; release the bus
+.wrap
