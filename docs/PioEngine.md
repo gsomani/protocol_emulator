@@ -643,11 +643,11 @@ are large enough for the packets of the test. The CRC is still computed by the h
 
 #### 6.12.2 The transmitter and the receiver on the two engines (`UsbHostNrzi.pio` and `UsbHostRx.pio`)
 
-The receiver goes on the other engine. The two programs are small enough for 32 words each (27 and 17), so both are absolute-jump programs that would also run on silicon, and they hand over the bus through the IRQ flags the two engines
+The receiver goes on the other engine. The two programs are small enough for 32 words each (32 and 18), so both are absolute-jump programs that would also run on silicon, and they hand over the bus through the IRQ flags the two engines
 share (6.6.1):
 
 * **Engine 0, `UsbHostNrzi.pio`**, after the EOP and the release of the bus: if bit 1 of the command word said that an answer is expected, `irq set 0`. A token that is followed by its data packet, and an ACK, say no.
-* **Engine 1, `UsbHostRx.pio`**, never drives a pin. `wait 1 irq 0` (which clears the flag), then it listens for the K that starts the device's SYNC; if none comes within a fixed time (32 rounds of 32 polls of 2 cycles, about 78 us) it pushes one word of
+* **Engine 1, `UsbHostRx.pio`**, never drives a pin. `wait 1 irq 0` (which clears the flag), then it listens for the K that starts the device's SYNC; if none comes within a fixed time (128 rounds of 32 polls of 2 cycles, about 313 us: the Pico's slow device answers 51 to 66 us after the EOP; the count of 127 is made from the OSR, `mov osr, ~null` and `out y, 7`, because a `set` only reaches 31 and a pause in the polling could miss the start of SYNC) it pushes one word of
   all ones (16 symbols of 11, which a device cannot send) and waits again. Otherwise it samples both pins every 18 cycles from the middle of that bit and pushes **8 words of raw symbols**, 128 symbols, which is more than the longest low-speed packet
   (a data packet of 8 bytes with all its stuffed zeros is 111). Its first instruction clears flag 0 once, so that a flag left set by an earlier run (the flags survive a reload) does not start a listen nobody wants.
 

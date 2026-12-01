@@ -804,6 +804,7 @@ uses the pins it needs.
 | T12 JTAG (10.14) | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make loadTopProg`, `Tools/JtagPicoCheck.py --load` |
 | T13 SWD (10.15) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
 | T14 USB low speed (10.17) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
+| T15 USB low speed, host on two engines (10.18) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
   only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine:
@@ -866,3 +867,22 @@ Limits: see 6.12. The host sends a token and its data packet milliseconds apart 
 a token and its data back to back would lose the second packet.
 If the check fails, in the order to look at things: `bad` counting up fast on an idle bus (D+ has no pull-down: add the resistor), no answer at all (D+ and D- swapped, the Pico
 not running, the FPGA program not `UsbHost.pio`), an answer that decodes with errors (a loose or long wire: the receiver samples in the middle of a 667 ns bit).
+
+### 10.18 T15: the USB host on the FPGA's two engines against the Pico as a low-speed device
+
+**Passed on the board on 2026-12-01** (results below). The same wiring, resistor, Pico binary (`UsbDevicePio`) and bitstream (`make loadTopProg`) as T14 (10.17); what differs is the host. `Tools/UsbTwoPicoCheck.py` loads `UsbHostRx.pio` on
+engine 1 and `UsbHostNrzi.pio` on engine 0 (6.12.1 and 6.12.2 of `PioEngine.md`): the NRZI coding, the bit stuffing, the EOP and the bus reset are in the transmitter, the receiver is woken by the transmitter through IRQ flag 0, which the two engines
+share (6.6.1), and the laptop decodes the raw symbols the receiver returns. It then runs the same enumeration as T14 (`UsbHost.enumerate`: reset, GET_DESCRIPTOR, SET_ADDRESS 5, both descriptors, SET_CONFIGURATION 1, 4 polls) and the
+same checks: the descriptors, the reports counting up by one, and the Pico's own counters (one reset, six SETUP requests, the reports acknowledged, no packet it could not decode, the packet count of the Python model).
+
+1. FPGA: `make loadTopProg`. Pico: BOOTSEL, `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...` and an idle bus reads `pins dp=0 dm=1`.
+2. `python3 Tools/UsbTwoPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico on two engines (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`.
+3. By hand: `python3 Tools/PioUsbNrzi.py load --port /dev/ttyUSB1`, then `python3 Tools/PioUsbNrzi.py run --port /dev/ttyUSB1`.
+
+**Results (2026-12-01).** 42 of 42 runs passed (the first two by hand, then 40 in a row), none needing a retry. The Pico's counters over the 42 runs: 2184 packets, `bad=0`, 42 resets, 252 SETUP requests (6 a run), 168 reports (4 a run),
+address 5, configuration 1, 240 of its own replies heard on its own receiver and ignored; its slowest reply took 112 us from the receiver's word with the EOP to the answer in the transmitter's FIFO (`reply us max`), the last 46 us. Each run takes about 4.5 s, most of it the bus reset
+and the device's recovery time that the host waits for (22 ms) and the serial link.
+* **The receiver's time-out matters.** The first version of `UsbHostRx.pio` waited about 78 us for the start of the answer. The Pico answers 51 to 66 us after the EOP in a normal run and the slowest reply above started about 9 us after those 112 us, so the window was
+  raised to about 313 us before the first run on the board (128 rounds of 32 polls of 2 cycles, the count made from the OSR because a `set` only reaches 31). A real low-speed device answers within about 6 us, so a window this long only costs time on a device that does not answer.
+* The receiver's window of 8 words is fixed, so an ACK returns 8 words too; the host decodes the first packet and ignores the rest.
+* Not tested here: a real low-speed device (the Pico's device is slower than a real one), and a time-out other than the fixed one.

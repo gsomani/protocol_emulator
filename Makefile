@@ -251,6 +251,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 	python3 Tools/PioUartTest.py
 	python3 Tools/PioUsbTest.py
 	python3 Tools/PioUsbNrziTest.py
+	python3 Tools/UsbTwoPicoCheckTest.py
 	python3 Tools/UsbPicoCheckTest.py
 	rustc --edition 2021 --test Pico/src/UsbDeviceCore.rs -o $(buildDir)/UsbDeviceCoreTest && $(buildDir)/UsbDeviceCoreTest
 	python3 Tools/UartPicoCheckTest.py

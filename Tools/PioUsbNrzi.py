@@ -4,6 +4,8 @@ engine, the receiver UsbHostRx.pio.
 
   PioUsbNrzi.py script --dry-run Build/Frames/UsbNrzi_       write the frames and the expected bus symbols of the transmitter's simulation script
   PioUsbNrzi.py enumerate --dry-run Build/Frames/UsbTwo_     write the frames and the expected RX words of a whole enumeration on both engines
+  PioUsbNrzi.py load --port /dev/ttyUSB1                     load the receiver (engine 1), then the transmitter (engine 0): D+ is pad 1, D- pad 2
+  PioUsbNrzi.py run --port /dev/ttyUSB1                      reset the bus, enumerate the device and poll endpoint 1 (needs `load` first)
 
 UsbHost.pio takes line symbols, so PioUsb.py does the NRZI coding and the bit stuffing; here the host sends the bits of the packet
 as they are, one byte to a TX word, and the program does both. What stays on this side is SYNC, the PID byte and its check nibble,
@@ -224,6 +226,13 @@ class TwoEngineUsbHost(UsbHost):
             time.sleep((self.RESET_US + self.RESET_RECOVERY_US) / 1e6)
 
 
+def loadPair(port):
+    """Loads the receiver on engine 1 first (it clears the flag and waits), then the transmitter on engine 0, into the FPGA on `port`."""
+    from PicoSupport import loadProgram
+    loadProgram("UsbHostRx.pio", port, RX_LOAD_ARGS)
+    loadProgram("UsbHostNrzi.pio", port, LOAD_ARGS)
+
+
 def writeEnumerationScript(prefix):
     """Runs the host against the device model and writes <prefix><n>.hex (the data frames for the transmitter), <prefix>rx.txt (the RX words after each
     frame) and <prefix>exp.txt (every RX word the receiver must return, in order), for the simulation testbench."""
@@ -247,12 +256,30 @@ def main():
     script.add_argument("--dry-run", metavar="PREFIX", required=True)
     enumerate_ = sub.add_parser("enumerate", help="write the frames and RX words of a whole enumeration on both engines")
     enumerate_.add_argument("--dry-run", metavar="PREFIX", required=True)
+    for name, text in (("load", "load UsbHostRx.pio on engine 1 and UsbHostNrzi.pio on engine 0"),
+                       ("run", "reset the bus, enumerate the device and poll endpoint 1")):
+        sub_ = sub.add_parser(name, help=text)
+        sub_.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
+        sub_.add_argument("--baud", type=int, default=115200)
+        if name == "run":
+            sub_.add_argument("--polls", type=int, default=4)
     args = parser.parse_args()
     if args.command == "script":
         frames, packets = writeScript(args.dry_run)
         print(f"{packets} packets in {frames} data frame(s)")
-    else:
+    elif args.command == "enumerate":
         print(f"{writeEnumerationScript(args.dry_run)} data frame(s)")
+    elif args.command == "load":
+        loadPair(args.port)
+        print("loaded UsbHostRx.pio on engine 1 and UsbHostNrzi.pio on engine 0: D+ on pad 1, D- on pad 2")
+    else:
+        from PioLink import Link, LinkError
+        try:
+            with Link.open(args.port, args.baud) as link:
+                found = TwoEngineUsbHost(link, print).enumerate(polls=args.polls)
+        except (LinkError, UsbError) as error:
+            sys.exit(f"error: {error}")
+        print(f"enumerated: address {found['address']}, {len(found['reports'])} report(s)")
 
 
 if __name__ == "__main__":

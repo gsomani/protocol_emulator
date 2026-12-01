@@ -1,7 +1,7 @@
 ; USB low-speed host, receive side (engine 1): the other half of UsbHostNrzi.pio (engine 0). It has no command word: it does the same for every answer.
 ; It waits for IRQ flag 0, which the transmitter sets when it has sent a packet that wants an answer and released the bus (the two engines share the
-; IRQ flags, PioLoadCore), then listens for the K that starts the device's SYNC (D+ going high). The window it waits for is fixed, about 78 us
-; (32 rounds of 32 rounds of 2 cycles, 27 MHz); on a time-out it pushes one word of all ones (16 symbols of 11, which a device cannot send). Otherwise it samples both
+; IRQ flags, PioLoadCore), then listens for the K that starts the device's SYNC (D+ going high). The window it waits for is fixed, about 313 us
+; (128 rounds of 32 polls of 2 cycles at 27 MHz; the Pico's slow device answers 51 to 66 us after the EOP, a real one within about 6 us); on a time-out it pushes one word of all ones (16 symbols of 11, which a device cannot send). Otherwise it samples both
 ; pins every 18 cycles from the middle of that first bit and pushes 8 words of 16 symbols each (first symbol in bits 1:0), which is 128 symbols: the longest
 ; low-speed packet, a data packet of 8 bytes with all its stuffed zeros, is 111. The rest of the last word is idle J. Raw symbols, as in UsbHost.pio: the
 ; host decodes them (NRZI, unstuffing, PID, CRC: Tools/PioUsb.py decode).
@@ -17,7 +17,8 @@
 
 idle:
     wait 1 irq 0                ; the transmitter has released the bus (and clears the flag)
-    set y, 31                   ; time-out: 32 rounds of ...
+    mov osr, ~null              ; time-out: 128 rounds of ... (7 bits of ones: a SET only reaches 31)
+    out y, 7
 round:
     set x, 31                   ; ... 32 polls of the bus, 2 cycles each
 listen:
