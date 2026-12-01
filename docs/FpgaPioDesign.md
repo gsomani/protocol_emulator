@@ -103,7 +103,7 @@ Fpga/
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
     PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     FpgaTopTb            FpgaTop echo testbench at real timing
-    PioEngineTb          the engine tests (PioEngineDut.sv holds the six PioEngine<Test>Dut.sv wrappers)
+    PioEngineTb          the engine tests (PioEngineDut.sv holds the seven PioEngine<Test>Dut.sv wrappers)
     SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv, UsbDeviceModel.h   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
@@ -397,13 +397,13 @@ summary line.
 
 ### 9.1 `Fpga/Sim/PioEngineTb.cpp`
 
-`PioEngineTb` releases reset once and runs six independent tests one after the
+`PioEngineTb` releases reset once and runs seven independent tests one after the
 other, each with its own engines, generated ROMs and result checks (the engines of
 a test stay disabled until its function starts them): `runIsa` (the `isaSet` rows,
 wrapper `PioEngineIsaDut`), `runAuto` (`PioEngineAutoDut`), `runUartLoop`
-(`pair`, TX monitor), `runFrameErr`, `runSpi` (9.4) and `runStall`
-(`PioEngineAutopushStallDut`). All six wrappers sit in `PioEngineDut.sv`. It prints one PASS
-line only if all six finish without errors. A monitor in the testbench drains the RX
+(`pair`, TX monitor), `runFrameErr`, `runSpi` (9.4), `runStall`
+(`PioEngineAutopushStallDut`) and `runShare` (two engines sharing the IRQ flags, `PioEngineShareDut`, 6.6.1 of [PioEngine.md](PioEngine.md)). All seven wrappers sit in `PioEngineDut.sv`. It prints one PASS
+line only if all seven finish without errors. A monitor in the testbench drains the RX
 FIFOs into arrays.
 
 | Block | Program | What it checks |

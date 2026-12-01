@@ -75,7 +75,7 @@ module PioEngineUartLoopDut (
             assign txFifoOut.rdEn   = 1'b0;
             PioEngine #(.SM_ID(0)) tx (
                 .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(txAddr), .instr(txInstr),
-                .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg), .pins(txPins), .tx(txFifoIn), .rx(txFifoOut), .irqFlags(txIrq), .irqClear(0));
+                .progCfg(txProgCfg), .clkCfg(txClkCfg), .pinCfg(txPinCfg), .shiftCfg(txShiftCfg), .pins(txPins), .tx(txFifoIn), .rx(txFifoOut), .irqFlags(txIrq), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
             assign lineW[g] = txPins.pinsOut[0];
 
             // receiver: reads the transmitter's output level
@@ -97,7 +97,7 @@ module PioEngineUartLoopDut (
             assign rxEmptyW[g]      = rxFifoOut.empty;
             PioEngine #(.SM_ID(0)) rx (
                 .clk(clk), .rstN(rstN), .enable(uartEn[g]), .instrAddr(rxAddr), .instr(rxInstr),
-                .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg), .pins(rxPins), .tx(rxFifoIn), .rx(rxFifoOut), .irqFlags(rxIrq[g]), .irqClear(0));
+                .progCfg(rxProgCfg), .clkCfg(rxClkCfg), .pinCfg(rxPinCfg), .shiftCfg(rxShiftCfg), .pins(rxPins), .tx(rxFifoIn), .rx(rxFifoOut), .irqFlags(rxIrq[g]), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
         end
     endgenerate
 endmodule

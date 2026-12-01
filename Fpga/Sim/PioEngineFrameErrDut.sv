@@ -35,5 +35,5 @@ module PioEngineFrameErrDut (
     assign irq         = feIrq;
     PioEngine #(.SM_ID(1)) fe (
         .clk(clk), .rstN(rstN), .enable(en), .instrAddr(feAddr), .instr(feInstr),
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(feIrq), .irqClear(0));
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(feIrq), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 endmodule

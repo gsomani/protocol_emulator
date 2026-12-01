@@ -103,7 +103,7 @@ module PioSwdTargetPioDut #(
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(tpins),
-        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'(0)));
+        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'(0)), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 
     // ---------------------------------------------------------------- core 1: the target, one step per RX word
     // The debug port is SwdTargetModel, stepped by a pulse on its own SWCLK with the sample on its SWDIO (the model

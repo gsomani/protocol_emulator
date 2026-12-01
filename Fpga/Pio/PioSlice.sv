@@ -6,6 +6,9 @@
 // The frame events (start, payload byte, end) are gated here; the rest of the frame (type, length, index, byte, status)
 // is passed on as it is, which is all ProgramLoader and DataPush need. A frame that fails (bad checksum, length or
 // time-out) is reported to the engine its type byte named and stops only that engine.
+//
+// The IRQ flags are shared with the other slice, as those of the state machines of a PIO block are: every slice keeps a copy, tells the other
+// what it sets and clears (irqSet, irqClr) and applies what it is told (irqExtSet, irqExtClr), see PioEngine.
 `default_nettype none
 
 module PioSlice #(
@@ -22,7 +25,11 @@ module PioSlice #(
     output logic        run,
     output logic        frameOk,             // pulse: program loaded and started
     output logic        ackValid,            // pulse: this engine's frame is done, acknowledge it
-    output logic [2:0]  ackStatus
+    output logic [2:0]  ackStatus,
+    input  logic [7:0]  irqExtSet,           // IRQ flags the other slice sets and clears this cycle
+    input  logic [7:0]  irqExtClr,
+    output logic [7:0]  irqSet,              // and what this slice sets and clears
+    output logic [7:0]  irqClr
 );
     import HostProtocolPkg::*;
 
@@ -65,7 +72,8 @@ module PioSlice #(
     PioBlock #(.SM_ID(ENGINE), .FIFO_DEPTH(FIFO_DEPTH)) block (
         .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
-        .tx(txPort), .rx(rx), .irqFlags(), .irqClear(0));
+        .tx(txPort), .rx(rx), .irqFlags(), .irqClear(8'h00),
+        .irqExtSet(irqExtSet), .irqExtClr(irqExtClr), .irqSet(irqSet), .irqClr(irqClr));
 
     assign ackValid  = frame.endBad || frameOk || dataDone;
     assign ackStatus = frame.endBad ? frame.status : (dataDone ? dataStatus : 3'd0);

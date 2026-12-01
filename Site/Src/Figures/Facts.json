@@ -22,7 +22,7 @@
  "swd.clockMHz": 1.5,
  "swd.primitiveGapCycles": 6,
  "sync.lagClocks": 2,
- "tick.averageGap": 29.296,
+ "tick.averageGap": 29.297,
  "tick.longGap": 30,
  "tick.shortGap": 29,
  "uartRx.bitCycles": 8,

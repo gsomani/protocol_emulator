@@ -38,5 +38,5 @@ module PioEngineAutoDut (
     assign rxData      = rx.rdData;
     PioEngine #(.SM_ID(0)) au (
         .clk(clk), .rstN(rstN), .enable(en), .instrAddr(auAddr), .instr(auInstr),
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0));
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 endmodule

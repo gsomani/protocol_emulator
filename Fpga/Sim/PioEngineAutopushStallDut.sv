@@ -48,5 +48,5 @@ module PioEngineAutopushStallDut (
     PioEngine #(.SM_ID(0), .FIFO_DEPTH(4)) eng (
         .clk(clk), .rstN(rstN), .enable(en), .instrAddr(addr), .instr(instr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
-        .pins(pins), .tx(tx), .rx(rx), .irqFlags(irq), .irqClear(0));
+        .pins(pins), .tx(tx), .rx(rx), .irqFlags(irq), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 endmodule

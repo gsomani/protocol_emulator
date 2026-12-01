@@ -102,7 +102,7 @@ module PioJtagTapPioDut #(
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(tpins),
-        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'(0)));
+        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'(0)), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 
     // ---------------------------------------------------------------- core 1: the TAP, one step per RX word
     // The TAP is JtagTapModel, stepped by a pulse on its own TCK (high with TDI and TMS set, then low: the

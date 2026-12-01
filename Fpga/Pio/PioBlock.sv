@@ -29,7 +29,11 @@ module PioBlock #(
 
     // IRQ flags
     output logic [7:0]  irqFlags,
-    input  logic [7:0]  irqClear
+    input  logic [7:0]  irqClear,
+    input  logic [7:0]  irqExtSet,       // see PioEngine: sharing the flags with another engine
+    input  logic [7:0]  irqExtClr,
+    output logic [7:0]  irqSet,
+    output logic [7:0]  irqClr
 );
     logic [4:0]  instrAddr;
     logic [15:0] instr;
@@ -39,6 +43,7 @@ module PioBlock #(
     PioEngine #(.SM_ID(SM_ID), .FIFO_DEPTH(FIFO_DEPTH)) engine (
         .clk(clk), .rstN(rstN), .enable(enable), .instrAddr(instrAddr), .instr(instr),
 
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(irqClear)
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(irqClear),
+        .irqExtSet(irqExtSet), .irqExtClr(irqExtClr), .irqSet(irqSet), .irqClr(irqClr)
     );
 endmodule

@@ -48,9 +48,16 @@ module PioEngine
     TxPortIf.fifo        tx,              // CPU side of the TX FIFO
     RxPortIf.fifo        rx,              // CPU side of the RX FIFO
 
-    // IRQ flags (set/cleared by the program; irqClear is the CPU's clear)
+    // IRQ flags (set/cleared by the program; irqClear is the CPU's clear). Engines that share the flags (as the state machines of a PIO block do,
+    // PioLoadCore) each keep a copy and tell the other what they set and clear this cycle: irqSet/irqClr are this engine's own writes, irqExtSet/
+    // irqExtClr the other engines'. Every copy applies the same rule, so the copies are always equal: a flag that is set and cleared in the
+    // same cycle ends up set. A single engine ties irqExtSet and irqExtClr to 0 and leaves irqSet and irqClr open.
     output logic [7:0]  irqFlags,
-    input  logic [7:0]  irqClear
+    input  logic [7:0]  irqClear,
+    input  logic [7:0]  irqExtSet,
+    input  logic [7:0]  irqExtClr,
+    output logic [7:0]  irqSet,
+    output logic [7:0]  irqClr
 );
 
     // -------------------------------------------------------- input sync, clock
@@ -85,15 +92,13 @@ module PioEngine
     // -------------------------------------------------------- next-state logic
     PinWriteIf   levelReq ();
     PinWriteIf   dirReq ();
-    logic [7:0]  nIrq;
-
     PioExecute #(.SM_ID(SM_ID)) execute (
         .tick(tick), .instr(instr), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
         .st(st), .nst(nst),
-        .irqFlags(irqFlags), .irqClear(irqClear),
+        .irqFlags(irqFlags),
         .pinsSync(pinsSync), .txEmpty(txEmpty), .rxFull(rxFull), .txRdData(txRdData),
         .txLevel(tx.level), .rxLevel(rx.level),
-        .nIrq(nIrq),
+        .irqSet(irqSet), .irqClr(irqClr),
         .txPop(txPop), .rxPush(rxPush), .rxPushData(rxPushData),
         .levelReq(levelReq), .dirReq(dirReq)
     );
@@ -108,10 +113,12 @@ module PioEngine
         if (!rstN || !enable) begin
             st <= STATE_RESET;
             pins.pinsOut <= pinCfg.pinsOutInit;  pins.pinsDir <= pinCfg.pinsDirInit;
-            if (!rstN) irqFlags <= 0; else irqFlags <= irqFlags & ~irqClear;
+            // stopped: no writes of its own, but the copy follows the engines that run
+            if (!rstN) irqFlags <= 0; else irqFlags <= (irqFlags & ~(irqClear | irqExtClr)) | irqExtSet;
         end else begin
             st <= nst;
-            pins.pinsOut <= nOut;  pins.pinsDir <= nDir;  irqFlags <= nIrq;
+            pins.pinsOut <= nOut;  pins.pinsDir <= nDir;
+            irqFlags <= (irqFlags & ~(irqClear | irqClr | irqExtClr)) | irqSet | irqExtSet;
         end
     end
 endmodule

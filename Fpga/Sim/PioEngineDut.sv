@@ -1,6 +1,6 @@
-// Top level of the PioEngine C++ testbench (PioEngineTb.cpp), with plain ports: the six test
+// Top level of the PioEngine C++ testbench (PioEngineTb.cpp), with plain ports: the seven test
 // designs side by side on one clock and reset. The ports of each test are those of its wrapper
-// (PioEngine<Test>Dut.sv) with the instance name in front: isa, auto, uart, frame, spi, stall.
+// (PioEngine<Test>Dut.sv) with the instance name in front: isa, auto, uart, frame, spi, stall, share.
 `timescale 1ns/1ps
 `default_nettype none
 
@@ -81,8 +81,25 @@ module PioEngineDut (
     input  logic          stallRdEn,
     output logic          stallRxEmpty,
     output logic [3:0]    stallRxLevel,
-    output logic [31:0]   stallRxData
+    output logic [31:0]   stallRxData,
+    input  logic [1:0]    shareEn,
+    input  logic [1:0]    shareRxRd,
+    output logic [1:0]    shareRxEmpty,
+    output logic [31:0]   shareRxData0,
+    output logic [31:0]   shareRxData1,
+    output logic [7:0]    shareIrq0,
+    output logic [7:0]    shareIrq1
 );
+    PioEngineShareDut share (
+        .clk(clk),
+        .rstN(rstN),
+        .en(shareEn),
+        .rxRd(shareRxRd),
+        .rxEmpty(shareRxEmpty),
+        .rxData0(shareRxData0),
+        .rxData1(shareRxData1),
+        .irq0(shareIrq0),
+        .irq1(shareIrq1));
     PioEngineIsaDut isa (
         .clk(clk),
         .rstN(rstN),

@@ -416,7 +416,7 @@ def whole(x):
 
 def engineTrace():
     sources = sorted(sim.glob("PioEngine*Dut.sv")) + [sim / "SpiSlaveModel.sv"] + sorted(pio.glob("*.sv"))
-    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
+    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
     return simulate("EngineTb", "PioEngineDut", sources, [("PioEngineDut.uart", 0), ("PioEngineDut.spi", 0), ("PioEngineDut.stall", 0)],
                     cpp=sim / "PioEngineTb.cpp")
 

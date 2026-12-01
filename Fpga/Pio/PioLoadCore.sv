@@ -6,6 +6,9 @@
 //
 // The engines share the pads (the pin signals below are the merged result), so a transmitter on one engine
 // and a receiver on the other make a full-duplex port on the same pins. Engine 0 alone behaves as before.
+// The two engines also share the eight IRQ flags, as the state machines of a PIO block do: `irq set`, `irq clear` and `wait irq` of one engine
+// act on the flags the other one sees, so one can signal the other (a program that wants its own flag uses a relative index, `irq 4 rel`, which
+// adds the engine number to the low two bits). Set wins over clear when both happen in the same cycle.
 
 // No protocol is built in. A load frame stops the engine, writes the program and
 // settings, and starts it when the checksum is good; data frames feed its TX
@@ -55,12 +58,15 @@ module PioLoadCore #(
     logic [7:0] oeInvert0, oeInvert1;
     logic       run0, run1, ok0, ok1, ackValid0, ackValid1;
     logic [2:0] ackStatus0, ackStatus1;
+    logic [7:0] irqSet0, irqClr0, irqSet1, irqClr1;     // the IRQ flags are shared: each slice tells the other what it writes
     PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS)) slice0 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins0), .rx(rxPort0), .padOeInvert(oeInvert0),
-        .run(run0), .frameOk(ok0), .ackValid(ackValid0), .ackStatus(ackStatus0));
+        .run(run0), .frameOk(ok0), .ackValid(ackValid0), .ackStatus(ackStatus0),
+        .irqExtSet(irqSet1), .irqExtClr(irqClr1), .irqSet(irqSet0), .irqClr(irqClr0));
     PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS)) slice1 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins1), .rx(rxPort1), .padOeInvert(oeInvert1),
-        .run(run1), .frameOk(ok1), .ackValid(ackValid1), .ackStatus(ackStatus1));
+        .run(run1), .frameOk(ok1), .ackValid(ackValid1), .ackStatus(ackStatus1),
+        .irqExtSet(irqSet0), .irqExtClr(irqClr0), .irqSet(irqSet1), .irqClr(irqClr1));
     assign run        = run0 || run1;
     assign frameOk    = ok0 || ok1;
 

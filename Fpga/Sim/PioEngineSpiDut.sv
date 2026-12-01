@@ -93,7 +93,7 @@ module PioEngineSpiDut (
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
-        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(0));
+        .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 
     // ---------------------------------------------------------------- slaves
     logic [31:0] slaveTx = 32'h5AC30F81;

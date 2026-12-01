@@ -7,6 +7,7 @@
 //   runFrameErr     UartRx framing error
 //   runSpi          SPI master programs loaded into the generic PioBlock
 //   runStall        a stalled IN into a full RX FIFO must not shift the ISR
+//   runShare        two engines sharing the IRQ flags: one signals the other, a stopped engine follows, set wins over clear
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -56,9 +57,12 @@ public:
     void runFrameErr();
     void runSpi();
     void runStall();
+    void runShare();
 
     Drain isaDrain[2];
     Drain autoDrain;
+    Drain shareDrain[2];
+    int   shareMismatch = 0;       // clocks in which the two copies of the shared IRQ flags differed
     Drain uartDrain[2];
     Drain spiDrain;
     Feeder uartFeed[2];
@@ -80,6 +84,11 @@ protected:
 
         // auto
         dut.autoRdEn = autoDrain.onEdge(dut.autoRxEmpty, dut.autoRxData);
+
+        // shared IRQ flags: both RX FIFOs, and the two copies of the flags must always be equal
+        dut.shareRxRd = (shareDrain[0].onEdge(dut.shareRxEmpty & 1, dut.shareRxData0) ? 1 : 0)
+                      | (shareDrain[1].onEdge((dut.shareRxEmpty >> 1) & 1, dut.shareRxData1) ? 2 : 0);
+        if (dut.shareIrq0 != dut.shareIrq1) shareMismatch++;
 
         // UART loop: transmit feeders and receive drains
         {
@@ -288,6 +297,41 @@ void Bench::runStall() {
     }
 }
 
+// Two engines that share the IRQ flags (TestShareA on engine 0, TestShareB on engine 1; the flags are not part of either engine alone).
+//  1. only engine 0 runs: it sets flags 4 and 2, and the copy of the stopped engine 1 follows (0x14 in both);
+//  2. engine 1 starts: it clears flag 4, consumes flag 2 (`wait 1 irq 2` clears it), pushes 9 and sets flag 4 rel = 5; engine 0 consumes flag 5, pushes 2 and
+//     sets flag 7: the flags end as 0x80 in both;
+//  3. both stop and start again in the same clock: engine 0 sets flag 4 in the very cycle engine 1 clears it: set wins, so the flags end as 0x90.
+// The flags are only reset by the reset, not by stopping an engine, as on silicon.
+void Bench::runShare() {
+    dut.shareEn = 1;
+    clocks(60);
+    check("share phase 1 flags 0", dut.shareIrq0, 0x14);
+    check("share phase 1 flags 1", dut.shareIrq1, 0x14);
+    check("share phase 1 engine 0 words", shareDrain[0].words.size(), 1);
+
+    dut.shareEn = 3;
+    clocks(100);
+    check("share phase 2 flags 0", dut.shareIrq0, 0x80);
+    check("share phase 2 flags 1", dut.shareIrq1, 0x80);
+    check("share phase 2 engine 0 words", shareDrain[0].words.size(), 2);
+    check("share phase 2 engine 1 words", shareDrain[1].words.size(), 1);
+
+    dut.shareEn = 0;
+    clocks(10);
+    dut.shareEn = 3;
+    clocks(100);
+    check("share phase 3 flags 0", dut.shareIrq0, 0x90);
+    check("share phase 3 flags 1", dut.shareIrq1, 0x90);
+
+    check("share engine 0 count", shareDrain[0].words.size(), 4);
+    check("share engine 0 R0", shareDrain[0].at(0), 1);   check("share engine 0 R1", shareDrain[0].at(1), 2);
+    check("share engine 0 R2", shareDrain[0].at(2), 1);   check("share engine 0 R3", shareDrain[0].at(3), 2);
+    check("share engine 1 count", shareDrain[1].words.size(), 2);
+    check("share engine 1 R0", shareDrain[1].at(0), 9);   check("share engine 1 R1", shareDrain[1].at(1), 9);
+    check("share copies differed in", shareMismatch, 0);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -301,6 +345,7 @@ int main(int argc, char **argv) {
     t.runFrameErr();
     t.runSpi();
     t.runStall();
+    t.runShare();
 
     return t.finish("PASS: PioEngine testbench");
 }

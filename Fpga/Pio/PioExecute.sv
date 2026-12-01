@@ -22,7 +22,7 @@ module PioExecute
     // current state and the next one
     input  pioState_t   st,
     output pioState_t   nst,
-    input  logic [7:0]  irqFlags, irqClear,
+    input  logic [7:0]  irqFlags,
 
     // pins and FIFO status
     input  logic [31:0] pinsSync,
@@ -30,7 +30,9 @@ module PioExecute
     input  logic [31:0] txRdData,
     input  logic [9:0]  txLevel, rxLevel,
 
-    output logic [7:0]  nIrq,
+    // what this instruction does to the IRQ flags this cycle: flags to set and flags to clear (PioEngine applies them, together with the
+    // CPU's clear and what another engine sharing the flags did)
+    output logic [7:0]  irqSet, irqClr,
 
     // FIFO strobes
     output logic        txPop, rxPush,
@@ -87,7 +89,7 @@ module PioExecute
 
     always_comb begin
         nst = st;
-        nIrq = irqFlags & ~irqClear;
+        irqSet = 0;  irqClr = 0;
         txPop = 1'b0;  rxPush = 1'b0;  rxPushData = st.isr;
         levelReq.outEn = 1'b0;  dirReq.outEn = 1'b0;  levelReq.setEn = 1'b0;  dirReq.setEn = 1'b0;
         levelReq.outData = 0;  dirReq.outData = 0;
@@ -121,7 +123,7 @@ module PioExecute
                         WAIT_PIN: cond = (pinsSync[pinCfg.inBase + cur[4:0]] == cur[7]);
                         WAIT_IRQ: begin
                             cond = (irqFlags[flag] == cur[7]);
-                            if (cond && cur[7]) nIrq[flag] = 1'b0;   // waiting for 1 clears it
+                            if (cond && cur[7]) irqClr[flag] = 1'b1;   // waiting for 1 clears it
                         end
                         WAIT_JMPPIN: cond = (pinsSync[pinCfg.jmpPin + {3'(0), cur[1:0]}] == cur[7]);
                     endcase
@@ -197,12 +199,12 @@ module PioExecute
                 OP_IRQ: begin
                     flag = irqIndex(cur[4:0]);
                     if (cur[6]) begin                 // clear
-                        nIrq[flag] = 1'b0;
+                        irqClr[flag] = 1'b1;
                     end else if (st.irqWaitActive) begin // already set; wait for it to clear
                         if (irqFlags[flag]) stall = 1'b1;
                         else nst.irqWaitActive = 1'b0;
                     end else begin
-                        nIrq[flag] = 1'b1;
+                        irqSet[flag] = 1'b1;
                         if (cur[5]) begin nst.irqWaitActive = 1'b1; stall = 1'b1; end
                     end
                 end

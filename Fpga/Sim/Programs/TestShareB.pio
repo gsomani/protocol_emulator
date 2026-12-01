@@ -1,0 +1,11 @@
+; Engine 1 of the shared-IRQ-flag test (PioEngineTb.cpp, runShare; the other engine runs TestShareA). Expected RX word: 9.
+
+.program testShareB
+    irq clear 4         ; in the same cycle as engine 0's `irq set 4` when both start together: set wins
+    wait 1 irq 2        ; engine 0's wake-up; consuming it clears it
+    set x, 9
+    mov isr, x
+    push                ; R0 = 9
+    irq set 4 rel       ; a relative index adds the engine number (1) to the low two bits: flag 5
+done:
+    jmp done

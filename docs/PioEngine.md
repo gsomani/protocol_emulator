@@ -124,9 +124,9 @@ None of these affect the UART programs; they matter if you port other programs.
 * IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode:
   direct, previous PIO block, relative, or next PIO block. Only direct and relative
   (bit 4) are implemented, so an index with bit 3 set behaves as if it were clear.
-  There is one state machine per `PioEngine` instance, its flags are not shared with
-  any other instance, and there is no neighbouring PIO block for the previous and
-  next modes to address.
+  There is one state machine per `PioEngine` instance and no neighbouring PIO block for the previous and
+  next modes to address. The eight flags are shared between the two engines of `PioLoadCore`, as the flags of the
+  state machines of a PIO block are (6.6.1); a single `PioEngine` has its own.
 * `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
   program memory. The UART demo top levels still use generated ROMs.
 * The input synchroniser (two flops, always on) has no bypass, so a program that
@@ -289,6 +289,18 @@ reference):
   the serial port; both are unit-tested without hardware. `PioLink` keeps RX data
   frames that arrive while it waits for an acknowledgement, so a program that
   answers late (I2C) never loses a word.
+
+#### 6.6.1 The two engines share the IRQ flags
+
+On a Pico the state machines of a PIO block share the eight IRQ flags: `irq set` and `irq clear` of one act on the flags the others see, and `wait irq` waits for them, so one state machine can signal another.
+The two engines of `PioLoadCore` do the same. Each `PioEngine` keeps a copy of the flags; every clock it tells the other engine which flags it sets and clears (`irqSet`, `irqClr`) and applies
+what the other tells it (`irqExtSet`, `irqExtClr`), with one rule for all copies, so they are always equal: a flag that is set and cleared in the same clock ends up set (a signal is not lost to a
+simultaneous consume). A stopped engine writes nothing but its copy still follows the one that runs, and stopping or loading an engine does not clear the flags (only the reset does, as on silicon),
+so a program that waits for a flag the other engine may have left set clears it first (`irq clear`). A program that wants a flag of its own uses a relative index, `irq 4 rel`, which adds the engine number (0 or 1) to the low two
+bits, as `UartRx.pio` and `I2c.pio` do; an absolute index is the same flag in both engines. A single `PioEngine` ties `irqExtSet` and `irqExtClr` to 0 and leaves `irqSet` and `irqClr` open, and behaves as before.
+
+`PioEngineTb` `runShare` tests it with `TestShareA` (engine 0) and `TestShareB` (engine 1): one engine signals the other with an absolute flag and gets its answer on a relative one, a stopped engine's copy follows the running one,
+a set and a clear in the very same clock leave the flag set, and the two copies are compared on every clock. Cutting the sharing, letting clear win, or not following while stopped each make it fail.
 
 ### 6.7 Board top level: `PioLoadTop`
 
