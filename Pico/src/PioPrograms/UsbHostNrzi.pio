@@ -1,9 +1,11 @@
-; USB low-speed host, transmit side with NRZI coding and bit stuffing in the program (UsbHost.pio leaves both to the laptop).
+; USB low-speed host, transmit side (engine 0), with NRZI coding and bit stuffing in the program (UsbHost.pio leaves both to the laptop).
 ; The host sends the bits of a packet as they are (SYNC, PID, payload, CRC: Tools/PioUsbNrzi.py) and this program puts them on D+ and D-:
 ; every 0 toggles the line (NRZI), after six 1s in a row it inserts a 0 that is not a data bit (bit stuffing), and at the end it
 ; sends the EOP (two SE0 and a J) and releases the bus. A bit is 18 PIO cycles at 27 MHz (1.5 Mbps) with a divider of 1, on every path.
 ;
-; There is no receiver here: this program and the receiver of UsbHost.pio do not fit in the 32 words of one engine together.
+; There is no receiver here: this program and the receiver of UsbHost.pio do not fit in the 32 words of one engine together. The receiver is
+; UsbHostRx.pio on the other engine, which listens when this program tells it to: after the EOP and the release of the bus it sets IRQ flag 0
+; (the two engines share the flags, PioLoadCore) if the command said an answer is expected, and the receiver wakes on it.
 ;
 ; Pins: D+ is pad 1 and D- pad 2 (the OUT, SET and IN pins, in that order); a symbol is two bits, bit 0 = D+ and bit 1 = D-:
 ; J (idle) 10, K 01, SE0 00. The program reads the pins back (`mov pins, ~pins` toggles J and K), so the pads must show what is
@@ -11,7 +13,8 @@
 ; Shift settings: OUT shifts right, autopull at 8 bits (--autoPull 8).
 ;
 ; One packet is a command word followed by one TX word per byte of the packet:
-;   command word: the number of idle J bit times before the packet, minus 1 (so every packet is preceded by at least one)
+;   command word: 3:0 = the number of idle J bit times before the packet, minus 1 (so every packet is preceded by at least one)
+;                 4   = 1: an answer is expected, set IRQ flag 0 when the bus is released (0: a token before its data packet, an ACK)
 ;   byte word:    bits 7:0 = the byte, sent least significant bit first; bit 8 = 1 on the last byte of the packet
 ; The command word of the next packet can already be in the FIFO: nothing here looks at the FIFO, the last-byte flag ends the packet.
 ;
@@ -28,7 +31,8 @@
 
 cmd:
     pull block                  ; the command word
-    out x, 32                   ; x = idle bit times - 1
+    out x, 4                    ; x = idle bit times - 1
+    out isr, 28                 ; the rest of the command (bit 4: an answer is expected) waits in the ISR until the packet is out
     set y, 5                    ; ones allowed before a stuffed 0
     set pindirs, 3              ; drive the bus: it holds J
 gap:
@@ -57,4 +61,7 @@ tail:
     nop [17]                    ;      2nd bit time
     set pins, 2 [17]            ; J, one bit time: the EOP ends and the bus is left as it should idle
     set pindirs, 0              ; release the bus
+    mov x, isr                  ; was an answer expected?
+    jmp !x cmd                  ; no: the next command
+    irq set 0                   ; yes: wake the receiver (UsbHostRx.pio, the other engine); the wrap goes back to cmd
 .wrap

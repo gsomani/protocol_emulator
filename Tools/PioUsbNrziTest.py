@@ -8,13 +8,24 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import PioUsbNrzi as nrzi
 from PioFrame import MAX_DATA_WORDS
-from PioUsb import PID_ACK, PID_DATA0, PID_IN, SYNC_BITS, bitsOf, dataPacket, encode, handshake, pidByte, stuff, tokenPacket
+from PioUsb import (PID_ACK, PID_DATA0, PID_IN, PID_SETUP, SYNC_BITS, bitsOf, dataPacket, decode, encode, handshake, pidByte, stuff, tokenPacket,
+                    wordsToSymbols)
+from UsbDeviceModel import UsbDevice
 
 
 class WordsTest(unittest.TestCase):
     def testAnAckIsSyncAndPid(self):
         words = nrzi.packetWords(handshake(PID_ACK), gapBits=3)
         self.assertEqual(words, [2, 0x80, 0xD2 | nrzi.LAST_BYTE])       # command: 3 idle bits - 1; SYNC 80; PID 2 and its complement
+
+    def testTheAnswerBitIsBit4OfTheCommand(self):
+        self.assertEqual(nrzi.packetWords(handshake(PID_ACK), gapBits=3, answer=True)[0], 2 | 16)
+        self.assertEqual(nrzi.packetWords(handshake(PID_ACK), gapBits=3, answer=False)[0], 2)
+
+    def testTheIdleTimeFitsFourBits(self):
+        self.assertEqual(nrzi.commandWord(16), 15)
+        with self.assertRaises(ValueError):
+            nrzi.commandWord(17)
 
     def testATokenHasItsTwoPayloadBytesAndOneLastFlag(self):
         words = nrzi.packetWords(tokenPacket(PID_IN, 1, 0))
@@ -34,6 +45,31 @@ class WordsTest(unittest.TestCase):
     def testTheExpectedWaveformIsTheCodecs(self):
         packet = tokenPacket(PID_IN, 0, 0)
         self.assertEqual(nrzi.expectedSymbols(packet), encode(packet))
+
+
+class TwoEngineTest(unittest.TestCase):
+    def testAPacketThatExpectsNoAnswerProducesNoWords(self):
+        model = nrzi.TwoEngineBusModel(UsbDevice())
+        self.assertEqual(model.feed(nrzi.packetWords(tokenPacket(PID_SETUP, 0, 0), answer=False)), [])
+
+    def testAnAnswerIsEightWordsOfRawSymbolsThatDecode(self):
+        model = nrzi.TwoEngineBusModel(UsbDevice())
+        setup = bytes([0x80, 6, 0, 1, 0, 0, 8, 0])
+        model.feed(nrzi.packetWords(tokenPacket(PID_SETUP, 0, 0)))
+        words = model.feed(nrzi.packetWords(dataPacket(PID_DATA0, setup), answer=True))
+        self.assertEqual(len(words), nrzi.RX_WORDS)
+        self.assertEqual(decode(wordsToSymbols(words)).pid, PID_ACK)
+
+    def testASilentDeviceGivesTheTimeOutWord(self):
+        model = nrzi.TwoEngineBusModel(UsbDevice())
+        self.assertEqual(model.feed(nrzi.packetWords(tokenPacket(PID_IN, 9, 0), answer=True)), [0xFFFFFFFF])     # not its address
+
+    def testAWholeEnumerationRunsOnThePair(self):
+        device = UsbDevice()
+        link = nrzi.TwoEngineRecordingLink(device)
+        nrzi.TwoEngineUsbHost(link).enumerate(polls=3)
+        self.assertEqual((device.address, device.config, device.counter), (5, 1, 3))
+        self.assertGreater(len(link.frames), 30)
 
 
 class ScriptTest(unittest.TestCase):

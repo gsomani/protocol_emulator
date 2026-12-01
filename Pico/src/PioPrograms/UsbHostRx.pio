@@ -1,0 +1,40 @@
+; USB low-speed host, receive side (engine 1): the other half of UsbHostNrzi.pio (engine 0). It has no command word: it does the same for every answer.
+; It waits for IRQ flag 0, which the transmitter sets when it has sent a packet that wants an answer and released the bus (the two engines share the
+; IRQ flags, PioLoadCore), then listens for the K that starts the device's SYNC (D+ going high). The window it waits for is fixed, about 78 us
+; (32 rounds of 32 rounds of 2 cycles, 27 MHz); on a time-out it pushes one word of all ones (16 symbols of 11, which a device cannot send). Otherwise it samples both
+; pins every 18 cycles from the middle of that first bit and pushes 8 words of 16 symbols each (first symbol in bits 1:0), which is 128 symbols: the longest
+; low-speed packet, a data packet of 8 bytes with all its stuffed zeros, is 111. The rest of the last word is idle J. Raw symbols, as in UsbHost.pio: the
+; host decodes them (NRZI, unstuffing, PID, CRC: Tools/PioUsb.py decode).
+;
+; The engine never drives a pin, so the pads belong to the transmitter. Pins: D+ is pad 1 and D- pad 2 (IN pins, in that order; D+ is also the JMP pin).
+; Settings: IN shifts right, autopush at 32 bits (PioLoad.py --engine 1 --inBase 1 --jmpPin 1 --inShift right --autoPush 32).
+;
+; The first instruction clears flag 0 once, when the program starts, so that a flag left set by an earlier run does not start a listen that nobody wants.
+
+.program usbHostRx
+    irq clear 0                 ; once, at the start
+.wrap_target
+
+idle:
+    wait 1 irq 0                ; the transmitter has released the bus (and clears the flag)
+    set y, 31                   ; time-out: 32 rounds of ...
+round:
+    set x, 31                   ; ... 32 polls of the bus, 2 cycles each
+listen:
+    jmp pin sop                 ; D+ high: the K that starts SYNC
+    jmp x-- listen
+    jmp y-- round
+    mov isr, ~null              ; time-out: a word that cannot be an answer
+    push
+    jmp idle
+sop:
+    nop [5]                     ; to the middle of the first bit (the jmp pin saw it 3 to 5 cycles late)
+    set y, 7                    ; 8 words
+rxw:
+    set x, 14
+rxs:
+    in pins, 2 [16]             ; one symbol; autopush at 32 bits
+    jmp x-- rxs
+    in pins, 2 [15]             ; the 16th: 16 cycles + jmp y-- + set x = 18
+    jmp y-- rxw
+.wrap
