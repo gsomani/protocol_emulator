@@ -31,7 +31,7 @@ DP_CTRLSTAT, DP_SELECT, DP_RDBUFF = 0x4, 0x8, 0xC
 CTRLSTAT_POWERUP = 0x50000000             # CSYSPWRUPREQ | CDBGPWRUPREQ
 CDBGPWRUPACK, CSYSPWRUPACK = 1 << 29, 1 << 31
 ABORT_CLEAR_ERRORS = 0x0000001E           # STKCMPCLR | STKERRCLR | WDERRCLR | ORUNERRCLR
-DEFAULT_CLK_DIV = 8                       # TCK about 0.42 MHz: IDCODE read correctly from 128 down to 8 on jumper wires, not at 4
+DEFAULT_CLK_DIV = 8                       # TCK about 0.375 MHz: IDCODE read correctly from 128 down to 8 on jumper wires, not at 4
 
 
 class DpError(Exception):
@@ -154,7 +154,7 @@ def main():
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--load", action="store_true", help="load Jtag.pio into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
-                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.42 MHz; 64 gives about 53 kHz, for poor wiring)")
+                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 64 gives about 47 kHz, for poor wiring)")
     args = parser.parse_args()
     if args.load:
         loadProgram("Jtag.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {args.clkDiv}"))

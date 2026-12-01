@@ -3,7 +3,7 @@
 
   JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load
 
-The FPGA runs Jtag.pio (--load loads it first, with a divider of 8, TCK 0.42 MHz;
+The FPGA runs Jtag.pio (--load loads it first, with a divider of 8, TCK 0.375 MHz;
 see docs/HardwareTests.md 10.14). The test runs the same script as the simulation testbench
 (PioJtag.py scriptPhases): reset, IDCODE, an instruction scan, USER register writes read back one scan
 later, BYPASS, a second reset and IDCODE again. It checks every scan result, then compares the Pico's
@@ -22,7 +22,7 @@ from PioLink import Link, LinkError
 LINE = re.compile(r"JtagTap: clocks=(\d+) resets=(\d+) irScans=(\d+) drScans=(\d+) irBits=(\d+) drBits=(\d+) "
                   r"lastIr=([0-9a-f]+) user=([0-9a-f]{8}) lastUserWrite=([0-9a-f]{8})")
 FIELDS = ("clocks", "resets", "irScans", "drScans", "irBits", "drBits", "lastIr", "user", "lastUserWrite")
-DEFAULT_CLK_DIV = 8                     # TCK about 0.42 MHz; the emulator passed down to 2 (1.69 MHz), see docs/HardwareTests.md 10.14
+DEFAULT_CLK_DIV = 8                     # TCK about 0.375 MHz; the emulator passed down to 2 (1.5 MHz), see docs/HardwareTests.md 10.14
 
 
 def parsePicoLine(text):
@@ -79,7 +79,7 @@ def main():
     parser.add_argument("--baud", type=int, default=115200)
     parser.add_argument("--load", action="store_true", help="load Jtag.pio into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
-                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.42 MHz; 2 gives 1.69 MHz)")
+                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 2 gives 1.5 MHz)")
     args = parser.parse_args()
 
     log = ReportLog(args.pico, parsePicoLine)

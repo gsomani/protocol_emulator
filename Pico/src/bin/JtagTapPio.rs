@@ -17,8 +17,8 @@
 //!     a step takes 39 cycles on average and 46 at most (0.26 and 0.31 us), reported in the second line below.
 //!     Core 0 only prints the report, so USB never delays core 1.
 //!
-//! Use a master divider of 4 or more (`JtagPicoCheck.py --load` loads 8, TCK 0.42 MHz). Measured: the check passed
-//! 30 of 30 runs at each of 8 to 2 (TCK 1.69 MHz) and failed at 1.
+//! Use a master divider of 4 or more (`JtagPicoCheck.py --load` loads 8, TCK 0.375 MHz). Measured: the check passed
+//! 30 of 30 runs at each of 8 to 2 (TCK 1.5 MHz) and failed at 1.
 //!
 //! Result: two lines five times a second over USB serial (`/dev/ttyACM0`):
 //!   JtagTapPio: step cycles max=<n> avg=<n> over <n> clocks

@@ -607,7 +607,7 @@ them against your board's silkscreen or schematic before connecting):
 | GND | GND | pin 3 or 5 |
 
 This moves SWDIO from pad 1 (T11's wiring) to pad 2: TDI is the new signal on pad 1. Unlike the Pico emulator the Due
-answers within nanoseconds, so TCK can be fast: `--load` uses a divider of 8 (0.42 MHz; on jumper wires the IDCODE read correctly from 128 down to 8 and failed at 4); `--clkDiv 64` is about 53 kHz
+answers within nanoseconds, so TCK can be fast: `--load` uses a divider of 8 (0.375 MHz; on jumper wires the IDCODE read correctly from 128 down to 8 and failed at 4); `--clkDiv 64` is about 47 kHz
 for poor wiring.
 
 1. FPGA: `make loadTopProg`.
@@ -630,7 +630,7 @@ after the power-up request through DPACC, SELECT `00000010` read back, and `PASS
 * A one-jumper loopback (TDI pad 1 to TDO pad 3) returned all four test patterns exactly (`a5a5a5a5`, `12345678`, `0`,
   `ffffffff`): the pads, the program and the sampling are right. `PioJtag.py dr <value> 32` is the quick way to run it.
 * **The first run, at divider 4 (0.84 MHz), read `ffffffff`** from the Due: too fast on these jumper wires. The IDCODE was
-  right from divider 128 down to 8 and failed at 4, so the default is now 8 (0.42 MHz). Soldered wires may allow faster.
+  right from divider 128 down to 8 and failed at 4, so the default is now 8 (0.375 MHz). Soldered wires may allow faster.
 * In two slow-clock runs (divider 128, then the by-hand scans after it) BYPASS returned `fe` and a 32-bit zero scan
   `fffffffe` (a captured 0, then ones, as if TDI were not arriving), and a DPACC write got acknowledge `110`; with divider 8 the
   same wiring passed everything. The cause of those slow-clock results is not known.
@@ -661,7 +661,7 @@ TDO is one new wire:
 | GND | GND | GND |
 
 1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=JtagTapPio`.
-2. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Jtag.pio` with a divider of 8 (TCK 0.42 MHz,
+2. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Jtag.pio` with a divider of 8 (TCK 0.375 MHz,
    the setting the Due passed with; the same as `python3 Tools/PioLoad.py Pico/src/PioPrograms/Jtag.pio --port /dev/ttyUSB1` with the
    arguments in `LOAD_ARGS` of `Tools/PioJtag.py`) and runs the simulation script: reset and IDCODE (`1ba00477`), an instruction scan
    of 2 that returns `1`, USER writes of `cafef00d` and `12345678` that return the register's old value and `cafef00d`, BYPASS with
@@ -678,18 +678,18 @@ The CPU has the high phase of TCK to answer (1.2 us at divider 8, 0.3 us at divi
 
 | Master divider | TCK | Runs passed |
 |---|---|---|
-| 8 | 422 kHz | 30 of 30 |
-| 6 | 562 kHz | 30 of 30 |
-| 4 | 844 kHz | 30 of 30 |
-| 3 | 1.13 MHz | 30 of 30 |
-| 2 | 1.69 MHz | 30 of 30 |
-| 1 | 3.4 MHz | 0 of 20 |
+| 8 | 375 kHz | 30 of 30 |
+| 6 | 500 kHz | 30 of 30 |
+| 4 | 750 kHz | 30 of 30 |
+| 3 | 1.0 MHz | 30 of 30 |
+| 2 | 1.5 MHz | 30 of 30 |
+| 1 | 3.0 MHz | 0 of 20 |
 
-* The step time is 46 cycles at most (0.31 us), 39 on average, over 22,882 clocks. At divider 2 the high phase is 0.30 us, about
-  the same as the step, and it still passed 30 of 30: the master samples TDO late in the low phase (4 of its cycles after the
+* The step time is 46 cycles at most (0.31 us), 39 on average, over 22,882 clocks. At divider 2 the high phase is 0.37 us (5 of the 9 cycles of a clock), a little more than
+  the step, and it still passed 30 of 30: the master samples TDO late in the low phase (4 of its cycles after the
   falling edge, minus 2 for its input synchroniser), which gives the Pico about twice the high phase. The simulation
   (`PioJtagTapPioTb`) had the same shape: scans correct up to 1.6 high phases of latency.
-* **Divider 4 is the speed to use if you want margin** (high phase 0.59 us, twice the step time); 2 works but with no spare.
+* **Divider 4 is the speed to use if you want margin** (high phase 0.74 us, more than twice the step time); 2 works but with no spare.
   Divider 1 fails: the step is longer than the whole clock.
 * **Why the loop runs from RAM.** The first version of this firmware ran the loop from flash (XIP) and published nine counters on
   every clock. Its steps took about 1 us or more and it failed the same way at every divider below 8: the first shift bit wrong

@@ -178,7 +178,7 @@ $(eval $(call loadFrame,Jtag,$(jtagLoadArgs)))
 $(foreach i,0 1 2 3 4 5 6 7 8,$(frameDir)/Jtag_$(i).hex) $(frameDir)/Jtag_rx.txt $(frameDir)/Jtag_prims.txt $(frameDir)/Jtag_scan.txt &: $(loaderTools) Tools/PioJtag.py
 	@mkdir -p $(frameDir)
 	python3 Tools/PioJtag.py script --dry-run $(frameDir)/Jtag_
-# the same program with a divider of 8 (TCK 0.42 MHz): what the Pico PIO emulator is tested with (PioJtagTapPioTb)
+# the same program with a divider of 8 (TCK 0.375 MHz): what the Pico PIO emulator is tested with (PioJtagTapPioTb)
 $(frameDir)/JtagSlowLoad.hex: $(buildDir)/Jtag.hex $(buildDir)/Jtag.json $(loaderTools)
 	@mkdir -p $(frameDir)
 	python3 Tools/PioLoad.py $(buildDir)/Jtag --dry-run $@ $(subst --clkDiv 2,--clkDiv 8,$(jtagLoadArgs))
