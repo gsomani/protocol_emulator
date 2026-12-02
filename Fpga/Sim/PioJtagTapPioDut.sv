@@ -86,6 +86,8 @@ module PioJtagTapPioDut #(
     assign shiftCfg.autoPush = 1;  assign shiftCfg.autoPull = 0;
     assign shiftCfg.pushThresh = 2;  assign shiftCfg.pullThresh = 32;
     assign shiftCfg.statusSel = 0;  assign shiftCfg.statusN = 0;
+    assign shiftCfg.crcReflected = 0;  assign shiftCfg.crcFeedIn = 0;  assign shiftCfg.crcFeedOut = 0;
+    assign shiftCfg.crcPoly = 0;  assign shiftCfg.crcInit = 0;  assign shiftCfg.crcXorOut = 0;  assign shiftCfg.crcResidue = 0;
     assign pinCfg.pinsOutInit = 0;  assign pinCfg.pinsDirInit = 0;  assign pinCfg.padOeInvert = 0;
 
     // the Pico's pins: TCK GPIO 16, TDI GPIO 18, TMS GPIO 19 in; TDO GPIO 20 out (driven only while its direction bit is set)

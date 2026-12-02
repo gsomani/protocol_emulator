@@ -103,7 +103,7 @@ Fpga/
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
     PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioUsbTwoTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     FpgaTopTb            FpgaTop echo testbench at real timing
-    PioEngineTb          the engine tests (PioEngineDut.sv holds the seven PioEngine<Test>Dut.sv wrappers)
+    PioEngineTb          the engine tests (PioEngineDut.sv holds the eight PioEngine<Test>Dut.sv wrappers)
     SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv, UsbDeviceModel.h   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
@@ -111,7 +111,8 @@ Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml
                          (Pico-only emulator programs: JtagTap.pio, UsbDevice.pio, SwdTarget.pio)
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
-Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings
+Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings; Extensions.rs: xor, crc and set crc (6.14 of PioEngine.md); PioToHexExtensionTest.py
+Tools/PioCrcModel.py     reference model of the engine's CRC unit (6.14); PioCrcModelTest.py checks it against zlib, binascii and PioUsb
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
 Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T12)
 Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T14); UsbDeviceModel.py = device reference model
@@ -398,13 +399,13 @@ summary line.
 
 ### 9.1 `Fpga/Sim/PioEngineTb.cpp`
 
-`PioEngineTb` releases reset once and runs seven independent tests one after the
+`PioEngineTb` releases reset once and runs eight independent tests one after the
 other, each with its own engines, generated ROMs and result checks (the engines of
 a test stay disabled until its function starts them): `runIsa` (the `isaSet` rows,
 wrapper `PioEngineIsaDut`), `runAuto` (`PioEngineAutoDut`), `runUartLoop`
 (`pair`, TX monitor), `runFrameErr`, `runSpi` (9.4), `runStall`
-(`PioEngineAutopushStallDut`) and `runShare` (two engines sharing the IRQ flags, `PioEngineShareDut`, 6.6.1 of [PioEngine.md](PioEngine.md)). All seven wrappers sit in `PioEngineDut.sv`. It prints one PASS
-line only if all seven finish without errors. A monitor in the testbench drains the RX
+(`PioEngineAutopushStallDut`) `runShare` (two engines sharing the IRQ flags, `PioEngineShareDut`, 6.6.1 of [PioEngine.md](PioEngine.md)) and `runCrc` (the CRC unit and XOR, five engines, `PioEngineCrcDut`, 6.14). All seven wrappers sit in `PioEngineDut.sv`. It prints one PASS
+line only if all eight finish without errors. A monitor in the testbench drains the RX
 FIFOs into arrays.
 
 | Block | Program | What it checks |

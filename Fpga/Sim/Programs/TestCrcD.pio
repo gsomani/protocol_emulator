@@ -1,0 +1,20 @@
+; The CRC unit as a parity bit: width 1, poly 1, init 0, xorOut 1 (odd parity: what PS/2 and SWD send), reflected (for one bit it is the same, and the value is read as 0 or 1), feedOut;
+; the engine's domain: 80000000 0 80000000 0. TX words: A5 07 FF 80, then 00010001. Expected RX words: 1, 0, 1, 0, 1. The last: an OUT of 32 bits does not feed (only 1, 2, 4 and 8 do),
+; so the register is still at init and the bit read is init XOR xorOut = 1.
+
+.program testCrcD
+    set y, 3
+l:
+    set crc, 3
+    pull block
+    out x, 8
+    mov isr, crc
+    push
+    jmp y-- l
+    set crc, 3
+    pull block
+    out x, 32                  ; 32 bits: not a shift that feeds
+    mov isr, crc
+    push                       ; R4 = 1: nothing was fed (feeding the 32 bits would give 0)
+done:
+    jmp done

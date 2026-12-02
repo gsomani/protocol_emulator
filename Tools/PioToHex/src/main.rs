@@ -11,6 +11,11 @@
 //!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
 //!                    sideSetCount (includes the enable bit when optional),
 //!                    sideSetOpt, sideSetPindirs
+//!
+//! Besides the standard instructions the source may use the engine's extensions (`xor`, `crc` as a source and `set crc`, see Extensions.rs):
+//! they are rewritten before `pio-parser` sees the source and patched into the assembled words.
+
+mod Extensions;
 
 use pio_parser::Parser;
 use std::{env, fs, path::Path, process::exit};
@@ -27,6 +32,10 @@ fn main() {
 
     let source = fs::read_to_string(pioPath).unwrap_or_else(|e| {
         eprintln!("cannot read {pioPath}: {e}");
+        exit(1);
+    });
+    let (source, patches) = Extensions::rewrite(&source).unwrap_or_else(|e| {
+        eprintln!("{pioPath}: {e}");
         exit(1);
     });
     let programs = Parser::<MAX_PROGRAM_SIZE>::parse_file(&source).unwrap_or_else(|e| {
@@ -48,7 +57,15 @@ fn main() {
         exit(1);
     };
     let program = &entry.program;
-    let len = program.code.len();
+    let mut words: Vec<u16> = program.code.iter().copied().collect();
+    for patch in &patches {
+        let Some(word) = words.get_mut(patch.index) else {
+            eprintln!("{pioPath}: an extension at instruction {} is outside the program", patch.index);
+            exit(1);
+        };
+        *word = (*word & !patch.mask) | patch.value;
+    }
+    let len = words.len();
 
     let baseName = Path::new(outPrefix)
         .file_name()
@@ -56,7 +73,7 @@ fn main() {
         .expect("outPrefix needs a file name");
     let moduleName = format!("{baseName}Rom");
 
-    let hex: String = program.code.iter().map(|w| format!("{w:04x}\n")).collect();
+    let hex: String = words.iter().map(|w| format!("{w:04x}\n")).collect();
 
     let sideSet = &program.side_set;
     let mut v = format!(
@@ -84,7 +101,7 @@ fn main() {
         sideSet.optional() as u8,
         sideSet.pindirs() as u8,
     );
-    for (i, w) in program.code.iter().enumerate() {
+    for (i, w) in words.iter().enumerate() {
         v += &format!("            5'd{i}: instr = 16'h{w:04x};\n");
     }
     v += "            default: instr = 16'h0000; // jmp 0\n        endcase\n    end\nendmodule\n";

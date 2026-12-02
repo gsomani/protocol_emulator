@@ -48,7 +48,7 @@ module PioSlice #(
     assign frame.endBad       = hostFrame.endBad       && mine;
     assign frame.status       = hostFrame.status;
 
-    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(6), .DATA_W(8))  cfgWr ();
     WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
     ProgramLoader loader (
         .clk(clk), .rstN(rstN), .frame(frame), .cfg(cfgWr), .ram(progWr),

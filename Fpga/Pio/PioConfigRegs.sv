@@ -10,6 +10,8 @@
 //   6 inBase              14 pushThresh (0 = 32)
 //   7 outBase             15 pullThresh (0 = 32)
 //   8 outCount            25 padOeInvert: bit n inverts the output enable of pad n (open drain)
+//  26 CRC unit: [5] reflected, [6] feedIn, [7] feedOut      (status, byte 24: [0] and [5] are statusSel)
+//  27-30 crcPoly, 31-34 crcInit, 35-38 crcXorOut, 39-42 crcResidue (little endian)
 // Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).
 `default_nettype none
 
@@ -34,7 +36,9 @@ module PioConfigRegs
             shiftCfg.inShiftRight <= 1'b1; shiftCfg.outShiftRight <= 1'b1;
             shiftCfg.autoPush <= 1'b0;     shiftCfg.autoPull <= 1'b0;
             shiftCfg.pushThresh <= 0;   shiftCfg.pullThresh <= 0;
-            shiftCfg.statusSel <= 1'b0;    shiftCfg.statusN <= 0;
+            shiftCfg.statusSel <= 0;       shiftCfg.statusN <= 0;
+            shiftCfg.crcReflected <= 1'b0;  shiftCfg.crcFeedIn <= 1'b0;  shiftCfg.crcFeedOut <= 1'b0;
+            shiftCfg.crcPoly <= 0;         shiftCfg.crcInit <= 0;          shiftCfg.crcXorOut <= 0;        shiftCfg.crcResidue <= 0;
             pinCfg.pinsOutInit <= 0; pinCfg.pinsDirInit <= 0;  pinCfg.padOeInvert <= 0;
         end else if (cfgWr.wrEn) begin
             case (cfgReg_t'(cfgWr.addr))
@@ -72,10 +76,31 @@ module PioConfigRegs
                 CFG_PINS_DIR_INIT2: pinCfg.pinsDirInit[23:16] <= cfgWr.data;
                 CFG_PINS_DIR_INIT3: pinCfg.pinsDirInit[31:24] <= cfgWr.data;
                 CFG_STATUS:         begin
-                    shiftCfg.statusSel <= cfgWr.data[0];
+                    shiftCfg.statusSel <= {cfgWr.data[5], cfgWr.data[0]};
                     shiftCfg.statusN   <= cfgWr.data[4:1];
                 end
                 CFG_PAD_OE_INVERT:  pinCfg.padOeInvert <= cfgWr.data;
+                CFG_CRC_CTL:        begin
+                    shiftCfg.crcReflected <= cfgWr.data[5];
+                    shiftCfg.crcFeedIn    <= cfgWr.data[6];
+                    shiftCfg.crcFeedOut   <= cfgWr.data[7];
+                end
+                CFG_CRC_POLY0:      shiftCfg.crcPoly[7:0]      <= cfgWr.data;
+                CFG_CRC_POLY1:      shiftCfg.crcPoly[15:8]     <= cfgWr.data;
+                CFG_CRC_POLY2:      shiftCfg.crcPoly[23:16]    <= cfgWr.data;
+                CFG_CRC_POLY3:      shiftCfg.crcPoly[31:24]    <= cfgWr.data;
+                CFG_CRC_INIT0:      shiftCfg.crcInit[7:0]      <= cfgWr.data;
+                CFG_CRC_INIT1:      shiftCfg.crcInit[15:8]     <= cfgWr.data;
+                CFG_CRC_INIT2:      shiftCfg.crcInit[23:16]    <= cfgWr.data;
+                CFG_CRC_INIT3:      shiftCfg.crcInit[31:24]    <= cfgWr.data;
+                CFG_CRC_XOROUT0:    shiftCfg.crcXorOut[7:0]    <= cfgWr.data;
+                CFG_CRC_XOROUT1:    shiftCfg.crcXorOut[15:8]   <= cfgWr.data;
+                CFG_CRC_XOROUT2:    shiftCfg.crcXorOut[23:16]  <= cfgWr.data;
+                CFG_CRC_XOROUT3:    shiftCfg.crcXorOut[31:24]  <= cfgWr.data;
+                CFG_CRC_RESIDUE0:   shiftCfg.crcResidue[7:0]   <= cfgWr.data;
+                CFG_CRC_RESIDUE1:   shiftCfg.crcResidue[15:8]  <= cfgWr.data;
+                CFG_CRC_RESIDUE2:   shiftCfg.crcResidue[23:16] <= cfgWr.data;
+                CFG_CRC_RESIDUE3:   shiftCfg.crcResidue[31:24] <= cfgWr.data;
                 default: ;
             endcase
         end

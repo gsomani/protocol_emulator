@@ -2,7 +2,7 @@
 // UART), with frames built by hand (FrameBuild.h). Checks: a good load frame (config
 // registers, instruction words, run), reload while running, bad checksum, bad type, bad
 // length, truncated frame and timeout, noise and a stray magic byte before a frame, and a
-// full 32-word program. Status codes are checked too.
+// full 32-word program, and the CRC settings and the two bits of statusSel in the 43 configuration bytes. Status codes are checked too.
 //
 // C++ testbench for Verilator (top level ProgramLoaderDut).
 #include <cstdint>
@@ -61,8 +61,12 @@ public:
         c("pushThresh", dut.pushThresh, 17);         c("pullThresh", dut.pullThresh, 18);
         c("pinsOutInit", dut.pinsOutInit, 0x44332211);
         c("pinsDirInit", dut.pinsDirInit, 0x88776655);
-        c("statusSel", dut.statusSel, 1);            c("statusN", dut.statusN, 10);
+        c("statusSel", dut.statusSel, expectStatusSel);   c("statusN", dut.statusN, 10);
         c("padOeInvert", dut.padOeInvert, 0x13);
+        c("crcReflected", dut.crcReflected, 1);
+        c("crcFeedIn", dut.crcFeedIn, 1);            c("crcFeedOut", dut.crcFeedOut, 1);
+        c("crcPoly", dut.crcPoly, 0xA001);           c("crcInit", dut.crcInit, 0xFFFF);
+        c("crcXorOut", dut.crcXorOut, 0x12345678);   c("crcResidue", dut.crcResidue, 0xF0DEBC9A);
         for (int i = 0; i < nWords; i++) {
             dut.rdAddr = i;
             delay(1);
@@ -71,6 +75,7 @@ public:
     }
 
     FrameBuild fb;
+    uint32_t expectStatusSel = 1;        // byte 24 bit 0 is statusSel[0], bit 5 is statusSel[1]
     int okCount = 0, errCount = 0;
     uint32_t lastStatus = 0;
 
@@ -144,6 +149,14 @@ int main(int argc, char **argv) {
 
     t.fb.good(32);  t.sendFrame();
     t.checkLoaded(32, "32 words");
+
+    // statusSel is two bits: byte 24 bit 5 is the upper one (the CRC-good status): 0x15 -> 1, 0x35 -> 3, 0x34 -> 2
+    t.fb.good(3);  t.fb.frame[4 + 24] = 0x34;  t.fb.sealFrame();  t.sendFrame();
+    t.expectStatusSel = 2;
+    t.checkLoaded(3, "statusSel 2");
+    t.fb.good(3);  t.fb.frame[4 + 24] = 0x35;  t.fb.sealFrame();  t.sendFrame();
+    t.expectStatusSel = 3;
+    t.checkLoaded(3, "statusSel 3");
 
     return t.finish("PASS: ProgramLoader testbench");
 }

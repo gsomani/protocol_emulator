@@ -37,8 +37,15 @@ module ProgramLoaderDut (
     output logic        autoPull,
     output logic [4:0]  pushThresh,
     output logic [4:0]  pullThresh,
-    output logic        statusSel,
-    output logic [3:0]  statusN
+    output logic [1:0]  statusSel,
+    output logic [3:0]  statusN,
+    output logic        crcReflected,
+    output logic        crcFeedIn,
+    output logic        crcFeedOut,
+    output logic [31:0] crcPoly,
+    output logic [31:0] crcInit,
+    output logic [31:0] crcXorOut,
+    output logic [31:0] crcResidue
 );
     ByteStreamIf rxBytes ();
     assign rxBytes.data  = byteData;
@@ -48,7 +55,7 @@ module ProgramLoaderDut (
     assign endBad = parsed.endBad;
     assign status = parsed.status;
 
-    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(6), .DATA_W(8))  cfgWr ();
     WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
     ProgramLoader loader (
         .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
@@ -86,5 +93,12 @@ module ProgramLoaderDut (
     assign pushThresh     = shiftCfg.pushThresh;
     assign pullThresh     = shiftCfg.pullThresh;
     assign statusSel      = shiftCfg.statusSel;
+    assign crcReflected   = shiftCfg.crcReflected;
+    assign crcFeedIn      = shiftCfg.crcFeedIn;
+    assign crcFeedOut     = shiftCfg.crcFeedOut;
+    assign crcPoly        = shiftCfg.crcPoly;
+    assign crcInit        = shiftCfg.crcInit;
+    assign crcXorOut      = shiftCfg.crcXorOut;
+    assign crcResidue     = shiftCfg.crcResidue;
     assign statusN        = shiftCfg.statusN;
 endmodule

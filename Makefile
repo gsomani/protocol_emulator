@@ -242,6 +242,8 @@ lint: $(pioRoms)
 .PHONY: toolsTest loaderSim
 toolsTest: $(frameDir)/Usb_rx.txt
 	python3 Tools/PioFrameTest.py
+	python3 Tools/PioCrcModelTest.py
+	python3 Tools/PioToHexExtensionTest.py
 	python3 Tools/PioLinkTest.py
 	python3 Tools/PioI2cTest.py
 	python3 Tools/PioPs2Test.py

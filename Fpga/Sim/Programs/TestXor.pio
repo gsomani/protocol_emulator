@@ -1,0 +1,30 @@
+; XOR (a MOV with operation 11): destination ^= source, for X, Y, ISR and OSR. pushThresh 16, no autopush, the pins read 0x000000A5. TX word: 0x12345678.
+; Expected RX words: 22, 40, 40160000, B0, 0.
+
+.program testXor
+    pull block                 ; OSR = 12345678
+    set x, 21
+    set y, 3
+    xor x, y                   ; 21 ^ 3
+    mov isr, x
+    push                       ; R0 = 22
+    out null, 8                ; OSR = 00123456, 8 bits used
+    xor osr, x                 ; OSR = 00123456 ^ 22 = 00123440, still 8 bits used
+    out y, 8                   ; the next 8 bits: 40
+    mov isr, y
+    push                       ; R1 = 40
+    mov isr, null
+    in x, 8                    ; ISR = 16000000, 8 bits in
+    xor isr, x                 ; ISR = 16000016, still 8 bits in
+    in y, 8                    ; 16 bits in: 40160000
+    push iffull                ; pushes only if the ISR still counts 16 bits: R2 = 40160000
+    set x, 21
+    xor x, pins                ; 21 ^ A5
+    mov isr, x
+    push                       ; R3 = B0
+    set x, 7
+    xor x, x
+    mov isr, x
+    push                       ; R4 = 0
+done:
+    jmp done

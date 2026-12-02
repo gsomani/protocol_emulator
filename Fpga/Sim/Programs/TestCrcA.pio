@@ -1,0 +1,35 @@
+; The CRC unit on OUT: CRC-16/USB (width 16, reflected, poly A001, init FFFF, xorOut FFFF, residue B001; the engine's domain: 80050000 FFFF0000 FFFF0000 800D0000), OUT shifts right,
+; autopull at 32 bits, feedIn and feedOut on, status mode 2. Only shifts of 1, 2, 4 and 8 bits feed the register. TX words: 0x34333231 0x38373635 0xAAB4C839 0x00000000, i.e. the bytes "123456789", the CRC itself (C8 B4, low byte first), AA, then zeros.
+; Expected RX words (PioEngineTb.cpp, runCrc, from Tools/PioCrcModel.py): B4C8, FFFFFFFF, 0, 0E000000, 400E, 7B81, 0.
+
+.program testCrcA
+    set crc, 3                 ; reset to init and start feeding
+    set y, 8
+b0:
+    out x, 8                   ; the nine bytes "123456789": each OUT feeds its 8 bits, least significant first
+    jmp y-- b0
+    mov isr, crc
+    push                       ; R0 = B4C8: the CRC-16/USB check value
+    out x, 8                   ; the CRC bytes, C8 and B4: the register is at the residue after the second
+    out x, 8
+    mov isr, status
+    push                       ; R1 = FFFFFFFF: `CRC good`
+    out x, 8                   ; one more byte
+    mov isr, status
+    push                       ; R2 = 0: no longer good
+    mov isr, null
+    in crc, 8                  ; the low 8 bits of the CRC value into the ISR: 0E << 24. An IN of 8 bits feeds (feedIn is on), but not one whose source is the CRC itself
+    push                       ; R3 = 0E000000
+    set crc, 0                 ; stop feeding
+    out x, 8                   ; (a zero byte: not fed)
+    mov isr, crc
+    push                       ; R4 = 400E: the register did not move
+    set crc, 2                 ; resume, without reloading
+    out x, 8                   ; a zero byte, fed
+    mov isr, crc
+    push                       ; R5 = 7B81
+    set crc, 1                 ; reload init, feeding off
+    mov isr, crc
+    push                       ; R6 = 0: init XOR xorOut
+done:
+    jmp done

@@ -37,7 +37,7 @@ module ProgramLoader (
             if (frame.payloadValid && isLoad) begin
                 if (frame.payloadIdx < 9'(HEADER_BYTES)) begin
                     cfg.wrEn <= 1'b1;
-                    cfg.addr <= frame.payloadIdx[4:0];
+                    cfg.addr <= frame.payloadIdx[5:0];
                     cfg.data <= frame.payloadByte;
                 end else if (!wordByte[0]) begin
                     lowByte <= frame.payloadByte;

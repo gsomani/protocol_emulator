@@ -1,0 +1,24 @@
+; The CRC unit on IN, MSB-first: CRC-16/XMODEM (width 16, poly 1021, init 0, xorOut 0, residue 0; the engine's domain: 10210000 0 0 0), IN shifts left, feedIn on, feedOut off, status mode 2.
+; TX words: the bytes 31..39 one to a word, FF, then 31 and C3 (the CRC). An MSB-first CRC is read left-aligned: expected RX words: 31C30000, 31C30000, FFFFFFFF.
+
+.program testCrcB
+    set crc, 3
+    set y, 8
+b0:
+    pull block
+    in osr, 8                  ; the byte, 8 bits MSB first (an IN that shifts left): fed
+    jmp y-- b0
+    mov isr, crc
+    push                       ; R0 = 31C30000: the CRC-16/XMODEM check value, left-aligned
+    pull block
+    out x, 8                   ; an OUT: feedOut is off, so it is not fed
+    mov isr, crc
+    push                       ; R1 = 31C30000
+    pull block
+    in osr, 8                  ; 31
+    pull block
+    in osr, 8                  ; C3: the data and its CRC have gone through, the register is 0, the residue
+    mov isr, status
+    push                       ; R2 = FFFFFFFF
+done:
+    jmp done

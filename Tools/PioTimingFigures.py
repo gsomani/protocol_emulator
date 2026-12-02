@@ -25,6 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from PioFrame import HEADER_BYTES
+
 root = Path(__file__).resolve().parent.parent
 buildDir = root / "Build"
 outDir = root / "Site" / "Src" / "Figures"
@@ -154,10 +156,11 @@ def bits(value, high, low):
 
 # state vector of one engine: Fpga/Interfaces/PioStatePkg.sv, most significant field first
 stateFields = [("pc", 5), ("x", 32), ("y", 32), ("osr", 32), ("isr", 32), ("osrCount", 6), ("isrCount", 6),
-               ("delayCnt", 5), ("execValid", 1), ("execInstr", 16), ("irqWaitActive", 1)]
+               ("delayCnt", 5), ("execValid", 1), ("execInstr", 16), ("irqWaitActive", 1), ("crc", 32), ("crcOn", 1)]
 
 
-def unpack(value, width=168):
+def unpack(value, width=None):
+    width = width or sum(size for _, size in stateFields)
     value = value.rjust(width, "0")
     out, pos = {}, 0
     for name, size in stateFields:
@@ -416,7 +419,7 @@ def whole(x):
 
 def engineTrace():
     sources = sorted(sim.glob("PioEngine*Dut.sv")) + [sim / "SpiSlaveModel.sv"] + sorted(pio.glob("*.sv"))
-    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
+    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "TestCrcA", "TestCrcB", "TestCrcC", "TestCrcD", "TestXor", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
     return simulate("EngineTb", "PioEngineDut", sources, [("PioEngineDut.uart", 0), ("PioEngineDut.spi", 0), ("PioEngineDut.stall", 0)],
                     cpp=sim / "PioEngineTb.cpp")
 
@@ -658,12 +661,15 @@ def spiFigure(w, mode):
 # ----------------------------------------------------------------------------- I2C
 
 
+I2C_WINDOW_NS = 11166000       # where the recording of the I2C test starts, a little before its first transaction (in ns)
+
+
 def i2cTrace():
     sources = [sim / "PioI2cDut.sv", sim / "I2cSlaveModel.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
-    # the first transaction of PioI2cTb starts at about 9.711 ms
+    # the first transaction of PioI2cTb starts at about 11.187 ms: 9.711 ms, and 1.476 ms more since the load frame has 17 more bytes (the CRC settings)
     return simulate("I2cWin", "PioI2cDut", sources,
                     [("PioI2cDut.core.slice0.block.engine", 1), ("PioI2cDut.core.slice0.block.engine.execute", 1), ("PioI2cDut.bus", 0)],
-                    window=(9690000, 90000), cpp=sim / "PioI2cTb.cpp")
+                    window=(I2C_WINDOW_NS, 90000), cpp=sim / "PioI2cTb.cpp")
 
 
 def i2cBus(w, t, ident):
@@ -675,7 +681,7 @@ def i2cData(w):
     scope = "PioI2cDut.core.slice0.block.engine"
     eng = Engine(w, scope, scope)
     ident = w.names["PioI2cDut.bus"][0]
-    cycles = eng.cycles(9690000 * 1000, 9780000 * 1000, ticksOnly=True)
+    cycles = eng.cycles(I2C_WINDOW_NS * 1000, (I2C_WINDOW_NS + 90000) * 1000, ticksOnly=True)
     scl, sda = zip(*[i2cBus(w, c["t"], ident) for c in cycles])
     start = next(k for k in range(1, len(cycles)) if scl[k] == 1 and sda[k - 1] == 1 and sda[k] == 0)
     rises = [k for k in range(start, len(cycles)) if scl[k] == 1 and scl[k - 1] == 0]
@@ -947,7 +953,7 @@ def frames(bytesList):
     while i + 3 < len(bytesList):
         t0, _ = bytesList[i]
         kind, count = bytesList[i + 2][1], bytesList[i + 3][1]
-        size = {0x01: 4 + 26 + 2 * count + 1, 0x02: 4 + 4 * count + 1, 0x81: 6, 0x82: 4 + 4 * count + 1}.get(kind)
+        size = {0x01: 4 + HEADER_BYTES + 2 * count + 1, 0x02: 4 + 4 * count + 1, 0x81: 6, 0x82: 4 + 4 * count + 1}.get(kind)
         if size is None or i + size > len(bytesList):
             break
         label = {0x01: f"load frame, {count} words", 0x02: f"data frame, {count} words", 0x81: "ack", 0x82: f"RX data, {count} words"}[kind]

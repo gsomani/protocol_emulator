@@ -1,6 +1,6 @@
 // Frame helpers for the byte-level loader testbenches (ProgramLoaderTb, DataPushTb).
 // Frames are built by hand here, independent of Tools/PioFrame.py.
-//   buildFrame(type, lenField, nWords)  load-frame layout (26 config bytes + words)
+//   buildFrame(type, lenField, nWords)  load-frame layout (43 config bytes + words)
 //   good(nWords)                        a correct load frame with nWords instruction words
 //   buildData(lenField, nWords)         data frame, word i = dataWord(i)
 // The result is in `frame`, with the checksum set (it can be damaged afterwards).
@@ -12,9 +12,11 @@
 struct FrameBuild {
     std::vector<uint8_t> frame;
 
-    // byte i of the 26 configuration bytes of a load frame
+    static constexpr int HEADER = 43;     // configuration bytes of a load frame
+
+    // byte i of the 43 configuration bytes of a load frame
     static uint8_t hdrByte(int i) {
-        static const uint8_t HDR[26] = {
+        static const uint8_t HDR[HEADER] = {
             0x03, 0x09, 0x1B,                       // wrap 3..9, side-set 3 bits opt pindirs
             0x34, 0x12, 0x56,                       // divider 0x1234 + 0x56/256
             0x07, 0x08, 0x1F,                       // inBase outBase outCount
@@ -23,6 +25,11 @@ struct FrameBuild {
             0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
             0x15,                                   // status: sel 1, n 10
             0x13,                                   // padOeInvert
+            0xE0,                                   // CRC: reflected, feedIn, feedOut
+            0x01, 0xA0, 0x00, 0x00,                 // crcPoly 0xA001
+            0xFF, 0xFF, 0x00, 0x00,                 // crcInit 0xFFFF
+            0x78, 0x56, 0x34, 0x12,                 // crcXorOut 0x12345678
+            0x9A, 0xBC, 0xDE, 0xF0,                 // crcResidue 0xF0DEBC9A
         };
         return HDR[i];
     }
@@ -47,12 +54,12 @@ struct FrameBuild {
     }
 
     void buildFrame(uint8_t frameType, int lenField, int nWords) {
-        frame.assign(30 + 2 * nWords + 1, 0);
+        frame.assign(4 + HEADER + 2 * nWords + 1, 0);
         frame[0] = 0xA5;  frame[1] = 0x5A;  frame[2] = frameType;  frame[3] = static_cast<uint8_t>(lenField);
-        for (int i = 0; i < 26; i++) frame[4 + i] = hdrByte(i);
+        for (int i = 0; i < HEADER; i++) frame[4 + i] = hdrByte(i);
         for (int k = 0; k < nWords; k++) {
-            frame[30 + 2 * k]     = wordOf(k) & 0xFF;
-            frame[30 + 2 * k + 1] = wordOf(k) >> 8;
+            frame[4 + HEADER + 2 * k]     = wordOf(k) & 0xFF;
+            frame[4 + HEADER + 2 * k + 1] = wordOf(k) >> 8;
         }
         sealFrame();
     }
