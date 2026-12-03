@@ -1,0 +1,78 @@
+name: ci
+
+# The FPGA flow of the Tang Primer 20K: every simulation, then the bitstream. Started by hand.
+on:
+  workflow_dispatch:
+
+env:
+  OSS_CAD_SUITE_DATE: '2026-11-25'
+  OSS_CAD_SUITE: /home/runner/oss-cad-suite
+  SV2V_VERSION: v0.0.13
+
+jobs:
+  sim:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Cache oss-cad-suite
+        id: ossCache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.OSS_CAD_SUITE }}
+          key: oss-cad-suite-${{ env.OSS_CAD_SUITE_DATE }}
+
+      - name: Download oss-cad-suite
+        if: steps.ossCache.outputs.cache-hit != 'true'
+        run: |
+          date="${OSS_CAD_SUITE_DATE//-/}"
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_SUITE_DATE}/oss-cad-suite-linux-x64-${date}.tgz" | tar -xz -C /home/runner
+
+      - name: Install sv2v
+        run: |
+          curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
+          unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/sv2v"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Simulate
+        run: make -j4 sim
+
+      - name: Lint
+        run: make lint
+
+  bitstream:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v6
+
+      - name: Cache oss-cad-suite
+        id: ossCache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.OSS_CAD_SUITE }}
+          key: oss-cad-suite-${{ env.OSS_CAD_SUITE_DATE }}
+
+      - name: Download oss-cad-suite
+        if: steps.ossCache.outputs.cache-hit != 'true'
+        run: |
+          date="${OSS_CAD_SUITE_DATE//-/}"
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_SUITE_DATE}/oss-cad-suite-linux-x64-${date}.tgz" | tar -xz -C /home/runner
+
+      - name: Install sv2v
+        run: |
+          curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
+          unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/sv2v"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build the bitstream
+        run: make
+
+      - name: Upload the bitstream
+        uses: actions/upload-artifact@v7
+        with:
+          name: PioLoadTop-bitstream
+          path: Build/PioLoadTop.fs
