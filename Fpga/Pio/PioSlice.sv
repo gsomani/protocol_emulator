@@ -14,7 +14,8 @@
 module PioSlice #(
     parameter int ENGINE          = 0,
     parameter int FIFO_DEPTH      = 512,
-    parameter int MAX_FRAME_WORDS = 64
+    parameter int MAX_FRAME_WORDS = 64,
+    parameter bit PROG_SRAM       = 1'b0
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -69,7 +70,7 @@ module PioSlice #(
         .clk(clk), .rstN(rstN), .frame(frame), .run(run), .tx(txPort),
         .done(dataDone), .status(dataStatus));
 
-    PioBlock #(.SM_ID(ENGINE), .FIFO_DEPTH(FIFO_DEPTH)) block (
+    PioBlock #(.SM_ID(ENGINE), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM)) block (
         .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
         .tx(txPort), .rx(rx), .irqFlags(), .irqClear(8'h00),

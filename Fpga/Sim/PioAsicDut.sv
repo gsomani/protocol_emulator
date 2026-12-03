@@ -2,7 +2,9 @@
 // the top level of the C++ testbench PioAsicTb.cpp (5 MHz clock).
 `default_nettype none
 
-module PioAsicDut (
+module PioAsicDut #(
+    parameter bit PROG_SRAM = 1'b0       // the ASIC's program memories in SRAM macros (PioAsicSramTb)
+) (
     input  logic       clk,
     input  logic       rst_n,
     input  logic       uartRx,
@@ -15,7 +17,7 @@ module PioAsicDut (
     output logic       respErr,
     output logic       uartFrameError
 );
-    tt_um_pioEmulator dut (
+    tt_um_pioEmulator #(.PROG_SRAM(PROG_SRAM)) dut (
         .ui_in({7'b0, uartRx}), .uo_out(uoOut), .uio_in(uioIn), .uio_out(uioOut), .uio_oe(uioOe),
         .ena(1'b1), .clk(clk), .rst_n(rst_n));
 

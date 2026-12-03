@@ -15,7 +15,8 @@ module tt_um_pioEmulator #(
     parameter int TIMEOUT_CLKS     = 50_000,     // 10 ms
     parameter int FIFO_DEPTH       = 4,
     parameter int MAX_FRAME_WORDS  = 4,
-    parameter int LED_STRETCH_BITS = 19          // 2^19 clocks = 105 ms
+    parameter int LED_STRETCH_BITS = 19,         // 2^19 clocks = 105 ms
+    parameter bit PROG_SRAM        = 1'b0        // 1: the program memories are IHP SRAM macros (RM_IHPSG13_1P_64x16_c2); needs macro placement and power in the flow, see docs
 ) (
     input  wire [7:0] ui_in,
     output wire [7:0] uo_out,
@@ -31,7 +32,7 @@ module tt_um_pioEmulator #(
     logic       run, byteValid, frameOk, frameError, uartFrameError, uartTx;
 
     PioLoadCore #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .TIMEOUT_CLKS(TIMEOUT_CLKS),
-                  .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS)) core (
+                  .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rst_n), .uartRx(ui_in[0]), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

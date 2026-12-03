@@ -481,6 +481,14 @@ The tests T1 to T15 (wiring, expected results, the Pico firmware each one uses) 
 * T4 passed on the board with a loopback jumper only; no real SPI device and no
   logic-analyser capture of SCK yet.
 * The Tiny Tapeout ASIC top level `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`, 8x4 tiles) is simulated only; synthesised area is 0.46 mm² (yosys, `sg13cmos5l` typical corner), no GDS run yet.
+* **Program memory in SRAM macros (`PROG_SRAM`, off by default):** each engine's 64 x 16 program RAM is 83,005 um² as flops (yosys, `sg13cmos5l`
+  typical corner; 1,024 flops) and the IHP macro `RM_IHPSG13_1P_64x16_c2` is 15,240 um², about 135,000 um² (29 %) less for the two engines.
+  The macro has one port and a registered read, so `PioEngine` asks for the address of the *next* instruction (`nst.pc`; 0 while stopped) and
+  `PioProgramSram` gives the port to the loader's writes (the engine is stopped while it loads). It is simulated: `make loaderSim` runs fourteen
+  protocol testbenches and the ASIC testbench again as `*SramTb` with `PROG_SRAM=1` (macro models in `Fpga/Sim/IhpSram`, from the PDK), all pass.
+  Not done: the physical flow. The stock Tiny Tapeout `config.json` has no macro placement, and the example project that places these macros
+  (kdp1965/ihp-um-janestreet-prism) needs custom LibreLane steps for the power stripes (pdngen fails with PDN-0233 on the single-layer grid)
+  and runs for about 50 minutes. The FIFOs and the data-frame buffer (4 x 32 bits) stay in flops: the smallest dual-port macro is far bigger.
 * Match silicon more closely: eager autopull, shift-then-stall on autopush (the
   engine stalls before shifting, which gives the same pushed word), a
   saturating 6-bit shift count (32 + 32 wraps to 0), joined FIFOs, multiple

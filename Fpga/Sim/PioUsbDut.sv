@@ -6,7 +6,9 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module PioUsbDut (
+module PioUsbDut #(
+    parameter bit PROG_SRAM = 1'b0       // program memories in SRAM macros (the *SramTb builds set it)
+) (
     input  logic       clk,
     input  logic       rstN,
     input  logic       uartRx,
@@ -29,7 +31,7 @@ module PioUsbDut (
     PioPinsIf    pins ();
     logic [7:0]  padOeInvert;
 
-    PioLoadCore core (
+    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

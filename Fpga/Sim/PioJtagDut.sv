@@ -4,7 +4,9 @@
 `timescale 1ns/1ps
 `default_nettype none
 
-module PioJtagDut (
+module PioJtagDut #(
+    parameter bit PROG_SRAM = 1'b0       // program memories in SRAM macros (the *SramTb builds set it)
+) (
     input  logic        clk,
     input  logic        rstN,
     input  logic        uartRx,
@@ -33,7 +35,7 @@ module PioJtagDut (
     PioPads #(.N_PADS(4)) pads (
         .pad(bus), .enable(run), .oeInvert(padOeInvert[3:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
-    PioLoadCore core (
+    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

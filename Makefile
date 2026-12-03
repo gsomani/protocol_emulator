@@ -7,6 +7,7 @@
 #   make sim              run every simulation: tool tests, UART loader, PIO engine (Verilator)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
 #   make lint             Verilator lint of the synthesisable SystemVerilog (Fpga/**/*.sv except Sim)
+#   make formal           SymbiYosys bounded model check of the formal checkers in Formal/ (PioFifo so far)
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
 #   make loadTop          the same as make    loadTopProg / loadTopFlash are make prog / make flash
@@ -253,6 +254,18 @@ gowinCells   := $(if $(OSS_CAD_SUITE),$(OSS_CAD_SUITE),$(dir $(shell command -v 
 lint: $(pioRoms)
 	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc) $(foreach f,$(pioRoms) $(gowinCells) Fpga/Lint/GowinStubs.v,-v $(f))
 
+# Formal: SymbiYosys (from the oss-cad-suite) on Formal/<Name>.sby, one run per task, results in Build/Formal/.
+# Each entry is <Name>:<task>.
+.PHONY: formal
+formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:cover
+formal: Fpga/Pio/PioFifo.sv Formal/PioFifo.sby Formal/PioFifoFormal.sv
+	@mkdir -p $(buildDir)/Formal
+	@for entry in $(formalTasks); do \
+	    name=$${entry%:*}; task=$${entry#*:}; echo "== formal $$name $$task"; \
+	    (cd Formal && $(fpgaEnv) sby -f -d ../$(buildDir)/Formal/$${name}_$$task $$name.sby $$task) > $(buildDir)/Formal/$${name}_$$task.log 2>&1 \
+	        && echo "   PASS" || { echo "   FAIL (see $(buildDir)/Formal/$${name}_$$task.log)"; exit 1; }; \
+	done
+
 .PHONY: toolsTest loaderSim
 toolsTest: $(frameDir)/Usb_rx.txt
 	python3 Tools/PioFrameTest.py
@@ -286,7 +299,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioUsbCrcTb PioCrcHwTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb PioAsicTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioUsbCrcTb PioCrcHwTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb PioAsicTb PioAsicSramTb PioLoadSramTb PioI2cSramTb PioPs2SramTb PioSwdSramTb PioJtagSramTb PioJtagTapPioSramTb PioSwdTargetPioSramTb PioUartSramTb PioUsbSramTb PioUsbNrziSramTb PioUsbTwoSramTb PioUsbCrcSramTb PioUsbNrziRxSramTb PioCrcHwSramTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -334,7 +347,11 @@ vlx_PioFifoD$(1)Tb := -GDEPTH=$(1) -CFLAGS -DFIFO_DEPTH=$(1)
 endef
 $(foreach d,2 8 64 512,$(eval $(call fifoTb,$(d))))
 top_PioAsicTb        := PioAsicDut
-src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv) $(wildcard Fpga/Sim/IhpSram/*.v)
+vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
+# The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
+sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
+$(foreach t,PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL))
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 # the engine tests: one wrapper per test (Fpga/Sim/PioEngine<Test>Dut.sv) inside the top level PioEngineDut

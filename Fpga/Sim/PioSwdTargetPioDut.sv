@@ -9,6 +9,7 @@
 `default_nettype none
 
 module PioSwdTargetPioDut #(
+    parameter bit PROG_SRAM = 1'b0,      // program memories in SRAM macros (the *SramTb builds set it)
     parameter int CPU_LATENCY = 6          // clocks between the RX word and the step of the target
 ) (
     input  logic        clk,
@@ -55,7 +56,7 @@ module PioSwdTargetPioDut #(
     PioPads #(.N_PADS(2)) pads (
         .pad(bus), .enable(run), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
-    PioLoadCore core (
+    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
