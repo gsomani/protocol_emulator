@@ -32,6 +32,7 @@ jobs:
       - name: Install sv2v
         run: |
           curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
+          mkdir -p "$HOME/.local/bin"
           unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/sv2v"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -64,6 +65,7 @@ jobs:
       - name: Install sv2v
         run: |
           curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
+          mkdir -p "$HOME/.local/bin"
           unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
           chmod +x "$HOME/.local/bin/sv2v"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
