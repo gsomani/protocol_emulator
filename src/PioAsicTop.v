@@ -1438,14 +1438,10 @@ module tt_um_pioEmulator (
 						end
 						assign dirUpdate.cur = tt_um_pioEmulator.core.pins0.pinsDir;
 						assign nDir = dirUpdate.next;
-						function automatic [5:0] sv2v_cast_378F8;
-							input reg [5:0] inp;
-							sv2v_cast_378F8 = inp;
-						endfunction
-						localparam [201:0] PioStatePkg_STATE_RESET = {sv2v_cast_378F8(1'sb0), 196'h0000000000000000000000000000000080000000000000000};
 						always @(posedge clk)
 							if (!rstN || !enable) begin
-								st <= PioStatePkg_STATE_RESET;
+								st <= 1'sb0;
+								st[67-:6] <= 6'd32;
 								tt_um_pioEmulator.core.pins0.pinsOut <= tt_um_pioEmulator.core.slice0.pinCfg.pinsOutInit;
 								tt_um_pioEmulator.core.pins0.pinsDir <= tt_um_pioEmulator.core.slice0.pinCfg.pinsDirInit;
 								if (!rstN)
@@ -2529,14 +2525,10 @@ module tt_um_pioEmulator (
 						end
 						assign dirUpdate.cur = tt_um_pioEmulator.core.pins1.pinsDir;
 						assign nDir = dirUpdate.next;
-						function automatic [5:0] sv2v_cast_DAFA9;
-							input reg [5:0] inp;
-							sv2v_cast_DAFA9 = inp;
-						endfunction
-						localparam [201:0] PioStatePkg_STATE_RESET = {sv2v_cast_DAFA9(1'sb0), 196'h0000000000000000000000000000000080000000000000000};
 						always @(posedge clk)
 							if (!rstN || !enable) begin
-								st <= PioStatePkg_STATE_RESET;
+								st <= 1'sb0;
+								st[67-:6] <= 6'd32;
 								tt_um_pioEmulator.core.pins1.pinsOut <= tt_um_pioEmulator.core.slice1.pinCfg.pinsOutInit;
 								tt_um_pioEmulator.core.pins1.pinsDir <= tt_um_pioEmulator.core.slice1.pinCfg.pinsDirInit;
 								if (!rstN)

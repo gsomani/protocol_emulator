@@ -111,7 +111,10 @@ module PioEngine
     // -------------------------------------------------------- state update
     always_ff @(posedge clk) begin
         if (!rstN || !enable) begin
-            st <= STATE_RESET;
+            // reset state: all zero but an empty OSR (osrCount 32). Written as two assignments, not a struct constant:
+            // sv2v turns the constant's pc field into a cast function that Verilator rejects inside a generate block
+            st <= '0;
+            st.osrCount <= 6'd32;
             pins.pinsOut <= pinCfg.pinsOutInit;  pins.pinsDir <= pinCfg.pinsDirInit;
             // stopped: no writes of its own, but the copy follows the engines that run
             if (!rstN) irqFlags <= 0; else irqFlags <= (irqFlags & ~(irqClear | irqExtClr)) | irqExtSet;

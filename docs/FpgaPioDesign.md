@@ -186,7 +186,7 @@ four configuration interfaces from the ROM's wrap and side-set outputs plus para
 (pin mapping, shift control, initial pins); the engine testbenches use it.
 The registers of one state machine (pc, X, Y, OSR, ISR, their counts, delay, EXEC, IRQ
 wait) are one `pioState_t` struct from `PioStatePkg`: `PioEngine` holds `st`, `PioExecute`
-computes `nst` from it, and the reset value is `STATE_RESET`. The small combinational
+computes `nst` from it, and the reset value is all zero but `osrCount` = 32. The small combinational
 helpers below `PioExecute` (`PioOperands`, `PioFifo`, `PioPinMerge`, ...) keep plain ports.
 
 ## 4. Build flow

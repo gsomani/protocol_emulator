@@ -21,10 +21,5 @@ package PioStatePkg;
         logic        crcOn;         // the unit folds in the bits of IN and OUT (set crc)
     } pioState_t;
 
-    // after reset or while the engine is disabled
-    localparam pioState_t STATE_RESET = '{
-        pc: '0, x: '0, y: '0, osr: '0, isr: '0,
-        osrCount: 32, isrCount: '0, delayCnt: '0,
-        execValid: 1'b0, execInstr: '0, irqWaitActive: 1'b0, crc: '0, crcOn: 1'b0
-    };
+    // the state after reset or while the engine is disabled is all zero but osrCount = 32 (PioEngine)
 endpackage
