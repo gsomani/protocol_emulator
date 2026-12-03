@@ -37,6 +37,9 @@ jobs:
           chmod +x "$HOME/.local/bin/sv2v"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      - name: Put the oss-cad-suite tools (Verilator) on the path
+        run: echo "$OSS_CAD_SUITE/bin" >> "$GITHUB_PATH"
+
       - name: Simulate
         run: make -j4 sim
 
