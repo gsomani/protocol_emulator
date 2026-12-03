@@ -377,3 +377,15 @@ timingFigures: $(figureSrc)
 # (for example after a change to the RTL or to a program).
 timingCheck: $(figureSrc)
 	python3 Tools/PioTimingFigures.py --check
+
+# ---------------------------------------------------------------- Tiny Tapeout ASIC
+# The ASIC flow reads plain Verilog from src/, so the design (Fpga/PioAsicTop.sv and Fpga/Pio/*.sv) is converted with sv2v and each
+# resulting module is copied to src/<Name>.v (committed, never edit). The conversions that come out empty (modules with interface ports,
+# which sv2v inlines into their parent) are skipped. Tools/AsicSources.py also rewrites `source_files` in info.yaml to match.
+# `make asicSrc` rebuilds them, `make asicTest` runs the cocotb test (test/Makefile reads src/*.v).
+asicParts := $(call svOut,Fpga/PioAsicTop.sv) $(filter-out %/PioPads.v %/PioRomConfig.v,$(pioEngineSrc))   # the pad cells and the ROM config are for the FPGA and the testbenches
+.PHONY: asicSrc asicTest
+asicSrc: $(asicParts)
+	@python3 -I Tools/AsicSources.py src info.yaml $(asicParts)
+asicTest: asicSrc
+	$(fpgaEnv) $(MAKE) -C test -B

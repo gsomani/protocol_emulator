@@ -1,9 +1,9 @@
 # Tiny Tapeout project information
 project:
-  title: "ttihp"      # Project title
-  author:       "anon"      # Your name
+  title: "PIO protocol emulator"      # Project title
+  author:       "Gaurav Somani"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "test"      # One line description of what your project does
+  description:  "Two Raspberry Pi PIO state machines, programmed over a UART, that emulate serial protocols on 8 pins"      # One line description of what your project does
   language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
   clock_hz:     5000000       # Clock frequency in Hz (or 0 if not applicable)
 
@@ -11,19 +11,27 @@ project:
   tiles: "8x4"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
-  top_module:  "tt_um_example"
+  top_module:  "tt_um_pioEmulator"
 
   # List your project's source files here.
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
-    - "project.v"
+    - "PioAsicTop.v"
+    - "PioCrc.v"
+    - "PioFifo.v"
+    - "PioInputSync.v"
+    - "PioPinMerge.v"
+    - "PioShiftIn.v"
+    - "PioShiftOut.v"
+    - "PioSourceMux.v"
+    - "PulseStretch.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: ""
+  ui[0]: "UART_RX"
   ui[1]: ""
   ui[2]: ""
   ui[3]: ""
@@ -33,24 +41,24 @@ pinout:
   ui[7]: ""
 
   # Outputs
-  uo[0]: ""
-  uo[1]: ""
-  uo[2]: ""
-  uo[3]: ""
-  uo[4]: ""
+  uo[0]: "UART_TX"
+  uo[1]: "RUNNING"
+  uo[2]: "FRAME_REJECTED"
+  uo[3]: "UART_FRAMING_ERROR"
+  uo[4]: "SERIAL_ACTIVITY"
   uo[5]: ""
   uo[6]: ""
   uo[7]: ""
 
   # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
-  uio[2]: ""
-  uio[3]: ""
-  uio[4]: ""
-  uio[5]: ""
-  uio[6]: ""
-  uio[7]: ""
+  uio[0]: "PIO_PIN0"
+  uio[1]: "PIO_PIN1"
+  uio[2]: "PIO_PIN2"
+  uio[3]: "PIO_PIN3"
+  uio[4]: "PIO_PIN4"
+  uio[5]: "PIO_PIN5"
+  uio[6]: "PIO_PIN6"
+  uio[7]: "PIO_PIN7"
 
 # Do not change!
 yaml_version: 6

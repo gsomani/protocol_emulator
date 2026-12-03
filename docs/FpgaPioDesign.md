@@ -480,9 +480,7 @@ The tests T1 to T15 (wiring, expected results, the Pico firmware each one uses) 
   `HostUartRx`/`HostUartTx` (921600 baud is about 3 % off with an integer divide).
 * T4 passed on the board with a loopback jumper only; no real SPI device and no
   logic-analyser capture of SCK yet.
-* Wrap the engine in a Tiny Tapeout `tt_um_*` module so it also targets the ASIC
-  flow; `src/project.v` is still the template stub and is not part of the FPGA
-  build.
+* The Tiny Tapeout ASIC top level `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`, 8x4 tiles) is simulated only; synthesised area is 0.46 mm² (yosys, `sg13cmos5l` typical corner), no GDS run yet.
 * Match silicon more closely: eager autopull, shift-then-stall on autopush (the
   engine stalls before shifting, which gives the same pushed word), a
   saturating 6-bit shift count (32 + 32 wraps to 0), joined FIFOs, multiple

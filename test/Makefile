@@ -6,7 +6,7 @@ SIM ?= icarus
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-PROJECT_SOURCES = project.v
+PROJECT_SOURCES = $(notdir $(wildcard $(SRC_DIR)/*.v))   # every module that `make asicSrc` writes to src/
 
 ifneq ($(GATES),yes)
 
