@@ -3,7 +3,9 @@
 // ByteStreamIf is made here and its members are brought out.
 `default_nettype none
 
-module HostUartRxDut (
+module HostUartRxDut #(
+    parameter int CLK_HZ = 27_000_000       // the clock of the design that is monitored
+) (
     input  logic       clk,
     input  logic       rstN,
     input  logic       rx,
@@ -16,5 +18,5 @@ module HostUartRxDut (
     assign data        = bytes.data;
     assign valid       = bytes.valid;
 
-    HostUartRx dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
+    HostUartRx #(.CLK_HZ(CLK_HZ)) dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
 endmodule
