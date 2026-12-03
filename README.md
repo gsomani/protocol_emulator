@@ -1,32 +1,14 @@
 ![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
 
-# Tiny Tapeout Verilog Project Template
+# PIO protocol emulator
 
-- [Read the documentation for project](docs/info.md)
+One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Raspberry Pi Pico 2, on a Tang Primer 20K Dock FPGA and
+on a Tiny Tapeout ASIC. `Fpga/Pio/PioEngine.sv` implements the PIO state machine in SystemVerilog. The design is
+two engines that are programmed over a UART (`Fpga/PioLoadCore.sv`), so any `.pio` program can be loaded and run.
 
-## Set up your Verilog project
+Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and, for the Pico, picotool.
 
-1. Add your Verilog files to the `src` folder.
-2. Edit the [info.yaml](info.yaml) and update information about your project, paying special attention to the `source_files` and `top_module` properties. If you are upgrading an existing Tiny Tapeout project, check out our [online info.yaml migration tool](https://tinytapeout.github.io/tt-yaml-upgrade-tool/).
-3. Edit [docs/info.md](docs/info.md) and add a description of your project.
-4. Adapt the testbench to your design. See [test/README.md](test/README.md) for more information.
-
-The GitHub action will automatically build the ASIC files using [LibreLane](https://www.zerotoasiccourse.com/terminology/librelane/).
-
-## Enable GitHub actions to build the results page
-
-- [Enabling GitHub Pages](https://tinytapeout.com/faq/#my-github-action-is-failing-on-the-pages-part)
-
-## Resources
-
-- [Build your design locally](https://www.tinytapeout.com/guides/local-hardening/)
-
-## PIO on FPGA and Pico
-
-One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Pico 2 and on a Tang
-Primer 20K Dock FPGA, where `Fpga/Pio/PioEngine.sv` implements the PIO state machine
-in SystemVerilog. The FPGA design is a pair of engines that are programmed over the
-board's USB serial port (`Fpga/PioLoadTop.sv`), so any `.pio` program can be loaded and run.
+## FPGA and Pico
 
 ```sh
 make sim                               # simulate: ISA tests, UART loopback, the host link
@@ -36,30 +18,49 @@ make picoBuild BIN=PioUartPartner      # Pico firmware       (make picoFlash to 
 make pioHex                            # assemble the .pio programs only
 ```
 
-To link a Pico to the FPGA, see the wiring in section 10.13 of `docs/HardwareTests.md`.
-`Tools/PioLoad.py` loads an assembled `.pio` program into the FPGA over the USB serial
-port, and `Tools/PioSpi.py` sends data through it (sections 6.6-6.7 of
-`docs/FpgaPioDesign.md`; `make loadTop` builds the bitstream; verified in simulation
-and on the board with the T4 SPI loopback).
-`Tools/PioI2c.py` does the same for the I2C master program (`I2c.pio`, section 6.8;
-verified in simulation against a slave model and on the board against the Pico as an I2C slave, `Pico/src/bin/I2cSlaveRegisters.rs`).
-`Tools/PioPs2.py` is a PS/2 host on the FPGA (`Ps2.pio`, section 6.9; verified in simulation against a keyboard model; the Pico emulates a keyboard with `Pico/src/bin/Ps2Device.rs` for the board test T7).
-`Tools/PioSwd.py` is an SWD (Serial Wire Debug) master on the FPGA (`Swd.pio`, section 6.10 of `docs/PioEngine.md`; verified in simulation against a multidrop debug-port model; the board test T8 reads the Pico's own debug port, T10 an SWD target that the Pico emulates with PIO, `Pico/src/bin/SwdTargetPio.rs`).
-`Tools/PioJtag.py` is a JTAG master on the FPGA (`Jtag.pio`, section 6.11 of `docs/PioEngine.md`; verified in simulation against a TAP model; the board test T9 reads an Arduino Due's JTAG debug port (`Tools/JtagDueCheck.py`) or a TAP that the Pico emulates with PIO, `Pico/src/bin/JtagTapPio.rs`).
-`Tools/PioUart.py` runs the UART programs on the loadable engine (a receiver, then a transmitter, `Tools/UartPicoCheck.py` checks both directions against the Pico on the same bitstream as the other protocols).
-`Tools/PioUsb.py` is a USB low-speed host on the FPGA (`UsbHost.pio`, section 6.12 of `docs/PioEngine.md`; verified in simulation against a device model; the board test T11 enumerates a low-speed device that the Pico emulates with PIO, `Pico/src/bin/UsbDevicePio.rs`).
-The full hardware test plan (wiring, expected results) is section 10, `docs/HardwareTests.md`.
+To link a Pico to the FPGA, see the wiring in section 10.13 of `docs/HardwareTests.md`; the full hardware test plan
+(wiring, expected results) is section 10.
 
-Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and,
-for the Pico, picotool.
+### Host tools
 
-Documentation:
+All send frames over the board's USB serial port (`Tools/PioLoad.py` loads a program, the others also run the protocol).
+Section numbers are in `docs/PioEngine.md` unless noted.
 
-* [Site/Index.html](Site/Index.html): the documentation website (open it in a browser;
-  collapsible walkthroughs and source for every module; `make docSite` rebuilds it; the timing diagrams come from the simulation, `make timingFigures`)
-* [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation,
-  tests; the engine ([docs/PioEngine.md](docs/PioEngine.md)) and the hardware test plan ([docs/HardwareTests.md](docs/HardwareTests.md)) have their own files
+| Tool | Protocol | Section | Checked against |
+|---|---|---|---|
+| `PioLoad.py` | loads any assembled `.pio` program | `FpgaPioDesign.md` 6.6 | simulation |
+| `PioSpi.py` | SPI | `FpgaPioDesign.md` 6.7 | board loopback (T4) |
+| `PioI2c.py` | I2C master (`I2c.pio`) | 6.8 | slave model; the Pico as an I2C slave (`I2cSlaveRegisters.rs`) |
+| `PioPs2.py` | PS/2 host (`Ps2.pio`) | 6.9 | keyboard model; the Pico as a keyboard (`Ps2Device.rs`, T7) |
+| `PioSwd.py` | SWD master (`Swd.pio`) | 6.10 | debug-port model; the Pico's own debug port (T8); an SWD target the Pico emulates with PIO (T10) |
+| `PioJtag.py` | JTAG master (`Jtag.pio`) | 6.11 | TAP model; an Arduino Due (`JtagDueCheck.py`) or a TAP the Pico emulates with PIO (T9) |
+| `PioUart.py` | UART receiver and transmitter | | the Pico, both directions (`UartPicoCheck.py`) |
+| `PioUsb.py` | USB low-speed host (`UsbHost.pio`) | 6.12 | device model; a low-speed device the Pico emulates with PIO (T11) |
+
+## Tiny Tapeout ASIC
+
+`tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`) is the same two-engine loader scaled for 8x4 tiles of the IHP SG13CMOS5L
+process (5 MHz clock, 4-word FIFOs). Pins: `ui[0]` UART RX and `uo[0]` UART TX (115200 8N1), `uo[1]` a program is
+running, `uo[2]` last frame rejected, `uo[3]` UART framing error seen, `uo[4]` serial activity, `uio[7:0]` PIO pins 0 to 7.
+
+```sh
+make asicSrc          # sv2v: Fpga/*.sv -> src/*.v (generated, never edit), and source_files in info.yaml
+make Build/Verilator/PioAsicTb/VPioAsicTb && Build/Verilator/PioAsicTb/VPioAsicTb   # the local testbench (part of make loaderSim)
+make asicTest         # the cocotb test of the Tiny Tapeout CI (test/test.py; needs cocotb)
+```
+
+Run `make asicSrc` after changing anything under `Fpga/`: `src/` is what the GDS workflow reads. The hardening runs
+in GitHub Actions (workflow `gds`, started by hand); [Tiny Tapeout's guide](https://www.tinytapeout.com/guides/local-hardening/)
+describes a local run.
+
+## Documentation
+
+* [Site/Index.html](Site/Index.html): the documentation website (open it in a browser; collapsible walkthroughs and source for
+  every module; `make docSite` rebuilds it; the timing diagrams come from the simulation, `make timingFigures`)
+* [docs/info.md](docs/info.md): the Tiny Tapeout datasheet text
+* [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation, tests
+* [docs/PioEngine.md](docs/PioEngine.md): the engine and the protocol programs
+* [docs/HardwareTests.md](docs/HardwareTests.md): the hardware test plan
 * [Pico/README.md](Pico/README.md): the Pico firmware
 * [Pico/Docs/PioUartExplained.md](Pico/Docs/PioUartExplained.md),
-  [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md):
-  cycle-by-cycle walkthroughs of the UART programs
+  [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md): cycle-by-cycle walkthroughs of the UART programs
