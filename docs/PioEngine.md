@@ -730,3 +730,25 @@ Mutations that each make `runCrc` fail: the bits fed in the wrong order, a refle
 
 **Limits.** None of this runs on a Pico. Only shifts of 1, 2, 4 and 8 bits feed the register (an 11-bit field is 8 + 2 + 1), and the 16-bit and 32-bit `in`/`out` that a CRC-32 loop might use do not feed: a 32-bit CRC works, one byte or bit at a time.
 The update of the register is one combinational path of 8 steps in the engine's single clock cycle.
+
+### 6.15 What runs in the FPGA and what stays on the host
+
+None of the protocols runs without the host: every transaction starts with a command or data word from the laptop (6.6), and the link is 115200 baud, so the host can never answer inside a protocol's turnaround window. What differs is how much of the protocol the PIO program itself does. This table comes from the header of each program in `Pico/src/PioPrograms` and its tool in `Tools/`.
+
+| Protocol (program) | In the PIO program | Left to the host |
+|---|---|---|
+| UART (`UartTx`, `UartRx`) | 8N1 framing, bit timing; the receiver drops a byte with a low stop bit and raises IRQ flag 4 + the state machine number | which bytes to send; what to do with the received bytes. There is no parity. |
+| SPI (`SpiCpha0`, `SpiCpha1`) | clocking, shifting out and in, autopull/autopush of the frame | the chip select ("left to the caller") and what the words mean |
+| PS/2 (`Ps2`) | the 11-bit receive frame (start, 8 data, parity, stop), the send handshake with the device's acknowledge, the idle check at start-up | **the odd parity**: the program does not check parity or the stop bit on receive, and the host puts the parity bit in a word it sends |
+| I2C (`I2c`) | the 8 data bits and the ACK slot; start, stop and repeated start are 16-bit instructions that the host sends and the engine executes (`out exec, 16`) | the address and data bytes and the start/stop sequence. An unexpected NAK raises IRQ 0 and stops the program, unless the word's `Final` bit allows it. |
+| SWD (`Swd`) | a generic shifter: write or read of 1 to 32 bits, one command word per primitive | **everything about the protocol**: the request packet, its parity, the turnaround, the acknowledge and the data parity. The program cannot branch on the acknowledge, so the host reads it and decides. |
+| JTAG (`Jtag`) | a generic shifter: 1 to 16 clocks of TDI and TMS, TDO sampled once per clock | the walk through the TAP state machine (the TMS bits), the IR and DR values, and reading the result |
+| USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 313 us window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. |
+
+Three groups come out of this:
+
+* **The program owns the protocol bits** (UART, SPI, I2C data and ACK slot, PS/2 framing): the host supplies bytes and reads bytes.
+* **The program is only a bit shifter** (SWD, JTAG): the host builds the whole protocol, including parity, acknowledge handling and state walking, and every decision that depends on a received value is made on the laptop.
+* **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA.
+
+The CRC and XOR extensions (6.14) are what lets a program compute or check a CRC or a parity bit itself (`PS/2` parity, the USB CRCs). They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation) but **no protocol program uses them yet**: the USB transmitter does not fit in 32 words with the CRC handling added, so the CRC is still computed on the host.
