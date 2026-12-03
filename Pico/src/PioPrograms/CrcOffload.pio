@@ -1,0 +1,24 @@
+; A CRC computed by the engine's CRC unit (docs/PioEngine.md 6.14) over bytes the laptop sends: a test of the unit on the board (Tools/CrcHwCheck.py) and, as it stands, a CRC
+; offload. Runs only on the FPGA engine (it uses `set crc` and `mov ... crc`), not on a Pico.
+;
+; One message is a data frame of TX words: the first is the number of bytes minus 1, then one word per byte (the byte in the low 8 bits when OUT shifts right, in the high 8 bits
+; when it shifts left: `out x, 8` takes the next 8 bits). Each message is answered with two RX words: the CRC value (`mov isr, crc`: right-aligned for a reflected CRC,
+; left-aligned for an MSB-first one) and the status `CRC good` (all ones when the register is at the residue, which it is when the bytes ended with their own CRC).
+;
+; Settings: autopull off; feedOut on; the CRC's width, polynomial, init, xorOut, residue and reflection as the load frame says (PioLoad.py --crc...); --statusSel 2.
+
+.program crcOffload
+.wrap_target
+    pull block                 ; the number of bytes - 1
+    mov y, osr
+    set crc, 3                 ; reset to init and start feeding
+loop:
+    pull block                 ; a byte
+    out x, 8                   ; 8 bits: fed to the CRC as they are shifted out
+    jmp y-- loop
+    set crc, 0                 ; stop
+    mov isr, crc
+    push                       ; the CRC value
+    mov isr, status
+    push                       ; CRC good: all ones, or 0
+.wrap

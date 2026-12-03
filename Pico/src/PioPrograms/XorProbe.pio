@@ -1,0 +1,12 @@
+; The XOR instruction on the board (Tools/CrcHwCheck.py): two TX words in, their XOR out as one RX word. Runs only on the FPGA engine (`xor` is not on silicon).
+
+.program xorProbe
+.wrap_target
+    pull block
+    mov x, osr
+    pull block
+    mov y, osr
+    xor x, y
+    mov isr, x
+    push
+.wrap
