@@ -1,0 +1,34 @@
+# Bounded model check of PioFifo (see PioFifoFormal.sv).  Run: make formal   (or: sby -f Formal/PioFifo.sby <task>)
+#   d4    the ASIC depth (4), registers
+#   d8    a larger power of 2 (pointer wrap at a different width)
+#   d2    the smallest depth (1-bit pointers)
+#   bram  depth 8 with BRAM_MIN 8: the block-RAM branch of the generate
+# The depth of the check (16 clocks) is enough to fill, drain and wrap the pointers of every case several times.
+
+[tasks]
+d2
+d4
+d8
+bram
+cover
+
+[options]
+~cover: mode bmc
+cover: mode cover
+depth 16
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+read -formal -sv PioFifo.sv PioFifoFormal.sv
+d2:    chparam -set DEPTH 2 PioFifoFormal
+d4:    chparam -set DEPTH 4 PioFifoFormal
+d8:    chparam -set DEPTH 8 PioFifoFormal
+bram:  chparam -set DEPTH 8 -set BRAM_MIN 8 PioFifoFormal
+cover: chparam -set DEPTH 4 PioFifoFormal
+prep -top PioFifoFormal
+
+[files]
+../Fpga/Pio/PioFifo.sv
+PioFifoFormal.sv

@@ -37,6 +37,18 @@ Section numbers are in `docs/PioEngine.md` unless noted.
 | `PioUart.py` | UART receiver and transmitter | | the Pico, both directions (`UartPicoCheck.py`) |
 | `PioUsb.py` | USB low-speed host (`UsbHost.pio`) | 6.12 | device model; a low-speed device the Pico emulates with PIO (T11) |
 
+## Formal verification
+
+```sh
+make formal           # SymbiYosys bounded model checks of Formal/*.sby (about 3 minutes); logs in Build/Formal/
+```
+
+`Formal/PioFifoFormal.sv` wraps `PioFifo` with free inputs and a reference model: occupancy and full/empty always match,
+and an arbitrary tracked word comes out in order with its data (covers the bypass, the look-ahead read and the pointer
+wrap). Tasks `d2`, `d4` (the ASIC depth), `d8` and `bram` (the block-RAM branch) check 16 clocks each; `cover` shows the
+interesting cases (full, wrapped pointers, push and pop together, write into empty) are reachable, so the proofs are not
+vacuous. These are bounded proofs, not unbounded ones.
+
 ## Tiny Tapeout ASIC
 
 `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`) is the same two-engine loader scaled for 8x4 tiles of the IHP SG13CMOS5L
