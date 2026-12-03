@@ -1,0 +1,95 @@
+; PioToHex: relative
+; USB low-speed host, transmit side with the CRC16 of a data packet computed IN the engine (the CRC unit, PioEngine.md 6.14). Otherwise it is UsbHostNrzi.pio
+; (NRZI coding, bit stuffing, the EOP; one bit is 18 PIO cycles at 27 MHz on every path), without the bus reset (use UsbHostNrzi.pio for that) and with a 64-word
+; program with relative jumps: 43 words, so it needs the wider memory (PioEngine.md 6.13).
+;
+; The host sends SYNC, the PID byte and the DATA bytes of a packet; for a data packet the program appends the two CRC bytes (CRC-16/USB over the data bytes, not
+; the SYNC or the PID) and the host never computes them. Tokens (their CRC5 covers 11 bits, not whole bytes) and handshakes are sent as they are, with their check bits.
+;
+; Command word (one per packet): any non-zero value = an answer is expected, and the program sets IRQ flag 0 when it has released the bus (UsbHostRx.pio on the other
+; engine listens); 0 = no answer. Then one TX word per byte: bits 7:0 = the byte (least significant bit first), bits 13:8 = what to do when the byte is out:
+; the ABSOLUTE ADDRESS of one of the blocks below (the host knows them: Tools/PioUsbNrzi.py CRC_*). `mov x, osr` then `mov pc, x` jumps there, so the
+; decision costs two instructions whatever the number of cases, and each case is a short block of its own that ends in the same cycle of the pass:
+;   address 32 (cont)     the next byte follows
+;   address 19 (crcStart) this is the PID byte: reset the CRC unit and feed it from the next bit on (`set crc, 3`: every `out` of 1 bit feeds it, the stuffed 0s are not shifted
+;                         with `out`, so they never reach it)
+;   address 13 (append)   this is the last DATA byte: stop the unit, put the low byte of the CRC (`mov osr, crc`, `out x, 8`) into the next TX word and send it: `pull` brings the
+;                         placeholder word of the host (its bits 13:8 = 7, hiPrep), `xor osr, x` puts the CRC byte in its low 8 bits
+;   address 7 (hiPrep)    the low CRC byte is out: the same for the high byte (the register is stopped and still holds the CRC), the placeholder's bits 13:8 = 34 (last)
+;   address 34 (last)     the packet is over: EOP, J, release the bus, and IRQ flag 0 if an answer was expected
+; The words of a data packet are therefore: command, SYNC (cont), PID (crcStart), the data bytes (cont, the last one append), a placeholder (low CRC byte, data bits 0, hiPrep) and a placeholder
+; (high CRC byte, data bits 0, last). A data packet without data bytes has a CRC of 0000: the host sends it as two zero bytes of its own (no crcStart, no append).
+; Every other packet: SYNC (cont), PID, ... and the last byte with the address of `last`.
+;
+; Settings: as UsbHostNrzi.pio (PioLoad.py --clkDiv 1 --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 --inShift right --outShift right --autoPull 8 --pinsOutInit 0x4
+; --pinsDirInit 0x0) and the CRC-16/USB unit fed by OUT: --crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out.
+; Pins: D+ is pad 1 and D- pad 2, as in UsbHostNrzi.pio.
+;
+; Timing: every pass of the bit loop is 18 cycles: out (1), the jump (2), the toggle in the 3rd cycle, the test (5); at a byte end the test falls through and the
+; block starts in cycle 8 and reaches the next `out` in cycle 19 (cont: 1 + 10 cycles of delay; crcStart 1 + 1 + 9; append and hiPrep 5 instructions + 1 jump with 5 cycles of delay; last starts the EOP in
+; the 3rd cycle of the next pass).
+
+.program usbHostNrziCrc
+    jmp cmd                     ; address 0: the program starts here
+.wrap_target
+cmd:                            ; address 1
+    pull block                  ; the command word
+    set pindirs, 3              ; drive the bus: it holds J
+    out isr, 32                 ; the whole command waits in the ISR until the packet is out
+    set y, 5                    ; ones allowed before a stuffed 0
+    nop [31]                    ; idle J before the packet
+    jmp bit                     ; address 6
+
+hiPrep:                         ; address 7: the low CRC byte is out
+    mov osr, crc
+    out null, 8                 ; the low byte away: the OSR holds the high byte
+    mov x, osr
+    pull                        ; the placeholder word of the host (bits 13:8 = the address of `last`)
+    xor osr, x                  ; high CRC byte | placeholder
+    jmp bit [5]
+
+append:                         ; address 13: the last DATA byte is out
+    set crc, 0                  ; stop feeding
+    mov osr, crc                ; the CRC (already complemented by xorOut), right-aligned: the low byte goes first
+    out x, 8
+    pull                        ; the placeholder word of the host (bits 13:8 = the address of `hiPrep`)
+    xor osr, x                  ; low CRC byte | placeholder
+    jmp bit [5]
+
+crcStart:                       ; address 19: the PID byte is out
+    set crc, 3                  ; reset the CRC unit and start feeding
+    jmp bit [9]
+
+bit:                            ; address 21
+    out x, 1                    ; the next data bit (an autopull brings the next byte; the CRC unit takes the bit when it is on)
+    jmp !x zero                 ; a 0 toggles the line
+    jmp y-- oneCont             ; a 1: fewer left before a stuffed 0
+    jmp stuffEntry [14]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
+oneCont:
+    jmp tail
+stuffEntry:
+    nop [1]                     ; the toggle below is in the 3rd cycle of the pass, as for a data 0
+zero:
+    mov pins, ~pins             ; NRZI: J <-> K
+    set y, 5                    ; a 0 starts the count again
+tail:                           ; address 29
+    jmp !osre skip              ; bits left in this byte: next pass
+    mov x, osr                  ; byte end: what is above the byte (bits 13:8 of the TX word) is where to go
+    mov pc, x
+cont:                           ; address 32: another byte follows
+    jmp bit [10]
+skip:                           ; address 33: the rest of the pass
+    jmp bit [12]
+
+last:                           ; address 34: the last byte is out: EOP, which also changes the pins in the 3rd cycle of its pass
+    nop [12]
+    set pins, 0 [17]            ; SE0, 1st bit time
+    nop [17]                    ;      2nd bit time
+    set pins, 2 [17]            ; J, one bit time: the EOP ends and the bus is left as it should idle
+    set pindirs, 0              ; release the bus
+    mov x, isr                  ; was an answer expected?
+    jmp !x end                  ; no: the next command
+    irq set 0                   ; yes: wake the receiver (UsbHostRx.pio, the other engine)
+end:
+    nop                         ; address 42: the wrap source
+.wrap

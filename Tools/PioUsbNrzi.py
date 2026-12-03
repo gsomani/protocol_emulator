@@ -208,11 +208,13 @@ class TwoEngineUsbHost(UsbHost):
     """PioUsb.UsbHost for UsbHostNrzi.pio (engine 0) and UsbHostRx.pio (engine 1): every packet is a command word and its byte words; when an answer
     is wanted the transmitter wakes the receiver, which always captures RX_WORDS words of raw symbols (or one word of all ones after its time-out)."""
 
+    wordsOf = staticmethod(packetWords)          # a packet to its TX words (CrcUsbHost: the CRC16 of a data packet is computed by the engine)
+
     def primitive(self, packet, rxWords=0):
         packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
         words = []
         for i, one in enumerate(packets):
-            words += packetWords(one, answer=i == len(packets) - 1 and rxWords > 0)
+            words += self.wordsOf(one, answer=i == len(packets) - 1 and rxWords > 0)
         if words:
             sendWords(self.link, words)
         if not rxWords:
@@ -361,6 +363,69 @@ def writeOneEngineScript(prefix):
     return len(link.frames)
 
 
+# ---------------------------------------------------------------------------- UsbHostNrziCrc.pio: the CRC16 of a data packet computed by the engine
+# The blocks of the program (absolute addresses, see the header of UsbHostNrziCrc.pio): bits 13:8 of a TX word say where to go when its byte is out.
+CRC_CONT, CRC_START, CRC_APPEND, CRC_HI, CRC_LAST = 32, 19, 13, 7, 34
+CRC_SHIFT = 8
+CRC_LOAD_ARGS = (LOAD_ARGS + " --crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out")
+
+
+def crcPacketWords(packet, answer=False):
+    """The command word and the TX words of a packet for UsbHostNrziCrc.pio. A data packet (DATA0 or DATA1 with at least one data byte) goes out without its CRC16: the
+    engine feeds the data bytes through its CRC unit and sends the two bytes itself, from two placeholder words. Every other packet goes out as it is."""
+    data = packetBytes(packet)
+    isData = packet.pid in (PID_DATA0, PID_DATA1) and len(packet.payload) > 2
+    if isData:
+        data = data[:-2]
+        if bytes(data[2:]) and packet.payload[-2:] != crc16Bytes(packet.payload[:-2]):
+            raise ValueError("the packet's CRC16 is not the one of its data")
+    words = [commandWord(answer)]
+    for i, byte in enumerate(data):
+        if i == len(data) - 1:
+            goto = CRC_APPEND if isData else CRC_LAST
+        else:
+            goto = CRC_START if isData and i == 1 else CRC_CONT
+        words.append(byte | (goto << CRC_SHIFT))
+    if isData:
+        words += [CRC_HI << CRC_SHIFT, CRC_LAST << CRC_SHIFT]          # placeholders: the low and the high CRC byte are ORed in by the engine
+    return words
+
+
+def crc16Bytes(data):
+    from PioUsb import crc16
+    return crc16(data).to_bytes(2, "little")
+
+
+class CrcUsbHost(TwoEngineUsbHost):
+    """TwoEngineUsbHost with the CRC16 of every data packet computed in the engine (UsbHostNrziCrc.pio on engine 0, UsbHostRx.pio on engine 1). The program has no bus
+    reset, so `reset` does nothing: reset the bus first (resetBus in UsbOnePicoCheck.py)."""
+
+    wordsOf = staticmethod(crcPacketWords)
+
+    def reset(self):
+        pass
+
+
+def writeCrcScript(prefix):
+    """<prefix><n>.hex: the data frames of the same packets as `script`, as UsbHostNrziCrc.pio takes them; <prefix>exp.txt: the symbols each must put on the bus
+    (`P <symbols>`: the packet with its CRC16, as PioUsb.encode makes it); <prefix>frames.txt: the number of frames. There is no reset in this program."""
+    packets = packetsForScript()
+    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+    frames, current = [], []
+    for packet in packets:
+        words = crcPacketWords(packet)
+        if len(current) + len(words) > MAX_DATA_WORDS:
+            frames.append(current)
+            current = []
+        current += words
+    frames.append(current)
+    for i, words in enumerate(frames):
+        Path(f"{prefix}{i}.hex").write_text(frameToHex(buildDataFrame(words)))
+    Path(f"{prefix}exp.txt").write_text("".join(f"P {''.join(str(sym) for sym in expectedSymbols(p))}\n" for p in packets))
+    Path(f"{prefix}frames.txt").write_text(f"{len(frames)}\n")
+    return len(frames), len(packets)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -368,6 +433,8 @@ def main():
     script.add_argument("--dry-run", metavar="PREFIX", required=True)
     enumerate_ = sub.add_parser("enumerate", help="write the frames and RX words of a whole enumeration on both engines")
     enumerate_.add_argument("--dry-run", metavar="PREFIX", required=True)
+    crc = sub.add_parser("script-crc", help="write the frames and the expected symbols of the simulation script of UsbHostNrziCrc.pio (CRC16 computed by the engine)")
+    crc.add_argument("--dry-run", metavar="PREFIX", required=True)
     one = sub.add_parser("enumerate-one", help="write the frames and RX words of a whole enumeration on one engine (UsbHostNrziRx.pio)")
     one.add_argument("--dry-run", metavar="PREFIX", required=True)
     for name, text in (("load", "load UsbHostRx.pio on engine 1 and UsbHostNrzi.pio on engine 0"),
@@ -383,6 +450,9 @@ def main():
         print(f"{packets} packets in {frames} data frame(s)")
     elif args.command == "enumerate":
         print(f"{writeEnumerationScript(args.dry_run)} data frame(s)")
+    elif args.command == "script-crc":
+        frames, packets = writeCrcScript(args.dry_run)
+        print(f"{packets} packets in {frames} data frame(s)")
     elif args.command == "enumerate-one":
         print(f"{writeOneEngineScript(args.dry_run)} data frame(s)")
     elif args.command == "load":

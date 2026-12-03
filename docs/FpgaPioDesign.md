@@ -101,13 +101,13 @@ Fpga/
     HostLink.h           host side of the UART link for the loader testbenches (frames, acks, RX words)
     FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
-    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
+    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     FpgaTopTb            FpgaTop echo testbench at real timing
     PioEngineTb          the engine tests (PioEngineDut.sv holds the nine PioEngine<Test>Dut.sv wrappers)
     SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv, UsbDeviceModel.h   behavioural device models
     Programs/*.pio       test programs (simulation only)
 Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
-  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio, UsbHost.pio, UsbHostNrzi.pio, UsbHostNrziRx.pio, UsbHostRx.pio  <- shared with the FPGA
+  src/PioPrograms/       UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio, Jtag.pio, UsbHost.pio, UsbHostNrzi.pio, UsbHostNrziRx.pio, UsbHostNrziCrc.pio, UsbHostRx.pio  <- shared with the FPGA
                          (Pico-only emulator programs: JtagTap.pio, UsbDevice.pio, SwdTarget.pio)
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs

@@ -219,6 +219,13 @@ $(foreach i,0 1 2 3,$(frameDir)/UsbNrzi_$(i).hex) $(frameDir)/UsbNrzi_exp.txt $(
 	@mkdir -p $(frameDir)
 	python3 Tools/PioUsbNrzi.py script --dry-run $(frameDir)/UsbNrzi_
 usbNrziFrameFiles := UsbHostNrziLoad.hex UsbNrzi_exp.txt UsbNrzi_frames.txt $(foreach i,0 1 2 3,UsbNrzi_$(i).hex)
+# the same transmitter with the CRC16 of a data packet computed by the engine (UsbHostNrziCrc.pio, 43 words, relative jumps, the CRC unit fed by OUT): its load frame and the script of the packets
+usbCrcLoadArgs := $(usbNrziLoadArgs) --crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out
+$(eval $(call loadFrame,UsbHostNrziCrc,$(usbCrcLoadArgs)))
+$(foreach i,0 1 2 3,$(frameDir)/UsbCrc_$(i).hex) $(frameDir)/UsbCrc_exp.txt $(frameDir)/UsbCrc_frames.txt &: $(loaderTools) Tools/PioUsbNrzi.py Tools/PioUsb.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioUsbNrzi.py script-crc --dry-run $(frameDir)/UsbCrc_
+usbCrcFrameFiles := UsbHostNrziCrcLoad.hex UsbCrc_exp.txt UsbCrc_frames.txt $(foreach i,0 1 2 3,UsbCrc_$(i).hex)
 # both engines: the transmitter above on engine 0 and the receiver UsbHostRx.pio on engine 1 (they share the IRQ flags): the receiver's load frame and the script of a whole enumeration
 usbRxLoadArgs := --engine 1 --clkDiv 1 --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0
 $(frameDir)/UsbHostRxLoad.hex: $(buildDir)/UsbHostRx.hex $(buildDir)/UsbHostRx.json $(loaderTools)
@@ -236,7 +243,7 @@ $(frameDir)/UsbNrziRx_rx.txt $(frameDir)/UsbNrziRx_exp.txt &: $(loaderTools) Too
 	@mkdir -p $(frameDir)
 	python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $(frameDir)/UsbNrziRx_
 usbNrziRxFrameFiles := UsbHostNrziRxLoad.hex UsbNrziRx_rx.txt UsbNrziRx_exp.txt
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles) $(usbNrziFrameFiles) $(usbTwoFrameFiles) $(usbNrziRxFrameFiles))
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles) $(usbNrziFrameFiles) $(usbTwoFrameFiles) $(usbNrziRxFrameFiles) $(usbCrcFrameFiles))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
 # primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
@@ -279,7 +286,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioUsbCrcTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -313,6 +320,8 @@ top_PioUsbNrziTb     := PioUsbDut
 src_PioUsbNrziTb     := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioUsbTwoTb      := PioUsbDut
 src_PioUsbTwoTb      := Fpga/Sim/PioUsbTwoTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioUsbCrcTb      := PioUsbDut
+src_PioUsbCrcTb      := Fpga/Sim/PioUsbCrcTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioUsbNrziRxTb   := PioUsbDut
 src_PioUsbNrziRxTb   := Fpga/Sim/PioUsbNrziRxTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)

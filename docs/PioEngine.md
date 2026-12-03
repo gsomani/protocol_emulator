@@ -681,6 +681,30 @@ frame the same test fails (148 errors), so the mode bit is what makes it work.
 
 Not here: the bus reset (12 ms of SE0), and anything on the board. The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
 
+#### 6.12.4 The CRC16 computed in the engine (`UsbHostNrziCrc.pio`)
+
+`Pico/src/PioPrograms/UsbHostNrziCrc.pio` is the transmitter of 6.12.1 with the CRC unit of 6.14 doing the CRC16 of a data packet, so the host sends the data bytes and **no CRC**. It has no bus reset (the two-engine transmitter does that), 43 words, relative jumps (6.13), and the receiver stays `UsbHostRx.pio` on engine 1. The CRC unit is
+set up for CRC-16/USB with `OUT` feeding (`--crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out`).
+
+How it works: the bit loop is unchanged, so every `out x, 1` of a data bit feeds the unit when it is on, and a stuffed 0 (put on the pins with `mov pins`, never shifted) does not. **At the end of every byte the program jumps where the byte's TX word says**: `mov x, osr` reads what is above the byte (bits 13:8 of the word) and `mov pc, x` is an absolute jump (6 bits, relative jumps being on), so
+the decision is two instructions whatever the number of cases, and each case is a block of its own that ends in the same cycle of the 18-cycle pass:
+
+| bits 13:8 | block | what it does |
+|---|---|---|
+| 32 | `cont` | another byte follows |
+| 19 | `crcStart` | the PID byte is out: `set crc, 3` (reset, feed from the next bit on), so SYNC and the PID are not in the CRC |
+| 13 | `append` | the last data byte is out: `set crc, 0`, `mov osr, crc`, `out x, 8` (the low CRC byte), `pull` the host's placeholder word, `xor osr, x`: the byte is in the OSR and goes out through the loop, bit stuffing and all |
+| 7 | `hiPrep` | the low CRC byte is out: the same for the high byte (the stopped register still holds the CRC) |
+| 34 | `last` | the packet is over: EOP, J, release the bus, `irq set 0` if the command word asked for an answer |
+
+The words of a data packet are the command word, SYNC (32), PID (19), the data bytes (32, the last one 13), a placeholder word (data bits 0, 7) and one more (data bits 0, 34); any other packet is its bytes with 32 and the last one 34. A data packet with no data bytes has a CRC of 0000 and goes out as it is. `Tools/PioUsbNrzi.py` has `crcPacketWords`, `CrcUsbHost` (`TwoEngineUsbHost` with those words) and the addresses `CRC_*`;
+`PioUsbNrziTest.py` checks that the words of the assembled program are at those addresses.
+
+**Tests.** `PioUsbCrcTb` sends 23 packets (the packets of `PioUsbNrziTb`: tokens, handshakes, empty and 8-byte data packets, runs of ones, a stuffed 0 as the last bit) and checks the bus symbol by symbol against `PioUsb.encode(packet)`, which includes the CRC16 that `PioUsb.crc16` computes: 1,500 symbols, every pass 18 clocks. A wrong polynomial in the load frame makes 12 of the 23 packets fail.
+Hardware test T17: see `HardwareTests.md` 10.20: the Pico accepts every data packet of an enumeration with the CRC16 from the engine.
+
+**Limits.** A packet cannot use the CRC unit for a CRC5: a token's CRC5 covers 11 bits, which is not a whole number of bytes, and the host still computes it. The idle J before a packet is 38 clocks (about 2.1 bit times) and there is no bus reset in this program.
+
 ### 6.13 A bigger program memory and relative jumps
 
 Silicon has 32 instruction words, and a JMP carries a 5-bit absolute address. The engine keeps the instruction format and widens everything around it:

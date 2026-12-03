@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import PioUsbNrzi as nrzi
 from PioFrame import MAX_DATA_WORDS
-from PioUsb import (PID_ACK, PID_DATA0, PID_IN, PID_SETUP, SYNC_BITS, bitsOf, dataPacket, decode, encode, handshake, pidByte, stuff, tokenPacket,
+from PioUsb import (PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, bitsOf, dataPacket, decode, encode, handshake, pidByte, stuff, tokenPacket,
                     wordsToSymbols)
 from UsbDeviceModel import UsbDevice
 
@@ -110,6 +110,57 @@ class ScriptTest(unittest.TestCase):
                 commands += 1
             self.assertEqual(i, len(frame))
         self.assertEqual(commands, len(items))
+
+
+class CrcTransmitterTest(unittest.TestCase):
+    """UsbHostNrziCrc.pio: the words of a packet, and that the addresses the words carry are the blocks of the assembled program."""
+
+    def goto(self, word):
+        return (word >> nrzi.CRC_SHIFT) & 0x3F
+
+    def testADataPacketGoesOutWithoutItsCrcAndWithTwoPlaceholders(self):
+        packet = dataPacket(PID_DATA0, bytes([1, 2, 3]))
+        words = nrzi.crcPacketWords(packet, answer=True)
+        self.assertEqual(words[0], 2)
+        self.assertEqual([w & 0xFF for w in words[1:6]], nrzi.packetBytes(dataPacket(PID_DATA0, bytes([1, 2, 3])))[:5])
+        self.assertEqual([self.goto(w) for w in words[1:]],
+                         [nrzi.CRC_CONT, nrzi.CRC_START, nrzi.CRC_CONT, nrzi.CRC_CONT, nrzi.CRC_APPEND, nrzi.CRC_HI, nrzi.CRC_LAST])
+        self.assertEqual(words[-2] & 0xFF, 0)
+        self.assertEqual(words[-1] & 0xFF, 0)
+
+    def testOneDataByteStartsAndAppendsInTheSamePacket(self):
+        words = nrzi.crcPacketWords(dataPacket(PID_DATA1, bytes([0x55])))
+        self.assertEqual([self.goto(w) for w in words[1:]], [nrzi.CRC_CONT, nrzi.CRC_START, nrzi.CRC_APPEND, nrzi.CRC_HI, nrzi.CRC_LAST])
+
+    def testAnEmptyDataPacketAndOtherPacketsGoOutAsTheyAre(self):
+        for packet in (dataPacket(PID_DATA1, b""), handshake(PID_ACK), tokenPacket(PID_SETUP, 5, 1)):
+            words = nrzi.crcPacketWords(packet)
+            self.assertEqual([w & 0xFF for w in words[1:]], nrzi.packetBytes(packet))
+            self.assertEqual([self.goto(w) for w in words[1:]], [nrzi.CRC_CONT] * (len(words) - 2) + [nrzi.CRC_LAST])
+
+    def testAWrongCrcIsRefused(self):
+        packet = dataPacket(PID_DATA0, bytes([1, 2, 3]))
+        bad = type(packet)(packet.pid, packet.payload[:-1] + bytes([packet.payload[-1] ^ 1]))
+        with self.assertRaises(ValueError):
+            nrzi.crcPacketWords(bad)
+
+    def testTheAddressesAreTheBlocksOfTheProgram(self):
+        """The assembled words at those addresses: the CRC reset (`set crc, 3`: SET, destination 101, value 3), the stop (value 0), the placeholder pulls and the wrap word."""
+        import subprocess
+        tool = Path(__file__).resolve().parent / "PioToHex" / "target" / "release" / "PioToHex"
+        if not tool.exists():
+            self.skipTest("PioToHex is not built")
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run([str(tool), str(Path(__file__).resolve().parent.parent / "Pico/src/PioPrograms/UsbHostNrziCrc.pio"), f"{tmp}/P"], check=True)
+            words = [int(line, 16) for line in Path(f"{tmp}/P.hex").read_text().split()]
+        self.assertEqual(len(words), 43)
+        self.assertEqual(words[nrzi.CRC_START], 0xE0A3)                 # set crc, 3
+        self.assertEqual(words[nrzi.CRC_APPEND], 0xE0A0)                # set crc, 0
+        self.assertEqual(words[nrzi.CRC_HI] & 0xFFF8, 0xA0E0 & 0xFFF8)  # mov osr, crc: the first word of hiPrep
+        self.assertEqual(words[nrzi.CRC_LAST], 0xAC42)                  # nop [12]
+        self.assertEqual(words[nrzi.CRC_CONT] >> 13, 0)                 # jmp bit [10]
+        self.assertEqual(words[nrzi.CRC_CONT] & 0x1F00, 10 << 8)
 
 
 if __name__ == "__main__":
