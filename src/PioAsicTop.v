@@ -32,6 +32,7 @@
 `default_nettype none
 `default_nettype none
 `default_nettype none
+`default_nettype none
 module tt_um_pioEmulator (
 	ui_in,
 	uo_out,
@@ -48,6 +49,7 @@ module tt_um_pioEmulator (
 	parameter signed [31:0] FIFO_DEPTH = 4;
 	parameter signed [31:0] MAX_FRAME_WORDS = 4;
 	parameter signed [31:0] LED_STRETCH_BITS = 19;
+	parameter [0:0] PROG_SRAM = 1'b0;
 	input wire [7:0] ui_in;
 	output wire [7:0] uo_out;
 	input wire [7:0] uio_in;
@@ -75,6 +77,7 @@ module tt_um_pioEmulator (
 	localparam _param_EE2F9_TIMEOUT_CLKS = TIMEOUT_CLKS;
 	localparam _param_EE2F9_FIFO_DEPTH = FIFO_DEPTH;
 	localparam _param_EE2F9_MAX_FRAME_WORDS = MAX_FRAME_WORDS;
+	localparam _param_EE2F9_PROG_SRAM = PROG_SRAM;
 	function automatic signed [7:0] sv2v_cast_8_signed;
 		input reg signed [7:0] inp;
 		sv2v_cast_8_signed = inp;
@@ -127,6 +130,7 @@ module tt_um_pioEmulator (
 			localparam signed [31:0] TIMEOUT_CLKS = _param_EE2F9_TIMEOUT_CLKS;
 			localparam signed [31:0] FIFO_DEPTH = _param_EE2F9_FIFO_DEPTH;
 			localparam signed [31:0] MAX_FRAME_WORDS = _param_EE2F9_MAX_FRAME_WORDS;
+			localparam [0:0] PROG_SRAM = _param_EE2F9_PROG_SRAM;
 			wire clk;
 			wire rstN;
 			wire uartRx;
@@ -406,10 +410,12 @@ module tt_um_pioEmulator (
 			localparam _param_6014E_ENGINE = 0;
 			localparam _param_6014E_FIFO_DEPTH = FIFO_DEPTH;
 			localparam _param_6014E_MAX_FRAME_WORDS = MAX_FRAME_WORDS;
+			localparam _param_6014E_PROG_SRAM = PROG_SRAM;
 			if (1) begin : slice0
 				localparam signed [31:0] ENGINE = _param_6014E_ENGINE;
 				localparam signed [31:0] FIFO_DEPTH = _param_6014E_FIFO_DEPTH;
 				localparam signed [31:0] MAX_FRAME_WORDS = _param_6014E_MAX_FRAME_WORDS;
+				localparam [0:0] PROG_SRAM = _param_6014E_PROG_SRAM;
 				wire clk;
 				wire rstN;
 				wire [7:0] padOeInvert;
@@ -747,9 +753,11 @@ module tt_um_pioEmulator (
 				assign dataStatus = push.status;
 				localparam _param_AF6BA_SM_ID = ENGINE;
 				localparam _param_AF6BA_FIFO_DEPTH = FIFO_DEPTH;
+				localparam _param_AF6BA_PROG_SRAM = PROG_SRAM;
 				if (1) begin : block
 					localparam SM_ID = _param_AF6BA_SM_ID;
 					localparam FIFO_DEPTH = _param_AF6BA_FIFO_DEPTH;
+					localparam [0:0] PROG_SRAM = _param_AF6BA_PROG_SRAM;
 					wire clk;
 					wire rstN;
 					wire enable;
@@ -762,31 +770,56 @@ module tt_um_pioEmulator (
 					localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
 					wire [5:0] instrAddr;
 					wire [15:0] instr;
-					if (1) begin : programRam
-						wire clk;
-						localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
-						wire [5:0] rdAddr;
-						wire [15:0] rdData;
-						localparam signed [31:0] PioIsaPkg_PROG_WORDS = 64;
-						reg [15:0] mem [0:63];
-						initial begin : sv2v_autoblock_6
-							reg signed [31:0] i;
-							for (i = 0; i < PioIsaPkg_PROG_WORDS; i = i + 1)
-								mem[i] = 16'h0000;
+					if (PROG_SRAM) begin : g
+						if (1) begin : programRam
+							wire clk;
+							localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
+							wire [5:0] rdAddr;
+							wire [15:0] rdData;
+							RM_IHPSG13_1P_64x16_c2 macro(
+								.A_CLK(clk),
+								.A_MEN(1'b1),
+								.A_WEN(tt_um_pioEmulator.core.slice0.progWr.wrEn),
+								.A_REN(!tt_um_pioEmulator.core.slice0.progWr.wrEn),
+								.A_ADDR((tt_um_pioEmulator.core.slice0.progWr.wrEn ? tt_um_pioEmulator.core.slice0.progWr.addr : rdAddr)),
+								.A_DIN(tt_um_pioEmulator.core.slice0.progWr.data),
+								.A_DLY(1'b1),
+								.A_DOUT(rdData)
+							);
 						end
-						always @(posedge clk)
-							if (tt_um_pioEmulator.core.slice0.progWr.wrEn)
-								mem[tt_um_pioEmulator.core.slice0.progWr.addr] <= tt_um_pioEmulator.core.slice0.progWr.data;
-						assign rdData = mem[rdAddr];
+						assign programRam.clk = clk;
+						assign programRam.rdAddr = instrAddr;
+						assign instr = programRam.rdData;
 					end
-					assign programRam.clk = clk;
-					assign programRam.rdAddr = instrAddr;
-					assign instr = programRam.rdData;
+					else begin : g
+						if (1) begin : programRam
+							wire clk;
+							localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
+							wire [5:0] rdAddr;
+							wire [15:0] rdData;
+							localparam signed [31:0] PioIsaPkg_PROG_WORDS = 64;
+							reg [15:0] mem [0:63];
+							initial begin : sv2v_autoblock_6
+								reg signed [31:0] i;
+								for (i = 0; i < PioIsaPkg_PROG_WORDS; i = i + 1)
+									mem[i] = 16'h0000;
+							end
+							always @(posedge clk)
+								if (tt_um_pioEmulator.core.slice0.progWr.wrEn)
+									mem[tt_um_pioEmulator.core.slice0.progWr.addr] <= tt_um_pioEmulator.core.slice0.progWr.data;
+							assign rdData = mem[rdAddr];
+						end
+						assign programRam.clk = clk;
+						assign programRam.rdAddr = instrAddr;
+						assign instr = programRam.rdData;
+					end
 					localparam _param_738D5_SM_ID = SM_ID;
 					localparam _param_738D5_FIFO_DEPTH = FIFO_DEPTH;
+					localparam _param_738D5_PROG_SRAM = PROG_SRAM;
 					if (1) begin : engine
 						localparam SM_ID = _param_738D5_SM_ID;
 						localparam FIFO_DEPTH = _param_738D5_FIFO_DEPTH;
+						localparam [0:0] PROG_SRAM = _param_738D5_PROG_SRAM;
 						wire clk;
 						wire rstN;
 						wire enable;
@@ -837,7 +870,7 @@ module tt_um_pioEmulator (
 						assign tick = divider.tick;
 						reg [201:0] st;
 						wire [201:0] nst;
-						assign instrAddr = st[201-:6];
+						assign instrAddr = (!PROG_SRAM ? st[201-:6] : (enable ? nst[201-:6] : {6 {1'sb0}}));
 						wire txPop;
 						wire rxPush;
 						wire txEmpty;
@@ -1493,10 +1526,12 @@ module tt_um_pioEmulator (
 			localparam _param_30D4F_ENGINE = 1;
 			localparam _param_30D4F_FIFO_DEPTH = FIFO_DEPTH;
 			localparam _param_30D4F_MAX_FRAME_WORDS = MAX_FRAME_WORDS;
+			localparam _param_30D4F_PROG_SRAM = PROG_SRAM;
 			if (1) begin : slice1
 				localparam signed [31:0] ENGINE = _param_30D4F_ENGINE;
 				localparam signed [31:0] FIFO_DEPTH = _param_30D4F_FIFO_DEPTH;
 				localparam signed [31:0] MAX_FRAME_WORDS = _param_30D4F_MAX_FRAME_WORDS;
+				localparam [0:0] PROG_SRAM = _param_30D4F_PROG_SRAM;
 				wire clk;
 				wire rstN;
 				wire [7:0] padOeInvert;
@@ -1834,9 +1869,11 @@ module tt_um_pioEmulator (
 				assign dataStatus = push.status;
 				localparam _param_9128B_SM_ID = ENGINE;
 				localparam _param_9128B_FIFO_DEPTH = FIFO_DEPTH;
+				localparam _param_9128B_PROG_SRAM = PROG_SRAM;
 				if (1) begin : block
 					localparam SM_ID = _param_9128B_SM_ID;
 					localparam FIFO_DEPTH = _param_9128B_FIFO_DEPTH;
+					localparam [0:0] PROG_SRAM = _param_9128B_PROG_SRAM;
 					wire clk;
 					wire rstN;
 					wire enable;
@@ -1849,31 +1886,56 @@ module tt_um_pioEmulator (
 					localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
 					wire [5:0] instrAddr;
 					wire [15:0] instr;
-					if (1) begin : programRam
-						wire clk;
-						localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
-						wire [5:0] rdAddr;
-						wire [15:0] rdData;
-						localparam signed [31:0] PioIsaPkg_PROG_WORDS = 64;
-						reg [15:0] mem [0:63];
-						initial begin : sv2v_autoblock_9
-							reg signed [31:0] i;
-							for (i = 0; i < PioIsaPkg_PROG_WORDS; i = i + 1)
-								mem[i] = 16'h0000;
+					if (PROG_SRAM) begin : g
+						if (1) begin : programRam
+							wire clk;
+							localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
+							wire [5:0] rdAddr;
+							wire [15:0] rdData;
+							RM_IHPSG13_1P_64x16_c2 macro(
+								.A_CLK(clk),
+								.A_MEN(1'b1),
+								.A_WEN(tt_um_pioEmulator.core.slice1.progWr.wrEn),
+								.A_REN(!tt_um_pioEmulator.core.slice1.progWr.wrEn),
+								.A_ADDR((tt_um_pioEmulator.core.slice1.progWr.wrEn ? tt_um_pioEmulator.core.slice1.progWr.addr : rdAddr)),
+								.A_DIN(tt_um_pioEmulator.core.slice1.progWr.data),
+								.A_DLY(1'b1),
+								.A_DOUT(rdData)
+							);
 						end
-						always @(posedge clk)
-							if (tt_um_pioEmulator.core.slice1.progWr.wrEn)
-								mem[tt_um_pioEmulator.core.slice1.progWr.addr] <= tt_um_pioEmulator.core.slice1.progWr.data;
-						assign rdData = mem[rdAddr];
+						assign programRam.clk = clk;
+						assign programRam.rdAddr = instrAddr;
+						assign instr = programRam.rdData;
 					end
-					assign programRam.clk = clk;
-					assign programRam.rdAddr = instrAddr;
-					assign instr = programRam.rdData;
+					else begin : g
+						if (1) begin : programRam
+							wire clk;
+							localparam signed [31:0] PioIsaPkg_PROG_ADDR_BITS = 6;
+							wire [5:0] rdAddr;
+							wire [15:0] rdData;
+							localparam signed [31:0] PioIsaPkg_PROG_WORDS = 64;
+							reg [15:0] mem [0:63];
+							initial begin : sv2v_autoblock_9
+								reg signed [31:0] i;
+								for (i = 0; i < PioIsaPkg_PROG_WORDS; i = i + 1)
+									mem[i] = 16'h0000;
+							end
+							always @(posedge clk)
+								if (tt_um_pioEmulator.core.slice1.progWr.wrEn)
+									mem[tt_um_pioEmulator.core.slice1.progWr.addr] <= tt_um_pioEmulator.core.slice1.progWr.data;
+							assign rdData = mem[rdAddr];
+						end
+						assign programRam.clk = clk;
+						assign programRam.rdAddr = instrAddr;
+						assign instr = programRam.rdData;
+					end
 					localparam _param_9FD84_SM_ID = SM_ID;
 					localparam _param_9FD84_FIFO_DEPTH = FIFO_DEPTH;
+					localparam _param_9FD84_PROG_SRAM = PROG_SRAM;
 					if (1) begin : engine
 						localparam SM_ID = _param_9FD84_SM_ID;
 						localparam FIFO_DEPTH = _param_9FD84_FIFO_DEPTH;
+						localparam [0:0] PROG_SRAM = _param_9FD84_PROG_SRAM;
 						wire clk;
 						wire rstN;
 						wire enable;
@@ -1924,7 +1986,7 @@ module tt_um_pioEmulator (
 						assign tick = divider.tick;
 						reg [201:0] st;
 						wire [201:0] nst;
-						assign instrAddr = st[201-:6];
+						assign instrAddr = (!PROG_SRAM ? st[201-:6] : (enable ? nst[201-:6] : {6 {1'sb0}}));
 						wire txPop;
 						wire rxPush;
 						wire txEmpty;

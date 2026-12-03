@@ -31,6 +31,7 @@
 `default_nettype none
 `default_nettype none
 `default_nettype none
+`default_nettype none
 module PioSourceMux (
 	sel,
 	pins,
