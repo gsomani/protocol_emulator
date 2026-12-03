@@ -115,7 +115,7 @@ Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .js
 Tools/PioCrcModel.py     reference model of the engine's CRC unit (6.14); PioCrcModelTest.py checks it against zlib, binascii and PioUsb
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
 Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T12)
-Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T14); UsbDeviceModel.py = device reference model
+Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T14), UsbTwoPicoCheck.py (T15), UsbOnePicoCheck.py (T16), UsbCrcPicoCheck.py (T17), CrcHwCheck.py (CRC and XOR); UsbDeviceModel.py = device reference model
 Tools/PioUsbNrzi.py      packets for the transmitter with NRZI and bit stuffing in PIO (UsbHostNrzi.pio, 6.12.1); TwoEngineUsbHost runs PioUsb.py's enumeration on it
                          and the receiver on the other engine (UsbHostRx.pio, 6.12.2)
                          (a one-engine variant with the receiver, UsbHostNrziRx.pio, 6.12.3; NrziUsbHost runs the enumeration on it)

@@ -643,7 +643,7 @@ reset needed the words (and 3.4 bit times is closer to the spec than the 8 the h
 **Limits, plainly.** There is no receiver in this program: it and the receiver of `UsbHost.pio` do not fit in the 32 words of one engine. The receiver is a second program on the other engine (6.12.2), which
 needs the shared IRQ flags (6.6.1) to know when the bus is free.
 A byte takes a TX word (8 bit times per word), so a packet needs about twice the words that `UsbHost.pio` needs for the same symbols (16 symbols per word); the 512-word FIFO and the 64-word frame
-are large enough for the packets of the test. The CRC is still computed by the host.
+are large enough for the packets of the test. The CRC is still computed by the host in this program (6.12.4 is the variant in which the engine computes the CRC16 of a data packet).
 
 #### 6.12.2 The transmitter and the receiver on the two engines (`UsbHostNrzi.pio` and `UsbHostRx.pio`)
 
@@ -663,7 +663,7 @@ comes microseconds after the EOP, a frame over the serial link milliseconds).
 engines do with the words. `PioUsbTwoTb` loads both engines, replays an enumeration (41 data frames, 200 RX words, the bus reset in front) against the C++ device model at real timing and checks every RX word against the prediction, and that the device ends at address 5, configuration 1, with three reports
 acknowledged and no packet it could not decode, and that the device saw exactly one bus reset. Cutting the flag from the transmitter to the receiver makes it fail (the receiver never wakes).
 
-Not here: the board; and the receiver cannot be pointed at a different time-out or size without loading another program. The transmitter has no spare word left.
+On the board this pair passed T15 (`HardwareTests.md` 10.18). The receiver cannot be pointed at a different time-out or size without loading another program. The transmitter has no spare word left.
 
 #### 6.12.3 Transmitter and receiver in one engine (`UsbHostNrziRx.pio`)
 
@@ -679,7 +679,7 @@ GET_DESCRIPTOR, SET_ADDRESS, both descriptors, SET_CONFIGURATION and three polls
 what the program transmits) ends at address 5, configuration 1, with three reports acknowledged and no packet it could not decode. With the `relativeJumps` bit cleared in the load
 frame the same test fails (148 errors), so the mode bit is what makes it work.
 
-Not here: the bus reset (12 ms of SE0), and anything on the board. The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
+Not here: the bus reset (12 ms of SE0). On the board this program passed T16 (`HardwareTests.md` 10.19). The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
 
 #### 6.12.4 The CRC16 computed in the engine (`UsbHostNrziCrc.pio`)
 
@@ -817,12 +817,12 @@ None of the protocols runs without the host: every transaction starts with a com
 | I2C (`I2c`) | the 8 data bits and the ACK slot; start, stop and repeated start are 16-bit instructions that the host sends and the engine executes (`out exec, 16`) | the address and data bytes and the start/stop sequence. An unexpected NAK raises IRQ 0 and stops the program, unless the word's `Final` bit allows it. |
 | SWD (`Swd`) | a generic shifter: write or read of 1 to 32 bits, one command word per primitive | **everything about the protocol**: the request packet, its parity, the turnaround, the acknowledge and the data parity. The program cannot branch on the acknowledge, so the host reads it and decides. |
 | JTAG (`Jtag`) | a generic shifter: 1 to 16 clocks of TDI and TMS, TDO sampled once per clock | the walk through the TAP state machine (the TMS bits), the IR and DR values, and reading the result |
-| USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 313 us window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. |
+| USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 313 us window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. The variant `UsbHostNrziCrc.pio` (6.12.4) computes the CRC16 of a data packet in the engine; the CRC5 of a token is still the host's. |
 
 Three groups come out of this:
 
 * **The program owns the protocol bits** (UART, SPI, I2C data and ACK slot, PS/2 framing): the host supplies bytes and reads bytes.
 * **The program is only a bit shifter** (SWD, JTAG): the host builds the whole protocol, including parity, acknowledge handling and state walking, and every decision that depends on a received value is made on the laptop.
-* **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA.
+* **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA, except for the CRC16 that `UsbHostNrziCrc.pio` appends to a data packet; the receive side (checking a CRC with the residue) is not done in any program yet.
 
-The CRC and XOR extensions (6.14) are what lets a program compute or check a CRC or a parity bit itself (`PS/2` parity, the USB CRCs). They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation) but **no protocol program uses them yet**: the USB transmitter does not fit in 32 words with the CRC handling added, so the CRC is still computed on the host.
+The CRC and XOR extensions (6.14) are what lets a program compute or check a CRC or a parity bit itself. They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation), and one protocol program uses them: `UsbHostNrziCrc.pio` (6.12.4, T17 on the board) computes the CRC16 of every USB data packet it sends. It needed the 64-word memory and relative jumps (6.13): with the CRC handling added the transmitter does not fit in 32 words. Not done: the CRC5 of a token (it covers 11 bits, not whole bytes), a receiver that checks the CRC (`mov x, status` after the packet) and rejects a bad packet inside the FPGA, the PS/2 and SWD parity bits, and the bus reset in the CRC transmitter.

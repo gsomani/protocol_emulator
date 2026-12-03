@@ -807,6 +807,7 @@ uses the pins it needs.
 | T15 USB low speed, host on two engines (10.18) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
 | T16 USB low speed, host in one engine with a 64-word program and relative jumps (10.19) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
 | T17 USB low speed, CRC16 computed by the engine (10.20) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
+| T18 CRC and XOR instructions (10.21) | none | none (the Dock's USB-serial port only) | `make loadTopProg`, `Tools/CrcHwCheck.py run` (loads `CrcOffload.pio` and `XorProbe.pio`) |
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
   only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine:
@@ -911,3 +912,15 @@ and the device's recovery time that the host waits for (22 ms) and the serial li
 2. `python3 Tools/UsbCrcPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico with the CRC16 of every data packet computed by the engine (UsbHostNrziCrc.pio, 43 words): address 5, configuration 1, 4 reports polled, and its counters moved as the host's did`.
 
 In simulation `PioUsbCrcTb` checks the bus symbol by symbol against `PioUsb.encode` (6.12.4).
+
+### 10.21 T18: the CRC unit and the XOR instruction on the board
+
+**Passed on the board on 2026-12-03**, twice: with the bitstream of `crcXor` before the merge and with the merged one (64-word memory, relative jumps; 252 of 252 answers both times). No wiring and no Pico: the engine is loaded over the Dock's USB-serial port and answers over the same link, so this tests the CRC unit (`PioEngine.md` 6.14) and the 43-byte load frame with its CRC settings, and nothing on a pin.
+
+`Tools/CrcHwCheck.py` runs six scenarios and compares every word the engine returns with `Tools/PioCrcModel.py`: CRC-16/USB, CRC-32, CRC-16/XMODEM (MSB first, a left-shifting `out`), CRC-5/USB over bytes, an odd parity bit (a 1-bit CRC), and `xor` (`XorProbe.pio`, 52 answers). The CRC programs are `CrcOffload.pio`: the message is its length and one word per byte, the answer is the CRC (`mov isr, crc`) and the CRC-good status (`mov isr, status`). 252 messages, 452 words in all.
+
+1. FPGA: `make loadTopProg`.
+2. `python3 Tools/CrcHwCheck.py run --port /dev/ttyUSB1`. Expected: `PASS: 252 of 252 answers from the board equal the model's`, after one PASS line for each scenario.
+
+In simulation `PioCrcHwTb` replays the same script through the same link (`python3 Tools/CrcHwCheck.py script --dry-run` writes it) and compares the same words; `PioEngineTb` `runCrc` and `Tools/CrcHwCheckTest.py` cover the rest.
+**Not tested here:** the test has no mutation check, so it has not been shown to fail when a tap or the polynomial is wrong (`PioUsbCrcTb` has: a wrong polynomial fails 12 of 23 packets), and the unit is only fed by `out` here (`--crcFeed out`): `in` feeding it, which is how a receiver would check a packet, is covered by `runCrc` in simulation only. The `CRC good` status is checked: every CRC is also run over a message that ends with its own CRC, which must leave the register at the residue.
