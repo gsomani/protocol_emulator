@@ -18,7 +18,6 @@
 <tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T10), the SWD master against a Pico or Arduino Due debug port (T11)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
 <tr><td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td><td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T12), the USB host against the Pico as a low-speed device (T14)</td><td><code>PioJtag</code>, <code>PioUsb</code></td></tr>
 <tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
-<tr><td><code>SerialTest.py</code>, <code>StreamCompare.py</code></td><td>Laptop-side tests of the UART echo (loop, serve, list)</td><td>pyserial</td></tr>
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
 <tr><td><code>*Test.py</code></td><td>Unit tests of the above</td><td>&mdash;</td></tr>
 </table>
@@ -75,9 +74,6 @@ PioI2c.py probe 50 --port /dev/ttyUSB1               # does a device answer?
 PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ... # write random bytes, read them back</pre>
 <snip src="Tools/PioI2c.py" from="^def buildTransaction" to="^def writeDryRun" title="Command to transaction"></snip>
 
-<h2 id="serialTest">SerialTest.py and StreamCompare.py</h2>
-<p><code>loop</code> sends known bytes and checks the same bytes come back (FPGA echo, block streaming). <code>serve</code> echoes whatever it receives, acting as the far end for the Pico's PIO UART through a 3.3 V adapter. <code>list</code> shows ports. <code>StreamCompare</code> aligns the sent and received streams so one dropped byte is reported as one event instead of corrupting the rest of the report.</p>
-<snip src="Tools/StreamCompare.py" from="^def alignStreams" title="alignStreams and describeMismatch"></snip>
 
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>

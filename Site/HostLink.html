@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html">Pico firmware</a></li>
@@ -445,7 +442,7 @@ endmodule</code></pre></div></details>
 <p>A frame that stalls for <code>TIMEOUT_CLKS</code> (270 000 clocks = 10 ms at 27 MHz) is abandoned with status 4. The timeout counter restarts on every byte.</p></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/FrameParser.sv &middot; lines 17-123 (107)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="17">module FrameParser #(
     parameter int TIMEOUT_CLKS   = 270_000,   // 10 ms at 27 MHz
-    parameter int MAX_LOAD_WORDS = 32,
+    parameter int MAX_LOAD_WORDS = PioIsaPkg::PROG_WORDS,
     parameter int MAX_DATA_WORDS = 8
 ) (
     input  logic          clk,
@@ -565,13 +562,13 @@ endmodule</code></pre></div></details>
     output logic        run,
     output logic        loadOk           // pulse: program loaded and started
 );
-    import HostProtocolPkg::*;
+    import HostProtocolPkg::*, PioIsaPkg::PROG_ADDR_BITS;
 
     logic       isLoad;
-    logic [5:0] wordByte;               // payload index counted from the first word byte
+    logic [PROG_ADDR_BITS:0] wordByte;  // payload index counted from the first word byte (two bytes a word)
     logic [7:0] lowByte;
     assign isLoad   = (frame.frameType == TYPE_LOAD);
-    assign wordByte = 6&#x27;(frame.payloadIdx - 9&#x27;(HEADER_BYTES));
+    assign wordByte = (PROG_ADDR_BITS + 1)&#x27;(frame.payloadIdx - 9&#x27;(HEADER_BYTES));
 
     always_ff @(posedge clk) begin
         cfg.wrEn &lt;= 1&#x27;b0;
@@ -586,13 +583,13 @@ endmodule</code></pre></div></details>
             if (frame.payloadValid &amp;&amp; isLoad) begin
                 if (frame.payloadIdx &lt; 9&#x27;(HEADER_BYTES)) begin
                     cfg.wrEn &lt;= 1&#x27;b1;
-                    cfg.addr &lt;= frame.payloadIdx[4:0];
+                    cfg.addr &lt;= frame.payloadIdx[5:0];
                     cfg.data &lt;= frame.payloadByte;
                 end else if (!wordByte[0]) begin
                     lowByte &lt;= frame.payloadByte;
                 end else begin
                     ram.wrEn   &lt;= 1&#x27;b1;
-                    ram.addr &lt;= wordByte[5:1];
+                    ram.addr &lt;= wordByte[PROG_ADDR_BITS:1];
                     ram.data &lt;= {frame.payloadByte, lowByte};
                 end
             end
@@ -620,8 +617,8 @@ endmodule</code></pre></div></details>
 <tr><td>7</td><td>outBase</td><td>25</td><td>padOeInvert (open-drain pads)</td></tr>
 <tr><td>8</td><td>outCount</td><td>9&ndash;12</td><td>setBase, setCount, sideBase, jmpPin</td></tr>
 </table>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 16-83 (68)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="16">module PioConfigRegs
-    import HostProtocolPkg::*;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 20-111 (92)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="20">module PioConfigRegs
+    import HostProtocolPkg::*, PioIsaPkg::PROG_ADDR_BITS;
 (
     input  logic        clk,
     input  logic        rstN,
@@ -633,7 +630,7 @@ endmodule</code></pre></div></details>
 );
     always_ff @(posedge clk) begin
         if (!rstN) begin
-            progCfg.wrapBottom &lt;= 0;   progCfg.wrapTop &lt;= 31;
+            progCfg.wrapBottom &lt;= 0;   progCfg.wrapTop &lt;= 31;   progCfg.relativeJumps &lt;= 1&#x27;b0;
             progCfg.sideSetCount &lt;= 0; progCfg.sideSetOpt &lt;= 1&#x27;b0;  progCfg.sideSetPindirs &lt;= 1&#x27;b0;
             clkCfg.clkDivInt &lt;= 1;   clkCfg.clkDivFrac &lt;= 0;
             pinCfg.inBase &lt;= 0;       pinCfg.outBase &lt;= 0;     pinCfg.outCount &lt;= 0;
@@ -641,16 +638,19 @@ endmodule</code></pre></div></details>
             shiftCfg.inShiftRight &lt;= 1&#x27;b1; shiftCfg.outShiftRight &lt;= 1&#x27;b1;
             shiftCfg.autoPush &lt;= 1&#x27;b0;     shiftCfg.autoPull &lt;= 1&#x27;b0;
             shiftCfg.pushThresh &lt;= 0;   shiftCfg.pullThresh &lt;= 0;
-            shiftCfg.statusSel &lt;= 1&#x27;b0;    shiftCfg.statusN &lt;= 0;
+            shiftCfg.statusSel &lt;= 0;       shiftCfg.statusN &lt;= 0;
+            shiftCfg.crcReflected &lt;= 1&#x27;b0;  shiftCfg.crcFeedIn &lt;= 1&#x27;b0;  shiftCfg.crcFeedOut &lt;= 1&#x27;b0;
+            shiftCfg.crcPoly &lt;= 0;         shiftCfg.crcInit &lt;= 0;          shiftCfg.crcXorOut &lt;= 0;        shiftCfg.crcResidue &lt;= 0;
             pinCfg.pinsOutInit &lt;= 0; pinCfg.pinsDirInit &lt;= 0;  pinCfg.padOeInvert &lt;= 0;
         end else if (cfgWr.wrEn) begin
             case (cfgReg_t&#x27;(cfgWr.addr))
-                CFG_WRAP_BOTTOM:    progCfg.wrapBottom &lt;= cfgWr.data[4:0];
-                CFG_WRAP_TOP:       progCfg.wrapTop    &lt;= cfgWr.data[4:0];
+                CFG_WRAP_BOTTOM:    progCfg.wrapBottom &lt;= cfgWr.data[PROG_ADDR_BITS-1:0];
+                CFG_WRAP_TOP:       progCfg.wrapTop    &lt;= cfgWr.data[PROG_ADDR_BITS-1:0];
                 CFG_SIDE_SET:       begin
                     progCfg.sideSetCount   &lt;= cfgWr.data[2:0];
                     progCfg.sideSetOpt     &lt;= cfgWr.data[3];
                     progCfg.sideSetPindirs &lt;= cfgWr.data[4];
+                    progCfg.relativeJumps  &lt;= cfgWr.data[5];
                 end
                 CFG_CLKDIV_INT_LO:  clkCfg.clkDivInt[7:0]  &lt;= cfgWr.data;
                 CFG_CLKDIV_INT_HI:  clkCfg.clkDivInt[15:8] &lt;= cfgWr.data;
@@ -679,10 +679,31 @@ endmodule</code></pre></div></details>
                 CFG_PINS_DIR_INIT2: pinCfg.pinsDirInit[23:16] &lt;= cfgWr.data;
                 CFG_PINS_DIR_INIT3: pinCfg.pinsDirInit[31:24] &lt;= cfgWr.data;
                 CFG_STATUS:         begin
-                    shiftCfg.statusSel &lt;= cfgWr.data[0];
+                    shiftCfg.statusSel &lt;= {cfgWr.data[5], cfgWr.data[0]};
                     shiftCfg.statusN   &lt;= cfgWr.data[4:1];
                 end
                 CFG_PAD_OE_INVERT:  pinCfg.padOeInvert &lt;= cfgWr.data;
+                CFG_CRC_CTL:        begin
+                    shiftCfg.crcReflected &lt;= cfgWr.data[5];
+                    shiftCfg.crcFeedIn    &lt;= cfgWr.data[6];
+                    shiftCfg.crcFeedOut   &lt;= cfgWr.data[7];
+                end
+                CFG_CRC_POLY0:      shiftCfg.crcPoly[7:0]      &lt;= cfgWr.data;
+                CFG_CRC_POLY1:      shiftCfg.crcPoly[15:8]     &lt;= cfgWr.data;
+                CFG_CRC_POLY2:      shiftCfg.crcPoly[23:16]    &lt;= cfgWr.data;
+                CFG_CRC_POLY3:      shiftCfg.crcPoly[31:24]    &lt;= cfgWr.data;
+                CFG_CRC_INIT0:      shiftCfg.crcInit[7:0]      &lt;= cfgWr.data;
+                CFG_CRC_INIT1:      shiftCfg.crcInit[15:8]     &lt;= cfgWr.data;
+                CFG_CRC_INIT2:      shiftCfg.crcInit[23:16]    &lt;= cfgWr.data;
+                CFG_CRC_INIT3:      shiftCfg.crcInit[31:24]    &lt;= cfgWr.data;
+                CFG_CRC_XOROUT0:    shiftCfg.crcXorOut[7:0]    &lt;= cfgWr.data;
+                CFG_CRC_XOROUT1:    shiftCfg.crcXorOut[15:8]   &lt;= cfgWr.data;
+                CFG_CRC_XOROUT2:    shiftCfg.crcXorOut[23:16]  &lt;= cfgWr.data;
+                CFG_CRC_XOROUT3:    shiftCfg.crcXorOut[31:24]  &lt;= cfgWr.data;
+                CFG_CRC_RESIDUE0:   shiftCfg.crcResidue[7:0]   &lt;= cfgWr.data;
+                CFG_CRC_RESIDUE1:   shiftCfg.crcResidue[15:8]  &lt;= cfgWr.data;
+                CFG_CRC_RESIDUE2:   shiftCfg.crcResidue[23:16] &lt;= cfgWr.data;
+                CFG_CRC_RESIDUE3:   shiftCfg.crcResidue[31:24] &lt;= cfgWr.data;
                 default: ;
             endcase
         end

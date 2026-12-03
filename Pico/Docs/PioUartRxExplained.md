@@ -73,6 +73,6 @@ low) is handled the same way and does not produce a stream of zero bytes.
 
 ## Testing
 
-`src/bin/PioUartLoopback.rs` feeds `CustomPioUartTx` (GP2) into
-`CustomPioUartRx` (GP3); jumper GP2 to GP3. The Verilog engine is tested against
+`src/bin/PioUartVsHwUart.rs` feeds `CustomPioUartTx` (GP2) into
+the Pico's UART0 and checks the echo on `CustomPioUartRx` (GP3); two jumpers. The Verilog engine is tested against
 this same program by `make sim` at the repository root.

@@ -2,7 +2,7 @@
 // PioPinCfgIf, PioShiftCfgIf) for a PioEngine whose program comes from a generated
 // ROM (Tools/PioToHex): the wrap and side-set settings come from the ROM's outputs,
 // the rest are parameters (defaults: UART-style, shift right, no autopush/pull).
-// Used by UartEcho and the hand-wired engine testbenches; the UART-over-link design
+// Used by the hand-wired engine testbenches; the UART-over-link design
 // fills the same interfaces from PioConfigRegs instead.
 `default_nettype none
 

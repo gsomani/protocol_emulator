@@ -9,3 +9,7 @@ lint_off -file "Build/*"
 lint_off -rule PROCASSINIT
 // An explicit empty connection, .port(), is how an unused output is marked.
 lint_off -rule PINCONNECTEMPTY
+
+// TxPortIf.full is the producer's flow control: the testbenches use it, but PioLoadTop does not
+// (the host link counts the words it sends), so no design module reads it.
+lint_off -rule UNUSEDSIGNAL -file "*/TxPortIf.sv" -match "*'full'*"

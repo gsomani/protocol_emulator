@@ -19,7 +19,7 @@
 <tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
 <tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
 <tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
-<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td><code>UartEcho</code> (fixed ROMs)</td></tr>
+<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>the engine testbenches (fixed ROMs)</td></tr>
 </table>
 <p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a top level for the echo demo, or the host over UART for <code>PioLoadTop</code>.</p>
 <snip src="Tools/PioToHex/src/main.rs" from="^#!\[allow" to="^use " title="PioToHex header and usage"></snip>
@@ -44,10 +44,10 @@
 <h2 id="targets">Make targets</h2>
 <table>
 <tr><th>Target</th><th>What it does</th></tr>
-<tr><td><code>make sim</code></td><td>Python tool tests, UART loader simulations, the FpgaTop echo and the PIO engine testbench</td></tr>
+<tr><td><code>make sim</code></td><td>Python tool tests, UART loader simulations and the PIO engine testbench</td></tr>
 <tr><td><code>make loaderSim</code></td><td>UART link testbenches from one module up to the board top level</td></tr>
 <tr><td><code>make toolsTest</code></td><td>Unit tests of the Python frame builder, serial link, and the I2C, PS/2 and SWD tools and board checks</td></tr>
-<tr><td><code>make</code> / <code>prog</code> / <code>flash</code></td><td>Bitstream for <code>FpgaTop</code> (UART echo); load to SRAM or flash</td></tr>
+<tr><td><code>make</code> / <code>prog</code> / <code>flash</code></td><td>Bitstream for <code>PioLoadTop</code>; load to SRAM or flash</td></tr>
 <tr><td><code>make loadTop</code>, <code>loadTopProg</code>, <code>loadTopFlash</code></td><td>The UART-programmed engine <code>PioLoadTop</code></td></tr>
 <tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
 <tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
@@ -59,7 +59,7 @@
 <table>
 <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
 <tr><td><code>pioNames</code></td><td><code>UartTx UartRx</code></td><td>Programs to assemble</td></tr>
-<tr><td><code>top</code></td><td><code>FpgaTop</code></td><td>Top module; also names <code>Build/&lt;top&gt;.fs</code> and <code>Fpga/&lt;top&gt;.cst</code></td></tr>
+<tr><td><code>top</code></td><td><code>PioLoadTop</code></td><td>Top module; also names <code>Build/&lt;top&gt;.fs</code> and <code>Fpga/&lt;top&gt;.cst</code></td></tr>
 <tr><td><code>FREQ_MHZ</code></td><td><code>27</code></td><td>Timing target for nextpnr</td></tr>
 <tr><td><code>OSS_CAD_SUITE</code></td><td><code>~/oss-cad-suite</code></td><td>Tool suite whose <code>environment</code> is sourced before every tool command</td></tr>
 </table></div></details>

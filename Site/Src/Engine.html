@@ -1,5 +1,5 @@
 <p class="lead"><code>PioEngine</code> is a SystemVerilog implementation of one PIO state machine. It runs the unmodified RP2040/RP2350 instruction set from a single clock.</p>
-<p class="crumb"><b>Level 3 &middot; Generic block.</b> Part of the <a href="TopLevel.html#pioBlock">PioBlock</a> and <a href="Demos.html">UartEcho</a> designs. Opens into level 4: the clock divider, input synchroniser, FIFOs, <code>PioExecute</code> and its helpers, and the pin logic.</p>
+<p class="crumb"><b>Level 3 &middot; Generic block.</b> Part of the <a href="TopLevel.html#pioBlock">PioBlock</a> design. Opens into level 4: the clock divider, input synchroniser, FIFOs, <code>PioExecute</code> and its helpers, and the pin logic.</p>
 
 <h2 id="engineOverview">Overview</h2>
 <p>The engine splits into <b>registers</b> (in <code>PioEngine</code>), <b>next-state logic</b> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <b>tick</b>. Only on a tick does the machine advance one instruction.</p>
@@ -283,7 +283,7 @@
 <snip src="Fpga/Pio/PioPinUpdate.sv" from="^module" title="PioPinUpdate"></snip>
 
 <h2 id="romConfig">PioRomConfig: settings for a ROM-driven engine</h2>
-<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults. <code>UartEcho</code> and the engine testbenches use it. The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
+<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults. The engine testbenches use it. The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
 <snip src="Fpga/Pio/PioRomConfig.sv" from="^module" title="Source"></snip>
 
 <h2 id="differences">Differences from silicon</h2>

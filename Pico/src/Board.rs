@@ -72,7 +72,7 @@ pub const BYTE_TIMEOUT_MS: u64 = 5;
 /// Pause between two transmissions, in milliseconds.
 pub const SEND_INTERVAL_MS: u64 = 10;
 
-/// Pause between two rounds of the link tests (`PioUartLoopback`, `HwUartFpgaLink`),
+/// Pause between two rounds of the link tests (`PioUartVsHwUart`),
 /// in milliseconds: 100 gives 10 rounds per second, so all 95 rotating characters
 /// take about 10 seconds.
 pub const ROUND_INTERVAL_MS: u64 = 100;

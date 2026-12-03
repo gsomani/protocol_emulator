@@ -23,7 +23,7 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
 | `PioInputSync` | two-flop input synchroniser |
 | `PioFifo` | TX and RX FIFOs |
 | `PioProgramRam` | `PROG_WORDS` (64) x 16-bit program memory with a host write port (6.13) |
-| `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (`UartEcho`, testbenches) |
+| `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (the testbenches) |
 | `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
 | `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
 | `PioPads`, `PulseStretch` | pad cells for the low PIO pins; LED pulse stretcher |
@@ -340,7 +340,6 @@ reaches about 40 MHz against the 27 MHz clock.
 | Design | LUT4 | ALU | FF | BSRAM | RAM16SDP4 | Max freq (target) |
 |---|---|---|---|---|---|---|
 | `PioLoadTop` | 4,078 (19 %) | 530 | 933 (5 %) | 0 | 40 (6 %) | ~40 MHz (27) |
-| `FpgaTop` | 4,138 (19 %) | 390 | 505 (3 %) | 0 | 10 | ~73-75 MHz (27) |
 
 In `PioLoadTop` the program RAM, both FIFOs and the data buffer sit in
 distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run

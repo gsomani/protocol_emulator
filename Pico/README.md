@@ -25,10 +25,8 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PicoUart`       | Baseline: sends `AU` every 10 ms on hardware UART0 (GP0). |
 | `UartCompare`    | Sends `AU` on UART0 (GP0) and on embassy's stock `PioUartTx` (GP2). |
 | `PioUartCustom`  | Sends `AU` on UART0 (GP0) and on our own PIO program (GP2). |
-| `PioUartLoopback`| Our PIO UART TX (GP2) feeds our PIO UART RX (GP3) through a jumper, the FPGA, or a laptop adapter. Reports over USB serial once a second; onboard LED (Pico 2): steady = pass, blinking = fail. |
 | `PioUartVsHwUart`| Our PIO UART (GP2 TX, GP3 RX) against the Pico's own UART0 (GP0 TX, GP1 RX) with two jumpers, GP2 to GP1 and GP0 to GP3: no adapter or FPGA needed. Same USB and LED reporting. |
 | `PioUartPartner` | The Pico's side of the FPGA UART test on the shared wires (T2, section 10.16 of `docs/HardwareTests.md`): a PIO UART sending test frames on GP16 and a PIO UART on GP18 checking the frames it receives, independently. The FPGA runs the ordinary `make loadTopProg` bitstream; `Tools/UartPicoCheck.py` loads its UART receiver and then its UART transmitter and checks both directions. Counters over USB serial. |
-| `HwUartFpgaLink` | Hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same USB and LED reporting. |
 | `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low) for testing the FPGA's PIO SPI master (T9 in `docs/HardwareTests.md`): it returns the counter 00 80 81 82 ... on MISO (the leading 00 is its empty shift register) and reports the bytes it received over USB serial. |
 | `Ps2Device` | PS/2 keyboard emulator on GP16 (CLK) and GP18 (DATA), open drain (the same wires as the SPI test), for testing the FPGA's PIO PS/2 host (T10 in `docs/HardwareTests.md`): it answers FF, ED, EE, F2, F4 and bad parity like a keyboard and reports what the host sent over USB serial. |
 | `JtagTapPio` | JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO), for testing the FPGA's PIO JTAG master (T12 in `docs/HardwareTests.md`): the pins are a PIO program (`JtagTap.pio`) and the TAP runs on core 1 (IDCODE `1BA00477`, a 32-bit scratch register and BYPASS); measured to work with a TCK up to 1.5 MHz. Counters and its own step time are reported over USB serial. |
@@ -111,7 +109,7 @@ For the cycle-by-cycle walkthrough and the clock divider maths, see
 
 ## Reading results over USB
 
-`PioUartLoopback` and `HwUartFpgaLink` print their results to a USB serial port,
+`PioUartVsHwUart` and `PioUartPartner` print their results to a USB serial port,
 which works on a Pico 2 W (whose LED is not on GP25) and needs no debug probe.
 After flashing, the Pico enumerates as a serial port, normally `/dev/ttyACM0`:
 
@@ -120,7 +118,7 @@ python3 -m serial.tools.miniterm /dev/ttyACM0 115200
 ```
 
 A summary line appears once a second, for example
-`PioUartLoopback: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)`.
+`PioUartVsHwUart: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)`.
 The first 20 failures are also printed individually. Text produced while no
 terminal is connected is dropped. Because the same USB port is used for flashing,
 re-enter BOOTSEL (hold the button while plugging in) to flash again.

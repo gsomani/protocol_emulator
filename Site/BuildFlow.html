@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html">Pico firmware</a></li>
@@ -71,14 +68,20 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
 <tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
 <tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
-<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td><code>UartEcho</code> (fixed ROMs)</td></tr>
+<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>the engine testbenches (fixed ROMs)</td></tr>
 </table>
 <p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a top level for the echo demo, or the host over UART for <code>PioLoadTop</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-15 (15)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-26 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
 
-//! Usage: PioToHex &lt;file.pio&gt; &lt;outPrefix&gt; [programName]
+//! Usage: PioToHex [--relative] &lt;file.pio&gt; &lt;outPrefix&gt; [programName]
 //!
 //! `programName` may be omitted when the file holds exactly one program.
+//!
+//! Programs of up to 32 words are assembled as they are (absolute jumps, as on the RP2040/RP2350). A longer program (up to
+//! MAX_PROGRAM_SIZE words) needs relative jumps: the JMP field of every `jmp` is then the signed distance (-16 .. +15) from the jump
+//! itself to its label, and the engine must be told (`relativeJumps` in the .json, PioLoad.py sends it). Ask for that with `--relative`
+//! or with a line `; PioToHex: relative` in the source. `pio-parser` cannot encode a jump to a label above 31, so the sources are
+//! rewritten first: every `jmp` target becomes the 5-bit offset, and the parser only sees numbers.
 //! Writes, with `&lt;Name&gt;` = file name of `&lt;outPrefix&gt;`:
 //!   &lt;outPrefix&gt;.hex  one 16-bit instruction per line (for `$readmemh`)
 //!   &lt;outPrefix&gt;.v    Verilog module `&lt;Name&gt;Rom`: asynchronous instruction ROM
@@ -87,6 +90,11 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 //!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
 //!                    sideSetCount (includes the enable bit when optional),
 //!                    sideSetOpt, sideSetPindirs
+//!
+//! Besides the standard instructions the source may use the engine&#x27;s extensions (`xor`, `crc` as a source and `set crc`, see Extensions.rs):
+//! they are rewritten before `pio-parser` sees the source and patched into the assembled words.
+
+mod Extensions;
 
 use pio_parser::Parser;</code></pre></div></details>
 
@@ -103,7 +111,7 @@ use pio_parser::Parser;</code></pre></div></details>
 <p>All hand-written hardware is SystemVerilog (interfaces, <code>logic</code>, <code>always_ff</code>, enums). yosys only takes Verilog-2005 reliably, so <code>make sv2v</code> converts each file with <code>sv2v</code> into <code>Build/Sv/</code> (same sub-path, <code>.v</code> extension). Only that generated Verilog is synthesised, and it must not be edited. The simulations and the timing diagrams do not use it: they compile the SystemVerilog with Verilator.</p>
 <p>Modules with an interface port (such as <code>FooIf.modport name</code>) cannot be converted alone: <code>sv2v</code> inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface and package files (<code>svSupport</code>: <code>Fpga/Interfaces/*.sv</code> plus the modules with interface ports) as extra inputs; their own <code>.v</code> outputs are empty. <code>sv2v</code> also prints a note when such a module produces no output; the Makefile prints one <code>sv2v &lt;file&gt;</code> line per conversion, filters that note out and shows any real error and deletes the failed output. It also drops <code>`timescale</code>, so simulations compile a generated <code>Build/Sv/Timescale.v</code> (1 ns / 1 ps) first.</p>
 </div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 35-59 (25)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="35">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The sv2v rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 35-58 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="35">svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
 svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
 # only the design: the testbench wrappers and models (Fpga/Sim) are not converted, Verilator reads them directly
 svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
@@ -114,8 +122,7 @@ svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv F
 svIfaceMods  := $(shell grep -lE &#x27;If\.[a-z][A-Za-z]* +[a-z]&#x27; $(svSrc))
 
 pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
-uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
-src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
+src          ?= $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
 include Fpga.mk
 
 # Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.
@@ -157,10 +164,10 @@ $(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pi
 <h2 id="targets">Make targets</h2>
 <table>
 <tr><th>Target</th><th>What it does</th></tr>
-<tr><td><code>make sim</code></td><td>Python tool tests, UART loader simulations, the FpgaTop echo and the PIO engine testbench</td></tr>
+<tr><td><code>make sim</code></td><td>Python tool tests, UART loader simulations and the PIO engine testbench</td></tr>
 <tr><td><code>make loaderSim</code></td><td>UART link testbenches from one module up to the board top level</td></tr>
 <tr><td><code>make toolsTest</code></td><td>Unit tests of the Python frame builder, serial link, and the I2C, PS/2 and SWD tools and board checks</td></tr>
-<tr><td><code>make</code> / <code>prog</code> / <code>flash</code></td><td>Bitstream for <code>FpgaTop</code> (UART echo); load to SRAM or flash</td></tr>
+<tr><td><code>make</code> / <code>prog</code> / <code>flash</code></td><td>Bitstream for <code>PioLoadTop</code>; load to SRAM or flash</td></tr>
 <tr><td><code>make loadTop</code>, <code>loadTopProg</code>, <code>loadTopFlash</code></td><td>The UART-programmed engine <code>PioLoadTop</code></td></tr>
 <tr><td><code>make pioHex</code></td><td>Assemble the <code>.pio</code> programs only</td></tr>
 <tr><td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td><td>Pico firmware</td></tr>
@@ -172,7 +179,7 @@ $(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pi
 <table>
 <tr><th>Variable</th><th>Default</th><th>Meaning</th></tr>
 <tr><td><code>pioNames</code></td><td><code>UartTx UartRx</code></td><td>Programs to assemble</td></tr>
-<tr><td><code>top</code></td><td><code>FpgaTop</code></td><td>Top module; also names <code>Build/&lt;top&gt;.fs</code> and <code>Fpga/&lt;top&gt;.cst</code></td></tr>
+<tr><td><code>top</code></td><td><code>PioLoadTop</code></td><td>Top module; also names <code>Build/&lt;top&gt;.fs</code> and <code>Fpga/&lt;top&gt;.cst</code></td></tr>
 <tr><td><code>FREQ_MHZ</code></td><td><code>27</code></td><td>Timing target for nextpnr</td></tr>
 <tr><td><code>OSS_CAD_SUITE</code></td><td><code>~/oss-cad-suite</code></td><td>Tool suite whose <code>environment</code> is sourced before every tool command</td></tr>
 </table></div></details>

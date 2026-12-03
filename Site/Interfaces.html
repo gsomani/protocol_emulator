@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html" class="current">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html">Pico firmware</a></li>
@@ -60,7 +57,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <h2 id="plainPorts">Where interfaces are used and where not</h2>
 <ul>
 <li><b>Interface ports:</b> <code>PioEngine</code>, <code>PioExecute</code>, <code>PioBlock</code> and <code>PioConfigRegs</code> take the interfaces above, so their port lists are short.</li>
-<li><b>Generated ROMs have plain ports.</b> <code>PioRomConfig</code> bridges them: it fills the four configuration interfaces from the ROM's wrap and side-set outputs plus parameters (pin mapping, shift control, initial pins). <code>UartEcho</code> and the engine testbenches use it.</li>
+<li><b>Generated ROMs have plain ports.</b> <code>PioRomConfig</code> bridges them: it fills the four configuration interfaces from the ROM's wrap and side-set outputs plus parameters (pin mapping, shift control, initial pins). The engine testbenches use it.</li>
 <li><b>Plain-port helpers:</b> the small combinational modules below <code>PioExecute</code> (<code>PioOperands</code>, <code>PioPinUpdate</code>, <code>PioFifo</code>, ...) keep plain ports.</li>
 <li><b>PioPads</b> keeps plain ports (<code>pad</code>, <code>oeInvert</code>, <code>pinsOut</code>, <code>pinsDir</code>, <code>pinsIn</code>) because it has an <code>inout</code>. <code>sv2v</code> inlines a module with an interface port into its parent and then turns an <code>inout</code> into a one-way connection, which would stop the pad level (and the pull-up) from reaching <code>pinsIn</code>. The parent connects the members of its <code>PioPinsIf</code> to the pads, so the <code>pads</code> modport is unused.</li>
 </ul>
@@ -130,15 +127,16 @@ endinterface</code></pre></div></details>
 
 <h3 id="pioConfigIfs">The four configuration interfaces</h3>
 <p>All the settings the Pico sets in Rust (<code>Config</code>) and the assembler reports (wrap, side-set) are split by purpose into four interfaces. <code>PioConfigRegs</code> drives them from a load frame; <code>PioRomConfig</code> drives them from a generated ROM plus parameters; <code>PioBlock</code> and <code>PioEngine</code> read them. <code>padOeInvert</code> sits in <code>PioPinCfgIf</code> but is used by <code>PioPads</code>, not by the engine.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioProgramCfgIf</span><span class="snipMeta">Fpga/Interfaces/PioProgramCfgIf.sv &middot; lines 6-15 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface PioProgramCfgIf;
-    logic [4:0]  wrapBottom;
-    logic [4:0]  wrapTop;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioProgramCfgIf</span><span class="snipMeta">Fpga/Interfaces/PioProgramCfgIf.sv &middot; lines 6-16 (11)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface PioProgramCfgIf;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapBottom;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapTop;
     logic [2:0]  sideSetCount;      // includes the enable bit when optional
     logic        sideSetOpt;
     logic        sideSetPindirs;
+    logic        relativeJumps;     // JMP&#x27;s address field is a signed offset from the jump&#x27;s own address (-16 .. +15), not an absolute address
 
-    modport regs (output wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs);
-    modport user (input  wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs);
+    modport regs (output wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs, relativeJumps);
+    modport user (input  wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs, relativeJumps);
 endinterface</code></pre></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">PioClockCfgIf</span><span class="snipMeta">Fpga/Interfaces/PioClockCfgIf.sv &middot; lines 4-10 (7)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="4">interface PioClockCfgIf;
     logic [15:0] clkDivInt;
@@ -163,7 +161,7 @@ endinterface</code></pre></div></details>
     modport regs (output inBase, outBase, outCount, setBase, setCount, sideBase, jmpPin, pinsOutInit, pinsDirInit, padOeInvert);
     modport user (input  inBase, outBase, outCount, setBase, setCount, sideBase, jmpPin, pinsOutInit, pinsDirInit, padOeInvert);
 endinterface</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioShiftCfgIf</span><span class="snipMeta">Fpga/Interfaces/PioShiftCfgIf.sv &middot; lines 5-18 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">interface PioShiftCfgIf;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioShiftCfgIf</span><span class="snipMeta">Fpga/Interfaces/PioShiftCfgIf.sv &middot; lines 5-27 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">interface PioShiftCfgIf;
     logic        inShiftRight;
     logic        outShiftRight;
     logic        autoPush;
@@ -171,11 +169,20 @@ endinterface</code></pre></div></details>
     logic [4:0]  pushThresh;        // 0 means 32
     logic [4:0]  pullThresh;
 
-    logic        statusSel;         // 0 = TX level &lt; statusN, 1 = RX level &lt; statusN
+    logic [1:0]  statusSel;         // 0 = TX level &lt; statusN, 1 = RX level &lt; statusN, 2 = the CRC register equals crcResidue
     logic [3:0]  statusN;
 
-    modport regs (output inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN);
-    modport user (input  inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN);
+    // CRC unit (PioCrc): a shift register that folds in the bits of every IN and OUT of 1, 2, 4 or 8 bits (feedIn, feedOut) while it is switched on (set crc). The four numbers
+    // are in the engine&#x27;s domain: left-aligned in 32 bits, a reflected CRC&#x27;s bit-reversed (the load frame carries them like that: PioFrame.py converts them)
+    logic        crcReflected;      // the CRC is reflected: `mov x, crc` reads the register bit-reversed (right-aligned); otherwise as it is (left-aligned)
+    logic        crcFeedIn;
+    logic        crcFeedOut;
+    logic [31:0] crcPoly, crcInit, crcXorOut, crcResidue;
+
+    modport regs (output inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN,
+                         crcReflected, crcFeedIn, crcFeedOut, crcPoly, crcInit, crcXorOut, crcResidue);
+    modport user (input  inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN,
+                         crcReflected, crcFeedIn, crcFeedOut, crcPoly, crcInit, crcXorOut, crcResidue);
 endinterface</code></pre></div></details>
 
 <h3 id="pioPinsIf">PioPinsIf</h3>
@@ -213,7 +220,7 @@ endinterface</code></pre></div></details>
 <h2 id="packages">Packages</h2>
 <h3 id="hostProtocolPkg">HostProtocolPkg</h3>
 <p>The frame constants (magic bytes <code>A5 5A</code>, frame types <code>01 02 81 82</code>, the 26-byte header size and the six status codes) live in one place, imported by <code>FrameParser</code>, <code>ProgramLoader</code>, <code>DataPush</code> and <code>HostResponder</code>. <code>Tools/PioFrame.py</code> holds the same values on the Python side.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-56 (51)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-73 (68)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
     localparam logic [7:0] MAGIC0       = 8&#x27;hA5;
     localparam logic [7:0] MAGIC1       = 8&#x27;h5A;
 
@@ -224,10 +231,10 @@ endinterface</code></pre></div></details>
     localparam logic [7:0] TYPE_ACK     = 8&#x27;h81;   // acknowledgement
     localparam logic [7:0] TYPE_RX      = 8&#x27;h82;   // words from the engine&#x27;s RX FIFO
 
-    localparam int         HEADER_BYTES = 26;      // configuration bytes of a load frame
+    localparam int         HEADER_BYTES = 43;      // configuration bytes of a load frame (26 settings of the engine, then 17 of its CRC unit)
 
     // configuration byte numbers in a load frame (see PioConfigRegs)
-    typedef enum logic [4:0] {
+    typedef enum logic [5:0] {
         CFG_WRAP_BOTTOM    = 0,
         CFG_WRAP_TOP       = 1,
         CFG_SIDE_SET       = 2,
@@ -253,7 +260,24 @@ endinterface</code></pre></div></details>
         CFG_PINS_DIR_INIT2 = 22,
         CFG_PINS_DIR_INIT3 = 23,
         CFG_STATUS         = 24,
-        CFG_PAD_OE_INVERT  = 25
+        CFG_PAD_OE_INVERT  = 25,
+        CFG_CRC_CTL        = 26,    // [5] reflected, [6] feedIn, [7] feedOut (the four numbers below are in the engine&#x27;s CRC domain, see PioCrc)
+        CFG_CRC_POLY0      = 27,    // little endian, bytes 0..3
+        CFG_CRC_POLY1      = 28,
+        CFG_CRC_POLY2      = 29,
+        CFG_CRC_POLY3      = 30,
+        CFG_CRC_INIT0      = 31,
+        CFG_CRC_INIT1      = 32,
+        CFG_CRC_INIT2      = 33,
+        CFG_CRC_INIT3      = 34,
+        CFG_CRC_XOROUT0    = 35,
+        CFG_CRC_XOROUT1    = 36,
+        CFG_CRC_XOROUT2    = 37,
+        CFG_CRC_XOROUT3    = 38,
+        CFG_CRC_RESIDUE0   = 39,
+        CFG_CRC_RESIDUE1   = 40,
+        CFG_CRC_RESIDUE2   = 41,
+        CFG_CRC_RESIDUE3   = 42
     } cfgReg_t;
 
     // acknowledgement status codes (0 = ok)
@@ -266,9 +290,11 @@ endinterface</code></pre></div></details>
 endpackage</code></pre></div></details>
 <h3 id="pioStatePkg">PioStatePkg</h3>
 <p>The registers of one state machine as a single packed struct, <code>pioState_t</code>. <code>PioEngine</code> holds the current value <code>st</code>, <code>PioExecute</code> computes the next value <code>nst</code>, and after reset or while the engine is disabled the state becomes <code>STATE_RESET</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioStatePkg</span><span class="snipMeta">Fpga/Interfaces/PioStatePkg.sv &middot; lines 5-26 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">package PioStatePkg;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioStatePkg</span><span class="snipMeta">Fpga/Interfaces/PioStatePkg.sv &middot; lines 5-30 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">package PioStatePkg;
+    import PioIsaPkg::PROG_ADDR_BITS;
+
     typedef struct packed {
-        logic [4:0]  pc;
+        logic [PROG_ADDR_BITS-1:0] pc;
         logic [31:0] x;
         logic [31:0] y;
         logic [31:0] osr;
@@ -279,17 +305,19 @@ endpackage</code></pre></div></details>
         logic        execValid;     // an OUT/MOV EXEC&#x27;d instruction is pending
         logic [15:0] execInstr;
         logic        irqWaitActive; // an `irq wait` has set its flag and waits for it to clear
+        logic [31:0] crc;           // the CRC unit&#x27;s register (PioCrc)
+        logic        crcOn;         // the unit folds in the bits of IN and OUT (set crc)
     } pioState_t;
 
     // after reset or while the engine is disabled
     localparam pioState_t STATE_RESET = &#x27;{
         pc: &#x27;0, x: &#x27;0, y: &#x27;0, osr: &#x27;0, isr: &#x27;0,
         osrCount: 32, isrCount: &#x27;0, delayCnt: &#x27;0,
-        execValid: 1&#x27;b0, execInstr: &#x27;0, irqWaitActive: 1&#x27;b0
+        execValid: 1&#x27;b0, execInstr: &#x27;0, irqWaitActive: 1&#x27;b0, crc: &#x27;0, crcOn: 1&#x27;b0
     };
 endpackage</code></pre></div></details>
 
-    <div class="pager"><a class="pagerPrev" href="Engine.html"><small>Previous</small>The PIO engine</a><a class="pagerNext" href="Demos.html"><small>Next</small>UART echo demo</a></div>
+    <div class="pager"><a class="pagerPrev" href="Engine.html"><small>Previous</small>The PIO engine</a><a class="pagerNext" href="HostTools.html"><small>Next</small>Host tools (Python)</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#why">Why interfaces?</a>

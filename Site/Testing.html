@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html">Pico firmware</a></li>
@@ -50,7 +47,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   </nav>
   <main class="content">
     <h1>Tests</h1>
-<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests (T1&ndash;T9) check the design against real UARTs, a Pico and a laptop.</p>
+<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests check the design against real UARTs, a Pico and a laptop.</p>
 <p class="crumb"><b>Level 1 &middot; System.</b> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board against a Pico.</p>
 
 <h2 id="simOverview">Simulation overview</h2>
@@ -58,10 +55,9 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <div class="node sw"><b>make sim</b></div><span class="arrow">&rarr;</span>
   <div class="node sw"><b>toolsTest</b><small>Python unit tests</small></div>
   <div class="node sw"><b>loaderSim</b><small>UART link testbenches</small></div>
-  <div class="node sw"><b>FpgaTopTb</b><small>echo at real timing</small></div>
   <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
 </div>
-<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
+<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-186 (186)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
 //
 // A testbench derives from ClockBench&lt;VTopModel&gt;, drives `dut` inputs, and advances
@@ -254,7 +250,7 @@ private:
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineDut: the six test wrappers side by side</span><span class="snipMeta">Fpga/Sim/PioEngineDut.sv &middot; lines 7-179 (173)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineDut (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineDut: the six test wrappers side by side</span><span class="snipMeta">Fpga/Sim/PioEngineDut.sv &middot; lines 7-228 (222)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineDut (
     input  logic clk,
     input  logic rstN,
     input  logic [1:0]    isaEn,
@@ -293,13 +289,13 @@ private:
     input  logic          frameErrLine,
     output logic [3:0]    frameRxLevel,
     output logic [7:0]    frameIrq,
-    input  logic [4:0]    spiRomAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiRomAddr,
     output logic [15:0]   spiInstr0,
     output logic [15:0]   spiInstr1,
-    output logic [4:0]    spiWrapB0,
-    output logic [4:0]    spiWrapT0,
-    output logic [4:0]    spiWrapB1,
-    output logic [4:0]    spiWrapT1,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapB0,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapT0,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapB1,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapT1,
     output logic [2:0]    spiSideCount0,
     output logic [2:0]    spiSideCount1,
     output logic          spiSideOpt0,
@@ -308,10 +304,10 @@ private:
     output logic          spiSidePin1,
     input  logic          spiEnable,
     input  logic          spiProgWrEn,
-    input  logic [4:0]    spiProgAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiProgAddr,
     input  logic [15:0]   spiProgData,
-    input  logic [4:0]    spiWrapBottom,
-    input  logic [4:0]    spiWrapTop,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapBottom,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapTop,
     input  logic [2:0]    spiSideSetCount,
     input  logic          spiSideSetOpt,
     input  logic          spiSideSetPindirs,
@@ -331,8 +327,57 @@ private:
     input  logic          stallRdEn,
     output logic          stallRxEmpty,
     output logic [3:0]    stallRxLevel,
-    output logic [31:0]   stallRxData
+    output logic [31:0]   stallRxData,
+    input  logic [1:0]    shareEn,
+    input  logic [1:0]    shareRxRd,
+    output logic [1:0]    shareRxEmpty,
+    output logic [31:0]   shareRxData0,
+    output logic [31:0]   shareRxData1,
+    output logic [7:0]    shareIrq0,
+    output logic [7:0]    shareIrq1,
+    input  logic [4:0]    crcEn,
+    input  logic [4:0]    crcTxWr,
+    input  logic [159:0]  crcTxData,
+    input  logic [4:0]    crcRxRd,
+    output logic [4:0]    crcRxEmpty,
+    output logic [159:0]  crcRxData,
+    output logic [4:0]    crcTxFull,
+    input  logic          relEn,
+    input  logic          relWrEn,
+    input  logic [31:0]   relWrData,
+    input  logic          relRdEn,
+    output logic          relRxEmpty,
+    output logic [31:0]   relRxData
 );
+    PioEngineCrcDut crc (
+        .clk(clk),
+        .rstN(rstN),
+        .en(crcEn),
+        .txWr(crcTxWr),
+        .txData(crcTxData),
+        .rxRd(crcRxRd),
+        .rxEmpty(crcRxEmpty),
+        .rxData(crcRxData),
+        .txFull(crcTxFull));
+    PioEngineShareDut share (
+        .clk(clk),
+        .rstN(rstN),
+        .en(shareEn),
+        .rxRd(shareRxRd),
+        .rxEmpty(shareRxEmpty),
+        .rxData0(shareRxData0),
+        .rxData1(shareRxData1),
+        .irq0(shareIrq0),
+        .irq1(shareIrq1));
+    PioEngineRelDut rel (
+        .clk(clk),
+        .rstN(rstN),
+        .en(relEn),
+        .wrEn(relWrEn),
+        .wrData(relWrData),
+        .rdEn(relRdEn),
+        .rxEmpty(relRxEmpty),
+        .rxData(relRxData));
     PioEngineIsaDut isa (
         .clk(clk),
         .rstN(rstN),
@@ -427,7 +472,7 @@ private:
         .rxLevel(stallRxLevel),
         .rxData(stallRxData));
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb.cpp: the six tests, one after the other</span><span class="snipMeta">Fpga/Sim/PioEngineTb.cpp &middot; lines 293-306 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="293">int main(int argc, char **argv) {
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb.cpp: the six tests, one after the other</span><span class="snipMeta">Fpga/Sim/PioEngineTb.cpp &middot; lines 410-426 (17)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="410">int main(int argc, char **argv) {
     Bench t(argc, argv);
 
     t.clocks(5);
@@ -438,6 +483,9 @@ endmodule</code></pre></div></details>
     t.runFrameErr();
     t.runSpi();
     t.runStall();
+    t.runShare();
+    t.runCrc();
+    t.runRel();
 
     return t.finish(&quot;PASS: PioEngine testbench&quot;);
 }</code></pre></div></details>
@@ -540,8 +588,8 @@ bad:
 
     generate
         for (g = 0; g &lt; 2; g = g + 1) begin : isaSet
-            logic [4:0] addr; logic [15:0] instr;
-            logic [4:0] wb, wt; logic [2:0] sc; logic so, sp;
+            logic [PioIsaPkg::PROG_ADDR_BITS-1:0] addr; logic [15:0] instr;
+            logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wb, wt; logic [2:0] sc; logic so, sp;
             if (g == 0) begin : romA
                 TestIsaARom rom(.addr(addr), .instr(instr), .wrapBottom(wb), .wrapTop(wt),
                                 .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp));
@@ -570,7 +618,7 @@ bad:
             assign isaRxEmpty[g] = rx.empty;
             PioEngine #(.SM_ID(0)) eng (
                 .clk(clk), .rstN(rstN), .enable(isaEn[g]), .instrAddr(addr), .instr(instr),
-                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(0));
+                .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(isaIrq[g]), .irqClear(0), .irqExtSet(8&#x27;h00), .irqExtClr(8&#x27;h00), .irqSet(), .irqClr());
         end
     endgenerate
 endmodule</code></pre></div></details>
@@ -584,8 +632,8 @@ endmodule</code></pre></div></details>
     output logic        rxEmpty,
     output logic [31:0] rxData
 );
-    logic [4:0] auAddr; logic [15:0] auInstr;
-    logic [4:0] auWb, auWt; logic [2:0] auSc; logic auSo, auSp;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] auAddr; logic [15:0] auInstr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] auWb, auWt; logic [2:0] auSc; logic auSo, auSp;
     TestAutoRom auRom(.addr(auAddr), .instr(auInstr), .wrapBottom(auWb), .wrapTop(auWt),
                       .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp));
     PioProgramCfgIf progCfg ();
@@ -608,7 +656,7 @@ endmodule</code></pre></div></details>
     assign rxData      = rx.rdData;
     PioEngine #(.SM_ID(0)) au (
         .clk(clk), .rstN(rstN), .enable(en), .instrAddr(auAddr), .instr(auInstr),
-        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0));
+        .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(auIrq), .irqClear(0), .irqExtSet(8&#x27;h00), .irqExtClr(8&#x27;h00), .irqSet(), .irqClr());
 endmodule</code></pre></div></details>
 
 <h3 id="models">Slave models</h3>
@@ -1015,13 +1063,12 @@ endmodule</code></pre></div></details>
 <tr><td><code>PioPs2Tb</code></td><td>core + pads + a PS/2 keyboard model on a <code>tri1</code> bus</td><td>Reset, LED command, echo, identify, scan codes, a resend after bad parity; one clock inhibit of at least 100 &micro;s per byte sent and none while loading; no stray words</td></tr>
 <tr><td><code>PioSwdTb</code></td><td>core + pads + an SWD multidrop target model</td><td>Line reset, JTAG-to-SWD, TARGETSEL; a WAIT then OK for DPIDR; CTRL/STAT write and read back; every word, the parity and acknowledge codes seen by the target; a capture of the waveform that <code>SwdCapture.py</code> decodes in <code>make loaderSim</code></td></tr>
 <tr><td><code>PioLoadTopTb</code></td><td>board top level <code>PioLoadTop</code></td><td>MOSI-to-MISO jumper on the pad nets: eight bytes come back (the T7 loopback); a released pad floats high; status LEDs</td></tr>
-<tr><td><code>FpgaTopTb</code></td><td>board top level <code>FpgaTop</code></td><td>Eight bytes in on <code>uartRx</code> and <code>pmodRx</code> at 115200 baud come back in order; both outputs are identical at every instant; LEDs show the low nibble of the last byte</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
 <p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">FrameBuild.h</span><span class="snipMeta">Fpga/Sim/FrameBuild.h &middot; lines 1-71 (71)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Frame helpers for the byte-level loader testbenches (ProgramLoaderTb, DataPushTb).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">FrameBuild.h</span><span class="snipMeta">Fpga/Sim/FrameBuild.h &middot; lines 1-78 (78)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Frame helpers for the byte-level loader testbenches (ProgramLoaderTb, DataPushTb).
 // Frames are built by hand here, independent of Tools/PioFrame.py.
-//   buildFrame(type, lenField, nWords)  load-frame layout (26 config bytes + words)
+//   buildFrame(type, lenField, nWords)  load-frame layout (43 config bytes + words)
 //   good(nWords)                        a correct load frame with nWords instruction words
 //   buildData(lenField, nWords)         data frame, word i = dataWord(i)
 // The result is in `frame`, with the checksum set (it can be damaged afterwards).
@@ -1033,9 +1080,11 @@ endmodule</code></pre></div></details>
 struct FrameBuild {
     std::vector&lt;uint8_t&gt; frame;
 
-    // byte i of the 26 configuration bytes of a load frame
+    static constexpr int HEADER = 43;     // configuration bytes of a load frame
+
+    // byte i of the 43 configuration bytes of a load frame
     static uint8_t hdrByte(int i) {
-        static const uint8_t HDR[26] = {
+        static const uint8_t HDR[HEADER] = {
             0x03, 0x09, 0x1B,                       // wrap 3..9, side-set 3 bits opt pindirs
             0x34, 0x12, 0x56,                       // divider 0x1234 + 0x56/256
             0x07, 0x08, 0x1F,                       // inBase outBase outCount
@@ -1044,6 +1093,11 @@ struct FrameBuild {
             0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88,
             0x15,                                   // status: sel 1, n 10
             0x13,                                   // padOeInvert
+            0xE0,                                   // CRC: reflected, feedIn, feedOut
+            0x01, 0xA0, 0x00, 0x00,                 // crcPoly 0xA001
+            0xFF, 0xFF, 0x00, 0x00,                 // crcInit 0xFFFF
+            0x78, 0x56, 0x34, 0x12,                 // crcXorOut 0x12345678
+            0x9A, 0xBC, 0xDE, 0xF0,                 // crcResidue 0xF0DEBC9A
         };
         return HDR[i];
     }
@@ -1068,12 +1122,12 @@ struct FrameBuild {
     }
 
     void buildFrame(uint8_t frameType, int lenField, int nWords) {
-        frame.assign(30 + 2 * nWords + 1, 0);
+        frame.assign(4 + HEADER + 2 * nWords + 1, 0);
         frame[0] = 0xA5;  frame[1] = 0x5A;  frame[2] = frameType;  frame[3] = static_cast&lt;uint8_t&gt;(lenField);
-        for (int i = 0; i &lt; 26; i++) frame[4 + i] = hdrByte(i);
+        for (int i = 0; i &lt; HEADER; i++) frame[4 + i] = hdrByte(i);
         for (int k = 0; k &lt; nWords; k++) {
-            frame[30 + 2 * k]     = wordOf(k) &amp; 0xFF;
-            frame[30 + 2 * k + 1] = wordOf(k) &gt;&gt; 8;
+            frame[4 + HEADER + 2 * k]     = wordOf(k) &amp; 0xFF;
+            frame[4 + HEADER + 2 * k + 1] = wordOf(k) &gt;&gt; 8;
         }
         sealFrame();
     }
@@ -1464,31 +1518,25 @@ int main(int argc, char **argv) {
 <p><code>make toolsTest</code> runs <code>PioFrameTest.py</code> (exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad input), <code>PioLinkTest.py</code> (response parsing with split reads, noise and bad checksums; acknowledgement and word reading with a fake serial port), <code>PioI2cTest.py</code> (the SDK's start/stop/address/data words, the end marker, echo checking, no-acknowledge detection, retry on a full FIFO) <code>PioPs2Test.py</code>, <code>PioSwdTest.py</code> and <code>SwdCaptureTest.py</code> (frame layouts, sequences, decoding, including the JTAG-to-SWD order that the board found), and the unit tests of the three Pico checks.</p>
 
 <h2 id="hardware">Hardware tests</h2>
-<p>The tests use <b>real UARTs as the far end</b> (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
+<p>The tests use <b>real UARTs as the far end</b> (the Dock's BL702 bridge, the RP2350's UART0), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
 <table>
 <tr><th>#</th><th>Test</th><th>Shows</th><th>Result</th></tr>
-<tr><td>T1</td><td>laptop &harr; FPGA PIO</td><td>FPGA PIO UART works against a real UART</td><td>PASS (all, random 8192 bytes, aa55)</td></tr>
 <tr><td>T2</td><td>Pico PIO &harr; FPGA PIO</td><td>The same programs interoperate</td><td>PASS, 0 failures in over 1000 rounds</td></tr>
-<tr><td>T3</td><td>Pico hardware UART0 &harr; FPGA PIO</td><td>FPGA PIO is a normal UART as seen by UART silicon</td><td>PASS</td></tr>
 <tr><td>T4</td><td>Pico PIO &harr; real UART</td><td>Pico PIO is a normal UART too</td><td>PASS (adapter-free variant <code>PioUartVsHwUart</code>)</td></tr>
 <tr><td>T5</td><td>waveform comparison</td><td>PIO frames look like hardware UART frames</td><td>PASS: bit time 8.681 / 8.681 / 8.684 &micro;s (hw / Pico PIO / FPGA PIO)</td></tr>
-<tr><td>T6</td><td>block streaming</td><td>No drops under load</td><td>PASS for 65 536 bytes with 5 ms gaps; flat-out fails as expected</td></tr>
 <tr><td>T7</td><td>UART-programmed SPI loopback</td><td>A program loaded over USB runs on the pins</td><td>PASS (one jumper wire)</td></tr>
 <tr><td>T8</td><td>FPGA I2C master &harr; Pico I2C slave</td><td>Open-drain pads with inverted output enable, clock stretching by silicon</td><td>PASS at 20, 53 and 100 kHz</td></tr>
 <tr><td>T9</td><td>FPGA SPI master &harr; Pico SPI slave</td><td>Both directions of SPI against real silicon</td><td>PASS both ways at dividers 2 to 20 (SCK 3.4 MHz to 340 kHz); divider 1 fails as documented (MISO one bit late)</td></tr>
 <tr><td>T10</td><td>FPGA PS/2 host &harr; Pico as a PS/2 keyboard</td><td>Open-drain pads, device-generated clock, parity, and the pad release while a program loads</td><td>PASS: nine commands with every reply right, 100 random bytes answered, three reloads added no inhibit</td></tr>
 <tr><td>T11</td><td>FPGA SWD master &harr; a real debug port</td><td>The SWD primitives against silicon: Arduino Due (SAM3X8E) at 1.5 MHz and a Pico 2 (RP2350, after the dormant wake-up)</td><td>PASS: DPIDR <code>2ba01477</code> (Due) and <code>4c013477</code> (Pico 2); the Pico 2 answered at 47 kHz and below on hand-held leads</td></tr>
 </table>
-<details class="detail" data-level="1"><summary>Why flat-out streaming fails (T6) and why that is expected</summary><div class="detailBody">
-<p>The BL702 bridge sends at about 115 430 baud (+0.2 %) while the FPGA echo transmits at 115 220. The 0.18 % difference adds one byte of backlog per about 560 bytes, and the echo has only about 8 bytes of FIFO slack (4 RX plus 4 TX), so a continuous stream eventually overflows. A hardware UART without flow control behaves the same way. A bare <code>uartTx = uartRx</code> wire design passes the same stream, which shows the bridge and host are fine and the PIO engines are not at fault.</p></div></details>
 <details class="detail" data-level="1"><summary>Troubleshooting</summary><div class="detailBody">
 <table>
 <tr><th>Symptom</th><th>Likely cause</th></tr>
 <tr><td><code>permission denied</code> opening the port</td><td>Not in the <code>dialout</code> group</td></tr>
-<tr><td>T1 silent</td><td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td></tr>
-<tr><td>T2/T3 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
+<tr><td>A laptop tool is silent</td><td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td></tr>
+<tr><td>T2 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
 <tr><td>Wrong bytes, not timeouts</td><td>Bank voltage or signal integrity, wrong baud</td></tr>
-<tr><td>T4 <code>serve</code> shows no bytes</td><td>Adapter TX/RX swapped, or a 5 V adapter (do not use)</td></tr>
 <tr><td>Pico LED stays off</td><td>Pico 2 W (no GP25 LED), wrong binary flashed, or no round finished yet</td></tr>
 </table></div></details>
 <details class="detail" data-level="1"><summary>T7 procedure: SPI loopback</summary><div class="detailBody">

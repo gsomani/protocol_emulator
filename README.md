@@ -25,21 +25,18 @@ The GitHub action will automatically build the ASIC files using [LibreLane](http
 
 One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Pico 2 and on a Tang
 Primer 20K Dock FPGA, where `Fpga/Pio/PioEngine.sv` implements the PIO state machine
-in SystemVerilog. The FPGA demo is a UART echo built from two engines running
-`UartRx.pio` and `UartTx.pio`.
+in SystemVerilog. The FPGA design is a pair of engines that are programmed over the
+board's USB serial port (`Fpga/PioLoadTop.sv`), so any `.pio` program can be loaded and run.
 
 ```sh
-make sim                               # simulate: ISA tests, UART loopback, FPGA echo
-make                                   # bitstream -> Build/FpgaTop.fs
+make sim                               # simulate: ISA tests, UART loopback, the host link
+make                                   # bitstream -> Build/PioLoadTop.fs
 make prog                              # load to FPGA SRAM   (make flash: persistent)
-make picoBuild BIN=PioUartLoopback     # Pico firmware       (make picoFlash to flash)
+make picoBuild BIN=PioUartPartner      # Pico firmware       (make picoFlash to flash)
 make pioHex                            # assemble the .pio programs only
 ```
 
-To link a Pico to the FPGA: GP2 -> PMOD J5 pin 5, J5 pin 6 -> GP3, GND to J5 pin 3,
-then flash `PioUartLoopback` (PIO on both) or `HwUartFpgaLink` (Pico hardware UART
-against the FPGA's PIO UART); the result is printed once a second on the Pico's USB
-serial port (`/dev/ttyACM0`).
+To link a Pico to the FPGA, see the wiring in section 10.16 of `docs/HardwareTests.md`.
 `Tools/PioLoad.py` loads an assembled `.pio` program into the FPGA over the USB serial
 port, and `Tools/PioSpi.py` sends data through it (sections 6.6-6.7 of
 `docs/FpgaPioDesign.md`; `make loadTop` builds the bitstream; verified in simulation
@@ -51,8 +48,7 @@ verified in simulation against a slave model and on the board against the Pico a
 `Tools/PioJtag.py` is a JTAG master on the FPGA (`Jtag.pio`, section 6.11 of `docs/PioEngine.md`; verified in simulation against a TAP model; the board test T12 reads an Arduino Due's JTAG debug port (`Tools/JtagDueCheck.py`) or a TAP that the Pico emulates with PIO, `Pico/src/bin/JtagTapPio.rs`).
 `Tools/PioUart.py` runs the UART programs on the loadable engine (a receiver, then a transmitter, `Tools/UartPicoCheck.py` checks both directions against the Pico on the same bitstream as the other protocols).
 `Tools/PioUsb.py` is a USB low-speed host on the FPGA (`UsbHost.pio`, section 6.12 of `docs/PioEngine.md`; verified in simulation against a device model; the board test T14 enumerates a low-speed device that the Pico emulates with PIO, `Pico/src/bin/UsbDevicePio.rs`).
-`Tools/SerialTest.py` tests the FPGA from a laptop. The full hardware test plan
-(six tests, wiring, expected results) is section 10, `docs/HardwareTests.md`.
+The full hardware test plan (wiring, expected results) is section 10, `docs/HardwareTests.md`.
 
 Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and,
 for the Pico, picotool.

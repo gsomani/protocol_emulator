@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html" class="current">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html">Pico firmware</a></li>
@@ -51,7 +48,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>The PIO engine</h1>
 <p class="lead"><code>PioEngine</code> is a SystemVerilog implementation of one PIO state machine. It runs the unmodified RP2040/RP2350 instruction set from a single clock.</p>
-<p class="crumb"><b>Level 3 &middot; Generic block.</b> Part of the <a href="TopLevel.html#pioBlock">PioBlock</a> and <a href="Demos.html">UartEcho</a> designs. Opens into level 4: the clock divider, input synchroniser, FIFOs, <code>PioExecute</code> and its helpers, and the pin logic.</p>
+<p class="crumb"><b>Level 3 &middot; Generic block.</b> Part of the <a href="TopLevel.html#pioBlock">PioBlock</a> design. Opens into level 4: the clock divider, input synchroniser, FIFOs, <code>PioExecute</code> and its helpers, and the pin logic.</p>
 
 <h2 id="engineOverview">Overview</h2>
 <p>The engine splits into <b>registers</b> (in <code>PioEngine</code>), <b>next-state logic</b> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <b>tick</b>. Only on a tick does the machine advance one instruction.</p>
@@ -149,7 +146,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <p>Held beside the struct in <code>PioEngine</code>: <code>pins.pinsOut</code> and <code>pins.pinsDir</code> (pin levels and directions, initialised from <code>pinsOutInit</code> / <code>pinsDirInit</code>) and <code>irqFlags</code> (eight flags).</p></div></details>
 <details class="detail" data-level="1"><summary>Reset and enable</summary><div class="detailBody">
 <p>When <code>enable</code> is low the engine is held in its reset state: the state becomes <code>STATE_RESET</code> (<code>pc = 0</code>, registers cleared, <code>osrCount = 32</code> meaning OSR empty), pins at their init values, FIFOs cleared. The host-link loader exploits this: it drops <code>enable</code> while it rewrites program RAM and raises it only after a good frame. IRQ flags survive an <code>enable</code> drop but the CPU's <code>irqClear</code> still works.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Ports</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 27-54 (28)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="27">module PioEngine
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Ports</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 27-61 (35)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="27">module PioEngine
     import PioStatePkg::*;
 #(
     parameter SM_ID      = 0,
@@ -160,7 +157,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     input  logic        enable,           // low: held in reset state, pins take their init values
 
     // program memory (a generated ROM or PioProgramRam)
-    output logic [4:0]  instrAddr,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0] instrAddr,
     input  logic [15:0] instr,
 
     // settings
@@ -173,23 +170,32 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
     TxPortIf.fifo        tx,              // CPU side of the TX FIFO
     RxPortIf.fifo        rx,              // CPU side of the RX FIFO
 
-    // IRQ flags (set/cleared by the program; irqClear is the CPU&#x27;s clear)
+    // IRQ flags (set/cleared by the program; irqClear is the CPU&#x27;s clear). Engines that share the flags (as the state machines of a PIO block do,
+    // PioLoadCore) each keep a copy and tell the other what they set and clear this cycle: irqSet/irqClr are this engine&#x27;s own writes, irqExtSet/
+    // irqExtClr the other engines&#x27;. Every copy applies the same rule, so the copies are always equal: a flag that is set and cleared in the
+    // same cycle ends up set. A single engine ties irqExtSet and irqExtClr to 0 and leaves irqSet and irqClr open.
     output logic [7:0]  irqFlags,
-    input  logic [7:0]  irqClear
+    input  logic [7:0]  irqClear,
+    input  logic [7:0]  irqExtSet,
+    input  logic [7:0]  irqExtClr,
+    output logic [7:0]  irqSet,
+    output logic [7:0]  irqClr
 );</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The register update</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 106-117 (12)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="106">    // -------------------------------------------------------- state update
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The register update</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 111-124 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="111">    // -------------------------------------------------------- state update
     always_ff @(posedge clk) begin
         if (!rstN || !enable) begin
             st &lt;= STATE_RESET;
             pins.pinsOut &lt;= pinCfg.pinsOutInit;  pins.pinsDir &lt;= pinCfg.pinsDirInit;
-            if (!rstN) irqFlags &lt;= 0; else irqFlags &lt;= irqFlags &amp; ~irqClear;
+            // stopped: no writes of its own, but the copy follows the engines that run
+            if (!rstN) irqFlags &lt;= 0; else irqFlags &lt;= (irqFlags &amp; ~(irqClear | irqExtClr)) | irqExtSet;
         end else begin
             st &lt;= nst;
-            pins.pinsOut &lt;= nOut;  pins.pinsDir &lt;= nDir;  irqFlags &lt;= nIrq;
+            pins.pinsOut &lt;= nOut;  pins.pinsDir &lt;= nDir;
+            irqFlags &lt;= (irqFlags &amp; ~(irqClear | irqClr | irqExtClr)) | irqSet | irqExtSet;
         end
     end
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 1-117 (117)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// One PIO state machine (RP2040/RP2350 instruction set), single clock domain.
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 1-124 (124)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// One PIO state machine (RP2040/RP2350 instruction set), single clock domain.
 //
 // Implemented: JMP WAIT IN OUT PUSH PULL MOV IRQ SET, side-set, delay, wrap,
 // 16.8 fractional clock divider, 2-flop input synchroniser, TX/RX FIFOs,
@@ -226,7 +232,7 @@ module PioEngine
     input  logic        enable,           // low: held in reset state, pins take their init values
 
     // program memory (a generated ROM or PioProgramRam)
-    output logic [4:0]  instrAddr,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0] instrAddr,
     input  logic [15:0] instr,
 
     // settings
@@ -239,9 +245,16 @@ module PioEngine
     TxPortIf.fifo        tx,              // CPU side of the TX FIFO
     RxPortIf.fifo        rx,              // CPU side of the RX FIFO
 
-    // IRQ flags (set/cleared by the program; irqClear is the CPU&#x27;s clear)
+    // IRQ flags (set/cleared by the program; irqClear is the CPU&#x27;s clear). Engines that share the flags (as the state machines of a PIO block do,
+    // PioLoadCore) each keep a copy and tell the other what they set and clear this cycle: irqSet/irqClr are this engine&#x27;s own writes, irqExtSet/
+    // irqExtClr the other engines&#x27;. Every copy applies the same rule, so the copies are always equal: a flag that is set and cleared in the
+    // same cycle ends up set. A single engine ties irqExtSet and irqExtClr to 0 and leaves irqSet and irqClr open.
     output logic [7:0]  irqFlags,
-    input  logic [7:0]  irqClear
+    input  logic [7:0]  irqClear,
+    input  logic [7:0]  irqExtSet,
+    input  logic [7:0]  irqExtClr,
+    output logic [7:0]  irqSet,
+    output logic [7:0]  irqClr
 );
 
     // -------------------------------------------------------- input sync, clock
@@ -276,15 +289,13 @@ module PioEngine
     // -------------------------------------------------------- next-state logic
     PinWriteIf   levelReq ();
     PinWriteIf   dirReq ();
-    logic [7:0]  nIrq;
-
     PioExecute #(.SM_ID(SM_ID)) execute (
         .tick(tick), .instr(instr), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
         .st(st), .nst(nst),
-        .irqFlags(irqFlags), .irqClear(irqClear),
+        .irqFlags(irqFlags),
         .pinsSync(pinsSync), .txEmpty(txEmpty), .rxFull(rxFull), .txRdData(txRdData),
         .txLevel(tx.level), .rxLevel(rx.level),
-        .nIrq(nIrq),
+        .irqSet(irqSet), .irqClr(irqClr),
         .txPop(txPop), .rxPush(rxPush), .rxPushData(rxPushData),
         .levelReq(levelReq), .dirReq(dirReq)
     );
@@ -299,10 +310,12 @@ module PioEngine
         if (!rstN || !enable) begin
             st &lt;= STATE_RESET;
             pins.pinsOut &lt;= pinCfg.pinsOutInit;  pins.pinsDir &lt;= pinCfg.pinsDirInit;
-            if (!rstN) irqFlags &lt;= 0; else irqFlags &lt;= irqFlags &amp; ~irqClear;
+            // stopped: no writes of its own, but the copy follows the engines that run
+            if (!rstN) irqFlags &lt;= 0; else irqFlags &lt;= (irqFlags &amp; ~(irqClear | irqExtClr)) | irqExtSet;
         end else begin
             st &lt;= nst;
-            pins.pinsOut &lt;= nOut;  pins.pinsDir &lt;= nDir;  irqFlags &lt;= nIrq;
+            pins.pinsOut &lt;= nOut;  pins.pinsDir &lt;= nDir;
+            irqFlags &lt;= (irqFlags &amp; ~(irqClear | irqClr | irqExtClr)) | irqSet | irqExtSet;
         end
     end
 endmodule</code></pre></div></details>
@@ -628,10 +641,10 @@ endmodule</code></pre></div></details>
 <li><b>If not stalled:</b> load the new delay, clear <code>execValid</code> if it was an exec'd instruction, and set <code>nst.pc</code> to the jump target, or wrap/increment.</li>
 </ol>
 <p><b>Side-set</b> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; st.delayCnt == 0 &amp;&amp; sideEn</code>. <b>Exec'd instructions</b> keep their own delay and side-set field and do not advance <code>pc</code>.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Relative IRQ index</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 45-47 (3)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="45">    function automatic logic [2:0] irqIndex(input logic [4:0] idx);
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Relative IRQ index</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 47-49 (3)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="47">    function automatic logic [2:0] irqIndex(input logic [4:0] idx);
         irqIndex = idx[4] ? {idx[2], idx[1:0] + SM_ID[1:0]} : idx[2:0];
     endfunction</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Tick, delay and the opcode dispatch</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 97-101 (5)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="97">        if (tick) begin
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Tick, delay and the opcode dispatch</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 117-121 (5)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="117">        if (tick) begin
             if (st.delayCnt != 0) begin
                 nst.delayCnt = st.delayCnt - 1;
             end else begin
@@ -640,7 +653,7 @@ endmodule</code></pre></div></details>
 <h3 id="opcodes">The instructions, one by one</h3>
 <details class="detail" data-level="1"><summary>JMP: eight conditions</summary><div class="detailBody">
 <p>Conditions are always, <code>!x</code>, <code>x--</code>, <code>!y</code>, <code>y--</code>, <code>x!=y</code>, jmp-pin and <code>!osre</code> (OSR not empty). <code>x--</code> and <code>y--</code> decrement even when the jump is not taken, matching hardware. <code>!osre</code> compares <code>osrCount &lt; pullThr</code>.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">JMP</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 102-115 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="102">                // ---------------------------------------------------- JMP
+<details class="snippet" data-level="2"><summary><span class="snipTitle">JMP</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 122-135 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="122">                // ---------------------------------------------------- JMP
                 OP_JMP: begin
                     case (jmpCond_t&#x27;(cur[7:5]))
                         JMP_ALWAYS: cond = 1&#x27;b1;
@@ -652,11 +665,11 @@ endmodule</code></pre></div></details>
                         JMP_PIN: cond = pinsSync[pinCfg.jmpPin];
                         JMP_NOT_OSRE: cond = (st.osrCount &lt; pullThr);
                     endcase
-                    if (cond) begin jumpTaken = 1&#x27;b1; jumpTarget = cur[4:0]; end
+                    if (cond) begin jumpTaken = 1&#x27;b1; jumpTarget = jmpTarget; end
                 end</code></pre></div></details>
 <details class="detail" data-level="1"><summary>WAIT: pin, input pin, IRQ, jmp pin</summary><div class="detailBody">
 <p>WAIT stalls until its condition holds. Sources: absolute GPIO, an <code>inBase</code>-relative pin, an IRQ flag (waiting for 1 clears the flag), or <code>jmpPin + n</code>. Pin reads use the synchronised pins.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">WAIT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 116-129 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="116">                // ---------------------------------------------------- WAIT
+<details class="snippet" data-level="2"><summary><span class="snipTitle">WAIT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 136-149 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="136">                // ---------------------------------------------------- WAIT
                 OP_WAIT: begin
                     flag = irqIndex(cur[4:0]);
                     case (waitSrc_t&#x27;(cur[6:5]))
@@ -664,7 +677,7 @@ endmodule</code></pre></div></details>
                         WAIT_PIN: cond = (pinsSync[pinCfg.inBase + cur[4:0]] == cur[7]);
                         WAIT_IRQ: begin
                             cond = (irqFlags[flag] == cur[7]);
-                            if (cond &amp;&amp; cur[7]) nIrq[flag] = 1&#x27;b0;   // waiting for 1 clears it
+                            if (cond &amp;&amp; cur[7]) irqClr[flag] = 1&#x27;b1;   // waiting for 1 clears it
                         end
                         WAIT_JMPPIN: cond = (pinsSync[pinCfg.jmpPin + {3&#x27;(0), cur[1:0]}] == cur[7]);
                     endcase
@@ -878,7 +891,7 @@ endmodule</code></pre></div></details>
 <details class="detail" data-level="1"><summary>IN and OUT: shifting, autopush, autopull</summary><div class="detailBody">
 <p><code>IN</code> shifts <code>bitCnt</code> bits from the source mux into the ISR (<a href="#shifters">PioShiftIn</a>). With autopush, once the count reaches the threshold the ISR is pushed to the RX FIFO and cleared. If the RX FIFO is full the instruction stalls <em>before</em> shifting.</p>
 <p><code>OUT</code> first autopulls when the OSR is exhausted (<code>pullNow</code>) and stalls if the TX FIFO is empty, then shifts bits out to a destination: pins, X, Y, PINDIRS, PC, ISR or EXEC (which stores the low 16 bits as the next instruction).</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">IN and OUT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 130-159 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="130">                // ---------------------------------------------------- IN
+<details class="snippet" data-level="2"><summary><span class="snipTitle">IN and OUT</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 150-179 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="150">                // ---------------------------------------------------- IN
                 OP_IN: begin
                     nst.isr = inIsr;  nst.isrCount = inCount;
                     if (shiftCfg.autoPush &amp;&amp; inCount &gt;= pushThr) begin
@@ -901,7 +914,7 @@ endmodule</code></pre></div></details>
                             OUT_X: nst.x = outData;
                             OUT_Y: nst.y = outData;
                             OUT_PINDIRS: begin dirReq.outEn = 1&#x27;b1; dirReq.outData = outData; end
-                            OUT_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = outData[4:0]; end
+                            OUT_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = progCfg.relativeJumps ? outData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS&#x27;(outData[4:0]); end
                             OUT_ISR: begin nst.isr = outData; nst.isrCount = bitCnt; end
                             OUT_EXEC: begin nst.execValid = 1&#x27;b1; nst.execInstr = outData[15:0]; end
                             default: ;
@@ -910,7 +923,7 @@ endmodule</code></pre></div></details>
                 end</code></pre></div></details>
 <details class="detail" data-level="1"><summary>PUSH and PULL</summary><div class="detailBody">
 <p>Bit 6 is IfFull / IfEmpty and bit 5 is Block. A blocking PUSH on a full FIFO stalls; a non-blocking one discards the ISR. A non-blocking PULL on an empty FIFO copies X into the OSR, which is what silicon does.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PUSH / PULL</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 160-182 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="160">                // ---------------------------------------------------- PUSH / PULL
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PUSH / PULL</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 180-202 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="180">                // ---------------------------------------------------- PUSH / PULL
                 OP_PUSH_PULL: begin
                     if (!cur[7]) begin // PUSH
                         if (cur[6] &amp;&amp; st.isrCount &lt; pushThr) begin
@@ -935,7 +948,7 @@ endmodule</code></pre></div></details>
                 end</code></pre></div></details>
 <details class="detail" data-level="1"><summary>MOV, IRQ and SET</summary><div class="detailBody">
 <p><code>MOV</code> writes the transformed source (none, invert, bit-reverse) to pins, X, Y, PINDIRS, EXEC, PC, ISR or OSR. <code>IRQ</code> sets, clears or sets-and-waits flag <code>flag</code>; the <i>relative</i> form adds <code>SM_ID</code> to the low two bits (used by the framing error flag <code>4 + SM</code>). <code>SET</code> writes a 5-bit immediate to pins, PINDIRS, X or Y.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">MOV, IRQ, SET</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 183-218 (36)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="183">                // ---------------------------------------------------- MOV
+<details class="snippet" data-level="2"><summary><span class="snipTitle">MOV, IRQ, SET</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 203-239 (37)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="203">                // ---------------------------------------------------- MOV
                 OP_MOV: begin
                     case (movDest_t&#x27;(cur[7:5]))
                         MOV_PINS: begin levelReq.outEn = 1&#x27;b1; levelReq.outData = movData; end
@@ -943,21 +956,21 @@ endmodule</code></pre></div></details>
                         MOV_Y: nst.y = movData;
                         MOV_PINDIRS: begin dirReq.outEn = 1&#x27;b1; dirReq.outData = movData; end
                         MOV_EXEC: begin nst.execValid = 1&#x27;b1; nst.execInstr = movData[15:0]; end
-                        MOV_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = movData[4:0]; end
-                        MOV_ISR: begin nst.isr = movData; nst.isrCount = 0; end
-                        MOV_OSR: begin nst.osr = movData; nst.osrCount = 0; end
+                        MOV_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = progCfg.relativeJumps ? movData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS&#x27;(movData[4:0]); end
+                        MOV_ISR: begin nst.isr = movData; if (movOp_t&#x27;(cur[4:3]) != MOV_OP_XOR) nst.isrCount = 0; end
+                        MOV_OSR: begin nst.osr = movData; if (movOp_t&#x27;(cur[4:3]) != MOV_OP_XOR) nst.osrCount = 0; end
                     endcase
                 end
                 // ---------------------------------------------------- IRQ
                 OP_IRQ: begin
                     flag = irqIndex(cur[4:0]);
                     if (cur[6]) begin                 // clear
-                        nIrq[flag] = 1&#x27;b0;
+                        irqClr[flag] = 1&#x27;b1;
                     end else if (st.irqWaitActive) begin // already set; wait for it to clear
                         if (irqFlags[flag]) stall = 1&#x27;b1;
                         else nst.irqWaitActive = 1&#x27;b0;
                     end else begin
-                        nIrq[flag] = 1&#x27;b1;
+                        irqSet[flag] = 1&#x27;b1;
                         if (cur[5]) begin nst.irqWaitActive = 1&#x27;b1; stall = 1&#x27;b1; end
                     end
                 end
@@ -968,10 +981,11 @@ endmodule</code></pre></div></details>
                         SET_X: nst.x = {27&#x27;(0), cur[4:0]};
                         SET_Y: nst.y = {27&#x27;(0), cur[4:0]};
                         SET_PINDIRS: dirReq.setEn = 1&#x27;b1;
+                        SET_CRC: begin nst.crcOn = cur[1]; if (cur[0]) nst.crc = shiftCfg.crcInit; end
                         default: ;
                     endcase
                 end</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 1-235 (235)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Combinational core of a PIO state machine: given the current state, the
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 1-257 (257)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Combinational core of a PIO state machine: given the current state, the
 // instruction and the FIFO/pin status, computes the next state for one clock
 // divider tick. All registers live in PioEngine; this module has none.
 //
@@ -995,7 +1009,7 @@ module PioExecute
     // current state and the next one
     input  pioState_t   st,
     output pioState_t   nst,
-    input  logic [7:0]  irqFlags, irqClear,
+    input  logic [7:0]  irqFlags,
 
     // pins and FIFO status
     input  logic [31:0] pinsSync,
@@ -1003,7 +1017,9 @@ module PioExecute
     input  logic [31:0] txRdData,
     input  logic [9:0]  txLevel, rxLevel,
 
-    output logic [7:0]  nIrq,
+    // what this instruction does to the IRQ flags this cycle: flags to set and flags to clear (PioEngine applies them, together with the
+    // CPU&#x27;s clear and what another engine sharing the flags did)
+    output logic [7:0]  irqSet, irqClr,
 
     // FIFO strobes
     output logic        txPop, rxPush,
@@ -1030,16 +1046,28 @@ module PioExecute
     logic [2:0]  sideCount;
     logic        sideEn, pullNow;
     logic [5:0]  bitCnt, pushThr, pullThr, inCount, outCount;
-    logic [31:0] movData, inIsr, outData, outOsr;
+    logic [31:0] movData, srcData, inIsr, outData, outOsr;
     PioOperands operands (
         .cur(cur), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
-        .x(st.x), .y(st.y), .osr(st.osr), .isr(st.isr), .osrCount(st.osrCount), .isrCount(st.isrCount),
+        .x(st.x), .y(st.y), .osr(st.osr), .isr(st.isr), .crc(st.crc), .osrCount(st.osrCount), .isrCount(st.isrCount),
         .pinsSync(pinsSync), .txRdData(txRdData), .txLevel(txLevel), .rxLevel(rxLevel),
         .delayVal(delayVal), .sideRaw(sideRaw), .sideEn(sideEn), .sideBitsN(sideCount),
         .bitCnt(bitCnt), .pushThr(pushThr), .pullThr(pullThr),
-        .movData(movData), .inIsr(inIsr), .inCount(inCount), .pullNow(pullNow),
+        .movData(movData), .srcData(srcData), .inIsr(inIsr), .inCount(inCount), .pullNow(pullNow),
         .outData(outData), .outOsr(outOsr), .outCount(outCount)
     );
+
+    // ---------------------------------------------------------------- CRC unit
+    // The bits an IN or an OUT shifts are folded into the register (PioCrc) while the unit is on and the direction is fed; an IN whose source is the CRC
+    // itself does not feed it. The update is only used when the instruction really executes (not while it stalls), see below.
+    logic        isIn, isOut, crcFeeds;
+    logic [31:0] crcNext;
+    assign isIn     = (opcode == OP_IN);
+    assign isOut    = (opcode == OP_OUT);
+    assign crcFeeds = st.crcOn &amp;&amp; ((isIn &amp;&amp; shiftCfg.crcFeedIn &amp;&amp; srcSel_t&#x27;(cur[7:5]) != SRC_CRC) || (isOut &amp;&amp; shiftCfg.crcFeedOut));
+    PioCrc crcUnit (
+        .crc(st.crc), .data(isIn ? srcData : outData), .count(bitCnt), .shiftRight(isIn ? shiftCfg.inShiftRight : shiftCfg.outShiftRight),
+        .poly(shiftCfg.crcPoly), .next(crcNext));
 
     assign levelReq.setData  = cur[4:0];
     assign dirReq.setData    = cur[4:0];
@@ -1055,12 +1083,18 @@ module PioExecute
 
     // ---------------------------------------------------------------- next state
     logic       stall, jumpTaken, cond;
-    logic [4:0] jumpTarget;
+    logic [PROG_ADDR_BITS-1:0] jumpTarget;
+
+    // Where a JMP goes. Absolute (as on silicon): the 5-bit field, so the first 32 words. Relative (progCfg.relativeJumps): a signed offset from the
+    // address of the JMP itself (st.pc; for an EXEC&#x27;d JMP that is the address of the next instruction to fetch), modulo the size of the memory.
+    // OUT PC and MOV PC take a full-width address in relative mode and the low 5 bits in absolute mode, as on silicon.
+    logic [PROG_ADDR_BITS-1:0] jmpTarget;
+    assign jmpTarget = progCfg.relativeJumps ? st.pc + {{(PROG_ADDR_BITS - 5){cur[4]}}, cur[4:0]} : PROG_ADDR_BITS&#x27;(cur[4:0]);
     logic [2:0] flag;
 
     always_comb begin
         nst = st;
-        nIrq = irqFlags &amp; ~irqClear;
+        irqSet = 0;  irqClr = 0;
         txPop = 1&#x27;b0;  rxPush = 1&#x27;b0;  rxPushData = st.isr;
         levelReq.outEn = 1&#x27;b0;  dirReq.outEn = 1&#x27;b0;  levelReq.setEn = 1&#x27;b0;  dirReq.setEn = 1&#x27;b0;
         levelReq.outData = 0;  dirReq.outData = 0;
@@ -1084,7 +1118,7 @@ module PioExecute
                         JMP_PIN: cond = pinsSync[pinCfg.jmpPin];
                         JMP_NOT_OSRE: cond = (st.osrCount &lt; pullThr);
                     endcase
-                    if (cond) begin jumpTaken = 1&#x27;b1; jumpTarget = cur[4:0]; end
+                    if (cond) begin jumpTaken = 1&#x27;b1; jumpTarget = jmpTarget; end
                 end
                 // ---------------------------------------------------- WAIT
                 OP_WAIT: begin
@@ -1094,7 +1128,7 @@ module PioExecute
                         WAIT_PIN: cond = (pinsSync[pinCfg.inBase + cur[4:0]] == cur[7]);
                         WAIT_IRQ: begin
                             cond = (irqFlags[flag] == cur[7]);
-                            if (cond &amp;&amp; cur[7]) nIrq[flag] = 1&#x27;b0;   // waiting for 1 clears it
+                            if (cond &amp;&amp; cur[7]) irqClr[flag] = 1&#x27;b1;   // waiting for 1 clears it
                         end
                         WAIT_JMPPIN: cond = (pinsSync[pinCfg.jmpPin + {3&#x27;(0), cur[1:0]}] == cur[7]);
                     endcase
@@ -1123,7 +1157,7 @@ module PioExecute
                             OUT_X: nst.x = outData;
                             OUT_Y: nst.y = outData;
                             OUT_PINDIRS: begin dirReq.outEn = 1&#x27;b1; dirReq.outData = outData; end
-                            OUT_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = outData[4:0]; end
+                            OUT_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = progCfg.relativeJumps ? outData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS&#x27;(outData[4:0]); end
                             OUT_ISR: begin nst.isr = outData; nst.isrCount = bitCnt; end
                             OUT_EXEC: begin nst.execValid = 1&#x27;b1; nst.execInstr = outData[15:0]; end
                             default: ;
@@ -1161,21 +1195,21 @@ module PioExecute
                         MOV_Y: nst.y = movData;
                         MOV_PINDIRS: begin dirReq.outEn = 1&#x27;b1; dirReq.outData = movData; end
                         MOV_EXEC: begin nst.execValid = 1&#x27;b1; nst.execInstr = movData[15:0]; end
-                        MOV_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = movData[4:0]; end
-                        MOV_ISR: begin nst.isr = movData; nst.isrCount = 0; end
-                        MOV_OSR: begin nst.osr = movData; nst.osrCount = 0; end
+                        MOV_PC: begin jumpTaken = 1&#x27;b1; jumpTarget = progCfg.relativeJumps ? movData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS&#x27;(movData[4:0]); end
+                        MOV_ISR: begin nst.isr = movData; if (movOp_t&#x27;(cur[4:3]) != MOV_OP_XOR) nst.isrCount = 0; end
+                        MOV_OSR: begin nst.osr = movData; if (movOp_t&#x27;(cur[4:3]) != MOV_OP_XOR) nst.osrCount = 0; end
                     endcase
                 end
                 // ---------------------------------------------------- IRQ
                 OP_IRQ: begin
                     flag = irqIndex(cur[4:0]);
                     if (cur[6]) begin                 // clear
-                        nIrq[flag] = 1&#x27;b0;
+                        irqClr[flag] = 1&#x27;b1;
                     end else if (st.irqWaitActive) begin // already set; wait for it to clear
                         if (irqFlags[flag]) stall = 1&#x27;b1;
                         else nst.irqWaitActive = 1&#x27;b0;
                     end else begin
-                        nIrq[flag] = 1&#x27;b1;
+                        irqSet[flag] = 1&#x27;b1;
                         if (cur[5]) begin nst.irqWaitActive = 1&#x27;b1; stall = 1&#x27;b1; end
                     end
                 end
@@ -1186,6 +1220,7 @@ module PioExecute
                         SET_X: nst.x = {27&#x27;(0), cur[4:0]};
                         SET_Y: nst.y = {27&#x27;(0), cur[4:0]};
                         SET_PINDIRS: dirReq.setEn = 1&#x27;b1;
+                        SET_CRC: begin nst.crcOn = cur[1]; if (cur[0]) nst.crc = shiftCfg.crcInit; end
                         default: ;
                     endcase
                 end
@@ -1197,6 +1232,7 @@ module PioExecute
                     nst.isr = st.isr;  nst.isrCount = st.isrCount;
                 end
                 if (!stall) begin
+                    if (crcFeeds) nst.crc = crcNext;
                     nst.delayCnt = delayVal;
                     if (st.execValid) nst.execValid = 1&#x27;b0;
                     if (jumpTaken)        nst.pc = jumpTarget;
@@ -1230,7 +1266,7 @@ endmodule</code></pre></div></details>
 <li><b>Log-depth rotate:</b> <code>rotr32</code> is five mux stages (by 1, 2, 4, 8, 16), much smaller and faster in the FPGA than a 32-way variable shift.</li>
 <li><b>OUT with autopull:</b> if <code>autoPull</code> is on and the OSR is exhausted, the shifter is fed the TX FIFO head and a zero count instead of the OSR.</li>
 </ul></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioOperands.sv &middot; lines 6-93 (88)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioOperands
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioOperands.sv &middot; lines 6-119 (114)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioOperands
     import PioIsaPkg::*;
 (
     input  logic [15:0] cur,
@@ -1239,7 +1275,7 @@ endmodule</code></pre></div></details>
     PioPinCfgIf.user     pinCfg,
     PioShiftCfgIf.user   shiftCfg,
     // state
-    input  logic [31:0] x, y, osr, isr,
+    input  logic [31:0] x, y, osr, isr, crc,
     input  logic [5:0]  osrCount, isrCount,
     input  logic [31:0] pinsSync, txRdData,
     input  logic [9:0]  txLevel, rxLevel,
@@ -1250,6 +1286,7 @@ endmodule</code></pre></div></details>
     output logic [5:0]  bitCnt, pushThr, pullThr,
     // MOV result and IN/OUT shift results
     output logic [31:0] movData,
+    output logic [31:0] srcData,      // the value of the IN / MOV source (what an IN shifts in)
     output logic [31:0] inIsr,
     output logic [5:0]  inCount,
     output logic        pullNow,      // OUT needs an autopull first
@@ -1288,20 +1325,45 @@ endmodule</code></pre></div></details>
     assign isIn = (opcode_t&#x27;(cur[15:13]) == OP_IN);
     logic [31:0] pinsRot;
     assign pinsRot = rotr32(pinsSync, pinCfg.inBase);
+    // the CRC unit (the register and the settings are in its domain, see PioCrc): the value `mov x, crc` reads, and whether the register is at the residue (status mode 2:
+    // `CRC good`). A reflected CRC&#x27;s register is read bit-reversed, which makes it the natural, right-aligned number; an MSB-first one is read as it is, left-aligned.
+    logic [31:0] crcValue;
+    logic        crcGood;
+    assign crcValue = shiftCfg.crcReflected ? bitReverse(crc ^ shiftCfg.crcXorOut) : (crc ^ shiftCfg.crcXorOut);
+    assign crcGood  = (crc ^ shiftCfg.crcResidue) == 0;
     logic statusLow;
-    assign statusLow = shiftCfg.statusSel ? ({22&#x27;(0), rxLevel} &lt; {28&#x27;(0), shiftCfg.statusN})
-                                      : ({22&#x27;(0), txLevel} &lt; {28&#x27;(0), shiftCfg.statusN});
+    always_comb begin
+        case (shiftCfg.statusSel)
+            2&#x27;d1:    statusLow = {22&#x27;(0), rxLevel} &lt; {28&#x27;(0), shiftCfg.statusN};
+            2&#x27;d2:    statusLow = crcGood;
+            default: statusLow = {22&#x27;(0), txLevel} &lt; {28&#x27;(0), shiftCfg.statusN};
+        endcase
+    end
     logic [31:0] statusVal;
     assign statusVal = statusLow ? 32&#x27;hFFFF_FFFF : 0;
 
     logic [31:0] srcVal;
     PioSourceMux srcMux (
         .sel(srcSel_t&#x27;(isIn ? cur[7:5] : cur[2:0])), .pins(pinsRot), .x(x), .y(y), .isr(isr), .osr(osr),
-        .status(isIn ? 0 : statusVal), .value(srcVal)
+        .status(isIn ? 0 : statusVal), .crc(crcValue), .value(srcVal)
     );
 
+    assign srcData = srcVal;
+
+    // XOR: destination ^= source, for the destinations that can be read back (X, Y, ISR, OSR)
+    logic [31:0] dstVal;
+    always_comb begin
+        case (movDest_t&#x27;(cur[7:5]))
+            MOV_X:   dstVal = x;
+            MOV_Y:   dstVal = y;
+            MOV_ISR: dstVal = isr;
+            MOV_OSR: dstVal = osr;
+            default: dstVal = 0;
+        endcase
+    end
     assign movData = (movOp_t&#x27;(cur[4:3]) == MOV_OP_INVERT)  ? ~srcVal :
-                     (movOp_t&#x27;(cur[4:3]) == MOV_OP_REVERSE) ? bitReverse(srcVal) : srcVal;
+                     (movOp_t&#x27;(cur[4:3]) == MOV_OP_REVERSE) ? bitReverse(srcVal) :
+                     (movOp_t&#x27;(cur[4:3]) == MOV_OP_XOR)     ? (dstVal ^ srcVal) : srcVal;
 
     // ---------------------------------------------------------------- IN
     PioShiftIn shiftIn (
@@ -1349,7 +1411,7 @@ endmodule</code></pre></div></details>
     assign pullThr   = (shiftCfg.pullThresh == 0) ? 32 : {1&#x27;b0, shiftCfg.pullThresh};
 endmodule</code></pre></div></details>
 <h3 id="sourceMux">PioSourceMux</h3>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioSourceMux.sv &middot; lines 5-28 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PioSourceMux
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioSourceMux.sv &middot; lines 5-30 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">module PioSourceMux
     import PioIsaPkg::*;
 (
     input  srcSel_t     sel,
@@ -1359,6 +1421,7 @@ endmodule</code></pre></div></details>
     input  logic [31:0] isr,
     input  logic [31:0] osr,
     input  logic [31:0] status,
+    input  logic [31:0] crc,     // the CRC register XOR crcXorOut
     output logic [31:0] value
 );
     always_comb begin
@@ -1367,6 +1430,7 @@ endmodule</code></pre></div></details>
             SRC_X:       value = x;
             SRC_Y:       value = y;
             SRC_STATUS: value = status;
+            SRC_CRC:     value = crc;
             SRC_ISR:     value = isr;
             SRC_OSR:     value = osr;
             default: value = 0;   // NULL and reserved
@@ -1490,8 +1554,8 @@ endmodule</code></pre></div></details>
 endmodule</code></pre></div></details>
 
 <h2 id="romConfig">PioRomConfig: settings for a ROM-driven engine</h2>
-<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults. <code>UartEcho</code> and the engine testbenches use it. The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioRomConfig.sv &middot; lines 9-70 (62)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">module PioRomConfig #(
+<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults. The engine testbenches use it. The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioRomConfig.sv &middot; lines 9-88 (80)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">module PioRomConfig #(
     parameter logic [15:0] CLK_DIV_INT     = 1,
     parameter logic [7:0]  CLK_DIV_FRAC    = 0,
     parameter logic [4:0]  IN_BASE         = 0,
@@ -1507,14 +1571,24 @@ endmodule</code></pre></div></details>
     parameter logic        AUTO_PULL       = 1&#x27;b0,
     parameter logic [4:0]  PUSH_THRESH     = 0,
     parameter logic [4:0]  PULL_THRESH     = 0,
-    parameter logic        STATUS_SEL      = 1&#x27;b0,
+    parameter logic [1:0]  STATUS_SEL      = 2&#x27;d0,
     parameter logic [3:0]  STATUS_N        = 0,
     parameter logic [31:0] PINS_OUT_INIT   = 0,
-    parameter logic [31:0] PINS_DIR_INIT   = 0
+    parameter logic [31:0] PINS_DIR_INIT   = 0,
+    // the CRC unit (off unless a program feeds it: crcFeedIn / crcFeedOut, then `set crc`)
+    // (the four numbers are in the engine&#x27;s CRC domain: left-aligned, a reflected CRC&#x27;s bit-reversed; see PioCrc and Tools/PioCrcModel.py engineWords)
+    parameter logic        CRC_REFLECTED   = 1&#x27;b0,
+    parameter logic        CRC_FEED_IN     = 1&#x27;b0,
+    parameter logic        CRC_FEED_OUT    = 1&#x27;b0,
+    parameter logic [31:0] CRC_POLY        = 0,
+    parameter logic [31:0] CRC_INIT        = 0,
+    parameter logic [31:0] CRC_XOR_OUT     = 0,
+    parameter logic [31:0] CRC_RESIDUE     = 0,
+    parameter logic        RELATIVE_JUMPS  = 1&#x27;b0       // the ROM holds a program assembled with relative jumps (PioToHex --relative)
 ) (
     // from the ROM module
-    input  logic [4:0]  wrapBottom,
-    input  logic [4:0]  wrapTop,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapBottom,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapTop,
     input  logic [2:0]  sideSetCount,
     input  logic        sideSetOpt,
     input  logic        sideSetPindirs,
@@ -1532,6 +1606,7 @@ endmodule</code></pre></div></details>
     assign progCfg.sideSetCount   = sideSetCount;
     assign progCfg.sideSetOpt     = sideSetOpt;
     assign progCfg.sideSetPindirs = sideSetPindirs;
+    assign progCfg.relativeJumps  = RELATIVE_JUMPS;
     assign clkCfg.clkDivInt      = CLK_DIV_INT;
     assign clkCfg.clkDivFrac     = CLK_DIV_FRAC;
     assign pinCfg.inBase         = IN_BASE;
@@ -1549,6 +1624,13 @@ endmodule</code></pre></div></details>
     assign shiftCfg.pullThresh     = PULL_THRESH;
     assign shiftCfg.statusSel      = STATUS_SEL;
     assign shiftCfg.statusN        = STATUS_N;
+    assign shiftCfg.crcReflected   = CRC_REFLECTED;
+    assign shiftCfg.crcFeedIn      = CRC_FEED_IN;
+    assign shiftCfg.crcFeedOut     = CRC_FEED_OUT;
+    assign shiftCfg.crcPoly        = CRC_POLY;
+    assign shiftCfg.crcInit        = CRC_INIT;
+    assign shiftCfg.crcXorOut      = CRC_XOR_OUT;
+    assign shiftCfg.crcResidue     = CRC_RESIDUE;
     assign pinCfg.pinsOutInit    = PINS_OUT_INIT;
     assign pinCfg.pinsDirInit    = PINS_DIR_INIT;
     assign pinCfg.padOeInvert    = 0;

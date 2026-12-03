@@ -32,10 +32,10 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
                   +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
                              |
                              v
-                     Fpga/UartEcho.sv = PioEngine + <Name>Rom (+ FIFO glue)
+                     a testbench top level = PioEngine + <Name>Rom (+ FIFO glue); the board top level is Fpga/PioLoadTop.sv
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
-                     Build/FpgaTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
+                     Build/PioLoadTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
 ```
 
 Design decisions:
@@ -59,12 +59,12 @@ the build uses `~/oss-cad-suite`.
 
 ```sh
 make sim            # simulate everything (no hardware needed)
-make                # synth + place&route + bitstream -> Build/FpgaTop.fs
+make                # synth + place&route + bitstream -> Build/PioLoadTop.fs
 make prog           # load the bitstream into FPGA SRAM (lost at power-off)
 make flash          # write it to the board's flash (persistent)
 
-make picoBuild BIN=PioUartLoopback     # build Pico firmware
-make picoFlash BIN=PioUartLoopback     # flash (hold BOOTSEL while plugging in USB)
+make picoBuild BIN=PioUartPartner      # build Pico firmware
+make picoFlash BIN=PioUartPartner      # flash (hold BOOTSEL while plugging in USB)
 
 make pioHex         # assemble the .pio programs only
 make clean
@@ -75,8 +75,8 @@ Useful overrides, all on the command line:
 | Variable | Default | Meaning |
 |---|---|---|
 | `pioNames` | `UartTx UartRx` | programs to assemble; each is `Pico/src/PioPrograms/<Name>.pio` |
-| `src` | top, engine, FIFO, generated ROMs | Verilog files given to yosys |
-| `top` | `FpgaTop` | top module (also names `Build/<top>.fs` and `Fpga/<top>.cst`) |
+| `src` | `PioLoadTop` and the engine | Verilog files given to yosys |
+| `top` | `PioLoadTop` | top module (also names `Build/<top>.fs` and `Fpga/<top>.cst`) |
 | `cst` | `Fpga/$(top).cst` | pin constraints |
 | `FREQ_MHZ` | `27` | timing target for nextpnr |
 | `DEVICE` `FAMILY` `PACK_DEV` `BOARD` | Tang Primer 20K values | see `Fpga.mk` |
@@ -92,9 +92,6 @@ TangPrimer20KDock.cst    full pin reference for the board (all commented out)
 Fpga/
   Interfaces/            SystemVerilog interfaces (ByteStreamIf, FrameIf, WritePortIf, Pio...CfgIf, PioPinsIf, TxPortIf, RxPortIf) and packages (HostProtocolPkg, PioStatePkg)
   Pio/                   the PIO state machine and the UART host link, one module per file (see 6.1)
-  UartEcho.sv            UART echo from two engines (the core of FpgaTop)
-  FpgaTop.sv             board top level: UartEcho with the board pins only
-  FpgaTop.cst            pins used by FpgaTop
   PioLoadTop.sv/.cst     board top level for the UART-programmed engine (6.6, 6.7)
   Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
     ClockBench.h         time and clock handling shared by the C++ testbenches (checks, optional waveform)
@@ -102,7 +99,6 @@ Fpga/
     FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb,
     PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
-    FpgaTopTb            FpgaTop echo testbench at real timing
     PioEngineTb          the engine tests (PioEngineDut.sv holds the nine PioEngine<Test>Dut.sv wrappers)
     SpiSlaveModel.sv, I2cSlaveModel.sv, Ps2DeviceModel.sv, SwdTargetModel.sv, JtagTapModel.sv, UsbDeviceModel.h   behavioural device models
     Programs/*.pio       test programs (simulation only)
@@ -127,8 +123,6 @@ Tools/BuildSite.py       builds the documentation website in Site/ (make docSite
 Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
 Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.py = unit tests
 Tools/PioLink.py         serial link: send frames, read acknowledgements and data;  PioLinkTest.py
-Tools/SerialTest.py      laptop-side serial tester: loop / serve / list (pyserial)
-Tools/StreamCompare.py   byte-stream comparison used by SerialTest.py
 src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
 Build/                   generated, git-ignored
 ```
@@ -189,7 +183,7 @@ in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`,
 `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
 their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the
 four configuration interfaces from the ROM's wrap and side-set outputs plus parameters
-(pin mapping, shift control, initial pins); `UartEcho` and the engine testbenches use it.
+(pin mapping, shift control, initial pins); the engine testbenches use it.
 The registers of one state machine (pc, X, Y, OSR, ISR, their counts, delay, EXEC, IRQ
 wait) are one `pioState_t` struct from `PioStatePkg`: `PioEngine` holds `st`, `PioExecute`
 computes `nst` from it, and the reset value is `STATE_RESET`. The small combinational
@@ -303,43 +297,19 @@ The state machine itself (structure, instruction set, ports, differences from si
 the SPI, I2C, PS/2, SWD, JTAG (6.11) and USB low-speed host (6.12) programs' engine-side details) is described in [PioEngine.md](PioEngine.md);
 sections 6.1 to 6.12 keep their numbers there.
 
-## 7. FPGA top level (`Fpga/FpgaTop.sv`, `Fpga/UartEcho.sv`)
+## 7. FPGA top level (`Fpga/PioLoadTop.sv`)
 
-A UART echo built from two engines running the Pico's programs. It serves two
-serial ports with the same engines: the Dock's USB-UART bridge (for a PC) and
-PMOD J5 (for a Pico).
-
-```
-BL702 USB-UART --uartRx--> [PioEngine + UartRxRom] --RX FIFO--+
-                                                               | one byte per cycle
- PC <--uartTx-- [PioEngine + UartTxRom] <--TX FIFO-------------+  (when RX non-empty and TX not full)
-```
-
-* Divider: `27 MHz / (8 * 115200) = 29.296875 = 29 + 76/256`, exact in the 16.8
-  format (`CLK_DIV_INT = 29`, `CLK_DIV_FRAC = 76`).
-* RX engine: in/jmp pin = bit 0 of `pinsIn` (the `uartRx` pad); autopush off.
-* TX engine: set/out pin = bit 0 of `pinsOut`; `pinsOutInit = pinsDirInit = 1`
-  so the line idles high; `uartTx = pinsDir[0] ? pinsOut[0] : 1`.
-* Two ports: the engine's RX line is `uartRx & pmodRx` (both idle high, both
-  pulled up) and the echo is driven onto `uartTx` and `pmodTx`. Use one port at
-  a time; if both receive pins carry traffic at once the frames are merged.
-* Echo glue: `echo = !rxEmpty && !txFull` pops one RX word and pushes `word[31:24]`
-  to the TX FIFO in the same cycle.
-* A power-on counter holds both engines in reset for 15 cycles; the reset key is
-  synchronised and also holds them in reset while pressed.
-* LEDs show the low nibble of the last echoed byte (active low).
-
-Pins (`Fpga/FpgaTop.cst`):
+The board top level is `PioLoadTop`: the engines are programmed over the Dock's USB-serial port (6.6, 6.7), so nothing protocol-specific is built in.
+Pins (`Fpga/PioLoadTop.cst`):
 
 | Port | Ball | Notes |
 |---|---|---|
 | `clk` | H11 | 27 MHz oscillator |
-| `keyRstN` | T3 | key 2, idle high, low = restart engines (LVCMOS15, pull-up) |
+| `keyRstN` | T3 | key 2, idle high, low = restart (LVCMOS15, pull-up) |
 | `ledN[3:0]` | N16 N14 L14 L16 | LEDs 2-5, active low |
 | `uartTx` | M11 | to BL702 UART bridge |
 | `uartRx` | T13 | from BL702 UART bridge (pull-up) |
-| `pmodRx` | L9 | PMOD J5 pin 5 (net `RGB_LCD_R0`), 3.3 V, pull-up |
-| `pmodTx` | N8 | PMOD J5 pin 6 (net `RGB_LCD_R1`), 3.3 V |
+| `pad[0]` ... `pad[4]` | L9 N8 N9 N7 N6 | PMOD J5 pins 5 to 9, 3.3 V, pull-up |
 
 The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5
 and J6 are 2x6 sockets with **pins 1-2 = +3V3 (an output, never connect it),
@@ -365,9 +335,7 @@ Everything lives in `Pico/` (see `Pico/README.md`).
 | `src/PioPrograms/UartTx.pio`, `UartRx.pio` | the shared programs |
 | `src/CustomPioUartTx.rs` | loads `UartTx.pio`, configures the state machine, `write()` queues bytes |
 | `src/CustomPioUartRx.rs` | loads `UartRx.pio`, pin pull-up, in/jmp pin, shift right, RX FIFO joined, `read()` returns `word >> 24` |
-| `src/bin/PioUartLoopback.rs` | PIO TX on GP2 -> PIO RX on GP3 (jumper, FPGA, or laptop adapter); each round sends a 4-byte frame and checks the echo; LED shows pass/fail (T2, T4) |
 | `src/bin/PioUartPartner.rs` | PIO UART TX on GP16 and a PIO UART RX on GP18 with a frame checker (`src/UartFrames.rs`), the Pico's side of the FPGA UART test on the loadable-engine bitstream (T2, section 10.16) |
-| `src/bin/HwUartFpgaLink.rs` | hardware UART0 (GP0 TX, GP1 RX) against the FPGA's PIO UART; same frames and LED indication (T3) |
 | `src/bin/SpiSlaveCounter.rs` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low), the partner of the FPGA's SPI master (T9, 10.11) |
 | `src/bin/I2cSlaveRegisters.rs` | I2C1 slave at 0x50 (SDA GP18, SCL GP19) with a 256-byte register file, the partner of the FPGA's I2C master (T8, 10.10) |
 | `src/StatusLed.rs` | onboard LED (GP25): off = idle, steady = all pass, blinking = failure seen |
@@ -392,7 +360,6 @@ design at the next rising edge and there are no simulator races; an output read 
 fails. Expected final output:
 
 ```
-PASS: FpgaTop echo (8 bytes)
 PASS: PioEngine testbench
 ```
 
@@ -424,15 +391,6 @@ FIFOs into arrays.
 
 The test programs are ordinary `.pio` files assembled by the same tool, so the
 tests also exercise the assembler and the generated ROM modules.
-
-### 9.2 `Fpga/Sim/FpgaTopTb.cpp`
-
-Instantiates the real `FpgaTop` with a 27 MHz clock and sends eight bytes at
-115200 baud (8680.56 ns per bit): `41 55 0F C3` into `uartRx` (the USB bridge
-port), then `5A 00 FF 96` into `pmodRx` (the PMOD port). It decodes the frames on
-`uartTx` and checks: the line idles high after reset, all eight bytes come back
-in order with a valid stop bit, `uartTx` and `pmodTx` are identical at every
-instant, and the LEDs show the low nibble of the last byte.
 
 ### 9.3 Confidence
 

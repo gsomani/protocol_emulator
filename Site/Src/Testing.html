@@ -1,4 +1,4 @@
-<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests (T1&ndash;T9) check the design against real UARTs, a Pico and a laptop.</p>
+<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests check the design against real UARTs, a Pico and a laptop.</p>
 <p class="crumb"><b>Level 1 &middot; System.</b> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board against a Pico.</p>
 
 <h2 id="simOverview">Simulation overview</h2>
@@ -6,10 +6,9 @@
   <div class="node sw"><b>make sim</b></div><span class="arrow">&rarr;</span>
   <div class="node sw"><b>toolsTest</b><small>Python unit tests</small></div>
   <div class="node sw"><b>loaderSim</b><small>UART link testbenches</small></div>
-  <div class="node sw"><b>FpgaTopTb</b><small>echo at real timing</small></div>
   <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
 </div>
-<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: FpgaTop echo (8 bytes)</code> and <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
+<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
 <snip src="Fpga/Sim/ClockBench.h" title="ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches"></snip>
 
 <div class="why"><b class="whyTitle">Why layers</b>
@@ -62,7 +61,6 @@
 <tr><td><code>PioPs2Tb</code></td><td>core + pads + a PS/2 keyboard model on a <code>tri1</code> bus</td><td>Reset, LED command, echo, identify, scan codes, a resend after bad parity; one clock inhibit of at least 100 &micro;s per byte sent and none while loading; no stray words</td></tr>
 <tr><td><code>PioSwdTb</code></td><td>core + pads + an SWD multidrop target model</td><td>Line reset, JTAG-to-SWD, TARGETSEL; a WAIT then OK for DPIDR; CTRL/STAT write and read back; every word, the parity and acknowledge codes seen by the target; a capture of the waveform that <code>SwdCapture.py</code> decodes in <code>make loaderSim</code></td></tr>
 <tr><td><code>PioLoadTopTb</code></td><td>board top level <code>PioLoadTop</code></td><td>MOSI-to-MISO jumper on the pad nets: eight bytes come back (the T7 loopback); a released pad floats high; status LEDs</td></tr>
-<tr><td><code>FpgaTopTb</code></td><td>board top level <code>FpgaTop</code></td><td>Eight bytes in on <code>uartRx</code> and <code>pmodRx</code> at 115200 baud come back in order; both outputs are identical at every instant; LEDs show the low nibble of the last byte</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
 <p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
@@ -77,31 +75,25 @@
 <p><code>make toolsTest</code> runs <code>PioFrameTest.py</code> (exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad input), <code>PioLinkTest.py</code> (response parsing with split reads, noise and bad checksums; acknowledgement and word reading with a fake serial port), <code>PioI2cTest.py</code> (the SDK's start/stop/address/data words, the end marker, echo checking, no-acknowledge detection, retry on a full FIFO) <code>PioPs2Test.py</code>, <code>PioSwdTest.py</code> and <code>SwdCaptureTest.py</code> (frame layouts, sequences, decoding, including the JTAG-to-SWD order that the board found), and the unit tests of the three Pico checks.</p>
 
 <h2 id="hardware">Hardware tests</h2>
-<p>The tests use <b>real UARTs as the far end</b> (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
+<p>The tests use <b>real UARTs as the far end</b> (the Dock's BL702 bridge, the RP2350's UART0), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
 <table>
 <tr><th>#</th><th>Test</th><th>Shows</th><th>Result</th></tr>
-<tr><td>T1</td><td>laptop &harr; FPGA PIO</td><td>FPGA PIO UART works against a real UART</td><td>PASS (all, random 8192 bytes, aa55)</td></tr>
 <tr><td>T2</td><td>Pico PIO &harr; FPGA PIO</td><td>The same programs interoperate</td><td>PASS, 0 failures in over 1000 rounds</td></tr>
-<tr><td>T3</td><td>Pico hardware UART0 &harr; FPGA PIO</td><td>FPGA PIO is a normal UART as seen by UART silicon</td><td>PASS</td></tr>
 <tr><td>T4</td><td>Pico PIO &harr; real UART</td><td>Pico PIO is a normal UART too</td><td>PASS (adapter-free variant <code>PioUartVsHwUart</code>)</td></tr>
 <tr><td>T5</td><td>waveform comparison</td><td>PIO frames look like hardware UART frames</td><td>PASS: bit time 8.681 / 8.681 / 8.684 &micro;s (hw / Pico PIO / FPGA PIO)</td></tr>
-<tr><td>T6</td><td>block streaming</td><td>No drops under load</td><td>PASS for 65 536 bytes with 5 ms gaps; flat-out fails as expected</td></tr>
 <tr><td>T7</td><td>UART-programmed SPI loopback</td><td>A program loaded over USB runs on the pins</td><td>PASS (one jumper wire)</td></tr>
 <tr><td>T8</td><td>FPGA I2C master &harr; Pico I2C slave</td><td>Open-drain pads with inverted output enable, clock stretching by silicon</td><td>PASS at 20, 53 and 100 kHz</td></tr>
 <tr><td>T9</td><td>FPGA SPI master &harr; Pico SPI slave</td><td>Both directions of SPI against real silicon</td><td>PASS both ways at dividers 2 to 20 (SCK 3.4 MHz to 340 kHz); divider 1 fails as documented (MISO one bit late)</td></tr>
 <tr><td>T10</td><td>FPGA PS/2 host &harr; Pico as a PS/2 keyboard</td><td>Open-drain pads, device-generated clock, parity, and the pad release while a program loads</td><td>PASS: nine commands with every reply right, 100 random bytes answered, three reloads added no inhibit</td></tr>
 <tr><td>T11</td><td>FPGA SWD master &harr; a real debug port</td><td>The SWD primitives against silicon: Arduino Due (SAM3X8E) at 1.5 MHz and a Pico 2 (RP2350, after the dormant wake-up)</td><td>PASS: DPIDR <code>2ba01477</code> (Due) and <code>4c013477</code> (Pico 2); the Pico 2 answered at 47 kHz and below on hand-held leads</td></tr>
 </table>
-<details class="detail" data-level="1"><summary>Why flat-out streaming fails (T6) and why that is expected</summary><div class="detailBody">
-<p>The BL702 bridge sends at about 115 430 baud (+0.2 %) while the FPGA echo transmits at 115 220. The 0.18 % difference adds one byte of backlog per about 560 bytes, and the echo has only about 8 bytes of FIFO slack (4 RX plus 4 TX), so a continuous stream eventually overflows. A hardware UART without flow control behaves the same way. A bare <code>uartTx = uartRx</code> wire design passes the same stream, which shows the bridge and host are fine and the PIO engines are not at fault.</p></div></details>
 <details class="detail" data-level="1"><summary>Troubleshooting</summary><div class="detailBody">
 <table>
 <tr><th>Symptom</th><th>Likely cause</th></tr>
 <tr><td><code>permission denied</code> opening the port</td><td>Not in the <code>dialout</code> group</td></tr>
-<tr><td>T1 silent</td><td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td></tr>
-<tr><td>T2/T3 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
+<tr><td>A laptop tool is silent</td><td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td></tr>
+<tr><td>T2 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
 <tr><td>Wrong bytes, not timeouts</td><td>Bank voltage or signal integrity, wrong baud</td></tr>
-<tr><td>T4 <code>serve</code> shows no bytes</td><td>Adapter TX/RX swapped, or a 5 V adapter (do not use)</td></tr>
 <tr><td>Pico LED stays off</td><td>Pico 2 W (no GP25 LED), wrong binary flashed, or no round finished yet</td></tr>
 </table></div></details>
 <details class="detail" data-level="1"><summary>T7 procedure: SPI loopback</summary><div class="detailBody">

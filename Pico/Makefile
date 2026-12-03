@@ -6,7 +6,7 @@
 #   make build-all                build every binary
 #   make clean
 #
-# Binaries: PicoUart, UartCompare, PioUartCustom, PioUartLoopback, HwUartFpgaLink, PioUartPartner, UsbDevicePio, I2cSlaveRegisters, SpiSlaveCounter, Ps2Device, SwdCapture, JtagTapPio, SwdTargetPio
+# Binaries: PicoUart, UartCompare, PioUartCustom, PioUartVsHwUart, PioUartPartner, UsbDevicePio, I2cSlaveRegisters, SpiSlaveCounter, Ps2Device, SwdCapture, JtagTapPio, SwdTargetPio
 
 BIN     ?= PioUartCustom
 TARGET  := thumbv8m.main-none-eabihf

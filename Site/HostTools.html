@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html" class="current">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html">Pico firmware</a></li>
@@ -70,7 +67,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T10), the SWD master against a Pico or Arduino Due debug port (T11)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
 <tr><td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td><td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T12), the USB host against the Pico as a low-speed device (T14)</td><td><code>PioJtag</code>, <code>PioUsb</code></td></tr>
 <tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
-<tr><td><code>SerialTest.py</code>, <code>StreamCompare.py</code></td><td>Laptop-side tests of the UART echo (loop, serve, list)</td><td>pyserial</td></tr>
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
 <tr><td><code>*Test.py</code></td><td>Unit tests of the above</td><td>&mdash;</td></tr>
 </table>
@@ -89,19 +85,25 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><code>buildFrame</code> prepends <code>A5 5A 01 len</code>, appends the words (little endian) and the checksum <code>(-sum(body)) &amp; 0xFF</code>. It rejects programs that need an origin other than 0, because the loader writes at address 0.</li>
 </ol>
 <p><code>buildDataFrame(words)</code> does the same for type <code>02</code>. <code>parseResponses(data)</code> decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 104-133 (30)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="104">def configBytes(meta, cfg):
-    &quot;&quot;&quot;The 26 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 119-157 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="119">def configBytes(meta, cfg):
+    &quot;&quot;&quot;The 43 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
     pushOn, pushField = thresholdField(&quot;autoPush&quot;, cfg.autoPush)
     pullOn, pullField = thresholdField(&quot;autoPull&quot;, cfg.autoPull)
     sideSet = (checkRange(&quot;sideSetCount&quot;, meta.sideSetCount, 0, 5)
-               | (int(meta.sideSetOpt) &lt;&lt; 3) | (int(meta.sideSetPindirs) &lt;&lt; 4))
+               | (int(meta.sideSetOpt) &lt;&lt; 3) | (int(meta.sideSetPindirs) &lt;&lt; 4) | (int(meta.relativeJumps) &lt;&lt; 5))
     shiftFlags = (int(cfg.inShiftRight) | (int(cfg.outShiftRight) &lt;&lt; 1)
                   | (int(pushOn) &lt;&lt; 2) | (int(pullOn) &lt;&lt; 3))
-    status = checkRange(&quot;statusSel&quot;, cfg.statusSel, 0, 1) | (checkRange(&quot;statusN&quot;, cfg.statusN, 0, 15) &lt;&lt; 1)
+    statusSel = checkRange(&quot;statusSel&quot;, cfg.statusSel, 0, 2)
+    status = (statusSel &amp; 1) | (checkRange(&quot;statusN&quot;, cfg.statusN, 0, 15) &lt;&lt; 1) | ((statusSel &gt;&gt; 1) &lt;&lt; 5)
+    width = checkRange(&quot;crcWidth&quot;, cfg.crcWidth, 1, 32)
+    crcCtl = (int(cfg.crcReflected) &lt;&lt; 5) | (int(cfg.crcFeedIn) &lt;&lt; 6) | (int(cfg.crcFeedOut) &lt;&lt; 7)
+    for name, value in ((&quot;crcPoly&quot;, cfg.crcPoly), (&quot;crcInit&quot;, cfg.crcInit), (&quot;crcXorOut&quot;, cfg.crcXorOut), (&quot;crcResidue&quot;, cfg.crcResidue)):
+        checkRange(name, value, 0, (1 &lt;&lt; width) - 1)
+    crcWords = engineWords(CrcConfig(width, cfg.crcPoly, cfg.crcInit, cfg.crcXorOut, cfg.crcResidue, cfg.crcReflected))
     out = [
-        checkRange(&quot;wrapBottom&quot;, meta.wrapBottom, 0, 31),
-        checkRange(&quot;wrapTop&quot;, meta.wrapTop, 0, 31),
+        checkRange(&quot;wrapBottom&quot;, meta.wrapBottom, 0, MAX_WORDS - 1),
+        checkRange(&quot;wrapTop&quot;, meta.wrapTop, 0, MAX_WORDS - 1),
         sideSet,
         divInt &amp; 0xFF, divInt &gt;&gt; 8, divFrac,
         checkRange(&quot;inBase&quot;, cfg.inBase, 0, 31),
@@ -117,12 +119,17 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
         out += list(checkRange(name, value, 0, 0xFFFFFFFF).to_bytes(4, &quot;little&quot;))
     out.append(status)
     out.append(checkRange(&quot;padOeInvert&quot;, cfg.padOeInvert, 0, 0xFF))
+    out.append(crcCtl)
+    for word in crcWords:
+        out += list(word.to_bytes(4, &quot;little&quot;))
     assert len(out) == HEADER_BYTES
     return bytes(out)</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">buildFrame</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 141-154 (14)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="141">def buildFrame(meta, cfg, engine=0):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">buildFrame</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 165-180 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="165">def buildFrame(meta, cfg, engine=0):
     &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg` into the engine.&quot;&quot;&quot;
     if not 1 &lt;= len(meta.words) &lt;= MAX_WORDS:
         raise ValueError(f&quot;program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}&quot;)
+    if len(meta.words) &gt; SILICON_WORDS and not meta.relativeJumps:
+        raise ValueError(f&quot;program has {len(meta.words)} words: more than {SILICON_WORDS} needs relative jumps (assemble with PioToHex --relative)&quot;)
     if meta.origin not in (-1, 0):
         raise ValueError(f&quot;program is assembled for origin {meta.origin}; the loader writes at address 0&quot;)
     body = bytes([engineType(TYPE_LOAD, engine), len(meta.words)]) + configBytes(meta, cfg)
@@ -133,10 +140,10 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 
 def frameToHex(frame):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-202 (202)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-228 (228)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
 
 Host to FPGA, one byte per field unless noted:
-  A5 5A  01  len  &lt;26 configuration bytes&gt;  &lt;len x 2 bytes, little endian&gt;  checksum   load a program
+  A5 5A  01  len  &lt;43 configuration bytes&gt;  &lt;len x 2 bytes, little endian&gt;  checksum   load a program
   A5 5A  02  n    &lt;n x 4 bytes, little endian&gt;                              checksum   push n words to the TX FIFO
 FPGA to host:
   A5 5A  81  01   status                                                   checksum   acknowledgement
@@ -151,6 +158,8 @@ Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
 import json
 from dataclasses import dataclass
 
+from PioCrcModel import CrcConfig, engineWords
+
 MAGIC = bytes([0xA5, 0x5A])
 TYPE_LOAD = 0x01
 TYPE_DATA = 0x02
@@ -158,10 +167,12 @@ RESP_ACK = 0x81
 RESP_DATA = 0x82
 ENGINE_BIT = 0x10      # added to a frame type (both ways) for engine 1
 ENGINES = 2
-MAX_WORDS = 32          # instruction words in a load frame
+PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in Fpga/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
+MAX_WORDS = 1 &lt;&lt; PROG_ADDR_BITS     # instruction words in a load frame: the engine&#x27;s program memory (silicon has 32; more needs relativeJumps)
+SILICON_WORDS = 32
 MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
 DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
-HEADER_BYTES = 26
+HEADER_BYTES = 43        # 26 settings of the engine, then 17 of its CRC unit
 
 STATUS_NAMES = {0: &quot;ok&quot;, 1: &quot;bad checksum&quot;, 2: &quot;bad frame type&quot;, 3: &quot;bad length&quot;,
                 4: &quot;timeout&quot;, 5: &quot;engine not running&quot;, 6: &quot;TX FIFO full&quot;}
@@ -177,6 +188,7 @@ class ProgramMeta:
     sideSetOpt: bool = False
     sideSetPindirs: bool = False
     origin: int = -1            # -1 when the program has no .origin
+    relativeJumps: bool = False  # JMP&#x27;s field is a signed offset from the jump (programs longer than 32 words); PioToHex --relative
 
 
 @dataclass
@@ -199,6 +211,16 @@ class LoadConfig:
     pinsOutInit: int = 0
     pinsDirInit: int = 0
     padOeInvert: int = 0        # bit n = 1: pad n drives when its direction bit is 0 (open drain)
+    # the CRC unit (Fpga/Pio/PioCrc.sv, Tools/PioCrcModel.py); it only acts when a program feeds it (crcFeedIn / crcFeedOut) and switches it on (set crc). The numbers are the
+    # CRC&#x27;s own, as a catalogue gives them; configBytes converts them to the engine&#x27;s domain (PioCrcModel.engineWords). Only shifts of 1, 2, 4 and 8 bits feed it.
+    crcWidth: int = 32          # 1..32 bits
+    crcPoly: int = 0            # reflected form when crcReflected
+    crcInit: int = 0
+    crcXorOut: int = 0
+    crcResidue: int = 0         # what the register holds after the data and a good CRC: the status `CRC good` (statusSel 2)
+    crcReflected: bool = False
+    crcFeedIn: bool = False
+    crcFeedOut: bool = False
 
 
 def loadMeta(prefix):
@@ -210,7 +232,7 @@ def loadMeta(prefix):
     if info[&quot;words&quot;] != len(words):
         raise ValueError(f&quot;{prefix}: .json says {info[&#x27;words&#x27;]} words, .hex has {len(words)}&quot;)
     return ProgramMeta(words, info[&quot;wrapBottom&quot;], info[&quot;wrapTop&quot;], info[&quot;sideSetCount&quot;],
-                       info[&quot;sideSetOpt&quot;], info[&quot;sideSetPindirs&quot;], info[&quot;origin&quot;])
+                       info[&quot;sideSetOpt&quot;], info[&quot;sideSetPindirs&quot;], info[&quot;origin&quot;], info.get(&quot;relativeJumps&quot;, False))
 
 
 def encodeClkDiv(divide):
@@ -237,18 +259,24 @@ def thresholdField(name, bits):
 
 
 def configBytes(meta, cfg):
-    &quot;&quot;&quot;The 26 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
+    &quot;&quot;&quot;The 43 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
     pushOn, pushField = thresholdField(&quot;autoPush&quot;, cfg.autoPush)
     pullOn, pullField = thresholdField(&quot;autoPull&quot;, cfg.autoPull)
     sideSet = (checkRange(&quot;sideSetCount&quot;, meta.sideSetCount, 0, 5)
-               | (int(meta.sideSetOpt) &lt;&lt; 3) | (int(meta.sideSetPindirs) &lt;&lt; 4))
+               | (int(meta.sideSetOpt) &lt;&lt; 3) | (int(meta.sideSetPindirs) &lt;&lt; 4) | (int(meta.relativeJumps) &lt;&lt; 5))
     shiftFlags = (int(cfg.inShiftRight) | (int(cfg.outShiftRight) &lt;&lt; 1)
                   | (int(pushOn) &lt;&lt; 2) | (int(pullOn) &lt;&lt; 3))
-    status = checkRange(&quot;statusSel&quot;, cfg.statusSel, 0, 1) | (checkRange(&quot;statusN&quot;, cfg.statusN, 0, 15) &lt;&lt; 1)
+    statusSel = checkRange(&quot;statusSel&quot;, cfg.statusSel, 0, 2)
+    status = (statusSel &amp; 1) | (checkRange(&quot;statusN&quot;, cfg.statusN, 0, 15) &lt;&lt; 1) | ((statusSel &gt;&gt; 1) &lt;&lt; 5)
+    width = checkRange(&quot;crcWidth&quot;, cfg.crcWidth, 1, 32)
+    crcCtl = (int(cfg.crcReflected) &lt;&lt; 5) | (int(cfg.crcFeedIn) &lt;&lt; 6) | (int(cfg.crcFeedOut) &lt;&lt; 7)
+    for name, value in ((&quot;crcPoly&quot;, cfg.crcPoly), (&quot;crcInit&quot;, cfg.crcInit), (&quot;crcXorOut&quot;, cfg.crcXorOut), (&quot;crcResidue&quot;, cfg.crcResidue)):
+        checkRange(name, value, 0, (1 &lt;&lt; width) - 1)
+    crcWords = engineWords(CrcConfig(width, cfg.crcPoly, cfg.crcInit, cfg.crcXorOut, cfg.crcResidue, cfg.crcReflected))
     out = [
-        checkRange(&quot;wrapBottom&quot;, meta.wrapBottom, 0, 31),
-        checkRange(&quot;wrapTop&quot;, meta.wrapTop, 0, 31),
+        checkRange(&quot;wrapBottom&quot;, meta.wrapBottom, 0, MAX_WORDS - 1),
+        checkRange(&quot;wrapTop&quot;, meta.wrapTop, 0, MAX_WORDS - 1),
         sideSet,
         divInt &amp; 0xFF, divInt &gt;&gt; 8, divFrac,
         checkRange(&quot;inBase&quot;, cfg.inBase, 0, 31),
@@ -264,6 +292,9 @@ def configBytes(meta, cfg):
         out += list(checkRange(name, value, 0, 0xFFFFFFFF).to_bytes(4, &quot;little&quot;))
     out.append(status)
     out.append(checkRange(&quot;padOeInvert&quot;, cfg.padOeInvert, 0, 0xFF))
+    out.append(crcCtl)
+    for word in crcWords:
+        out += list(word.to_bytes(4, &quot;little&quot;))
     assert len(out) == HEADER_BYTES
     return bytes(out)
 
@@ -277,6 +308,8 @@ def buildFrame(meta, cfg, engine=0):
     &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg` into the engine.&quot;&quot;&quot;
     if not 1 &lt;= len(meta.words) &lt;= MAX_WORDS:
         raise ValueError(f&quot;program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}&quot;)
+    if len(meta.words) &gt; SILICON_WORDS and not meta.relativeJumps:
+        raise ValueError(f&quot;program has {len(meta.words)} words: more than {SILICON_WORDS} needs relative jumps (assemble with PioToHex --relative)&quot;)
     if meta.origin not in (-1, 0):
         raise ValueError(f&quot;program is assembled for origin {meta.origin}; the loader writes at address 0&quot;)
     body = bytes([engineType(TYPE_LOAD, engine), len(meta.words)]) + configBytes(meta, cfg)
@@ -452,7 +485,7 @@ class Link:
            --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
            --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3</pre>
 <p>Accepts a <code>.pio</code> file (assembled through <code>PioToHex</code> into a temporary directory) or the prefix of an already assembled <code>Build/Name</code>. <code>--dry-run FILE</code> writes the frame as hex text, one byte per line, which the end-to-end testbenches read with <code>$readmemh</code>. When sending, it waits for the acknowledgement and reports the status name.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLoad.py &middot; lines 1-109 (109)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">#!/usr/bin/env python3
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLoad.py &middot; lines 1-118 (118)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">#!/usr/bin/env python3
 &quot;&quot;&quot;Loads an assembled PIO program into the FPGA over the USB serial port.
 
   PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \\
@@ -514,6 +547,14 @@ def buildParser():
                         help=&quot;pads that drive when their direction bit is 0 (open drain, I2C); bit n = pad n&quot;)
     parser.add_argument(&quot;--engine&quot;, type=int, default=0, choices=[0, 1], help=&quot;which of the loader&#x27;s two engines gets the program (they share the pads)&quot;)
     parser.add_argument(&quot;--pinsDirInit&quot;, type=intArg, default=0, help=&quot;initial pin directions (1 = output)&quot;)
+    crc = parser.add_argument_group(&quot;CRC unit&quot;, &quot;settings of the engine&#x27;s CRC register (Tools/PioCrcModel.py); it acts when the program feeds it and switches it on&quot;)
+    crc.add_argument(&quot;--crcWidth&quot;, type=int, default=32, help=&quot;1 .. 32 bits&quot;)
+    crc.add_argument(&quot;--crcPoly&quot;, type=intArg, default=0, help=&quot;polynomial (reflected form with --crcReflected)&quot;)
+    crc.add_argument(&quot;--crcInit&quot;, type=intArg, default=0)
+    crc.add_argument(&quot;--crcXorOut&quot;, type=intArg, default=0, help=&quot;what `mov x, crc` reads is the register XOR this&quot;)
+    crc.add_argument(&quot;--crcResidue&quot;, type=intArg, default=0, help=&quot;the register after good data and its CRC: the status `CRC good` (--statusSel 2)&quot;)
+    crc.add_argument(&quot;--crcReflected&quot;, action=&quot;store_true&quot;, help=&quot;shift right (LSB-first CRCs such as USB and CRC-32)&quot;)
+    crc.add_argument(&quot;--crcFeed&quot;, default=&quot;&quot;, help=&quot;which shifts feed the CRC: in, out, or in,out&quot;)
     return parser
 
 
@@ -524,7 +565,8 @@ def configFromArgs(args):
         inShiftRight=args.inShift == &quot;right&quot;, outShiftRight=args.outShift == &quot;right&quot;,
         autoPush=args.autoPush, autoPull=args.autoPull, statusSel=args.statusSel,
         statusN=args.statusN, pinsOutInit=args.pinsOutInit, pinsDirInit=args.pinsDirInit,
-        padOeInvert=args.oeInvert)
+        padOeInvert=args.oeInvert, crcWidth=args.crcWidth, crcPoly=args.crcPoly, crcInit=args.crcInit, crcXorOut=args.crcXorOut,
+        crcResidue=args.crcResidue, crcReflected=args.crcReflected, crcFeedIn=&quot;in&quot; in args.crcFeed.split(&quot;,&quot;), crcFeedOut=&quot;out&quot; in args.crcFeed.split(&quot;,&quot;))
 
 
 def sendFrame(frame, portName, baud, engine=0):
@@ -711,65 +753,6 @@ PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ... # write random bytes, read
 
 def writeDryRun(transaction, prefix):</code></pre></div></details>
 
-<h2 id="serialTest">SerialTest.py and StreamCompare.py</h2>
-<p><code>loop</code> sends known bytes and checks the same bytes come back (FPGA echo, block streaming). <code>serve</code> echoes whatever it receives, acting as the far end for the Pico's PIO UART through a 3.3 V adapter. <code>list</code> shows ports. <code>StreamCompare</code> aligns the sent and received streams so one dropped byte is reported as one event instead of corrupting the rest of the report.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">alignStreams and describeMismatch</span><span class="snipMeta">Tools/StreamCompare.py &middot; lines 11-67 (57)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="11">def alignStreams(sent, received):
-    &quot;&quot;&quot;Walks both streams and returns (events, lost, extra, corrupted).
-
-    One dropped byte shifts everything after it, so a plain position-by-position
-    compare would call the rest of the stream wrong. On a mismatch this tries, in
-    order of size, a corrupted byte, then lost bytes, then extra bytes, and keeps
-    the first repair after which the next LOOKAHEAD bytes agree again.
-    &quot;&quot;&quot;
-    def agrees(i, j):
-        n = min(LOOKAHEAD, len(sent) - i, len(received) - j)
-        return n &lt;= 0 or sent[i:i + n] == received[j:j + n]
-
-    i = j = 0
-    lost = extra = corrupted = 0
-    events = []
-    while i &lt; len(sent) and j &lt; len(received):
-        if sent[i] == received[j]:
-            i += 1
-            j += 1
-            continue
-        repairs = [(&quot;corrupted&quot;, 1, 1)]
-        for k in range(1, MAX_SKIP + 1):
-            repairs += [(&quot;lost&quot;, k, 0), (&quot;extra&quot;, 0, k)]
-        for kind, di, dj in repairs:
-            if agrees(i + di, j + dj):
-                break
-        else:  # nothing resynchronises: count one corrupted byte and move on
-            kind, di, dj = &quot;corrupted&quot;, 1, 1
-        if kind == &quot;corrupted&quot;:
-            corrupted += 1
-            events.append(f&quot;  index {i}: sent {sent[i]:02x}, got {received[j]:02x}&quot;)
-        elif kind == &quot;lost&quot;:
-            lost += di
-            events.append(f&quot;  index {i}: lost {di} byte(s) {sent[i:i + di].hex()}&quot;)
-        else:
-            extra += dj
-            events.append(f&quot;  index {i}: {dj} extra byte(s) {received[j:j + dj].hex()}&quot;)
-        i += di
-        j += dj
-    if i &lt; len(sent):
-        lost += len(sent) - i
-        events.append(f&quot;  index {i}: lost the last {len(sent) - i} byte(s)&quot;)
-    if j &lt; len(received):
-        extra += len(received) - j
-        events.append(f&quot;  after index {len(sent)}: {len(received) - j} extra byte(s)&quot;)
-    return events, lost, extra, corrupted
-
-
-def describeMismatch(sent, received):
-    &quot;&quot;&quot;Human-readable summary of how `received` differs from `sent`.&quot;&quot;&quot;
-    events, lost, extra, corrupted = alignStreams(sent, received)
-    lines = [f&quot;sent {len(sent)} byte(s), received {len(received)}&quot;,
-             f&quot;{lost} lost, {extra} extra, {corrupted} corrupted&quot;]
-    lines.extend(events[:8])
-    if len(events) &gt; 8:
-        lines.append(f&quot;  ... and {len(events) - 8} more difference(s)&quot;)
-    return lines</code></pre></div></details>
 
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>
@@ -901,7 +884,7 @@ def targetSel(value):</code></pre></div></details>
 
 def writeRegister(link, ap, address, value, retries=8, timeout=2.0):</code></pre></div></details>
 
-    <div class="pager"><a class="pagerPrev" href="Demos.html"><small>Previous</small>UART echo demo</a><a class="pagerNext" href="PicoFirmware.html"><small>Next</small>Pico firmware</a></div>
+    <div class="pager"><a class="pagerPrev" href="Interfaces.html"><small>Previous</small>SystemVerilog interfaces</a><a class="pagerNext" href="PicoFirmware.html"><small>Next</small>Pico firmware</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#toolMap">Tool map</a>
@@ -911,7 +894,6 @@ def writeRegister(link, ap, address, value, retries=8, timeout=2.0):</code></pre
 <a class="toc2" href="#pioSpi">PioSpi.py: SPI transfers</a>
 <a class="toc2" href="#i2cTransaction">I2cTransaction.py: building I2C bus traffic</a>
 <a class="toc3" href="#pioI2c">PioI2c.py</a>
-<a class="toc2" href="#serialTest">SerialTest.py and StreamCompare.py</a>
 <a class="toc2" href="#spiPicoCheck">SpiPicoCheck.py</a>
 <a class="toc2" href="#pioPs2">PioPs2.py: a PS/2 host</a>
 <a class="toc2" href="#pioSwd">PioSwd.py: an SWD master</a>

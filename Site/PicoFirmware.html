@@ -37,9 +37,6 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><a href="Engine.html">The PIO engine</a></li>
 <li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
 </ul>
-<div class="navGroup">Other designs</div><ul>
-<li><a href="Demos.html">UART echo demo</a></li>
-</ul>
 <div class="navGroup">Software</div><ul>
 <li><a href="HostTools.html">Host tools (Python)</a></li>
 <li><a href="PicoFirmware.html" class="current">Pico firmware</a></li>
@@ -171,9 +168,7 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <tr><td><code>PicoUart</code></td><td>Baseline: sends <code>AU</code> every 10 ms on hardware UART0 (GP0).</td></tr>
 <tr><td><code>UartCompare</code></td><td>Sends <code>AU</code> on UART0 and on embassy's stock <code>PioUartTx</code> (GP2) for waveform comparison.</td></tr>
 <tr><td><code>PioUartCustom</code></td><td>Sends <code>AU</code> on UART0 and on our own PIO program (GP2).</td></tr>
-<tr><td><code>PioUartLoopback</code></td><td>Our PIO TX (GP2) feeds our PIO RX (GP3) through a jumper, the FPGA or a laptop adapter. Reports over USB serial once a second.</td></tr>
 <tr><td><code>PioUartVsHwUart</code></td><td>Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed.</td></tr>
-<tr><td><code>HwUartFpgaLink</code></td><td>Hardware UART0 against the FPGA's PIO UART (test T3).</td></tr>
 <tr><td><code>SpiSlaveCounter</code></td><td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T9).</td></tr>
 <tr><td><code>Ps2Device</code></td><td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T10).</td></tr>
 <tr><td><code>JtagTapPio</code></td><td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test T12): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td></tr>
@@ -261,7 +256,7 @@ pub const BYTE_TIMEOUT_MS: u64 = 5;
 /// Pause between two transmissions, in milliseconds.
 pub const SEND_INTERVAL_MS: u64 = 10;
 
-/// Pause between two rounds of the link tests (`PioUartLoopback`, `HwUartFpgaLink`),
+/// Pause between two rounds of the link tests (`PioUartVsHwUart`),
 /// in milliseconds: 100 gives 10 rounds per second, so all 95 rotating characters
 /// take about 10 seconds.
 pub const ROUND_INTERVAL_MS: u64 = 100;
@@ -432,10 +427,10 @@ impl&lt;&#x27;d&gt; StatusLed&lt;&#x27;d&gt; {
 }</code></pre></div></details>
 
 <h2 id="build">Build and flash</h2>
-<pre class="plain">make picoBuild BIN=PioUartLoopback     # from the repository root
-make picoFlash BIN=PioUartLoopback     # hold BOOTSEL while plugging in USB
+<pre class="plain">make picoBuild BIN=PioUartVsHwUart     # from the repository root
+make picoFlash BIN=PioUartVsHwUart     # hold BOOTSEL while plugging in USB
 python3 -m serial.tools.miniterm /dev/ttyACM0 115200</pre>
-<p>A summary line appears once a second, for example <code>PioUartLoopback: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)</code>. Requirements: Rust with the <code>thumbv8m.main-none-eabihf</code> target and picotool.</p>
+<p>A summary line appears once a second, for example <code>PioUartVsHwUart: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)</code>. Requirements: Rust with the <code>thumbv8m.main-none-eabihf</code> target and picotool.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Pico/Makefile</span><span class="snipMeta">Pico/Makefile &middot; lines 11-34 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="11">BIN     ?= PioUartCustom
 TARGET  := thumbv8m.main-none-eabihf
 ELF     := target/$(TARGET)/release/$(BIN)

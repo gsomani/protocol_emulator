@@ -30,7 +30,7 @@
 <li><b>Engine</b> (<a href="Engine.html">The PIO engine</a>): <code>PioEngine</code> and its helper modules implement the instruction set, clock divider, FIFOs, shifters and pin logic.</li>
 <li><b>Host link</b> (<a href="HostLink.html">UART host link</a>): a frame protocol over the USB serial port lets a laptop load a program and settings into <code>PioBlock</code>, feed its TX FIFO and read its RX FIFO. No protocol is built into the hardware.</li>
 </ol>
-<p>Around these sit the <a href="BuildFlow.html">build flow</a>, the <a href="HostTools.html">Python tools</a>, the <a href="PicoFirmware.html">Pico firmware</a>, the <a href="Demos.html">UART echo demo</a> and the <a href="Testing.html">simulation tests</a>.</p>
+<p>Around these sit the <a href="BuildFlow.html">build flow</a>, the <a href="HostTools.html">Python tools</a>, the <a href="PicoFirmware.html">Pico firmware</a> and the <a href="Testing.html">simulation tests</a>.</p>
 </div></details>
 
 <h2 id="loadTopView">The board design: PioLoadTop</h2>
@@ -49,7 +49,7 @@
 <tr><td><code>Pico/src/PioPrograms/</code></td><td>The shared <code>.pio</code> programs</td><td><a href="PioPrograms.html">PIO programs</a></td></tr>
 <tr><td><code>Fpga/Pio/</code></td><td>The engine, host-link modules and generic block</td><td><a href="Engine.html">Engine</a>, <a href="HostLink.html">Host link</a></td></tr>
 <tr><td><code>Fpga/Interfaces/</code></td><td>SystemVerilog interfaces that carry signals between modules, plus two packages (frame constants, state-machine struct)</td><td><a href="Interfaces.html">Interfaces</a></td></tr>
-<tr><td><code>Fpga/UartEcho.sv</code>, <code>FpgaTop.sv</code>, <code>PioLoadTop.sv</code></td><td>Board top levels</td><td><a href="Demos.html">Demos</a>, <a href="TopLevel.html#pioLoadTop">PioLoadTop</a></td></tr>
+<tr><td><code>Fpga/PioLoadTop.sv</code></td><td>Board top level</td><td><a href="TopLevel.html#pioLoadTop">PioLoadTop</a></td></tr>
 <tr><td><code>Fpga/Sim/</code></td><td>Testbenches, slave models, test programs</td><td><a href="Testing.html">Tests</a></td></tr>
 <tr><td><code>Tools/</code></td><td>Python host tools and the Rust assembler front end <code>PioToHex</code></td><td><a href="HostTools.html">Host tools</a>, <a href="BuildFlow.html">Build flow</a></td></tr>
 <tr><td><code>Pico/</code></td><td>Rust/embassy firmware for the Pico 2</td><td><a href="PicoFirmware.html">Pico firmware</a></td></tr>
@@ -60,10 +60,10 @@
 
 <h2 id="quickStart">Quick start</h2>
 <pre class="plain">make sim                               # simulate everything, no hardware needed
-make                                   # bitstream for the UART echo demo -> Build/FpgaTop.fs
+make                                   # bitstream -> Build/PioLoadTop.fs
 make prog                              # load it into FPGA SRAM (make flash: persistent)
 make loadTop                           # bitstream for the UART-programmed engine
-make picoBuild BIN=PioUartLoopback     # Pico firmware
+make picoBuild BIN=PioUartPartner      # Pico firmware
 make docSite                           # rebuild this website</pre>
 <div class="callout"><p><b>Naming convention.</b> The project follows its organisation's rules: UpperCamelCase for files, folders, modules and interfaces; camelCase for variables, functions and ports; UPPER_CASE for constants and parameters. Each hardware file holds one module and stays under about 250 lines.</p></div>
 

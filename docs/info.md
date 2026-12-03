@@ -16,8 +16,7 @@ TX/RX FIFOs, autopush/autopull). The programs are ordinary `.pio` files that als
 run unmodified on a Pico; both builds assemble the same source.
 
 The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, PS/2, SWD, JTAG and USB low-speed host programs (loaded over the UART; see `docs/PioEngine.md` sections 6.6-6.12). The FPGA top
-level wires two engines into a UART echo: bytes received on the serial line are
-sent straight back.
+level has two engines that are programmed over the serial line.
 
 The Tiny Tapeout ASIC top level (`src/project.v`) is still the template stub;
 the engine is not yet wrapped for the ASIC flow.
@@ -28,16 +27,14 @@ Full design, implementation and test description: [FpgaPioDesign.md](FpgaPioDesi
 
 Simulation (no hardware): `make sim`. It runs an instruction-set testbench, an
 autopush/autopull test, UART TX/RX loopback at two clock dividers, a framing
-error test, and the full FPGA echo at 115200 baud.
+error test, and the UART host link testbenches.
 
-On a Tang Primer 20K Dock: `make prog`, then `python3 Tools/SerialTest.py loop --port /dev/ttyUSB1`
-(or open the board's USB serial port at 115200 8N1 and type); each character is
-echoed back by PIO code running on the FPGA. A Pico can be wired to PMOD J5 for
+On a Tang Primer 20K Dock: `make prog`, then load a program with `Tools/PioLoad.py`. A Pico can be wired to PMOD J5 for
 Pico-to-FPGA tests; see the hardware test plan in [HardwareTests.md](HardwareTests.md).
 
 ## External hardware
 
-None for the FPGA echo beyond the Tang Primer 20K Dock's built-in USB-UART
-bridge. To link a Pico: Pico GP2 to PMOD J5 pin 5, J5 pin 6 to Pico GP3, and
-ground to J5 pin 3 (3.3 V logic; J5 pins 1-2 are +3V3 outputs, leave them
-unconnected). The Pico-only loopback test needs a jumper wire from GP2 to GP3.
+None for the FPGA beyond the Tang Primer 20K Dock's built-in USB-UART
+bridge. To link a Pico, see the wiring in section 10.16 of [HardwareTests.md](HardwareTests.md)
+(3.3 V logic; J5 pins 1-2 are +3V3 outputs, leave them unconnected).
+The Pico-only UART test (`PioUartVsHwUart`) needs two jumper wires.

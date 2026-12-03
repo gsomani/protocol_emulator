@@ -12,23 +12,23 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
 
 | # | Test | Shows | Equipment |
 |---|---|---|---|
-| T1 | laptop <-> FPGA PIO | FPGA PIO UART works against a real UART | `make prog`, pyserial |
-| T2 | Pico PIO <-> FPGA PIO | the same programs on both targets interoperate | 3 wires |
-| T3 | Pico **hardware** UART0 <-> FPGA PIO | FPGA PIO is a normal UART as seen by UART silicon | 3 wires |
-| T4 | Pico PIO <-> laptop | Pico PIO is a normal UART too | 3.3 V USB-serial adapter |
+| T1 | laptop <-> FPGA PIO | (retired with the UART echo design) | |
+| T2 | Pico PIO <-> FPGA PIO | the same programs on both targets interoperate | 3 wires, `make loadTopProg` |
+| T3 | Pico **hardware** UART0 <-> FPGA PIO | (retired with the UART echo design) | |
+| T4 | Pico PIO <-> real UART | Pico PIO is a normal UART too | the Pico alone, two jumpers |
 | T5 | waveform comparison | PIO frames look like hardware UART frames | scope or logic analyser |
-| T6 | block streaming | no drops or framing errors under load | pyserial |
+| T6 | block streaming | (retired with the UART echo design) | |
 | T7 | UART-programmed SPI loopback | a program loaded over USB runs on the pins and SPI data comes back | one jumper wire, `make loadTop` |
 
 ### 10.0 Setup
 
-* **Build everything first:** `make sim` (must print both PASS lines), `make`,
+* **Build everything first:** `make sim`, `make` (the bitstream `Build/PioLoadTop.fs`),
   then `make picoBuild BIN=<name>` per test.
 * **Serial permission:** `sudo usermod -aG dialout $USER`, then log in again.
-* **Find ports:** `python3 Tools/SerialTest.py list`. With the Dock plugged in the
+* **Find ports:** `ls /dev/ttyUSB* /dev/ttyACM*`. With the Dock plugged in the
   BL702 shows two USB serial ports; the first is normally JTAG (used by
   `openFPGALoader`), the second the UART (for example `/dev/ttyUSB1`).
-* **Pico results over USB:** `PioUartLoopback` and `HwUartFpgaLink` also print a
+* **Pico results over USB:** `PioUartVsHwUart` and `PioUartPartner` also print a
   summary line once a second on a USB serial port (`/dev/ttyACM0`):
   `python3 -m serial.tools.miniterm /dev/ttyACM0 115200`. This works on a Pico 2 W,
   whose LED is not on GP25. `PASS` means every round so far passed.
@@ -43,75 +43,20 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
   with 0x7D, ...), so over 95 rounds every printable ASCII character crosses the
   link in both roles. All bytes are printable so the traffic reads cleanly in a
   serial terminal. Non-printable byte values (and bit patterns such as 0x00 or
-  0xFF) are covered by the laptop tests T1 and T6 (`--pattern all`), not by the
-  Pico tests.
+  0xFF) are not covered by the Pico tests.
 * **Flash a Pico binary:** hold BOOTSEL while plugging in USB, then
   `make picoFlash BIN=<name>`.
 * **Wiring conventions:** share ground between boards; power each board from its
   own USB port; everything is 3.3 V logic.
 
-`Tools/SerialTest.py` has three commands: `list`, `loop` (send bytes, expect the
-same bytes back) and `serve` (echo everything). It exits 0 on pass, 1 on a
-failed test, 2 on a usage or port error, and reports lost, extra and corrupted
-bytes with their positions. `--port loop://` runs it against itself with no
-hardware (used to validate the script).
+### 10.1 T1: laptop to FPGA (retired)
 
-### 10.1 T1: laptop to FPGA (PC to PIO UART)
-
-1. `make` then `make prog` (SRAM) or `make flash` (persistent).
-2. Interactive check: `python3 -m serial.tools.miniterm /dev/ttyUSB1 115200`,
-   type characters; each one is echoed back by PIO code on the FPGA and its low
-   4 bits light LEDs 2-5 (a lit LED is a 1). Key 2 restarts both engines.
-3. Automated check:
-
-```sh
-python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern all    --bytes 1024
-python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 8192 --block 64 --gapMs 5
-python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern aa55   --bytes 2048
-```
-
-Pass: `PASS: every byte came back unchanged` and exit status 0.
-
-If nothing comes back: confirm `make prog` loaded `Build/FpgaTop.fs`, that you
-opened the UART port and not the JTAG one, and that nothing else (for example
-ModemManager) holds the port. Remember that `pmodRx` is ANDed with `uartRx`, so
-leave the PMOD receive pin unconnected or idle high for this test.
+This test ran against the UART echo design (`make prog`, `Tools/SerialTest.py`). That design is removed; the UART programs are now checked on the loadable engine in T2 (`Tools/UartPicoCheck.py`).
 
 ### 10.2 T2: Pico PIO to FPGA PIO
 
-Wiring (PMOD J5; pin 1 is marked on the board, check the silkscreen):
-
-```
-Pico 2                         Tang Primer 20K Dock (PMOD J5)
-GP2 (pin 4)  PIO UART TX  ---> pin 5  pmodRx   (FPGA L9)
-GP3 (pin 5)  PIO UART RX  <--- pin 6  pmodTx   (FPGA N8)
-GND (e.g. pin 3)          ---  pin 3 or 4  GND
-                               pins 1-2 are +3V3 outputs: leave unconnected
-```
-
-```
-J5 (pin 1 is marked on the board)
- col A   col B
-  1 3V3   2 3V3      <- do not connect
-  3 GND   4 GND
-  5 RX    6 TX       <- pmodRx (from Pico GP2), pmodTx (to Pico GP3)
-  7 R2    8 R3
-  9 R4   10 G0
- 11 G1   12 G2
-```
-
-Unplug any LCD from J7 (its nets are shared). Flash the FPGA (`make flash`),
-then the Pico: `make picoBuild BIN=PioUartLoopback` and
-`make picoFlash BIN=PioUartLoopback`.
-
-Pass: the Pico LED goes **steady on** and stays on. A scope shows a frame on GP2
-and the same frame on GP3 about one frame time (87 microseconds) later. If the
-FPGA is missing or not echoing the rounds time out and the LED blinks. Without
-the FPGA, a jumper from GP2 to GP3 runs the same binary Pico-only (a useful
-baseline that isolates the Pico side).
-
-**On the shared wires, on the loadable-engine bitstream (2026-11-30).** The same link, checked as two halves so that it runs on the
-ordinary `make loadTopProg` bitstream like every other Pico test (the echo design above is a different bitstream, and the engine has one
+**On the shared wires, on the loadable-engine bitstream (2026-11-30).** The link is checked as two halves on the
+ordinary `make loadTopProg` bitstream like every other Pico test (an engine has one
 state machine, so it cannot be a receiver and a transmitter at once). The Pico runs `PioUartPartner` (`Pico/src/bin/PioUartPartner.rs`): a PIO
 UART transmitter on GP16 (to J5 pin 5, the FPGA's RX, pad 0) sending a test frame every 25 ms, and a PIO UART receiver on GP18 (from J5 pin 6, the
 FPGA's TX, pad 1) that checks every frame it gets (`Pico/src/UartFrames.rs`); these are the wires of T8 to T13 (section 10.16). The frames
@@ -136,53 +81,21 @@ every frame intact, 0 bad bytes. The simulation (`PioUartTb`: a UART peer on pad
 frames arrive, and applies both checks to the one run. It passed 4 runs out of 4 (160 bytes in while 400 bytes went out, every frame intact, the Pico counting 400 bytes and
 100 frames with none bad), and the two-halves run still passes on the same bitstream. The simulation (`PioUartTb`) has the same duplex run in both role assignments.
 The serial link to the laptop is shared by both engines and stays at 115200 baud, which this test does not stress; a faster link is a `BAUD` parameter of `PioLoadCore`, untested.
-The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3 keeps GP0 and GP1 and the echo bitstream.
+The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3 (retired) could not use it.
 
 Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
 `sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver
 samples mid-bit, so a small baud mismatch is tolerated.
 
-### 10.3 T3: Pico hardware UART to FPGA PIO
+### 10.3 T3: Pico hardware UART to FPGA PIO (retired)
 
-Same FPGA bitstream as T2 and the same PMOD J5, but the Pico side uses the
-**hardware UART0** (no PIO on the Pico):
+This test ran `HwUartFpgaLink` (the Pico's UART0 on GP0 and GP1) against the UART echo design on PMOD J5. Both are removed. The claim it tested, that real UART silicon decodes the PIO frames, is still shown by the adapter-free T4 below.
 
-```
-Pico 2                          Tang Primer 20K Dock (PMOD J5)
-GP0 (pin 1)  UART0 TX  -------> pin 5  pmodRx
-GP1 (pin 2)  UART0 RX  <------- pin 6  pmodTx
-GND                      -----  pin 3 or 4
-```
+### 10.4 T4: Pico PIO to a real UART
 
-Flash `make picoFlash BIN=HwUartFpgaLink`. Pass: LED steady on. This is the
-strongest equivalence check: real UART silicon sends frames that the FPGA's PIO
-receiver decodes correctly, and decodes the FPGA's PIO-transmitted frames
-correctly, in both directions, for all printable characters (rotating test
-character). A UART
-error (framing or overrun) on the Pico is counted as a failure.
+The variant with a USB-serial adapter (`PioUartLoopback` against `SerialTest.py serve`) is removed with the echo design.
 
-### 10.4 T4: Pico PIO to laptop
-
-Use a 3.3 V USB-serial adapter (FTDI, CP2102, CH340 at 3.3 V):
-
-```
-Pico 2                          USB-serial adapter
-GP2 (pin 4)  PIO UART TX  ----> RX
-GP3 (pin 5)  PIO UART RX  <---- TX
-GND                       ----- GND      (do not connect the adapter's 5 V or 3V3 pin)
-```
-
-Run the echo server on the laptop, then flash the Pico with the same binary as T2:
-
-```sh
-python3 Tools/SerialTest.py serve --port /dev/ttyUSB2        # the adapter's port
-make picoFlash BIN=PioUartLoopback
-```
-
-Pass: Pico LED steady on, and `serve` reports a growing `echoed N byte(s)`. This
-shows the Pico's PIO UART talks to an ordinary USB-serial UART in both directions.
-
-**T4 without an adapter.** Run the Pico's PIO UART against its own hardware UART0
+**T4 on the Pico alone.** Run the Pico's PIO UART against its own hardware UART0
 instead of a USB-serial adapter. Wire two jumpers on the Pico (no FPGA needed):
 
 ```
@@ -195,14 +108,13 @@ PIO transmitter sends a frame, UART0 checks every byte and sends it back, and th
 PIO receiver checks the echo. Pass: `PioUartVsHwUart: PASS ... fail=0`. This shows
 the PIO UART's frames are decoded by real UART silicon and vice versa, but both
 ends share one chip and clock, so it does not test tolerance to a different baud
-clock (T3 does, against the FPGA's 27 MHz clock).
+clock.
 
 ### 10.5 T5: waveform comparison
 
 Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's `pmodTx`
 (J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends
-`AU` on GP0 and GP2 together; for the FPGA, send bytes from the laptop (T1) or
-the Pico (T2) while probing `pmodTx`.
+`AU` on GP0 and GP2 together; for the FPGA, load `UartTx.pio` (T2) and send bytes while probing the FPGA's TX pad.
 
 Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` =
 `0x41` = `1000 0010` as seen on the wire after the start bit, `U` = `0x55`
@@ -211,41 +123,19 @@ frame time 86.8 microseconds. The FPGA divider gives exactly 8.6806 microseconds
 per bit. A logic analyser with sigrok or PulseView can decode the UART directly:
 choose UART, 115200, 8N1, LSB first, and compare the decoded bytes.
 
-### 10.6 T6: block streaming
+### 10.6 T6: block streaming (retired)
 
-```sh
-python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 5
-python3 Tools/SerialTest.py loop --port /dev/ttyUSB1 --pattern random --bytes 65536 --block 64 --gapMs 0
-```
-
-The first must pass. `--gapMs` is a real idle gap on the line: the script first
-waits out each block's own transmit time (64 bytes = 5.56 ms at 115200), then
-the gap. The second run sends flat out and is informational: the echo path has
-only about 8 bytes of FIFO slack (4 RX plus 4 TX), so if the sender's clock is
-even slightly faster than the FPGA's transmit rate, a long unbroken stream
-eventually overflows it and the script reports lost and corrupted bytes. A
-hardware UART without flow control behaves the same way.
-
-Measured on the Dock: the BL702 bridge sends at about 115,430 baud (+0.2 %)
-while the FPGA echo transmits at 115,220 (PC clock, within 0.02 % of nominal; the
-FPGA divider is exact). The 0.18 % difference adds one byte of backlog per ~560
-bytes, so a continuous stream first fails near byte 4,800 and again every few
-hundred bytes. A bare `uartTx = uartRx` wire design passes the same stream, which
-shows the bridge and host are fine and the PIO engines are not at fault. An
-earlier version of the script slept only `gapMs` between blocks, which at 5 ms is
-less than a block's line time, so the "gapped" test was in fact continuous and
-failed this way.
+This test streamed 65,536 bytes through the UART echo design. The design is removed.
 
 ### 10.7 Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
 | `permission denied` opening the port | not in the `dialout` group (10.0) |
-| T1 silent | opened the JTAG port, bitstream not loaded, or another program holds the port |
-| T2/T3 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
-| T2/T3 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
+| a laptop tool is silent | opened the JTAG port, bitstream not loaded, or another program holds the port |
+| T2 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
+| T2 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
 | Only some byte values fail | check wiring noise first; the rotating test character makes failures periodic every 95 rounds |
-| T4 `serve` shows no bytes | adapter TX/RX swapped, or adapter is 5 V (do not use) |
 | LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
 
 ### 10.8 Results (measured on hardware)
@@ -255,12 +145,12 @@ Run on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, and a Saleae Logic
 
 | # | Test | Result |
 |---|---|---|
-| T1 | laptop to FPGA | PASS: `all`, `random` (8192 bytes) and `aa55` loops return every byte |
-| T2 | Pico PIO to FPGA PIO | PASS: `PioUartLoopback`, 0 failures over more than 1,000 rounds |
-| T3 | Pico hardware UART to FPGA PIO | PASS: `HwUartFpgaLink`, 0 timeouts, mismatches or UART errors |
+| T1 | laptop to FPGA | PASS on the echo design, since removed |
+| T2 | Pico PIO to FPGA PIO | PASS on the echo design (`PioUartLoopback`, since removed); see 10.2 for the loadable-engine run |
+| T3 | Pico hardware UART to FPGA PIO | PASS on the echo design (`HwUartFpgaLink`), since removed |
 | T4 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
 | T5 | waveform comparison | PASS, see below |
-| T6 | block streaming | PASS for 65,536 bytes with 5 ms gaps; the flat-out run fails as expected (10.6) |
+| T6 | block streaming | PASS on the echo design, since removed |
 | T7 | UART-programmed SPI loopback | PASS, see 10.9 (run 2026-11-26, Dock only, one jumper wire) |
 
 T5 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
@@ -280,9 +170,8 @@ a script sampling mid-bit rather than by the sigrok UART decoder.
 Notes: T4 as originally specified (a USB-serial adapter) was not run; its
 adapter-free variant tests the same claim, that real UART silicon decodes the PIO
 transmitter's frames and the PIO receiver decodes real UART frames, but both ends
-share one chip and clock, so it does not test a different baud clock (T3 does).
-The Pico tests send printable ASCII only; full byte-value coverage comes from T1
-and T6 (`--pattern all`).
+share one chip and clock, so it does not test a different baud clock.
+The Pico tests send printable ASCII only.
 
 ### 10.9 T7: SPI loopback through a program loaded over USB
 
@@ -811,8 +700,7 @@ uses the pins it needs.
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
   only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine:
-  a receiver, then a transmitter). The old UART echo design (`make prog`) is only needed for the laptop-side tests (T1, T3 to T6).
-* Not on this wiring: T3 (the Pico's hardware UART0: its TX is GP16 but its RX is GP17, so one wire would move to GP17, and it needs the echo bitstream), T4 (a laptop adapter),
+  a receiver, then a transmitter). * Not on this wiring: T4 (the Pico alone),
   T11 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
 * The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is
   not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.

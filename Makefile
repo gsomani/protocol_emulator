@@ -1,6 +1,6 @@
 # FPGA build for the Tang Primer 20K Dock, plus the Pico side.
 #
-#   make                  synth + place&route + bitstream  -> Build/FpgaTop.fs
+#   make                  synth + place&route + bitstream  -> Build/PioLoadTop.fs (PIO engines programmed over UART)
 #   make prog             load to SRAM        make flash   write to flash
 #   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,v})
 #   make sv2v             convert every Fpga/**/*.sv to Verilog under Build/Sv/
@@ -9,17 +9,17 @@
 #   make lint             Verilator lint of the synthesisable SystemVerilog (Fpga/**/*.sv except Sim)
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
-#   make loadTop          build Build/PioLoadTop.fs (PIO engine programmed over UART)  loadTopProg / loadTopFlash to load
+#   make loadTop          the same as make    loadTopProg / loadTopFlash are make prog / make flash
 #   make clean
 #
 # Rules live in Fpga.mk (FPGA flow) and Pio.mk (PIO assembler + Pico).
 # Tuning (command line or edit below), e.g.:
 #   make pioNames="UartTx UartRx Other"   (each Pico/src/PioPrograms/<Name>.pio)
-#   make FREQ_MHZ=27 top=FpgaTop
-#   make src="$(call svOut,Fpga/FpgaTop.sv) $(pioEngineSrc) ..."
+#   make FREQ_MHZ=27 top=PioLoadTop
+#   make src="$(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc) ..."
 
 buildDir     ?= Build
-top          ?= FpgaTop
+top          ?= PioLoadTop
 pioNames     ?= UartTx UartRx
 cst          ?= Fpga/$(top).cst
 
@@ -43,8 +43,7 @@ svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv F
 svIfaceMods  := $(shell grep -lE 'If\.[a-z][A-Za-z]* +[a-z]' $(svSrc))
 
 pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
-uartSrc      := $(call svOut,Fpga/UartEcho.sv Fpga/FpgaTop.sv)
-src          ?= $(uartSrc) $(pioEngineSrc) $(pioRoms)
+src          ?= $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
 include Fpga.mk
 
 # Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.
@@ -64,7 +63,7 @@ $(synthOut): $(pioRoms)
 
 # ---- Simulation (Verilator) ----
 # Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving the design itself when it has
-# plain ports (FpgaTop, PioFifo) or else a thin SystemVerilog top level with plain ports
+# plain ports (PioFifo) or else a thin SystemVerilog top level with plain ports
 # (Fpga/Sim/<Name>Dut.sv: the interfaces of the design, and where a test needs them the
 # device models and the open-drain buses). Verilator compiles both into its own executable,
 # Build/Verilator/<Name>Tb/V<Name>Tb, which is run from the repository root (the testbenches read
@@ -83,14 +82,12 @@ define vlRun
 endef
 
 pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
-uartSv       := Fpga/UartEcho.sv Fpga/FpgaTop.sv
 
 .PHONY: sim
 sim: toolsTest loaderSim engineSim
 
-# the testbenches of the PIO engine: the FpgaTop echo at real 115200-baud timing, and the engine
-# tests (ISA sweep, autopush/pull, UART loopback, SPI, ...)
-engineTbName := FpgaTopTb PioEngineTb
+# the testbench of the PIO engine: the engine tests (ISA sweep, autopush/pull, UART loopback, SPI, ...)
+engineTbName := PioEngineTb
 .PHONY: engineSim
 engineSim: $(foreach t,$(engineTbName),$(simDir)/$(t)/V$(t))
 	$(foreach t,$(engineTbName),$(call vlRun,$(t)))
@@ -341,8 +338,6 @@ endef
 $(foreach d,2 8 64 512,$(eval $(call fifoTb,$(d))))
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
-top_FpgaTopTb        := FpgaTop
-src_FpgaTopTb        := Fpga/Sim/FpgaTopTb.cpp $(uartSv) $(pioEngineSv) $(pioRoms)
 # the engine tests: one wrapper per test (Fpga/Sim/PioEngine<Test>Dut.sv) inside the top level PioEngineDut
 top_PioEngineTb      := PioEngineDut
 src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp $(wildcard Fpga/Sim/PioEngine*Dut.sv) Fpga/Sim/SpiSlaveModel.sv $(pioEngineSv) $(simRoms) $(pioRoms)
@@ -362,16 +357,10 @@ endef
 $(foreach t,$(cppTbName),$(eval $(call cppTbRule,$(t))))
 
 # ---- PIO engine programmed over the USB-serial port (the board top level for the loader) ----
-loadTopSrc  := $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
-loadTopVars := top=PioLoadTop src="$(loadTopSrc)" cst=Fpga/PioLoadTop.cst FREQ_MHZ=27
-
 .PHONY: loadTop loadTopProg loadTopFlash
-loadTop:
-	$(MAKE) $(loadTopVars) all
-loadTopProg:
-	$(MAKE) $(loadTopVars) prog
-loadTopFlash:
-	$(MAKE) $(loadTopVars) flash
+loadTop: all
+loadTopProg: prog
+loadTopFlash: flash
 
 # Documentation website: Site/Src/*.html (with code snippets taken from the sources) -> Site/*.html
 .PHONY: docSite
