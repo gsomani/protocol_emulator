@@ -1,4 +1,4 @@
-//! PIO UART against the Pico's own hardware UART (T4 without a USB-serial adapter).
+//! PIO UART against the Pico's own hardware UART (T2 without a USB-serial adapter).
 //!
 //!   GP2 (pin 4): CustomPioUartTx  (PIO0 / state machine 0)  --jumper-->  GP1 (pin 2): UART0 RX
 //!   GP0 (pin 1): UART0 TX  --jumper-->  GP3 (pin 5): CustomPioUartRx  (PIO0 / state machine 1)
@@ -8,8 +8,7 @@
 //! checks what comes back. So real UART silicon decodes the PIO transmitter's
 //! frames, and the PIO receiver decodes the real UART's frames, in the same
 //! 8N1 format. Both ends share one chip and one clock, so this shows frame-format
-//! compatibility, not tolerance to a different baud clock (T3 covers that against
-//! the FPGA's 27 MHz clock).
+//! compatibility, not tolerance to a different baud clock.
 //!
 //! Result: a summary line once a second over USB serial (`/dev/ttyACM0`, works on
 //! a Pico 2 W), plus the onboard LED on a Pico 2 (see `StatusLed`).

@@ -4,7 +4,7 @@
   UartPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0
 
 The FPGA runs the ordinary `make loadTopProg` bitstream, and the engine has one state machine, so a UART link is checked
-as two halves, each with its own program load (see docs/HardwareTests.md 10.2 and 10.16):
+as two halves, each with its own program load (see docs/HardwareTests.md 10.1 and 10.13):
   1. Pico -> FPGA: UartRx.pio is loaded (the FPGA's RX is pad 0, wired to the Pico's GP16); the Pico sends test frames
      ('A', 'U', c, 0x9E - c, c going up by one) and the FPGA's receiver hands every byte to this script, which checks the
      frames: none lost, repeated or damaged.

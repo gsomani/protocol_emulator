@@ -35,6 +35,6 @@ Pico-to-FPGA tests; see the hardware test plan in [HardwareTests.md](HardwareTes
 ## External hardware
 
 None for the FPGA beyond the Tang Primer 20K Dock's built-in USB-UART
-bridge. To link a Pico, see the wiring in section 10.16 of [HardwareTests.md](HardwareTests.md)
+bridge. To link a Pico, see the wiring in section 10.13 of [HardwareTests.md](HardwareTests.md)
 (3.3 V logic; J5 pins 1-2 are +3V3 outputs, leave them unconnected).
 The Pico-only UART test (`PioUartVsHwUart`) needs two jumper wires.

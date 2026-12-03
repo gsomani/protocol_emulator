@@ -110,15 +110,15 @@ Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings; Extensions.rs: xor, crc and set crc (6.14 of PioEngine.md); PioToHexExtensionTest.py
 Tools/PioCrcModel.py     reference model of the engine's CRC unit (6.14); PioCrcModelTest.py checks it against zlib, binascii and PioUsb
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
-Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T12)
-Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T14), UsbTwoPicoCheck.py (T15), UsbOnePicoCheck.py (T16), UsbCrcPicoCheck.py (T17), CrcHwCheck.py (CRC and XOR); UsbDeviceModel.py = device reference model
+Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T9)
+Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T11), UsbTwoPicoCheck.py (T12), UsbOnePicoCheck.py (T13), UsbCrcPicoCheck.py (T14), CrcHwCheck.py (CRC and XOR); UsbDeviceModel.py = device reference model
 Tools/PioUsbNrzi.py      packets for the transmitter with NRZI and bit stuffing in PIO (UsbHostNrzi.pio, 6.12.1); TwoEngineUsbHost runs PioUsb.py's enumeration on it
                          and the receiver on the other engine (UsbHostRx.pio, 6.12.2)
                          (a one-engine variant with the receiver, UsbHostNrziRx.pio, 6.12.3; NrziUsbHost runs the enumeration on it)
 Tools/PioToHexTest.py    tests of the assembler's relative-jump mode (6.13)
-Tools/PioSpi.py          SPI transfers and the T7 loopback test through the loaded program
+Tools/PioSpi.py          SPI transfers and the T4 loopback test through the loaded program
 Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
-Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T9)
+Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T6)
 Tools/BuildSite.py       builds the documentation website in Site/ (make docSite)
 Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
 Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.py = unit tests
@@ -335,14 +335,14 @@ Everything lives in `Pico/` (see `Pico/README.md`).
 | `src/PioPrograms/UartTx.pio`, `UartRx.pio` | the shared programs |
 | `src/CustomPioUartTx.rs` | loads `UartTx.pio`, configures the state machine, `write()` queues bytes |
 | `src/CustomPioUartRx.rs` | loads `UartRx.pio`, pin pull-up, in/jmp pin, shift right, RX FIFO joined, `read()` returns `word >> 24` |
-| `src/bin/PioUartPartner.rs` | PIO UART TX on GP16 and a PIO UART RX on GP18 with a frame checker (`src/UartFrames.rs`), the Pico's side of the FPGA UART test on the loadable-engine bitstream (T2, section 10.16) |
-| `src/bin/SpiSlaveCounter.rs` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low), the partner of the FPGA's SPI master (T9, 10.11) |
-| `src/bin/I2cSlaveRegisters.rs` | I2C1 slave at 0x50 (SDA GP18, SCL GP19) with a 256-byte register file, the partner of the FPGA's I2C master (T8, 10.10) |
+| `src/bin/PioUartPartner.rs` | PIO UART TX on GP16 and a PIO UART RX on GP18 with a frame checker (`src/UartFrames.rs`), the Pico's side of the FPGA UART test on the loadable-engine bitstream (T1, section 10.13) |
+| `src/bin/SpiSlaveCounter.rs` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low), the partner of the FPGA's SPI master (T6, 10.8) |
+| `src/bin/I2cSlaveRegisters.rs` | I2C1 slave at 0x50 (SDA GP18, SCL GP19) with a 256-byte register file, the partner of the FPGA's I2C master (T5, 10.7) |
 | `src/StatusLed.rs` | onboard LED (GP25): off = idle, steady = all pass, blinking = failure seen |
 | `src/bin/PioUartCustom.rs`, `UartCompare.rs`, `PicoUart.rs` | earlier comparison binaries (hardware UART vs PIO UART) |
 
 Pin map (Pico 2): GP0/GP1 hardware UART0 TX/RX, GP2 PIO UART TX, GP3 PIO UART RX,
-GP16, GP18, GP19 and GP20 are the shared FPGA-link wires (`docs/HardwareTests.md` 10.16): PIO UART TX/RX on GP16/GP18 (`PioUartPartner`), I2C1 SDA/SCL on
+GP16, GP18, GP19 and GP20 are the shared FPGA-link wires (`docs/HardwareTests.md` 10.13): PIO UART TX/RX on GP16/GP18 (`PioUartPartner`), I2C1 SDA/SCL on
 GP18/GP19 (`I2cSlaveRegisters`), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (`SpiSlaveCounter`), and the PS/2, JTAG and SWD emulators.
 Baud rate 115200, payload `AU`, 10 ms interval (`src/Board.rs`).
 
@@ -404,7 +404,7 @@ Not covered: expected values were derived from the PIO instruction set
 documentation, not compared against silicon; WAIT with JMPPIN source, MOV STATUS,
 MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
 exercised. These are simulation tests only; the hardware results are in
-section 10.8.
+section 10.5.
 
 ### 9.4 SPI on the generic block (`runSpi` in `Fpga/Sim/PioEngineTb.cpp`, `PioEngineSpiDut.sv`)
 
@@ -422,8 +422,8 @@ the slave received the four bytes the master sent, and that SCK is idle low
 afterwards. Loading the wrong program makes the test fail.
 
 At divider 1 the MISO bytes come back shifted by one bit (the input synchroniser
-delay, see 6.4), so the test uses dividers 2 and 4. The SPI programs also run on the board (T7 loopback, 10.9), and
-`Pico/src/bin/SpiSlaveCounter.rs` is the Pico's SPI slave for T9 (10.11).
+delay, see 6.4), so the test uses dividers 2 and 4. The SPI programs also run on the board (T4 loopback, 10.6), and
+`Pico/src/bin/SpiSlaveCounter.rs` is the Pico's SPI slave for T6 (10.8).
 
 ### 9.5 The UART host link (`make loaderSim`, `make toolsTest`)
 
@@ -441,10 +441,10 @@ Tests build up from one module to the board top level:
 | `PioI2cTb` | `PioLoadCore` + `PioPads` (inverted output enables) + two `I2cSlaveModel`s on a `tri1` open-drain bus, real UART timing | the I2c program and every transaction come from `PioLoad.py` and `PioI2c.py`; write 0x50 `[10 AB CD]` (every byte echoes, registers hold the data, one start and one stop); write the pointer, repeated start, read 3 (echoes and data, the master's NAK ends the read); every transaction ends with the zero end marker word; an unanswered address (the echo arrives, then the program halts with SCL low, no stop and no end marker); reload recovers; the same against 0x51, which stretches SCL after every byte; the lines are released between transactions; the start hold and stop setup times are at least 500 ns (8 PIO cycles, so an EXEC'd instruction's delay is really applied) |
 | `PioPs2Tb` | `PioLoadCore` + `PioPads` + a `Ps2DeviceModel` keyboard on a `tri1` open-drain bus, real UART timing | the Ps2 program and every byte come from `PioLoad.py` and `PioPs2.py`; FF -> FA AA; ED then 02 -> FA, FA (the LED command takes a second byte); EE -> EE; F2 -> FA AB 83; F4 -> FA and eight scan codes (1C F0 1C E0 75 E0 F0 75); a byte with bad parity -> FE; every device frame has start 0, odd parity and stop 1 and the low 21 bits clear; the keyboard receives each byte intact (the host's clock inhibit, start bit, data, parity and stop bit), the inhibit lasts at least 100 us, and there is exactly one clock inhibit per byte sent, so no glitch while the program loads; the lines are released between transactions |
 | `PioSwdTb` | `PioLoadCore` + `PioPads` + a `SwdTargetModel` multidrop debug port on a pulled-up bus, real UART timing | the Swd program and the script (`PioSwd.py scriptPhases`, frames in `Build/Frames/Swd_*.hex` and `Swd_rx.txt`): line reset, JTAG-to-SWD, line reset and TARGETSEL (the target model ignores everything until it sees its ID); a DPIDR read that gets WAIT first (the model's first answer), the abort, then OK and the IDCODE `0BC12477` with its parity; a CTRL/STAT write of `50000000` and its read-back `F0000000`; a SELECT write; every word that comes back (14), the acknowledge codes, the target's counts (2 line resets, the select sequence read as one bad request, 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK, no data parity errors) and the values the debug port ended up with; SWCLK idles high, SWDIO is released (pulled up) after the load and driven low after the last write phase |
-| `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T7 loopback); then two 64-word frames, all 128 words back in order; a released pad floats high; the status LEDs |
+| `PioLoadTopTb` | the board top level `PioLoadTop` with a MOSI-to-MISO jumper on the pad nets | load `SpiCpha0`, send eight bytes, all come back unchanged through the pins (the T4 loopback); then two 64-word frames, all 128 words back in order; a released pad floats high; the status LEDs |
 | `PioJtagTb` | `PioLoadCore` + `PioPads` + a `JtagTapModel` TAP on a pulled-up bus, real UART timing | the Jtag program and the script (`PioJtag.py scriptPhases`, frames in `Build/Frames/Jtag_*.hex`, with the RX word counts, the clocks of each primitive and the scans to check in `Jtag_rx.txt`, `Jtag_prims.txt` and `Jtag_scan.txt`): reset, IDCODE read (`1BA00477`), an instruction scan that captures `0001`, USER register writes read back one scan later (`00000000`, `CAFEF00D`), BYPASS with a one-bit delay (`A5` -> `4A`), and a second reset that selects IDCODE again; the 196 TCK clocks, every scan result, the TAP's counts (1 entry into Test-Logic-Reset, 2 instruction scans of 8 bits, 5 data scans of 136 bits) and the register values it ended up with; TCK idles high, TDO is released |
-| `PioJtagTapPioTb` | the same master as `PioJtagTb` (divider 8) against the Pico's PIO TAP emulator: a `PioBlock` running the assembled `JtagTap.pio` with the Pico's pin map (TCK GPIO 16, TDI and TMS GPIO 18 and 19, TDO GPIO 20), and a behavioural stand-in for core 1 that steps a `JtagTapModel` 6 clocks after each RX word | the same script and every check of `PioJtagTb` (7 scans, 196 clocks, the TAP's counts and register values), so TDO from the PIO program, and TDI and TMS sampled at the rising edge, are proved against the real master. Sweeping the stand-in's latency showed scans correct up to 52 clocks (1.9 us, with the high phase of TCK 1.2 us) and wrong from 58, so the default has about 9 times margin. On the board the real core 1 step measured 46 cycles at most (0.31 us at 150 MHz), and the check passed 30 of 30 runs at every master divider from 8 down to 2 (TCK 1.5 MHz; `docs/HardwareTests.md` 10.14, variant B) |
-| `PioSwdTargetPioTb` | the same master as `PioSwdTb` (divider 4) against the Pico's PIO SWD target emulator: a `PioBlock` running the assembled `SwdTarget.pio` with the Pico's pin map (SWCLK GPIO 16, SWDIO GPIO 18, in and out), and a behavioural stand-in for core 1 that steps a `SwdTargetModel` 3 clocks plus 6 after each RX word | the same script and every check of `PioSwdTb` (14 words, 2 line resets, 1 bad request, 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK, the register values), so SWDIO from the PIO program, the sample taken at the rising edge and the hand-over of the line between the master's pad and the target's are proved against the real master. Sweeping the stand-in's latency showed words correct up to 22 clocks (0.8 us) and wrong from 30, so the default has about 3.5 times margin. On the board the real core 1 step measured 54 cycles at most (0.36 us at 150 MHz, 36 on average) and the check passed 100 of 100 runs at master divider 2 (SWCLK 1.5 MHz) and at every divider from 3 to 8; it fails at 1 (`docs/HardwareTests.md` 10.15) |
+| `PioJtagTapPioTb` | the same master as `PioJtagTb` (divider 8) against the Pico's PIO TAP emulator: a `PioBlock` running the assembled `JtagTap.pio` with the Pico's pin map (TCK GPIO 16, TDI and TMS GPIO 18 and 19, TDO GPIO 20), and a behavioural stand-in for core 1 that steps a `JtagTapModel` 6 clocks after each RX word | the same script and every check of `PioJtagTb` (7 scans, 196 clocks, the TAP's counts and register values), so TDO from the PIO program, and TDI and TMS sampled at the rising edge, are proved against the real master. Sweeping the stand-in's latency showed scans correct up to 52 clocks (1.9 us, with the high phase of TCK 1.2 us) and wrong from 58, so the default has about 9 times margin. On the board the real core 1 step measured 46 cycles at most (0.31 us at 150 MHz), and the check passed 30 of 30 runs at every master divider from 8 down to 2 (TCK 1.5 MHz; `docs/HardwareTests.md` 10.11, variant B) |
+| `PioSwdTargetPioTb` | the same master as `PioSwdTb` (divider 4) against the Pico's PIO SWD target emulator: a `PioBlock` running the assembled `SwdTarget.pio` with the Pico's pin map (SWCLK GPIO 16, SWDIO GPIO 18, in and out), and a behavioural stand-in for core 1 that steps a `SwdTargetModel` 3 clocks plus 6 after each RX word | the same script and every check of `PioSwdTb` (14 words, 2 line resets, 1 bad request, 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK, the register values), so SWDIO from the PIO program, the sample taken at the rising edge and the hand-over of the line between the master's pad and the target's are proved against the real master. Sweeping the stand-in's latency showed words correct up to 22 clocks (0.8 us) and wrong from 30, so the default has about 3.5 times margin. On the board the real core 1 step measured 54 cycles at most (0.36 us at 150 MHz, 36 on average) and the check passed 100 of 100 runs at master divider 2 (SWCLK 1.5 MHz) and at every divider from 3 to 8; it fails at 1 (`docs/HardwareTests.md` 10.12) |
 | `PioUartTb` | `PioLoadCore` (two engines) + `PioPads` with a UART peer (`HostUartTx`, 8N1 at 115200 baud) on the FPGA's RX pad 0 and an independent `HostUartRx` monitor on its TX pad 1, real timing | the UartRx and UartTx programs loaded one after the other through the loader, as on the board (state machine clocked at 27 MHz / 29.296875, the settings of `Tools/PioUart.py`): the peer's 12 bytes (including 00, FF, 55, AA) come back as RX words with the byte in bits 31:24, in order; then the 8 bytes sent from the host are decoded on the TX pin exactly and in order, with no framing error; both pins idle high before, between and after; then **full duplex on the two engines**: the transmitter on engine 0 and the receiver loaded on engine 1 (type `11` and `92` frames), the host sending 8 bytes while the peer sends 12, all of them out of the TX pin and back as RX words of engine 1; and again with the roles swapped (transmitter on engine 1 with `12` data frames, receiver on engine 0). With the engine mask of `PioSlice` removed the test fails (36 errors) |
 | `PioUsbTb` | `PioLoadCore` with the UsbHost program's pins (D+ pad 1, D- pad 2) on a USB low-speed bus resolved in `PioUsbDut` (the host's pull-downs, the device's pull-up, a flag when both drive) and a C++ low-speed device (`UsbDeviceModel.h`), real timing | a whole enumeration through the loader, the 52 frames of `Tools/PioUsb.py script`: a 12 ms bus reset by starving the sender, GET_DESCRIPTOR at address 0, SET_ADDRESS 5, the device and configuration descriptors, SET_CONFIGURATION 1 and 3 polls; **every one of the 140 RX words the engine returns equals the Python model's prediction** (SYNC, NRZI, stuffing, CRC and EOP of the device's answers, so the host's samples and both codecs agree bit for bit), the device ended as reset once, address 5, configuration 1, 3 reports acknowledged, no undecodable packet, the host and the device never driving at once, the bus idle J before and after; a sampling point moved into the next bit makes it fail (107 errors) |
 | `PioFrameTest.py`, `PioLinkTest.py`, `PioI2cTest.py`, `PioPs2Test.py`, `Ps2PicoCheckTest.py`, `PioSwdTest.py`, `PioJtagTest.py`, `JtagPicoCheckTest.py`, `JtagDueCheckTest.py`, `SwdTargetCheckTest.py`, `SwdPicoCheckTest.py`, `SwdCaptureTest.py`, `PioUartTest.py`, `UartPicoCheckTest.py`, `PioUsbTest.py`, `UsbPicoCheckTest.py` | Python | exact frame bytes, checksum for 200 random frames, divider encoding, threshold 32, bad-input rejection, response parsing (split reads, noise, bad checksum), acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept); the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO; the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator; the SWD request bytes (`A5` DPIDR read, `81` ABORT write, `8D`/`A9` CTRL/STAT read/write, `B1` SELECT write, `BD` RDBUFF read, `99` TARGETSEL write), primitive words, the grouping into frames, WAIT retried and FAULT and parity errors reported against a fake multidrop target, a wrong TARGETSEL leaving the target silent, and the DPIDR decoding |
@@ -456,21 +456,21 @@ Python tools and the Verilog fails the end-to-end test. `PioLoadTb` and
 
 ## 10. Hardware test plan
 
-The tests T1 to T14 (wiring, expected results, the Pico firmware each one uses) are in
-[HardwareTests.md](HardwareTests.md); sections 10.1 to 10.17 keep their numbers there.
+The tests T1 to T15 (wiring, expected results, the Pico firmware each one uses) are in
+[HardwareTests.md](HardwareTests.md); sections 10.1 to 10.18 are the tests.
 
 ## 11. Limitations and future work
 
 * One state machine per engine, no FIFO joining; the loader has two engines (6.6) that share the pads and the one 115200-baud
   serial link (a higher baud rate is a `BAUD` parameter, not tested). The UART host link (6.6) loads
   one program and its settings per engine; there is no run-time register read-back.
-* **I2C** (6.8) passed on the board against the Pico as a slave (T8, 10.10), at up to about
+* **I2C** (6.8) passed on the board against the Pico as a slave (T5, 10.7), at up to about
   100 kHz with only the weak internal pull-ups, but no real I2C device other than that and no
   logic-analyser capture yet. A NAK halts the program and only a reload recovers (the host
   cannot clear IRQ flags). The program is the SDK's, so there is no 10-bit
   addressing and no multi-master arbitration beyond the echo check. Long
   transactions are sent as 8-word frames (the loader takes up to 64 and its FIFOs hold 512 words).
-* **SPI chip select** is not driven by the SPI programs. The T7 loopback needs
+* **SPI chip select** is not driven by the SPI programs. The T4 loopback needs
   none; a real device needs CS from a program variant (for example a second
   side-set bit) or another PIO pin.
 * **SPI at divider 1** reads MISO one bit late: the always-on two-flop input
@@ -478,7 +478,7 @@ The tests T1 to T14 (wiring, expected results, the Pico firmware each one uses) 
 * The data path moves whole 32-bit words (an SPI byte costs 4 bytes each way) and
   the loader link is 115200 baud; a faster rate needs a fractional bit clock in
   `HostUartRx`/`HostUartTx` (921600 baud is about 3 % off with an integer divide).
-* T7 passed on the board with a loopback jumper only; no real SPI device and no
+* T4 passed on the board with a loopback jumper only; no real SPI device and no
   logic-analyser capture of SCK yet.
 * Wrap the engine in a Tiny Tapeout `tt_um_*` module so it also targets the ASIC
   flow; `src/project.v` is still the template stub and is not part of the FPGA

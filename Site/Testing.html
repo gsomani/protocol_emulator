@@ -1062,7 +1062,7 @@ endmodule</code></pre></div></details>
 <tr><td><code>PioI2cTb</code></td><td>core + pads + two I2C slaves on a <code>tri1</code> bus</td><td>Write, write-restart-read, end markers, an unanswered address (halt with SCL low), reload recovers, clock stretching against 0x51, lines released between transactions, start hold and stop setup at least 500 ns</td></tr>
 <tr><td><code>PioPs2Tb</code></td><td>core + pads + a PS/2 keyboard model on a <code>tri1</code> bus</td><td>Reset, LED command, echo, identify, scan codes, a resend after bad parity; one clock inhibit of at least 100 &micro;s per byte sent and none while loading; no stray words</td></tr>
 <tr><td><code>PioSwdTb</code></td><td>core + pads + an SWD multidrop target model</td><td>Line reset, JTAG-to-SWD, TARGETSEL; a WAIT then OK for DPIDR; CTRL/STAT write and read back; every word, the parity and acknowledge codes seen by the target; a capture of the waveform that <code>SwdCapture.py</code> decodes in <code>make loaderSim</code></td></tr>
-<tr><td><code>PioLoadTopTb</code></td><td>board top level <code>PioLoadTop</code></td><td>MOSI-to-MISO jumper on the pad nets: eight bytes come back (the T7 loopback); a released pad floats high; status LEDs</td></tr>
+<tr><td><code>PioLoadTopTb</code></td><td>board top level <code>PioLoadTop</code></td><td>MOSI-to-MISO jumper on the pad nets: eight bytes come back (the T4 loopback); a released pad floats high; status LEDs</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
 <p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
@@ -1521,25 +1521,25 @@ int main(int argc, char **argv) {
 <p>The tests use <b>real UARTs as the far end</b> (the Dock's BL702 bridge, the RP2350's UART0), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
 <table>
 <tr><th>#</th><th>Test</th><th>Shows</th><th>Result</th></tr>
-<tr><td>T2</td><td>Pico PIO &harr; FPGA PIO</td><td>The same programs interoperate</td><td>PASS, 0 failures in over 1000 rounds</td></tr>
-<tr><td>T4</td><td>Pico PIO &harr; real UART</td><td>Pico PIO is a normal UART too</td><td>PASS (adapter-free variant <code>PioUartVsHwUart</code>)</td></tr>
-<tr><td>T5</td><td>waveform comparison</td><td>PIO frames look like hardware UART frames</td><td>PASS: bit time 8.681 / 8.681 / 8.684 &micro;s (hw / Pico PIO / FPGA PIO)</td></tr>
-<tr><td>T7</td><td>UART-programmed SPI loopback</td><td>A program loaded over USB runs on the pins</td><td>PASS (one jumper wire)</td></tr>
-<tr><td>T8</td><td>FPGA I2C master &harr; Pico I2C slave</td><td>Open-drain pads with inverted output enable, clock stretching by silicon</td><td>PASS at 20, 53 and 100 kHz</td></tr>
-<tr><td>T9</td><td>FPGA SPI master &harr; Pico SPI slave</td><td>Both directions of SPI against real silicon</td><td>PASS both ways at dividers 2 to 20 (SCK 3.4 MHz to 340 kHz); divider 1 fails as documented (MISO one bit late)</td></tr>
-<tr><td>T10</td><td>FPGA PS/2 host &harr; Pico as a PS/2 keyboard</td><td>Open-drain pads, device-generated clock, parity, and the pad release while a program loads</td><td>PASS: nine commands with every reply right, 100 random bytes answered, three reloads added no inhibit</td></tr>
-<tr><td>T11</td><td>FPGA SWD master &harr; a real debug port</td><td>The SWD primitives against silicon: Arduino Due (SAM3X8E) at 1.5 MHz and a Pico 2 (RP2350, after the dormant wake-up)</td><td>PASS: DPIDR <code>2ba01477</code> (Due) and <code>4c013477</code> (Pico 2); the Pico 2 answered at 47 kHz and below on hand-held leads</td></tr>
+<tr><td>T1</td><td>Pico PIO &harr; FPGA PIO</td><td>The same programs interoperate</td><td>PASS, 0 failures in over 1000 rounds</td></tr>
+<tr><td>T2</td><td>Pico PIO &harr; real UART</td><td>Pico PIO is a normal UART too</td><td>PASS (adapter-free variant <code>PioUartVsHwUart</code>)</td></tr>
+<tr><td>T3</td><td>waveform comparison</td><td>PIO frames look like hardware UART frames</td><td>PASS: bit time 8.681 / 8.681 / 8.684 &micro;s (hw / Pico PIO / FPGA PIO)</td></tr>
+<tr><td>T4</td><td>UART-programmed SPI loopback</td><td>A program loaded over USB runs on the pins</td><td>PASS (one jumper wire)</td></tr>
+<tr><td>T5</td><td>FPGA I2C master &harr; Pico I2C slave</td><td>Open-drain pads with inverted output enable, clock stretching by silicon</td><td>PASS at 20, 53 and 100 kHz</td></tr>
+<tr><td>T6</td><td>FPGA SPI master &harr; Pico SPI slave</td><td>Both directions of SPI against real silicon</td><td>PASS both ways at dividers 2 to 20 (SCK 3.4 MHz to 340 kHz); divider 1 fails as documented (MISO one bit late)</td></tr>
+<tr><td>T7</td><td>FPGA PS/2 host &harr; Pico as a PS/2 keyboard</td><td>Open-drain pads, device-generated clock, parity, and the pad release while a program loads</td><td>PASS: nine commands with every reply right, 100 random bytes answered, three reloads added no inhibit</td></tr>
+<tr><td>T8</td><td>FPGA SWD master &harr; a real debug port</td><td>The SWD primitives against silicon: Arduino Due (SAM3X8E) at 1.5 MHz and a Pico 2 (RP2350, after the dormant wake-up)</td><td>PASS: DPIDR <code>2ba01477</code> (Due) and <code>4c013477</code> (Pico 2); the Pico 2 answered at 47 kHz and below on hand-held leads</td></tr>
 </table>
 <details class="detail" data-level="1"><summary>Troubleshooting</summary><div class="detailBody">
 <table>
 <tr><th>Symptom</th><th>Likely cause</th></tr>
 <tr><td><code>permission denied</code> opening the port</td><td>Not in the <code>dialout</code> group</td></tr>
 <tr><td>A laptop tool is silent</td><td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td></tr>
-<tr><td>T2 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
+<tr><td>T1 LED blinks, log says timeout</td><td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td></tr>
 <tr><td>Wrong bytes, not timeouts</td><td>Bank voltage or signal integrity, wrong baud</td></tr>
 <tr><td>Pico LED stays off</td><td>Pico 2 W (no GP25 LED), wrong binary flashed, or no round finished yet</td></tr>
 </table></div></details>
-<details class="detail" data-level="1"><summary>T7 procedure: SPI loopback</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>T4 procedure: SPI loopback</summary><div class="detailBody">
 <ol>
 <li><code>make loadTop</code>, then <code>make loadTopProg</code>.</li>
 <li>Wire PMOD J5 pin 5 (MOSI) to pin 7 (MISO).</li>

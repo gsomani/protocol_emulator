@@ -1,4 +1,4 @@
-// The board top level PioLoadTop with a MOSI -> MISO jumper (the hardware T7
+// The board top level PioLoadTop with a MOSI -> MISO jumper (the hardware T4
 // loopback): load SpiCpha0 over the serial line, send eight bytes, and they come
 // back unchanged through the SPI pins. Also checks the pad cells (a released
 // pin floats high through the pull-up) and the status LEDs.

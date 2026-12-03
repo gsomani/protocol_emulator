@@ -12,13 +12,10 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
 
 | # | Test | Shows | Equipment |
 |---|---|---|---|
-| T1 | laptop <-> FPGA PIO | (retired with the UART echo design) | |
-| T2 | Pico PIO <-> FPGA PIO | the same programs on both targets interoperate | 3 wires, `make loadTopProg` |
-| T3 | Pico **hardware** UART0 <-> FPGA PIO | (retired with the UART echo design) | |
-| T4 | Pico PIO <-> real UART | Pico PIO is a normal UART too | the Pico alone, two jumpers |
-| T5 | waveform comparison | PIO frames look like hardware UART frames | scope or logic analyser |
-| T6 | block streaming | (retired with the UART echo design) | |
-| T7 | UART-programmed SPI loopback | a program loaded over USB runs on the pins and SPI data comes back | one jumper wire, `make loadTop` |
+| T1 | Pico PIO <-> FPGA PIO | the same programs on both targets interoperate | 3 wires, `make loadTopProg` |
+| T2 | Pico PIO <-> real UART | Pico PIO is a normal UART too | the Pico alone, two jumpers |
+| T3 | waveform comparison | PIO frames look like hardware UART frames | scope or logic analyser |
+| T4 | UART-programmed SPI loopback | a program loaded over USB runs on the pins and SPI data comes back | one jumper wire, `make loadTop` |
 
 ### 10.0 Setup
 
@@ -49,17 +46,13 @@ pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.
 * **Wiring conventions:** share ground between boards; power each board from its
   own USB port; everything is 3.3 V logic.
 
-### 10.1 T1: laptop to FPGA (retired)
-
-This test ran against the UART echo design (`make prog`, `Tools/SerialTest.py`). That design is removed; the UART programs are now checked on the loadable engine in T2 (`Tools/UartPicoCheck.py`).
-
-### 10.2 T2: Pico PIO to FPGA PIO
+### 10.1 T1: Pico PIO to FPGA PIO
 
 **On the shared wires, on the loadable-engine bitstream (2026-11-30).** The link is checked as two halves on the
 ordinary `make loadTopProg` bitstream like every other Pico test (an engine has one
 state machine, so it cannot be a receiver and a transmitter at once). The Pico runs `PioUartPartner` (`Pico/src/bin/PioUartPartner.rs`): a PIO
 UART transmitter on GP16 (to J5 pin 5, the FPGA's RX, pad 0) sending a test frame every 25 ms, and a PIO UART receiver on GP18 (from J5 pin 6, the
-FPGA's TX, pad 1) that checks every frame it gets (`Pico/src/UartFrames.rs`); these are the wires of T8 to T13 (section 10.16). The frames
+FPGA's TX, pad 1) that checks every frame it gets (`Pico/src/UartFrames.rs`); these are the wires of T5 to T10 (section 10.13). The frames
 are the Pico's `testFrame`: `'A'`, `'U'`, a printable character c that goes up by one each frame, and `0x9E - c`, so a lost, repeated or
 damaged byte shows.
 
@@ -81,21 +74,14 @@ every frame intact, 0 bad bytes. The simulation (`PioUartTb`: a UART peer on pad
 frames arrive, and applies both checks to the one run. It passed 4 runs out of 4 (160 bytes in while 400 bytes went out, every frame intact, the Pico counting 400 bytes and
 100 frames with none bad), and the two-halves run still passes on the same bitstream. The simulation (`PioUartTb`) has the same duplex run in both role assignments.
 The serial link to the laptop is shared by both engines and stays at 115200 baud, which this test does not stress; a faster link is a `BAUD` parameter of `PioLoadCore`, untested.
-The hardware UART of T3 cannot move to this pair (UART0's TX is GP16 but its RX is GP17, not GP18), so T3 (retired) could not use it.
 
 Both ends run the same `UartTx.pio` and `UartRx.pio`: the Pico clocks them at
 `sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver
 samples mid-bit, so a small baud mismatch is tolerated.
 
-### 10.3 T3: Pico hardware UART to FPGA PIO (retired)
+### 10.2 T2: Pico PIO to a real UART
 
-This test ran `HwUartFpgaLink` (the Pico's UART0 on GP0 and GP1) against the UART echo design on PMOD J5. Both are removed. The claim it tested, that real UART silicon decodes the PIO frames, is still shown by the adapter-free T4 below.
-
-### 10.4 T4: Pico PIO to a real UART
-
-The variant with a USB-serial adapter (`PioUartLoopback` against `SerialTest.py serve`) is removed with the echo design.
-
-**T4 on the Pico alone.** Run the Pico's PIO UART against its own hardware UART0
+**T2 on the Pico alone.** Run the Pico's PIO UART against its own hardware UART0
 instead of a USB-serial adapter. Wire two jumpers on the Pico (no FPGA needed):
 
 ```
@@ -110,11 +96,11 @@ the PIO UART's frames are decoded by real UART silicon and vice versa, but both
 ends share one chip and clock, so it does not test tolerance to a different baud
 clock.
 
-### 10.5 T5: waveform comparison
+### 10.3 T3: waveform comparison
 
 Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's `pmodTx`
 (J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends
-`AU` on GP0 and GP2 together; for the FPGA, load `UartTx.pio` (T2) and send bytes while probing the FPGA's TX pad.
+`AU` on GP0 and GP2 together; for the FPGA, load `UartTx.pio` (T1) and send bytes while probing the FPGA's TX pad.
 
 Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` =
 `0x41` = `1000 0010` as seen on the wire after the start bit, `U` = `0x55`
@@ -123,37 +109,30 @@ frame time 86.8 microseconds. The FPGA divider gives exactly 8.6806 microseconds
 per bit. A logic analyser with sigrok or PulseView can decode the UART directly:
 choose UART, 115200, 8N1, LSB first, and compare the decoded bytes.
 
-### 10.6 T6: block streaming (retired)
-
-This test streamed 65,536 bytes through the UART echo design. The design is removed.
-
-### 10.7 Troubleshooting
+### 10.4 Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
 | `permission denied` opening the port | not in the `dialout` group (10.0) |
 | a laptop tool is silent | opened the JTAG port, bitstream not loaded, or another program holds the port |
-| T2 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
-| T2 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
+| T1 LED blinks, log says timeout | wiring (TX/RX swapped, no common ground), FPGA not programmed, LCD plugged into J7, pin 1 orientation of J5 wrong |
+| T1 wrong bytes, not timeouts | bank voltage or signal integrity (long wires, no ground), wrong baud |
 | Only some byte values fail | check wiring noise first; the rotating test character makes failures periodic every 95 rounds |
 | LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
 
-### 10.8 Results (measured on hardware)
+### 10.5 Results (measured on hardware)
 
 Run on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, and a Saleae Logic
-(8 channel) read with sigrok. All six tests passed.
+(8 channel) read with sigrok. All four tests passed.
 
 | # | Test | Result |
 |---|---|---|
-| T1 | laptop to FPGA | PASS on the echo design, since removed |
-| T2 | Pico PIO to FPGA PIO | PASS on the echo design (`PioUartLoopback`, since removed); see 10.2 for the loadable-engine run |
-| T3 | Pico hardware UART to FPGA PIO | PASS on the echo design (`HwUartFpgaLink`), since removed |
-| T4 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
-| T5 | waveform comparison | PASS, see below |
-| T6 | block streaming | PASS on the echo design, since removed |
-| T7 | UART-programmed SPI loopback | PASS, see 10.9 (run 2026-11-26, Dock only, one jumper wire) |
+| T1 | Pico PIO to FPGA PIO | PASS on the loadable-engine bitstream, see 10.1 |
+| T2 | Pico PIO to real UART | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
+| T3 | waveform comparison | PASS, see below |
+| T4 | UART-programmed SPI loopback | PASS, see 10.6 (run 2026-11-26, Dock only, one jumper wire) |
 
-T5 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
+T3 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
 
 | Transmitter | Bit time | `A` start to `U` start |
 |---|---|---|
@@ -167,13 +146,13 @@ differences smaller than roughly 0.05 % cannot be excluded. The Pico and FPGA
 traces were captured separately, not in one trace, and the bytes were decoded by
 a script sampling mid-bit rather than by the sigrok UART decoder.
 
-Notes: T4 as originally specified (a USB-serial adapter) was not run; its
+Notes: T2 as originally specified (a USB-serial adapter) was not run; its
 adapter-free variant tests the same claim, that real UART silicon decodes the PIO
 transmitter's frames and the PIO receiver decodes real UART frames, but both ends
 share one chip and clock, so it does not test a different baud clock.
 The Pico tests send printable ASCII only.
 
-### 10.9 T7: SPI loopback through a program loaded over USB
+### 10.6 T4: SPI loopback through a program loaded over USB
 
 Shows that a `.pio` program loaded from the laptop runs on real pins and that SPI
 data goes out through MOSI and comes back through MISO, using only the USB serial
@@ -220,14 +199,14 @@ SCK is about 1.7 MHz at `--clkDiv 4` (27 MHz / (4 x 4)). A divider of 1 is not
 used: the input synchroniser delays MISO by two clocks, so SPI reads one bit late
 (see 6.4).
 
-### 10.10 T8: FPGA I2C master against the Pico as an I2C slave
+### 10.7 T5: FPGA I2C master against the Pico as an I2C slave
 
 Passed on 2026-11-27 and again on 2026-11-30 on the shared wires (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C
 device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`.
 The FPGA runs `PioLoadTop` with the `I2c.pio` program (6.8) and the laptop drives it with
 `PioI2c.py`.
 
-Wiring (all 3.3 V). **Moved on 2026-11-30 to the shared wires** (section 10.16), so the same wiring serves T8 to T13: the Pico's
+Wiring (all 3.3 V). **Moved on 2026-11-30 to the shared wires** (section 10.13), so the same wiring serves T5 to T10: the Pico's
 I2C1 on GP18 and GP19 (the first test used I2C0 on GP4 and GP5). SDA and SCL have to be pins of the same I2C block on the RP2350,
 and GP16 and GP18 are not a pair; GP18 and GP19 are. The FPGA's I2C program wants SCL one pad above SDA, which pads 1 and 2 are:
 
@@ -291,7 +270,7 @@ each answer, which the program's `wait 1 pin, 1` has to ride out). If `probe 50`
 check SDA/SCL are not swapped and that both boards share ground; a logic analyser on the two
 lines shows the start condition, the address byte `A0` (write) or `A1` (read), and the ACK.
 
-### 10.11 T9: FPGA SPI master against the Pico as an SPI slave
+### 10.8 T6: FPGA SPI master against the Pico as an SPI slave
 
 **Passed on the board on 2026-11-29** (results below). The Pico runs `SpiSlaveCounter` (`Pico/src/bin/SpiSlaveCounter.rs`): its hardware SPI0
 in slave mode, mode 1 (CPOL 0, CPHA 1). The FPGA runs `PioLoadTop` with `SpiCpha1.pio`.
@@ -358,7 +337,7 @@ SCK = 27 MHz / (4 x clkDiv)):
 * **Earlier run, before the idle resync** (2026-11-28): MISO read 3 bits out of step and MOSI 5, which is
   what the resync and the per-chunk restart fixed.
 
-### 10.12 T10: FPGA PS/2 host against the Pico as a PS/2 keyboard
+### 10.9 T7: FPGA PS/2 host against the Pico as a PS/2 keyboard
 
 **Passed on the board on 2026-11-29** (results below). The Pico runs `Ps2Device` (`Pico/src/bin/Ps2Device.rs`), a keyboard emulator
 bit-banged on two GPIOs, and the FPGA runs `PioLoadTop` with `Ps2.pio` (6.9). It needs the
@@ -368,7 +347,7 @@ The clock is 12.5 kHz (40 us low, 40 us high). The Pico's report line, five time
 `/dev/ttyACM0`:
 `Ps2Device: rx=<bytes received> last=<16 bytes oldest first> parityErrors=<n> sent=<n> inhibits=<n>`.
 
-Wiring (all 3.3 V). These are the same two wires as T9 (MOSI and SCK), so the SPI wiring can stay
+Wiring (all 3.3 V). These are the same two wires as T6 (MOSI and SCK), so the SPI wiring can stay
 as it is; the MISO wire (pad 2, GP19) is simply unused:
 
 | Signal | FPGA | Pico |
@@ -410,7 +389,7 @@ could use any pins; GP16 and GP18 are only chosen to avoid rewiring.
 * The first run, straight after the SPI test, showed 10 inhibits for 9 bytes sent. That was the
   stale CLK-low state of the SPI program (above), not the PS/2 program; the check now avoids it.
 
-### 10.13 T11: FPGA SWD master against the Pico's debug port
+### 10.10 T8: FPGA SWD master against the Pico's debug port
 
 **Not working yet on the board** (2026-11-29): see Status below. The FPGA runs `PioLoadTop` with `Swd.pio` (6.10) and talks to the **Pico's SWD debug port**
 (the RP2350 on a Pico 2, or the RP2040): there is no firmware to flash, the debug port is always there.
@@ -475,7 +454,7 @@ multimeter, and that the Pico is powered; try a lower SWCLK with a larger `--clk
 wake-up (the RP2350 may start dormant), a DPIDR whose parity or fields are wrong (a sampling timing problem,
 the first thing to adjust is the `[3]` delay in `Swd.pio`).
 
-### 10.14 T12: FPGA JTAG master against an Arduino Due, or the Pico as a JTAG device
+### 10.11 T9: FPGA JTAG master against an Arduino Due, or the Pico as a JTAG device
 
 Two targets, same FPGA program (`Jtag.pio`, 6.11): **an Arduino Due's debug port** (no firmware; a real ARM JTAG-DP) or
 **the Pico running a TAP emulator**. Both passed on the board on 2026-11-30.
@@ -495,13 +474,13 @@ them against your board's silkscreen or schematic before connecting):
 | TDO | pin N7 (J5 pin 8, pad 3) | pin 6 (SWO/TDO) |
 | GND | GND | pin 3 or 5 |
 
-This moves SWDIO from pad 1 (T11's wiring) to pad 2: TDI is the new signal on pad 1. Unlike the Pico emulator the Due
+This moves SWDIO from pad 1 (T8's wiring) to pad 2: TDI is the new signal on pad 1. Unlike the Pico emulator the Due
 answers within nanoseconds, so TCK can be fast: `--load` uses a divider of 8 (0.375 MHz; on jumper wires the IDCODE read correctly from 128 down to 8 and failed at 4); `--clkDiv 64` is about 47 kHz
 for poor wiring.
 
 1. FPGA: `make loadTopProg`.
 2. `python3 Tools/JtagDueCheck.py --port /dev/ttyUSB1 --load` loads `Jtag.pio` and runs: the SWD-to-JTAG sequence
-   (an earlier T11 run leaves the debug port in SWD mode), the IDCODE (bit 0 set, designer ARM `23b`; the SAM3
+   (an earlier T8 run leaves the debug port in SWD mode), the IDCODE (bit 0 set, designer ARM `23b`; the SAM3
    datasheets list `4ba00477`), Capture-IR (`0001`), BYPASS (`a5` returns `4a`: one TAP in the chain), the IDCODE again
    without a reset, then the debug port itself: ABORT to clear errors, the power-up request written into CTRL/STAT
    through DPACC, CTRL/STAT read back as `f0000000` (CDBGPWRUPACK and CSYSPWRUPACK), and a SELECT write and read-back.
@@ -538,7 +517,7 @@ register, any other IR a 1-bit BYPASS, Capture-IR loads `0001`. The Pico's repor
 lines: `JtagTapPio: step cycles max=<n> avg=<n> over <n> clocks` (core 1's own measurement of its step, from the cycle counter) and
 `JtagTap: clocks=<n> resets=<n> irScans=<n> drScans=<n> irBits=<n> drBits=<n> lastIr=<hex> user=<hex> lastUserWrite=<hex>`.
 
-Wiring (all 3.3 V). The first three are the same wires as T9 (MOSI, SCK, MISO) and T10, so that wiring can stay;
+Wiring (all 3.3 V). The first three are the same wires as T6 (MOSI, SCK, MISO) and T7, so that wiring can stay;
 TDO is one new wire:
 
 | Signal | FPGA | Pico |
@@ -593,11 +572,11 @@ If it fails, in the order to look at things: all scans read `ffffffff` (TDO not 
 pull-up reads 1), scans shifted by a bit or wrong in a few bits (TCK too fast for the step time: raise `--clkDiv`, or look at TCK
 and TDO on a logic analyser), counters that are too high by a few clocks (noise on TCK: check the ground wire).
 
-### 10.15 T13: FPGA SWD master against the Pico as an SWD debug port
+### 10.12 T10: FPGA SWD master against the Pico as an SWD debug port
 
 **Passed on the board on 2026-11-30**, up to SWCLK 1.5 MHz (results below); it also passes in simulation against the real master and in host-side unit
 tests of the target logic. The Pico runs `SwdTargetPio` (`Pico/src/bin/SwdTargetPio.rs`), an SWD debug-port emulator, and the FPGA runs
-`PioLoadTop` with `Swd.pio` (6.10); it needs the bitstream with the pad release (6.8). Unlike T11 (the Pico's own debug port, which
+`PioLoadTop` with `Swd.pio` (6.10); it needs the bitstream with the pad release (6.8). Unlike T8 (the Pico's own debug port, which
 nothing can make answer WAIT or fault on demand) the emulator is a known, repeatable target: a PIO state machine
 (`Pico/src/PioPrograms/SwdTarget.pio`) samples SWDIO at every rising edge of SWCLK and drives or releases it with the answer the
 CPU gives it, and core 1 runs the debug port (`Pico/src/SwdTargetCore.rs`, a port of `Fpga/Sim/SwdTargetModel.sv`) in a tight loop
@@ -609,7 +588,7 @@ first request after each selection, then OK, so every run exercises the master's
 on `/dev/ttyACM0`, is two lines: `SwdTargetPio: step cycles max=<n> avg=<n> over <n> clocks` and `SwdTarget: clocks=<n> resets=<n>
 badRequests=<n> tsels=<n> selected=<0|1> requests=<n> waits=<n> oks=<n> dataParityErrors=<n> ctrlStat=<hex> select=<hex> lastWriteData=<hex>`.
 
-Wiring (all 3.3 V): the same two wires as the T11 wiring and as TCK and TDI of T12, so nothing has to move (GP19 and GP20 are not used):
+Wiring (all 3.3 V): the same two wires as the T8 wiring and as TCK and TDI of T9, so nothing has to move (GP19 and GP20 are not used):
 
 | Signal | FPGA | Pico |
 |---|---|---|
@@ -625,14 +604,14 @@ Wiring (all 3.3 V): the same two wires as the T11 wiring and as TCK and TDI of T
    resets, 1 or 2 bad requests (the select sequence looks like one; on a second run the first 1 of the line reset does too), 1 TARGETSEL,
    6 requests, 1 WAIT, 4 OK and no data parity errors, ending with `selected=1`, `ctrlStat=50000000` and `select=00000010`.
    `--clkDiv <d>` loads another divider.
-3. `python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1 --load` (the T11 script, written for real debug ports) should also pass: it finds the
+3. `python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1 --load` (the T8 script, written for real debug ports) should also pass: it finds the
    target with the TARGETSEL `01002927` it tries, and checks the DPIDR fields and parity, the power-up acknowledges and a stable second read.
 4. By hand: `python3 Tools/PioSwd.py dpidr --port /dev/ttyUSB1 --targetsel 0x01002927` prints `DPIDR 0bc12477`.
 
 The CPU has most of a clock period, from the sample to its answer, before the master looks (the master samples at the end of the low
 phase). In simulation the stand-in for core 1 could take up to 0.8 us at divider 4 before a word went wrong.
 
-**Results (2026-11-30, a Pico 2 at 150 MHz, the FPGA at 27 MHz, the T12 jumper wires).** Each divider: `SwdTargetCheck.py --load --clkDiv <d>`
+**Results (2026-11-30, a Pico 2 at 150 MHz, the FPGA at 27 MHz, the T9 jumper wires).** Each divider: `SwdTargetCheck.py --load --clkDiv <d>`
 and then runs without reloading, every result counted.
 
 | Master divider | SWCLK | Runs passed |
@@ -659,7 +638,7 @@ and then runs without reloading, every result counted.
   instead of `80000000`. That is the turnaround clock, read after the target has released a line a parity bit of 0 left low: the weak pull-ups
   raise it over microseconds, and the master samples it 0.2 us after the release. A real host ignores that bit; the simulation's ideal pull-up
   hid it. The check now ignores bit 31 of those two words (the parity bit and every other word stay exact) and all of the above passes.
-* `SwdPicoCheck.py --load` (the T11 script for real debug ports, default divider 2) passes against the emulator: it finds the target with the
+* `SwdPicoCheck.py --load` (the T8 script for real debug ports, default divider 2) passes against the emulator: it finds the target with the
   TARGETSEL `01002927` it tries, reads DPIDR `0bc12477` (version 2, designer ARM), gets `CTRL/STAT f0000000` and the same DPIDR twice. It prints
   `TARGETID f0000000`, which is the CTRL/STAT value again: the emulator has no DP banks, so the bank select to read TARGETID has no effect.
 * The check scripts were hardened by these runs: the Pico's report is now read until two consecutive lines are identical (the Pico
@@ -670,7 +649,7 @@ and then runs without reloading, every result counted.
   involved once per packet. It does not fit one PIO block with the line-reset detection (about 45 instructions against 32), so it would
   need a second state machine in another block; it was not built.
 
-### 10.16 One wiring for the Pico tests
+### 10.13 One wiring for the Pico tests
 
 The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and
 GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary
@@ -686,26 +665,26 @@ uses the pins it needs.
 
 | Test | Pico binary (`make -C Pico flash BIN=...`) | Pico pins | FPGA bitstream, program |
 |---|---|---|---|
-| T2 PIO UART (10.2) | `PioUartPartner` | TX GP16, RX GP18 | `make loadTopProg`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
-| T9 SPI (10.11) | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make loadTopProg`, `SpiCpha1.pio` |
-| T10 PS/2 (10.12) | `Ps2Device` | CLK GP16, DATA GP18 | `make loadTopProg`, `Ps2.pio` |
-| T8 I2C (10.10) | `I2cSlaveRegisters` | SDA GP18, SCL GP19 (I2C1) | `make loadTopProg`, `Tools/PioI2c.py load --sdaPad 1` |
-| T12 JTAG (10.14) | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make loadTopProg`, `Tools/JtagPicoCheck.py --load` |
-| T13 SWD (10.15) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
-| T14 USB low speed (10.17) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
-| T15 USB low speed, host on two engines (10.18) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
-| T16 USB low speed, host in one engine with a 64-word program and relative jumps (10.19) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
-| T17 USB low speed, CRC16 computed by the engine (10.20) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
-| T18 CRC and XOR instructions (10.21) | none | none (the Dock's USB-serial port only) | `make loadTopProg`, `Tools/CrcHwCheck.py run` (loads `CrcOffload.pio` and `XorProbe.pio`) |
+| T1 PIO UART (10.1) | `PioUartPartner` | TX GP16, RX GP18 | `make loadTopProg`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
+| T6 SPI (10.8) | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make loadTopProg`, `SpiCpha1.pio` |
+| T7 PS/2 (10.9) | `Ps2Device` | CLK GP16, DATA GP18 | `make loadTopProg`, `Ps2.pio` |
+| T5 I2C (10.7) | `I2cSlaveRegisters` | SDA GP18, SCL GP19 (I2C1) | `make loadTopProg`, `Tools/PioI2c.py load --sdaPad 1` |
+| T9 JTAG (10.11) | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make loadTopProg`, `Tools/JtagPicoCheck.py --load` |
+| T10 SWD (10.12) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
+| T11 USB low speed (10.14) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
+| T12 USB low speed, host on two engines (10.15) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
+| T13 USB low speed, host in one engine with a 64-word program and relative jumps (10.16) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
+| T14 USB low speed, CRC16 computed by the engine (10.17) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
+| T15 CRC and XOR instructions (10.18) | none | none (the Dock's USB-serial port only) | `make loadTopProg`, `Tools/CrcHwCheck.py run` (loads `CrcOffload.pio` and `XorProbe.pio`) |
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
   only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine:
-  a receiver, then a transmitter). * Not on this wiring: T4 (the Pico alone),
-  T11 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
+  a receiver, then a transmitter). * Not on this wiring: T2 (the Pico alone),
+  T8 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
 * The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is
   not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.
 
-### 10.17 T14: FPGA USB low-speed host against the Pico as a low-speed device
+### 10.14 T11: FPGA USB low-speed host against the Pico as a low-speed device
 
 **Passed on the board on 2026-11-30** (results below). The FPGA runs `PioLoadTop` with `UsbHost.pio` (6.12); the Pico runs `UsbDevicePio`
 (`Pico/src/bin/UsbDevicePio.rs`), a vendor-specific low-speed device with an 8-byte control endpoint and an interrupt IN endpoint 1 that returns an
@@ -759,11 +738,11 @@ a token and its data back to back would lose the second packet.
 If the check fails, in the order to look at things: `bad` counting up fast on an idle bus (D+ has no pull-down: add the resistor), no answer at all (D+ and D- swapped, the Pico
 not running, the FPGA program not `UsbHost.pio`), an answer that decodes with errors (a loose or long wire: the receiver samples in the middle of a 667 ns bit).
 
-### 10.18 T15: the USB host on the FPGA's two engines against the Pico as a low-speed device
+### 10.15 T12: the USB host on the FPGA's two engines against the Pico as a low-speed device
 
-**Passed on the board on 2026-12-01** (results below). The same wiring, resistor, Pico binary (`UsbDevicePio`) and bitstream (`make loadTopProg`) as T14 (10.17); what differs is the host. `Tools/UsbTwoPicoCheck.py` loads `UsbHostRx.pio` on
+**Passed on the board on 2026-12-01** (results below). The same wiring, resistor, Pico binary (`UsbDevicePio`) and bitstream (`make loadTopProg`) as T11 (10.14); what differs is the host. `Tools/UsbTwoPicoCheck.py` loads `UsbHostRx.pio` on
 engine 1 and `UsbHostNrzi.pio` on engine 0 (6.12.1 and 6.12.2 of `PioEngine.md`): the NRZI coding, the bit stuffing, the EOP and the bus reset are in the transmitter, the receiver is woken by the transmitter through IRQ flag 0, which the two engines
-share (6.6.1), and the laptop decodes the raw symbols the receiver returns. It then runs the same enumeration as T14 (`UsbHost.enumerate`: reset, GET_DESCRIPTOR, SET_ADDRESS 5, both descriptors, SET_CONFIGURATION 1, 4 polls) and the
+share (6.6.1), and the laptop decodes the raw symbols the receiver returns. It then runs the same enumeration as T11 (`UsbHost.enumerate`: reset, GET_DESCRIPTOR, SET_ADDRESS 5, both descriptors, SET_CONFIGURATION 1, 4 polls) and the
 same checks: the descriptors, the reports counting up by one, and the Pico's own counters (one reset, six SETUP requests, the reports acknowledged, no packet it could not decode, the packet count of the Python model).
 
 1. FPGA: `make loadTopProg`. Pico: BOOTSEL, `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...` and an idle bus reads `pins dp=0 dm=1`.
@@ -778,30 +757,30 @@ and the device's recovery time that the host waits for (22 ms) and the serial li
 * The receiver's window of 8 words is fixed, so an ACK returns 8 words too; the host decodes the first packet and ignores the rest.
 * Not tested here: a real low-speed device (the Pico's device is slower than a real one), and a time-out other than the fixed one.
 
-### 10.19 T16: the USB host in one engine (42 words, relative jumps) against the Pico as a low-speed device
+### 10.16 T13: the USB host in one engine (42 words, relative jumps) against the Pico as a low-speed device
 
-**Passed on the board on 2026-12-03** with the bitstream of the merge of `instructionWidening` into `crcXor` (64-word program memory, relative jumps, two engines with shared IRQ flags, the CRC unit; LUT4 70 %, 47.1 MHz). The same wiring, resistor and Pico binary (`UsbDevicePio`) as T14 and T15. This is the board test of the wider program memory and of relative jumps (config byte 2, bit 5): `UsbHostNrziRx.pio` is 42 words, so it does not load without them.
+**Passed on the board on 2026-12-03** with the bitstream of the merge of `instructionWidening` into `crcXor` (64-word program memory, relative jumps, two engines with shared IRQ flags, the CRC unit; LUT4 70 %, 47.1 MHz). The same wiring, resistor and Pico binary (`UsbDevicePio`) as T11 and T12. This is the board test of the wider program memory and of relative jumps (config byte 2, bit 5): `UsbHostNrziRx.pio` is 42 words, so it does not load without them.
 
-`UsbHostNrziRx.pio` has no bus reset and the Pico must start from its reset state, so `Tools/UsbOnePicoCheck.py` first resets the bus with the two-engine transmitter (`UsbHostNrzi.pio`, 12 ms of SE0), then loads `UsbHostNrziRx.pio` on engine 0 and runs the same enumeration and the same checks as T15 (descriptors, reports counting up, the Pico's own counters: one reset, six SETUP requests, the polls acknowledged, no packet it could not decode).
+`UsbHostNrziRx.pio` has no bus reset and the Pico must start from its reset state, so `Tools/UsbOnePicoCheck.py` first resets the bus with the two-engine transmitter (`UsbHostNrzi.pio`, 12 ms of SE0), then loads `UsbHostNrziRx.pio` on engine 0 and runs the same enumeration and the same checks as T12 (descriptors, reports counting up, the Pico's own counters: one reset, six SETUP requests, the polls acknowledged, no packet it could not decode).
 
 1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=UsbDevicePio`.
 2. `python3 Tools/UsbOnePicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico with the host in one engine (42 words, relative jumps): address 5, configuration 1, 4 reports polled, and its counters moved as the host's did`.
 
-**Results (2026-12-03).** 11 of 11 runs passed. On the same bitstream T14 (`UsbHost.pio`) passed 8 of 8 and T15 8 of 8 in an alternating run, and the CRC and XOR check (`CrcHwCheck.py`, `crcHwTest`) 252 of 252.
-* **A serial-port problem, not a protocol one.** One batch of T14 runs gave `Input/output error` on `/dev/ttyUSB1`, `bad checksum` and `no acknowledgement` (1 pass in 10, then 0 in 10); after `usbreset 0403:6010` the same tests passed. Cause not found: a stuck FT2232 channel after many quick opens and closes is the guess.
+**Results (2026-12-03).** 11 of 11 runs passed. On the same bitstream T11 (`UsbHost.pio`) passed 8 of 8 and T12 8 of 8 in an alternating run, and the CRC and XOR check (`CrcHwCheck.py`, `crcHwTest`) 252 of 252.
+* **A serial-port problem, not a protocol one.** One batch of T11 runs gave `Input/output error` on `/dev/ttyUSB1`, `bad checksum` and `no acknowledgement` (1 pass in 10, then 0 in 10); after `usbreset 0403:6010` the same tests passed. Cause not found: a stuck FT2232 channel after many quick opens and closes is the guess.
 
-### 10.20 T17: the CRC16 of every data packet computed by the engine, against the Pico as a low-speed device
+### 10.17 T14: the CRC16 of every data packet computed by the engine, against the Pico as a low-speed device
 
-**Passed on the board on 2026-12-03** (11 of 11 runs) with the bitstream of the merge (64-word memory, relative jumps, the CRC unit). The same wiring, resistor and Pico binary (`UsbDevicePio`) as T14 to T16. This is the first test in which a protocol program uses the CRC unit: `UsbHostNrziCrc.pio` (6.12.4 of `PioEngine.md`) is sent the data bytes of a packet, feeds them through the unit as they go out, and sends the two CRC bytes itself.
+**Passed on the board on 2026-12-03** (11 of 11 runs) with the bitstream of the merge (64-word memory, relative jumps, the CRC unit). The same wiring, resistor and Pico binary (`UsbDevicePio`) as T11 to T13. This is the first test in which a protocol program uses the CRC unit: `UsbHostNrziCrc.pio` (6.12.4 of `PioEngine.md`) is sent the data bytes of a packet, feeds them through the unit as they go out, and sends the two CRC bytes itself.
 
-`Tools/UsbCrcPicoCheck.py` resets the bus with the two-engine transmitter (the new program has no reset), loads `UsbHostNrziCrc.pio` on engine 0 with the CRC-16/USB settings, keeps `UsbHostRx.pio` on engine 1, and runs the same enumeration and checks as T15: the descriptors, the reports counting up, and the Pico's own counters (one reset, six SETUP requests, the polls acknowledged, **no packet it could not decode**: the Pico checks the CRC16 of every data packet, and the SETUP data packets, 8 bytes each, are the ones the engine made).
+`Tools/UsbCrcPicoCheck.py` resets the bus with the two-engine transmitter (the new program has no reset), loads `UsbHostNrziCrc.pio` on engine 0 with the CRC-16/USB settings, keeps `UsbHostRx.pio` on engine 1, and runs the same enumeration and checks as T12: the descriptors, the reports counting up, and the Pico's own counters (one reset, six SETUP requests, the polls acknowledged, **no packet it could not decode**: the Pico checks the CRC16 of every data packet, and the SETUP data packets, 8 bytes each, are the ones the engine made).
 
 1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=UsbDevicePio`.
 2. `python3 Tools/UsbCrcPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico with the CRC16 of every data packet computed by the engine (UsbHostNrziCrc.pio, 43 words): address 5, configuration 1, 4 reports polled, and its counters moved as the host's did`.
 
 In simulation `PioUsbCrcTb` checks the bus symbol by symbol against `PioUsb.encode` (6.12.4).
 
-### 10.21 T18: the CRC unit and the XOR instruction on the board
+### 10.18 T15: the CRC unit and the XOR instruction on the board
 
 **Passed on the board on 2026-12-03**, twice: with the bitstream of `crcXor` before the merge and with the merged one (64-word memory, relative jumps; 252 of 252 answers both times). No wiring and no Pico: the engine is loaded over the Dock's USB-serial port and answers over the same link, so this tests the CRC unit (`PioEngine.md` 6.14) and the 43-byte load frame with its CRC settings, and nothing on a pin.
 

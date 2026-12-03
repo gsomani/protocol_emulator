@@ -433,7 +433,7 @@ the bus released only if the device answered.
 Frames are chunked (8 words per data frame, a protocol tool's choice: the loader takes up to 64). A chunk the TX FIFO cannot take is
 refused with status 6 and `PioI2c.py` retries it.
 
-**Status.** Simulated (`PioI2cTb`, 9.5) and run on the board against the Pico as an I2C slave (T8, 10.10).
+**Status.** Simulated (`PioI2cTb`, 9.5) and run on the board against the Pico as an I2C slave (T5, 10.7).
 
 ### 6.9 PS/2 host
 
@@ -465,7 +465,7 @@ directions starting at 1 = released). Pad 0 is CLK and pad 1 is DATA. One PIO cy
   (`jmp pin` / `jmp x--`), longer than the high phase of a bit (at most about 50 us), so
   it joins a frame boundary instead of the middle of a frame. The program does no
   further re-synchronisation: a spurious clock pulse shifts every later frame, and a
-  reload is the recovery (as with the SPI slave in 10.11).
+  reload is the recovery (as with the SPI slave in 10.8).
 * **Hazard: loading while a device is attached.** Before the pad release (6.8) the load
   drove the lines low; with it, the lines stay released until the program runs.
 * **Electrical.** PS/2 is normally 5 V. The pads are 3.3 V and **not** 5 V tolerant. Use a
@@ -510,7 +510,7 @@ the next READ releases it.
   data goes out after the usual turnaround.
 * **The RP2350 is a single debug port that starts dormant.** The Raspberry Pi OpenOCD configuration (sdk-2.2.0
   `rp2350.cfg`) creates one ADIv6 DP with no TARGETSEL (multidrop, `-dp-id 0x0040927 -instance-id 0`, is only an
-  option there). On the board (T11) the sequence that worked was the dormant wake-up (the 128-bit selection alert and the
+  option there). On the board (T8) the sequence that worked was the dormant wake-up (the 128-bit selection alert and the
   SWD activation code), a line reset, and a DPIDR read, with no TARGETSEL: `DPIDR 4c013477`, `TARGETID 00040927`. So the
   first thing to send to a Pico 2 is the wake-up, which `SwdPicoCheck.py` tries after the plain attempts.
 * **A transaction** is the 8-bit request (start, APnDP, RnW, A[3:2], even parity, stop 0, park 1),
@@ -662,7 +662,7 @@ comes microseconds after the EOP, a frame over the serial link milliseconds).
 engines do with the words. `PioUsbTwoTb` loads both engines, replays an enumeration (41 data frames, 200 RX words, the bus reset in front) against the C++ device model at real timing and checks every RX word against the prediction, and that the device ends at address 5, configuration 1, with three reports
 acknowledged and no packet it could not decode, and that the device saw exactly one bus reset. Cutting the flag from the transmitter to the receiver makes it fail (the receiver never wakes).
 
-On the board this pair passed T15 (`HardwareTests.md` 10.18). The receiver cannot be pointed at a different time-out or size without loading another program. The transmitter has no spare word left.
+On the board this pair passed T12 (`HardwareTests.md` 10.15). The receiver cannot be pointed at a different time-out or size without loading another program. The transmitter has no spare word left.
 
 #### 6.12.3 Transmitter and receiver in one engine (`UsbHostNrziRx.pio`)
 
@@ -678,7 +678,7 @@ GET_DESCRIPTOR, SET_ADDRESS, both descriptors, SET_CONFIGURATION and three polls
 what the program transmits) ends at address 5, configuration 1, with three reports acknowledged and no packet it could not decode. With the `relativeJumps` bit cleared in the load
 frame the same test fails (148 errors), so the mode bit is what makes it work.
 
-Not here: the bus reset (12 ms of SE0). On the board this program passed T16 (`HardwareTests.md` 10.19). The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
+Not here: the bus reset (12 ms of SE0). On the board this program passed T13 (`HardwareTests.md` 10.16). The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
 
 #### 6.12.4 The CRC16 computed in the engine (`UsbHostNrziCrc.pio`)
 
@@ -700,7 +700,7 @@ The words of a data packet are the command word, SYNC (32), PID (19), the data b
 `PioUsbNrziTest.py` checks that the words of the assembled program are at those addresses.
 
 **Tests.** `PioUsbCrcTb` sends 23 packets (the packets of `PioUsbNrziTb`: tokens, handshakes, empty and 8-byte data packets, runs of ones, a stuffed 0 as the last bit) and checks the bus symbol by symbol against `PioUsb.encode(packet)`, which includes the CRC16 that `PioUsb.crc16` computes: 1,500 symbols, every pass 18 clocks. A wrong polynomial in the load frame makes 12 of the 23 packets fail.
-Hardware test T17: see `HardwareTests.md` 10.20: the Pico accepts every data packet of an enumeration with the CRC16 from the engine.
+Hardware test T14: see `HardwareTests.md` 10.17: the Pico accepts every data packet of an enumeration with the CRC16 from the engine.
 
 **Limits.** A packet cannot use the CRC unit for a CRC5: a token's CRC5 covers 11 bits, which is not a whole number of bytes, and the host still computes it. The idle J before a packet is 38 clocks (about 2.1 bit times) and there is no bus reset in this program.
 
@@ -824,4 +824,4 @@ Three groups come out of this:
 * **The program is only a bit shifter** (SWD, JTAG): the host builds the whole protocol, including parity, acknowledge handling and state walking, and every decision that depends on a received value is made on the laptop.
 * **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA, except for the CRC16 that `UsbHostNrziCrc.pio` appends to a data packet; the receive side (checking a CRC with the residue) is not done in any program yet.
 
-The CRC and XOR extensions (6.14) are what lets a program compute or check a CRC or a parity bit itself. They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation), and one protocol program uses them: `UsbHostNrziCrc.pio` (6.12.4, T17 on the board) computes the CRC16 of every USB data packet it sends. It needed the 64-word memory and relative jumps (6.13): with the CRC handling added the transmitter does not fit in 32 words. Not done: the CRC5 of a token (it covers 11 bits, not whole bytes), a receiver that checks the CRC (`mov x, status` after the packet) and rejects a bad packet inside the FPGA, the PS/2 and SWD parity bits, and the bus reset in the CRC transmitter.
+The CRC and XOR extensions (6.14) are what lets a program compute or check a CRC or a parity bit itself. They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation), and one protocol program uses them: `UsbHostNrziCrc.pio` (6.12.4, T14 on the board) computes the CRC16 of every USB data packet it sends. It needed the 64-word memory and relative jumps (6.13): with the CRC handling added the transmitter does not fit in 32 words. Not done: the CRC5 of a token (it covers 11 bits, not whole bytes), a receiver that checks the CRC (`mov x, status` after the packet) and rejects a bad packet inside the FPGA, the PS/2 and SWD parity bits, and the bus reset in the CRC transmitter.

@@ -3,7 +3,7 @@
 
   SwdTargetCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load
 
-The FPGA runs Swd.pio (--load loads it first; see docs/HardwareTests.md 10.15), SWCLK is pad 0 and SWDIO pad 1,
+The FPGA runs Swd.pio (--load loads it first; see docs/HardwareTests.md 10.12), SWCLK is pad 0 and SWDIO pad 1,
 wired to the Pico's GP16 and GP18. The test runs the script of the simulation testbench (PioSwd.py scriptPhases):
 line reset, JTAG-to-SWD, line reset, TARGETSEL, a DPIDR read that gets WAIT first and then OK, a CTRL/STAT write and
 read-back, a SELECT write. It checks every word that comes back, then compares the Pico's own counters before and

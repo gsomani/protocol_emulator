@@ -7,7 +7,7 @@
 <tr><td><code>PioFrame.py</code></td><td>Builds and parses host-link frames, checksum, divider encoding, the 26 configuration bytes</td><td>&mdash;</td></tr>
 <tr><td><code>PioLink.py</code></td><td>Serial link: send frames, wait for acknowledgements, collect RX words</td><td><code>PioFrame</code></td></tr>
 <tr><td><code>PioLoad.py</code></td><td>Assemble a <code>.pio</code> and load it with its settings</td><td><code>PioFrame</code>, <code>PioLink</code>, <code>PioToHex</code></td></tr>
-<tr><td><code>PioSpi.py</code></td><td>SPI transfers and the T7 loopback</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
+<tr><td><code>PioSpi.py</code></td><td>SPI transfers and the T4 loopback</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioI2c.py</code></td><td>I2C command line: write, read, writeread, probe, roundtrip</td><td><code>I2cTransaction</code></td></tr>
 <tr><td><code>I2cTransaction.py</code></td><td>Builds I2C transactions as FIFO words and runs them</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioPs2.py</code></td><td>PS/2 host: send a byte, receive frames, decode and check parity and stop bits</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
@@ -15,8 +15,8 @@
 <tr><td><code>PioJtag.py</code></td><td>JTAG master: Test-Logic-Reset, instruction and data register scans, IDCODE and SWD-to-JTAG out of one primitive</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>PioUsb.py</code></td><td>USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and <code>enumerate</code>; <code>UsbDeviceModel.py</code> is the device it is tested against</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
 <tr><td><code>SwdCapture.py</code></td><td>Decodes an SWD capture (from the Pico's <code>SwdCapture</code> firmware, a VCD or a CSV) into requests, acknowledges and data</td><td>&mdash;</td></tr>
-<tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T10), the SWD master against a Pico or Arduino Due debug port (T11)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
-<tr><td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td><td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T12), the USB host against the Pico as a low-speed device (T14)</td><td><code>PioJtag</code>, <code>PioUsb</code></td></tr>
+<tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
+<tr><td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td><td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T9), the USB host against the Pico as a low-speed device (T11)</td><td><code>PioJtag</code>, <code>PioUsb</code></td></tr>
 <tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
 <tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
 <tr><td><code>*Test.py</code></td><td>Unit tests of the above</td><td>&mdash;</td></tr>
