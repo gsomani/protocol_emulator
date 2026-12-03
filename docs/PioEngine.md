@@ -130,7 +130,7 @@ None of these affect the UART programs; they matter if you port other programs.
 * The program memory is 64 words, not 32, and a program longer than 32 words runs with relative jumps (6.13). A program of up to 32 words
   with absolute jumps behaves exactly as on silicon. Programs that use the extra words or relative jumps run only here.
 * `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
-  program memory. The UART demo top levels still use generated ROMs.
+  program memory. The engine testbenches use generated ROMs.
 * The input synchroniser (two flops, always on) has no bypass, so a program that
   samples a pin in the same cycle the slave reacts to its own clock sees the
   data one bit late at divider 1. Silicon has the same latency unless input sync

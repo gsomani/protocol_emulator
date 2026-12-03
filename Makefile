@@ -58,9 +58,6 @@ $(buildDir)/Sv/%.v: Fpga/%.sv $(svSupport)
 .PHONY: sv2v
 sv2v: $(call svOut,$(svSrc))
 
-# Synthesis needs the generated ROM contents.
-$(synthOut): $(pioRoms)
-
 # ---- Simulation (Verilator) ----
 # Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving the design itself when it has
 # plain ports (PioFifo) or else a thin SystemVerilog top level with plain ports

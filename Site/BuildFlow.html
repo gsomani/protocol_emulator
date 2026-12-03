@@ -70,7 +70,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
 <tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>the engine testbenches (fixed ROMs)</td></tr>
 </table>
-<p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a top level for the echo demo, or the host over UART for <code>PioLoadTop</code>.</p>
+<p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a testbench top level, or the host over UART for <code>PioLoadTop</code>.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-26 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
 
 //! Usage: PioToHex [--relative] &lt;file.pio&gt; &lt;outPrefix&gt; [programName]

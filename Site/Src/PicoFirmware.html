@@ -10,7 +10,7 @@
 <tr><td>PIO UART RX</td><td>GP3</td><td>5</td></tr>
 <tr><td>Status LED</td><td>GP25</td><td>onboard (Pico 2, not 2 W)</td></tr>
 </table>
-<div class="callout warn"><p>To link the Pico to the FPGA: GP2 &rarr; PMOD J5 pin 5, J5 pin 6 &rarr; GP3, GND to J5 pin 3. J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p></div>
+<div class="callout warn"><p>To link the Pico to the FPGA, use the shared wires of section 10.13 of <code>docs/HardwareTests.md</code> (GP16, GP18, GP19 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p></div>
 
 <div class="why"><b class="whyTitle">Why the Pico is in the project at all</b>
 <p>It is the ground truth. The same <code>.pio</code> files run on its hardware PIO, so when the FPGA and the Pico disagree the FPGA is wrong. It also acts as the partner in the hardware tests: a PIO UART peer, an SPI slave and an I2C slave.</p></div>

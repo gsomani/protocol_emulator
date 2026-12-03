@@ -98,8 +98,8 @@ clock.
 
 ### 10.3 T3: waveform comparison
 
-Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's `pmodTx`
-(J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends
+Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's TX pad
+(pad 1, J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends
 `AU` on GP0 and GP2 together; for the FPGA, load `UartTx.pio` (T1) and send bytes while probing the FPGA's TX pad.
 
 Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` =
@@ -138,7 +138,7 @@ T3 measurements (24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first):
 |---|---|---|
 | Pico hardware UART | 8.681 us | 86.81 us |
 | Pico PIO UART | 8.681 us | 86.83 us |
-| FPGA PIO UART (`pmodTx`) | 8.684 us | 86.82 us |
+| FPGA PIO UART (TX pad, J5 pin 6) | 8.684 us | 86.82 us |
 | ideal at 115200 baud | 8.681 us | 86.81 us |
 
 All three agree within 0.04 %, about the resolution of a 24 MS/s capture, so
