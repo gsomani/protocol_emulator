@@ -51,8 +51,8 @@ module PioEngineIsaDut (
 
     generate
         for (g = 0; g < 2; g = g + 1) begin : isaSet
-            logic [4:0] addr; logic [15:0] instr;
-            logic [4:0] wb, wt; logic [2:0] sc; logic so, sp;
+            logic [PioIsaPkg::PROG_ADDR_BITS-1:0] addr; logic [15:0] instr;
+            logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wb, wt; logic [2:0] sc; logic so, sp;
             if (g == 0) begin : romA
                 TestIsaARom rom(.addr(addr), .instr(instr), .wrapBottom(wb), .wrapTop(wt),
                                 .sideSetCount(sc), .sideSetOpt(so), .sideSetPindirs(sp));

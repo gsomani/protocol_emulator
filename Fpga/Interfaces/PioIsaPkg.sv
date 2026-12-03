@@ -3,6 +3,13 @@
 `default_nettype none
 
 package PioIsaPkg;
+    // Program memory: 2 ** PROG_ADDR_BITS instruction words per engine. The RP2040/RP2350 have 32 (5 bits, which is also the width of the
+    // JMP address field); here the program counter, the wrap points and the memory are PROG_ADDR_BITS wide. Programs of up to 32 words
+    // behave exactly as on silicon. A longer program needs relative jumps (PioProgramCfgIf.relativeJumps): the JMP field is then a signed offset.
+    // Tools/PioToHex (MAX_PROGRAM_WORDS) and Tools/PioFrame.py (PROG_ADDR_BITS) must have the same value; PioFrameTest.py checks that.
+    localparam int PROG_ADDR_BITS = 6;
+    localparam int PROG_WORDS     = 1 << PROG_ADDR_BITS;
+
     // bits 15:13 of every instruction
     typedef enum logic [2:0] {
         OP_JMP       = 3'b000,

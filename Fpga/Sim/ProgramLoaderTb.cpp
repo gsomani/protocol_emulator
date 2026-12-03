@@ -1,8 +1,9 @@
 // FrameParser + ProgramLoader + PioConfigRegs + PioProgramRam, fed bytes directly (no
 // UART), with frames built by hand (FrameBuild.h). Checks: a good load frame (config
 // registers, instruction words, run), reload while running, bad checksum, bad type, bad
-// length, truncated frame and timeout, noise and a stray magic byte before a frame, and a
-// full 32-word program, and the CRC settings and the two bits of statusSel in the 43 configuration bytes. Status codes are checked too.
+// length (more than the 64 words of the program memory), truncated frame and timeout, noise and a stray magic byte before a frame,
+// programs of 32 and of 64 words (the whole memory, read back from the upper half too), a wrap point above 31, the relativeJumps bit
+// (config byte 2, bit 5), and the CRC settings and the two bits of statusSel in the 43 configuration bytes. Status codes are checked too.
 //
 // C++ testbench for Verilator (top level ProgramLoaderDut).
 #include <cstdint>
@@ -48,7 +49,8 @@ public:
     void checkLoaded(int nWords, const std::string &name) {
         auto c = [&](const char *what, uint32_t got, uint32_t want) { check((name + " " + what).c_str(), got, want); };
         c("run", dut.run, 1);
-        c("wrapBottom", dut.wrapBottom, 3);          c("wrapTop", dut.wrapTop, 9);
+        c("wrapBottom", dut.wrapBottom, 3);          c("wrapTop", dut.wrapTop, expectWrapTop);
+        c("relativeJumps", dut.relativeJumps, expectRelative);
         c("sideSetCount", dut.sideSetCount, 3);
         c("sideSetOpt", dut.sideSetOpt, 1);          c("sideSetPindirs", dut.sideSetPindirs, 1);
         c("clkDivInt", dut.clkDivInt, 0x1234);       c("clkDivFrac", dut.clkDivFrac, 0x56);
@@ -76,6 +78,7 @@ public:
 
     FrameBuild fb;
     uint32_t expectStatusSel = 1;        // byte 24 bit 0 is statusSel[0], bit 5 is statusSel[1]
+    uint32_t expectWrapTop = 9, expectRelative = 0;      // what the frame under test carries in config bytes 1 and 2 (bit 5)
     int okCount = 0, errCount = 0;
     uint32_t lastStatus = 0;
 
@@ -126,7 +129,7 @@ int main(int argc, char **argv) {
     // bad lengths (status 3); the load type already stopped the engine
     t.fb.buildFrame(0x01, 0, 0);   t.sendRange(0, 3);  t.clocks(5);
     t.check("zero length status", t.lastStatus, 3);  t.check("zero length run", t.dut.run, 0);
-    t.fb.buildFrame(0x01, 33, 3);  t.sendRange(0, 3);  t.clocks(5);
+    t.fb.buildFrame(0x01, 65, 3);  t.sendRange(0, 3);  t.clocks(5);       // one more than the program memory holds
     t.check("bad length errors", t.errCount, 4);  t.check("long length status", t.lastStatus, 3);
     t.fb.good(3);  t.sendFrame();
     t.checkLoaded(3, "after bad length");
@@ -150,6 +153,19 @@ int main(int argc, char **argv) {
     t.fb.good(32);  t.sendFrame();
     t.checkLoaded(32, "32 words");
 
+    // the whole program memory: 64 words (the upper half is only reachable with the wider program counter)
+    t.fb.good(64);  t.sendFrame();
+    t.checkLoaded(64, "64 words");
+    t.check("64 words: no errors", t.errCount, err0 + 0);
+
+    // a wrap point above 31, and relative jumps switched on by config byte 2, bit 5
+    t.fb.good(40);  t.fb.frame[4 + 1] = 37;  t.fb.frame[4 + 2] |= 0x20;  t.fb.sealFrame();  t.sendFrame();
+    t.expectWrapTop = 37;  t.expectRelative = 1;
+    t.checkLoaded(40, "wrap 37, relative");
+    // a frame without the bit turns it off again
+    t.fb.good(3);  t.sendFrame();
+    t.expectWrapTop = 9;  t.expectRelative = 0;
+    t.checkLoaded(3, "relative off again");
     // statusSel is two bits: byte 24 bit 5 is the upper one (the CRC-good status): 0x15 -> 1, 0x35 -> 3, 0x34 -> 2
     t.fb.good(3);  t.fb.frame[4 + 24] = 0x34;  t.fb.sealFrame();  t.sendFrame();
     t.expectStatusSel = 2;

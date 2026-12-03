@@ -34,11 +34,12 @@ module PioRomConfig #(
     parameter logic [31:0] CRC_POLY        = 0,
     parameter logic [31:0] CRC_INIT        = 0,
     parameter logic [31:0] CRC_XOR_OUT     = 0,
-    parameter logic [31:0] CRC_RESIDUE     = 0
+    parameter logic [31:0] CRC_RESIDUE     = 0,
+    parameter logic        RELATIVE_JUMPS  = 1'b0       // the ROM holds a program assembled with relative jumps (PioToHex --relative)
 ) (
     // from the ROM module
-    input  logic [4:0]  wrapBottom,
-    input  logic [4:0]  wrapTop,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapBottom,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapTop,
     input  logic [2:0]  sideSetCount,
     input  logic        sideSetOpt,
     input  logic        sideSetPindirs,
@@ -56,6 +57,7 @@ module PioRomConfig #(
     assign progCfg.sideSetCount   = sideSetCount;
     assign progCfg.sideSetOpt     = sideSetOpt;
     assign progCfg.sideSetPindirs = sideSetPindirs;
+    assign progCfg.relativeJumps  = RELATIVE_JUMPS;
     assign clkCfg.clkDivInt      = CLK_DIV_INT;
     assign clkCfg.clkDivFrac     = CLK_DIV_FRAC;
     assign pinCfg.inBase         = IN_BASE;

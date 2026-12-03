@@ -154,8 +154,14 @@ def bits(value, high, low):
     return -1 if "x" in field.lower() else int(field, 2)
 
 
+def progAddrBits():
+    """PROG_ADDR_BITS of Fpga/Interfaces/PioIsaPkg.sv: the width of the program counter."""
+    text = (root / "Fpga" / "Interfaces" / "PioIsaPkg.sv").read_text()
+    return int(re.search(r"PROG_ADDR_BITS\s*=\s*(\d+)", text).group(1))
+
+
 # state vector of one engine: Fpga/Interfaces/PioStatePkg.sv, most significant field first
-stateFields = [("pc", 5), ("x", 32), ("y", 32), ("osr", 32), ("isr", 32), ("osrCount", 6), ("isrCount", 6),
+stateFields = [("pc", progAddrBits()), ("x", 32), ("y", 32), ("osr", 32), ("isr", 32), ("osrCount", 6), ("isrCount", 6),
                ("delayCnt", 5), ("execValid", 1), ("execInstr", 16), ("irqWaitActive", 1), ("crc", 32), ("crcOn", 1)]
 
 
@@ -419,7 +425,7 @@ def whole(x):
 
 def engineTrace():
     sources = sorted(sim.glob("PioEngine*Dut.sv")) + [sim / "SpiSlaveModel.sv"] + sorted(pio.glob("*.sv"))
-    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "TestCrcA", "TestCrcB", "TestCrcC", "TestCrcD", "TestXor", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
+    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "TestCrcA", "TestCrcB", "TestCrcC", "TestCrcD", "TestXor", "TestRel", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
     return simulate("EngineTb", "PioEngineDut", sources, [("PioEngineDut.uart", 0), ("PioEngineDut.spi", 0), ("PioEngineDut.stall", 0)],
                     cpp=sim / "PioEngineTb.cpp")
 

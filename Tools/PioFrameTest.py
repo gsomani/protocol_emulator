@@ -1,21 +1,29 @@
 #!/usr/bin/env python3
 """Unit tests for PioFrame.py (run: python3 Tools/PioFrameTest.py)."""
 
+import json
 import random
+import re
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PioFrame import (
+    MAX_WORDS,
+    PROG_ADDR_BITS,
     LoadConfig,
     ProgramMeta,
     buildDataFrame,
     buildFrame,
     encodeClkDiv,
     frameToHex,
+    loadMeta,
     parseResponses,
 )
+
+repo = Path(__file__).resolve().parent.parent
 
 
 def spiCfg():
@@ -132,6 +140,49 @@ class CrcConfigTest(unittest.TestCase):
         for bad in (dict(crcWidth=0), dict(crcWidth=33), dict(crcWidth=16, crcPoly=1 << 16), dict(crcWidth=5, crcInit=0x20), dict(crcResidue=-1), dict(statusSel=3)):
             with self.assertRaises(ValueError):
                 buildFrame(ProgramMeta([0]), LoadConfig(**bad))
+
+
+class ProgramSizeTest(unittest.TestCase):
+    def testTheWidthIsTheSameInSystemVerilogRustAndPython(self):
+        sv = int(re.search(r"PROG_ADDR_BITS\s*=\s*(\d+)", (repo / "Fpga/Interfaces/PioIsaPkg.sv").read_text()).group(1))
+        rust = int(re.search(r"const PROG_ADDR_BITS: usize = (\d+)", (repo / "Tools/PioToHex/src/main.rs").read_text()).group(1))
+        self.assertEqual((sv, rust), (PROG_ADDR_BITS, PROG_ADDR_BITS))
+        self.assertEqual(MAX_WORDS, 1 << PROG_ADDR_BITS)
+
+    def testRelativeJumpsIsBit5OfTheSideSetByte(self):
+        absolute = buildFrame(spiMeta(), spiCfg())
+        meta = spiMeta()
+        meta.relativeJumps = True
+        relative = buildFrame(meta, spiCfg())
+        self.assertEqual(absolute[4 + 2] | 0x20, relative[4 + 2])
+        self.assertEqual(absolute[:4 + 2] + absolute[4 + 3:-1], relative[:4 + 2] + relative[4 + 3:-1])     # nothing else differs but the checksum
+
+    def testALongProgramNeedsRelativeJumps(self):
+        words = [0x0000] * 40
+        with self.assertRaises(ValueError):
+            buildFrame(ProgramMeta(words=words, wrapTop=39), spiCfg())
+        frame = buildFrame(ProgramMeta(words=words, wrapTop=39, relativeJumps=True), spiCfg())
+        self.assertEqual(frame[3], 40)
+        self.assertEqual(len(frame), 2 + 2 + 43 + 80 + 1)
+
+    def testTheWholeMemoryAndNoMore(self):
+        buildFrame(ProgramMeta(words=[0] * MAX_WORDS, wrapTop=MAX_WORDS - 1, relativeJumps=True), spiCfg())
+        with self.assertRaises(ValueError):
+            buildFrame(ProgramMeta(words=[0] * (MAX_WORDS + 1), relativeJumps=True), spiCfg())
+        with self.assertRaises(ValueError):
+            buildFrame(ProgramMeta(words=[0, 0], wrapTop=MAX_WORDS), spiCfg())         # a wrap point past the end of the memory
+
+    def testTheAssemblersJsonCarriesTheMode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for relative in (False, True):
+                prefix = str(Path(tmp) / f"P{int(relative)}")
+                Path(prefix + ".hex").write_text("0000\n0001\n")
+                info = {"name": "p", "words": 2, "origin": -1, "wrapBottom": 0, "wrapTop": 1, "sideSetCount": 0,
+                        "sideSetOpt": False, "sideSetPindirs": False, "relativeJumps": relative}
+                if not relative:
+                    del info["relativeJumps"]            # an older .json: absolute
+                Path(prefix + ".json").write_text(json.dumps(info))
+                self.assertEqual(loadMeta(prefix).relativeJumps, relative)
 
 
 class DataFrameTest(unittest.TestCase):

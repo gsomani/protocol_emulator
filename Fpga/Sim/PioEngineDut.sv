@@ -1,6 +1,6 @@
-// Top level of the PioEngine C++ testbench (PioEngineTb.cpp), with plain ports: the eight test
+// Top level of the PioEngine C++ testbench (PioEngineTb.cpp), with plain ports: the nine test
 // designs side by side on one clock and reset. The ports of each test are those of its wrapper
-// (PioEngine<Test>Dut.sv) with the instance name in front: isa, auto, uart, frame, spi, stall, share, crc.
+// (PioEngine<Test>Dut.sv) with the instance name in front: isa, auto, uart, frame, spi, stall, share, crc, rel.
 `timescale 1ns/1ps
 `default_nettype none
 
@@ -43,13 +43,13 @@ module PioEngineDut (
     input  logic          frameErrLine,
     output logic [3:0]    frameRxLevel,
     output logic [7:0]    frameIrq,
-    input  logic [4:0]    spiRomAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiRomAddr,
     output logic [15:0]   spiInstr0,
     output logic [15:0]   spiInstr1,
-    output logic [4:0]    spiWrapB0,
-    output logic [4:0]    spiWrapT0,
-    output logic [4:0]    spiWrapB1,
-    output logic [4:0]    spiWrapT1,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapB0,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapT0,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapB1,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapT1,
     output logic [2:0]    spiSideCount0,
     output logic [2:0]    spiSideCount1,
     output logic          spiSideOpt0,
@@ -58,10 +58,10 @@ module PioEngineDut (
     output logic          spiSidePin1,
     input  logic          spiEnable,
     input  logic          spiProgWrEn,
-    input  logic [4:0]    spiProgAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiProgAddr,
     input  logic [15:0]   spiProgData,
-    input  logic [4:0]    spiWrapBottom,
-    input  logic [4:0]    spiWrapTop,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapBottom,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]    spiWrapTop,
     input  logic [2:0]    spiSideSetCount,
     input  logic          spiSideSetOpt,
     input  logic          spiSideSetPindirs,
@@ -95,7 +95,13 @@ module PioEngineDut (
     input  logic [4:0]    crcRxRd,
     output logic [4:0]    crcRxEmpty,
     output logic [159:0]  crcRxData,
-    output logic [4:0]    crcTxFull
+    output logic [4:0]    crcTxFull,
+    input  logic          relEn,
+    input  logic          relWrEn,
+    input  logic [31:0]   relWrData,
+    input  logic          relRdEn,
+    output logic          relRxEmpty,
+    output logic [31:0]   relRxData
 );
     PioEngineCrcDut crc (
         .clk(clk),
@@ -117,6 +123,15 @@ module PioEngineDut (
         .rxData1(shareRxData1),
         .irq0(shareIrq0),
         .irq1(shareIrq1));
+    PioEngineRelDut rel (
+        .clk(clk),
+        .rstN(rstN),
+        .en(relEn),
+        .wrEn(relWrEn),
+        .wrData(relWrData),
+        .rdEn(relRdEn),
+        .rxEmpty(relRxEmpty),
+        .rxData(relRxData));
     PioEngineIsaDut isa (
         .clk(clk),
         .rstN(rstN),

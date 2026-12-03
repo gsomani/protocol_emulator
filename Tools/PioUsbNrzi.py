@@ -6,6 +6,7 @@ engine, the receiver UsbHostRx.pio.
   PioUsbNrzi.py enumerate --dry-run Build/Frames/UsbTwo_     write the frames and the expected RX words of a whole enumeration on both engines
   PioUsbNrzi.py load --port /dev/ttyUSB1                     load the receiver (engine 1), then the transmitter (engine 0): D+ is pad 1, D- pad 2
   PioUsbNrzi.py run --port /dev/ttyUSB1                      reset the bus, enumerate the device and poll endpoint 1 (needs `load` first)
+  PioUsbNrzi.py enumerate-one --dry-run Build/Frames/UsbNrziRx_ write the frames and RX words of a whole enumeration on one engine (UsbHostNrziRx.pio)
 
 UsbHost.pio takes line symbols, so PioUsb.py does the NRZI coding and the bit stuffing; here the host sends the bits of the packet
 as they are, one byte to a TX word, and the program does both. What stays on this side is SYNC, the PID byte and its check nibble,
@@ -21,6 +22,12 @@ The receiver has no command: it is woken by the flag and always listens for the 
 symbols, which this side decodes (PioUsb.decode: NRZI, unstuffing, PID, CRC). On a time-out it pushes one word of all ones. TwoEngineUsbHost is
 PioUsb.UsbHost on that pair, so the whole enumeration of PioUsb.py runs on it; TwoEngineBusModel says what the engines do with the words, so a
 script of a whole enumeration can be written without the board.
+
+UsbHostNrziRx.pio is the same transmitter with the receiver of UsbHost.pio in the same engine (42 words, relative jumps). Its command word
+comes first, as in UsbHost.pio: 3:0 = idle bit times before the packet - 1, 7:4 = words to receive, 31:8 = the time-out in steps of 2 cycles;
+what it receives is raw symbols, so decoding (and the CRC) stays on this side. NrziUsbHost is PioUsb.UsbHost with its primitive rebuilt for
+that program, so the whole enumeration of PioUsb.py runs on it; NrziBusModel says what the program does with the words, so a script of
+a whole enumeration can be written without the board.
 """
 
 import argparse
@@ -30,7 +37,7 @@ import time
 from pathlib import Path
 
 from PioFrame import MAX_DATA_WORDS, buildDataFrame, frameToHex
-from PioUsb import (CLOCK_HZ, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, TIMEOUT_WORD, Packet, RecordingLink,
+from PioUsb import (CLOCK_HZ, PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, TIMEOUT_WORD, Packet, RecordingLink,
                     UsbError, UsbHost, bitsOf, bytesOf, dataPacket, decode, encode, handshake, pidByte, sendWords, symbolsToWords,
                     tokenPacket, wordsToSymbols)
 
@@ -249,6 +256,111 @@ def writeEnumerationScript(prefix):
     return len(link.frames)
 
 
+# ---------------------------------------------------------------------------- UsbHostNrziRx.pio: transmit and receive in one engine
+MIN_GAP_BITS = 1                         # the program drives at least one idle J bit time before a packet
+MAX_GAP_BITS = 16
+MAX_RX_WORDS = 15
+
+
+def oneEngineCommandWord(gapBits, rxWords, timeoutUs):
+    """The command word of UsbHostNrziRx.pio."""
+    if not MIN_GAP_BITS <= gapBits <= MAX_GAP_BITS:
+        raise UsbError(f"{MIN_GAP_BITS} to {MAX_GAP_BITS} idle bit times before a packet, not {gapBits}")
+    if not 0 <= rxWords <= MAX_RX_WORDS:
+        raise UsbError(f"a command receives at most {MAX_RX_WORDS} words")
+    steps = round(timeoutUs * 1e-6 * CLOCK_HZ / 2)
+    if not 0 <= steps < 1 << 24:
+        raise UsbError("time-out out of range")
+    return (gapBits - 1) | (rxWords << 4) | (steps << 8)
+
+
+def byteWords(packet):
+    data = packetBytes(packet)
+    return [b | (LAST_BYTE if i == len(data) - 1 else 0) for i, b in enumerate(data)]
+
+
+class NrziBusModel:
+    """UsbHostNrziRx.pio and the wire to a UsbDevice, as far as the words go: it takes the TX words the host sends (a command word and the byte
+    words of its packet, up to the one with the last-byte flag) and returns the RX words the program would push."""
+
+    def __init__(self, device):
+        self.device = device
+        self.command, self.packet = None, []
+
+    def feed(self, words):
+        produced = []
+        for word in words:
+            if self.command is None:
+                self.command = ((word >> 4) & 15, word >> 8)         # words to receive, time-out
+                self.packet = []
+                continue
+            self.packet.append(word & 0xFF)
+            if word & LAST_BYTE:
+                produced += self.execute()
+        return produced
+
+    def execute(self):
+        (nRx, _timeout), data = self.command, self.packet
+        self.command, self.packet = None, []
+        if bitsOf(bytes(data[:1])) != SYNC_BITS or len(data) < 2 or data[1] != pidByte(data[1] & 15):
+            raise UsbError("a packet does not start with SYNC and a PID byte")
+        try:
+            answer = self.device.handle(Packet(data[1] & 15, bytes(data[2:])))
+        except UsbError:
+            answer = None
+        if not nRx:
+            return []
+        if answer is None:
+            return [TIMEOUT_WORD]
+        received = symbolsToWords(encode(answer))[:nRx]
+        return received + [0xAAAAAAAA] * (nRx - len(received))       # idle J after the packet
+
+
+class NrziRecordingLink(RecordingLink):
+    """PioUsb.RecordingLink for UsbHostNrziRx.pio."""
+
+    def __init__(self, device):
+        super().__init__(device)
+        self.bus = NrziBusModel(device)
+
+
+class NrziUsbHost(UsbHost):
+    """PioUsb.UsbHost for UsbHostNrziRx.pio: every packet is a command word and its byte words; the answer comes back as raw symbols."""
+
+    def primitive(self, packet, rxWords=0):
+        packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
+        words = []
+        for i, one in enumerate(packets):
+            last = i == len(packets) - 1
+            words += [oneEngineCommandWord(PACKET_GAP if i else MIN_GAP_BITS, rxWords if last else 0, self.ANSWER_TIMEOUT_US)] + byteWords(one)
+        if words:
+            sendWords(self.link, words)
+        if not rxWords:
+            return None
+        first = self.link.readWords(1, 5.0)
+        if first[0] == TIMEOUT_WORD:
+            return None
+        received = first + (self.link.readWords(rxWords - 1, 5.0) if rxWords > 1 else [])
+        return decode(wordsToSymbols(received))
+
+    def reset(self):
+        """UsbHostNrziRx.pio has no bus reset (12 ms of SE0): the device must be in its reset state already."""
+
+
+def writeOneEngineScript(prefix):
+    """Runs the host against the device model and writes <prefix><n>.hex (the data frames), <prefix>rx.txt (the RX words after each frame) and
+    <prefix>exp.txt (every RX word the engine must return, in order), for the simulation testbench."""
+    from UsbDeviceModel import UsbDevice
+    link = NrziRecordingLink(UsbDevice())
+    NrziUsbHost(link).enumerate(polls=3)
+    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+    for i, frame in enumerate(link.frames):
+        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
+    Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in link.rxPerFrame))
+    Path(f"{prefix}exp.txt").write_text("".join(f"{w:08x}\n" for w in link.expected))
+    return len(link.frames)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -256,6 +368,8 @@ def main():
     script.add_argument("--dry-run", metavar="PREFIX", required=True)
     enumerate_ = sub.add_parser("enumerate", help="write the frames and RX words of a whole enumeration on both engines")
     enumerate_.add_argument("--dry-run", metavar="PREFIX", required=True)
+    one = sub.add_parser("enumerate-one", help="write the frames and RX words of a whole enumeration on one engine (UsbHostNrziRx.pio)")
+    one.add_argument("--dry-run", metavar="PREFIX", required=True)
     for name, text in (("load", "load UsbHostRx.pio on engine 1 and UsbHostNrzi.pio on engine 0"),
                        ("run", "reset the bus, enumerate the device and poll endpoint 1")):
         sub_ = sub.add_parser(name, help=text)
@@ -269,6 +383,8 @@ def main():
         print(f"{packets} packets in {frames} data frame(s)")
     elif args.command == "enumerate":
         print(f"{writeEnumerationScript(args.dry_run)} data frame(s)")
+    elif args.command == "enumerate-one":
+        print(f"{writeOneEngineScript(args.dry_run)} data frame(s)")
     elif args.command == "load":
         loadPair(args.port)
         print("loaded UsbHostRx.pio on engine 1 and UsbHostNrzi.pio on engine 0: D+ on pad 1, D- on pad 2")

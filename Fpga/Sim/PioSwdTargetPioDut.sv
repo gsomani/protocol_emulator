@@ -15,16 +15,16 @@ module PioSwdTargetPioDut #(
     input  logic        rstN,
     input  logic        uartRx,
     // the target block's program
-    input  logic [4:0]  romAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  romAddr,
     output logic [15:0] instr,
-    output logic [4:0]  wrapBottomRom,
-    output logic [4:0]  wrapTopRom,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottomRom,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTopRom,
     input  logic        enable,
     input  logic        progWrEn,
-    input  logic [4:0]  progAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  progAddr,
     input  logic [15:0] progData,
-    input  logic [4:0]  wrapBottom,
-    input  logic [4:0]  wrapTop,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottom,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTop,
     // the bus and the master
     output logic        uartTx,
     output logic        run,
@@ -69,7 +69,7 @@ module PioSwdTargetPioDut #(
                       .sideSetCount(), .sideSetOpt(), .sideSetPindirs());
 
     logic [7:0] irqFlags;
-    WritePortIf #(.ADDR_W(5), .DATA_W(16)) prog ();
+    WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) prog ();
     PioProgramCfgIf progCfg ();
     PioClockCfgIf clkCfg ();
     PioPinCfgIf pinCfg ();

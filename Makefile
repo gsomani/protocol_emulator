@@ -228,7 +228,15 @@ $(frameDir)/UsbTwo_rx.txt $(frameDir)/UsbTwo_exp.txt &: $(loaderTools) Tools/Pio
 	@mkdir -p $(frameDir)
 	python3 Tools/PioUsbNrzi.py enumerate --dry-run $(frameDir)/UsbTwo_
 usbTwoFrameFiles := UsbHostRxLoad.hex UsbTwo_rx.txt UsbTwo_exp.txt
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles) $(usbNrziFrameFiles) $(usbTwoFrameFiles))
+# the same transmitter with the receiver in one engine (UsbHostNrziRx.pio, 42 words, relative jumps): the load frame and the script of a whole enumeration
+usbNrziRxLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
+                     --inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
+$(eval $(call loadFrame,UsbHostNrziRx,$(usbNrziRxLoadArgs)))
+$(frameDir)/UsbNrziRx_rx.txt $(frameDir)/UsbNrziRx_exp.txt &: $(loaderTools) Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py
+	@mkdir -p $(frameDir)
+	python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $(frameDir)/UsbNrziRx_
+usbNrziRxFrameFiles := UsbHostNrziRxLoad.hex UsbNrziRx_rx.txt UsbNrziRx_exp.txt
+loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles) $(usbNrziFrameFiles) $(usbTwoFrameFiles) $(usbNrziRxFrameFiles))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
 # primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
@@ -244,6 +252,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 	python3 Tools/PioFrameTest.py
 	python3 Tools/PioCrcModelTest.py
 	python3 Tools/PioToHexExtensionTest.py
+	python3 Tools/PioToHexTest.py
 	python3 Tools/PioLinkTest.py
 	python3 Tools/PioI2cTest.py
 	python3 Tools/PioPs2Test.py
@@ -270,7 +279,7 @@ toolsTest: $(frameDir)/Usb_rx.txt
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
 # of the testbenches that talk to the board over the serial line (see HostLink.h).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb
+tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
@@ -304,6 +313,8 @@ top_PioUsbNrziTb     := PioUsbDut
 src_PioUsbNrziTb     := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 top_PioUsbTwoTb      := PioUsbDut
 src_PioUsbTwoTb      := Fpga/Sim/PioUsbTwoTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+top_PioUsbNrziRxTb   := PioUsbDut
+src_PioUsbNrziRxTb   := Fpga/Sim/PioUsbNrziRxTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
 define fifoTb
 top_PioFifoD$(1)Tb := PioFifo

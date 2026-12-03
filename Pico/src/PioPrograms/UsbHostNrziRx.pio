@@ -1,0 +1,82 @@
+; PioToHex: relative
+; USB low-speed host in one engine: the transmitter of UsbHostNrzi.pio (NRZI coding, bit stuffing and the EOP in the program) and the receiver of
+; UsbHost.pio (raw symbols, 16 to a word: the host decodes them). 42 words, so it needs relative jumps (the line above; the engine's relativeJumps
+; setting): every jump is local, and the two jumps back to the start are forward jumps to the last word, where the wrap takes over.
+; A bit is 18 PIO cycles at 27 MHz (1.5 Mbps) with a divider of 1, on every path of the transmitter (see UsbHostNrzi.pio for the cycle counts).
+;
+; Pins: D+ is pad 1 and D- pad 2 (the OUT, SET and IN pins; D+ is also the JMP pin); a symbol is two bits, bit 0 = D+ and bit 1 = D-:
+; J (idle) 10, K 01, SE0 00. `mov pins, ~pins` reads the pads back, so they must show what is driven.
+; Settings: OUT shifts right, autopull at 8 bits; IN shifts right, autopush at 32 bits; initial J with the pins released
+; (PioLoad.py --pinsOutInit 0x4 --pinsDirInit 0x0).
+;
+; One packet is a command word, then one TX word per byte of the packet:
+;   command word: 3:0  = idle J bit times before the packet, minus 1 (so at least one)
+;                 7:4  = words to receive afterwards, 16 symbols each (0 = receive nothing)
+;                 31:8 = time-out for the start of the answer, in steps of 2 PIO cycles
+;   byte word:    bits 7:0 = the byte, least significant bit first on the wire; bit 8 = 1 on the last byte of the packet
+; The receiver waits for the K of the device's SYNC (D+ high), samples both pins every 18 cycles from the middle of that bit and pushes a word of
+; 16 symbols at a time; m words, so the packet has to fit, and the rest of the last word is idle J. On a time-out it pushes one word of all ones
+; (16 symbols of 11, which a device cannot send). The pins are released after the EOP and driven again only for the next packet.
+; Not here: the bus reset (12 ms of SE0), and the CRC and the decoding of what is received, which stay on the host.
+
+.program usbHostNrziRx
+.wrap_target
+
+cmd:
+    pull block                  ; the command word
+    out x, 4                    ; x = idle bit times - 1
+    out isr, 28                 ; keep the receive part: words to receive and time-out (the byte words overwrite the OSR)
+    set y, 5                    ; ones allowed before a stuffed 0
+    set pindirs, 3              ; drive the bus: it holds J
+gap:
+    nop [16]                    ; one idle J bit time: 17 + the jmp
+    jmp x-- gap
+skip:
+    nop [1]                     ; the loop test's jump lands here: pads the pass to 18 cycles
+bit:
+    out x, 1                    ; the next data bit (an autopull brings the next byte)
+    jmp !x zero                 ; a 0 toggles the line
+    jmp y-- oneCont             ; a 1: fewer left before a stuffed 0
+    jmp stuffEntry [14]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
+oneCont:
+    jmp tail
+stuffEntry:
+    nop [1]                     ; two cycles, so that the toggle below is in the third cycle of the pass, as for a data 0
+zero:
+    mov pins, ~pins             ; NRZI: J <-> K
+    set y, 5                    ; a 0 starts the count again
+tail:
+    jmp !osre skip [11]         ; bits left in this byte: next pass
+    mov x, osr                  ; byte end: what is above the byte is the last-byte flag
+    jmp !x bit                  ; 0: another byte follows
+    nop [1]                     ; the last byte is out: EOP, which also changes the pins in the third cycle of its pass
+    set pins, 0 [17]            ; SE0, 1st bit time
+    nop [17]                    ;      2nd bit time
+    set pins, 2 [17]            ; J, one bit time
+    set pindirs, 0              ; release the bus
+rx:
+    mov osr, isr                ; the receive part of the command
+    out y, 4                    ; m words to receive
+    jmp y-- rxgo                ; m != 0 (y = m - 1 now)
+    jmp end                     ; nothing to receive
+rxgo:
+    out x, 24                   ; time-out
+    mov isr, null               ; the ISR is what `in` fills
+listen:
+    jmp pin sop                 ; D+ high: the K that starts SYNC
+    jmp x-- listen              ; 2 cycles a round
+    mov isr, ~null              ; time-out: a word that cannot be an answer
+    push
+    jmp end
+sop:
+    nop [5]                     ; to the middle of the first bit (the jmp pin saw it 3 to 5 cycles late)
+rxw:
+    set x, 14
+rxs:
+    in pins, 2 [16]             ; one symbol; autopush at 32 bits
+    jmp x-- rxs
+    in pins, 2 [15]             ; the 16th: 16 cycles + jmp y-- + set x = 18
+    jmp y-- rxw
+end:
+    nop                         ; the wrap source: back to cmd
+.wrap
