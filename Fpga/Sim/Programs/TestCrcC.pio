@@ -1,0 +1,29 @@
+; The CRC unit with a short register: CRC-5/USB (width 5, reflected, poly 14, init 1F, xorOut 1F, residue 06; the engine's domain: 28000000 F8000000 F8000000 60000000), feedOut,
+; status mode 2. The 11-bit field is shifted as 8 + 2 + 1 bits and the 5-bit CRC as 4 + 1 (only shifts of 1, 2, 4 and 8 bits feed the register).
+; TX words: 1A5 (an address and an endpoint, 11 bits), 18 (its CRC5), 1A5, 19 (a wrong CRC5). Expected RX words: 18, FFFFFFFF, 0.
+
+.program testCrcC
+    set crc, 3
+    pull block
+    out x, 8
+    out x, 2
+    out x, 1
+    mov isr, crc
+    push                       ; R0 = 18: the same as PioUsb.crc5(0x1A5)
+    pull block
+    out x, 4                   ; its CRC
+    out x, 1
+    mov isr, status
+    push                       ; R1 = FFFFFFFF
+    set crc, 3
+    pull block
+    out x, 8
+    out x, 2
+    out x, 1
+    pull block
+    out x, 4                   ; a wrong CRC
+    out x, 1
+    mov isr, status
+    push                       ; R2 = 0
+done:
+    jmp done

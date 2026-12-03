@@ -8,6 +8,8 @@
 //   runSpi          SPI master programs loaded into the generic PioBlock
 //   runStall        a stalled IN into a full RX FIFO must not shift the ISR
 //   runShare        two engines sharing the IRQ flags: one signals the other, a stopped engine follows, set wins over clear
+//   runCrc          the CRC unit (CRC-16/USB on OUT, XMODEM on IN with a left shift, CRC-5/USB, odd parity) and the XOR instruction, against Tools/PioCrcModel.py
+//   runRel          relative jumps in a 57-word program: forward and backward across address 32, a conditional jump and `out pc` above 31, a wrap above 31
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -58,10 +60,14 @@ public:
     void runSpi();
     void runStall();
     void runShare();
+    void runCrc();
+    void runRel();
 
     Drain isaDrain[2];
     Drain autoDrain;
     Drain shareDrain[2];
+    Drain crcDrain[5];
+    Drain relDrain;
     int   shareMismatch = 0;       // clocks in which the two copies of the shared IRQ flags differed
     Drain uartDrain[2];
     Drain spiDrain;
@@ -89,6 +95,18 @@ protected:
         dut.shareRxRd = (shareDrain[0].onEdge(dut.shareRxEmpty & 1, dut.shareRxData0) ? 1 : 0)
                       | (shareDrain[1].onEdge((dut.shareRxEmpty >> 1) & 1, dut.shareRxData1) ? 2 : 0);
         if (dut.shareIrq0 != dut.shareIrq1) shareMismatch++;
+
+        // CRC and XOR: five engines
+        {
+            uint32_t rd = 0;
+            for (int g = 0; g < 5; g++) {
+                if (crcDrain[g].onEdge((dut.crcRxEmpty >> g) & 1, dut.crcRxData[g])) rd |= 1u << g;
+            }
+            dut.crcRxRd = rd;
+        }
+
+        // relative jumps
+        dut.relRdEn = relDrain.onEdge(dut.relRxEmpty, dut.relRxData);
 
         // UART loop: transmit feeders and receive drains
         {
@@ -332,6 +350,61 @@ void Bench::runShare() {
     check("share copies differed in", shareMismatch, 0);
 }
 
+// The CRC unit and XOR, five engines at once (PioEngineCrcDut, programs TestCrcA to D and TestXor). The expected words are the ones Tools/PioCrcModel.py gives (and
+// that PioCrcModelTest.py checks against zlib, binascii and the USB CRC functions): the CRC-16/USB of "123456789" is B4C8, the CRC-16/XMODEM 31C3 (read left-aligned: 31C30000), the status `CRC good`
+// is all ones after the data and its CRC and 0 after one more byte or a wrong CRC, the CRC value shifted into the ISR by `in crc`, a stopped unit that does not move and one that
+// resumes without reloading, a reload of the init value; CRC-5/USB of the field 1A5 is 18 as PioUsb.crc5 computes it; odd parity bits; and the XOR instruction on X, OSR and ISR.
+void Bench::runCrc() {
+    static const std::vector<uint32_t> tx[5] = {
+        {0x34333231, 0x38373635, 0xAAB4C839, 0x00000000},
+        {0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0xFF, 0x31, 0xC3},
+        {0x1A5, 0x18, 0x1A5, 0x19},
+        {0xA5, 0x07, 0xFF, 0x80, 0x00010001},
+        {0x12345678},
+    };
+    static const std::vector<uint32_t> expect[5] = {
+        {0xB4C8, 0xFFFFFFFF, 0x0, 0x0E000000, 0x400E, 0x7B81, 0x0},
+        {0x31C30000, 0x31C30000, 0xFFFFFFFF},
+        {0x18, 0xFFFFFFFF, 0x0},
+        {1, 0, 1, 0, 1},
+        {22, 0x40, 0x40160000, 0xB0, 0},
+    };
+    static const char *const name[5] = {"crc16usb", "xmodem", "crc5usb", "parity", "xor"};
+    dut.crcEn = 0x1F;
+    clocks(3);
+    for (size_t w = 0; w < 12; w++) {
+        uint32_t wr = 0;
+        for (int g = 0; g < 5; g++) {
+            if (w < tx[g].size()) {
+                wr |= 1u << g;
+                dut.crcTxData[g] = tx[g][w];
+            }
+        }
+        dut.crcTxWr = wr;
+        clocks(1);
+    }
+    dut.crcTxWr = 0;
+    clocks(800);
+    for (int g = 0; g < 5; g++) {
+        check((std::string(name[g]) + " count").c_str(), crcDrain[g].words.size(), expect[g].size());
+        for (size_t n = 0; n < expect[g].size(); n++) check((std::string(name[g]) + " word " + std::to_string(n)).c_str(), crcDrain[g].at(n), expect[g][n]);
+    }
+}
+
+// Relative jumps (TestRel.pio, assembled with `; PioToHex: relative`, 57 words): every region a jump has to skip is filled with `set x, 31`, so a wrong target
+// changes a later push. The engine reads one TX word, 46, for `out pc, 6`: a jump to an address above 31, which silicon's 5 bits cannot reach.
+void Bench::runRel() {
+    dut.relEn = 1;
+    clocks(3);
+    dut.relWrEn = 1;  dut.relWrData = 46;
+    clocks(1);        dut.relWrEn = 0;
+    clocks(300);
+
+    static const uint32_t expect[10] = {7, 2, 1, 0, 0, 9, 3, 2, 1, 0};
+    check("rel count", relDrain.words.size(), 10);
+    for (int n = 0; n < 10; n++) check("rel word", relDrain.at(n), expect[n]);
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -346,6 +419,8 @@ int main(int argc, char **argv) {
     t.runSpi();
     t.runStall();
     t.runShare();
+    t.runCrc();
+    t.runRel();
 
     return t.finish("PASS: PioEngine testbench");
 }

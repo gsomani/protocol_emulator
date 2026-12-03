@@ -12,7 +12,7 @@ module PioOperands
     PioPinCfgIf.user     pinCfg,
     PioShiftCfgIf.user   shiftCfg,
     // state
-    input  logic [31:0] x, y, osr, isr,
+    input  logic [31:0] x, y, osr, isr, crc,
     input  logic [5:0]  osrCount, isrCount,
     input  logic [31:0] pinsSync, txRdData,
     input  logic [9:0]  txLevel, rxLevel,
@@ -23,6 +23,7 @@ module PioOperands
     output logic [5:0]  bitCnt, pushThr, pullThr,
     // MOV result and IN/OUT shift results
     output logic [31:0] movData,
+    output logic [31:0] srcData,      // the value of the IN / MOV source (what an IN shifts in)
     output logic [31:0] inIsr,
     output logic [5:0]  inCount,
     output logic        pullNow,      // OUT needs an autopull first
@@ -61,20 +62,45 @@ module PioOperands
     assign isIn = (opcode_t'(cur[15:13]) == OP_IN);
     logic [31:0] pinsRot;
     assign pinsRot = rotr32(pinsSync, pinCfg.inBase);
+    // the CRC unit (the register and the settings are in its domain, see PioCrc): the value `mov x, crc` reads, and whether the register is at the residue (status mode 2:
+    // `CRC good`). A reflected CRC's register is read bit-reversed, which makes it the natural, right-aligned number; an MSB-first one is read as it is, left-aligned.
+    logic [31:0] crcValue;
+    logic        crcGood;
+    assign crcValue = shiftCfg.crcReflected ? bitReverse(crc ^ shiftCfg.crcXorOut) : (crc ^ shiftCfg.crcXorOut);
+    assign crcGood  = (crc ^ shiftCfg.crcResidue) == 0;
     logic statusLow;
-    assign statusLow = shiftCfg.statusSel ? ({22'(0), rxLevel} < {28'(0), shiftCfg.statusN})
-                                      : ({22'(0), txLevel} < {28'(0), shiftCfg.statusN});
+    always_comb begin
+        case (shiftCfg.statusSel)
+            2'd1:    statusLow = {22'(0), rxLevel} < {28'(0), shiftCfg.statusN};
+            2'd2:    statusLow = crcGood;
+            default: statusLow = {22'(0), txLevel} < {28'(0), shiftCfg.statusN};
+        endcase
+    end
     logic [31:0] statusVal;
     assign statusVal = statusLow ? 32'hFFFF_FFFF : 0;
 
     logic [31:0] srcVal;
     PioSourceMux srcMux (
         .sel(srcSel_t'(isIn ? cur[7:5] : cur[2:0])), .pins(pinsRot), .x(x), .y(y), .isr(isr), .osr(osr),
-        .status(isIn ? 0 : statusVal), .value(srcVal)
+        .status(isIn ? 0 : statusVal), .crc(crcValue), .value(srcVal)
     );
 
+    assign srcData = srcVal;
+
+    // XOR: destination ^= source, for the destinations that can be read back (X, Y, ISR, OSR)
+    logic [31:0] dstVal;
+    always_comb begin
+        case (movDest_t'(cur[7:5]))
+            MOV_X:   dstVal = x;
+            MOV_Y:   dstVal = y;
+            MOV_ISR: dstVal = isr;
+            MOV_OSR: dstVal = osr;
+            default: dstVal = 0;
+        endcase
+    end
     assign movData = (movOp_t'(cur[4:3]) == MOV_OP_INVERT)  ? ~srcVal :
-                     (movOp_t'(cur[4:3]) == MOV_OP_REVERSE) ? bitReverse(srcVal) : srcVal;
+                     (movOp_t'(cur[4:3]) == MOV_OP_REVERSE) ? bitReverse(srcVal) :
+                     (movOp_t'(cur[4:3]) == MOV_OP_XOR)     ? (dstVal ^ srcVal) : srcVal;
 
     // ---------------------------------------------------------------- IN
     PioShiftIn shiftIn (

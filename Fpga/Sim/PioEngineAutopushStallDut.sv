@@ -13,7 +13,7 @@ module PioEngineAutopushStallDut (
     output logic [3:0]  rxLevel,
     output logic [31:0] rxData
 );
-    logic [4:0]  addr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  addr;
     logic [15:0] instr;
     assign instr = (addr == 0) ? 16'h4008 : 16'h0000;      // in pins, 8 ; jmp 0
 
@@ -32,6 +32,8 @@ module PioEngineAutopushStallDut (
     assign shiftCfg.autoPush = 1;  assign shiftCfg.autoPull = 0;
     assign shiftCfg.pushThresh = 16;  assign shiftCfg.pullThresh = 0;
     assign shiftCfg.statusSel = 0;  assign shiftCfg.statusN = 0;
+    assign shiftCfg.crcReflected = 0;  assign shiftCfg.crcFeedIn = 0;  assign shiftCfg.crcFeedOut = 0;
+    assign shiftCfg.crcPoly = 0;  assign shiftCfg.crcInit = 0;  assign shiftCfg.crcXorOut = 0;  assign shiftCfg.crcResidue = 0;
 
     PioPinsIf pins ();
     TxPortIf  tx ();

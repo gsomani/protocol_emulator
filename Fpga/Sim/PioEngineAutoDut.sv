@@ -14,8 +14,8 @@ module PioEngineAutoDut (
     output logic        rxEmpty,
     output logic [31:0] rxData
 );
-    logic [4:0] auAddr; logic [15:0] auInstr;
-    logic [4:0] auWb, auWt; logic [2:0] auSc; logic auSo, auSp;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] auAddr; logic [15:0] auInstr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] auWb, auWt; logic [2:0] auSc; logic auSo, auSp;
     TestAutoRom auRom(.addr(auAddr), .instr(auInstr), .wrapBottom(auWb), .wrapTop(auWt),
                       .sideSetCount(auSc), .sideSetOpt(auSo), .sideSetPindirs(auSp));
     PioProgramCfgIf progCfg ();

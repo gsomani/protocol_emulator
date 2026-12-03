@@ -805,6 +805,8 @@ uses the pins it needs.
 | T13 SWD (10.15) | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make loadTopProg`, `Tools/SwdTargetCheck.py --load` |
 | T14 USB low speed (10.17) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
 | T15 USB low speed, host on two engines (10.18) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
+| T16 USB low speed, host in one engine with a 64-word program and relative jumps (10.19) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
+| T17 USB low speed, CRC16 computed by the engine (10.20) | `UsbDevicePio` | D+ GP18, D- GP19 | `make loadTopProg`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
 
 * **One bitstream for all of them.** The loadable engine (`make loadTopProg`) runs whatever program the laptop loads, one at a time, so each test
   only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine:
@@ -886,3 +888,26 @@ and the device's recovery time that the host waits for (22 ms) and the serial li
   raised to about 313 us before the first run on the board (128 rounds of 32 polls of 2 cycles, the count made from the OSR because a `set` only reaches 31). A real low-speed device answers within about 6 us, so a window this long only costs time on a device that does not answer.
 * The receiver's window of 8 words is fixed, so an ACK returns 8 words too; the host decodes the first packet and ignores the rest.
 * Not tested here: a real low-speed device (the Pico's device is slower than a real one), and a time-out other than the fixed one.
+
+### 10.19 T16: the USB host in one engine (42 words, relative jumps) against the Pico as a low-speed device
+
+**Passed on the board on 2026-12-03** with the bitstream of the merge of `instructionWidening` into `crcXor` (64-word program memory, relative jumps, two engines with shared IRQ flags, the CRC unit; LUT4 70 %, 47.1 MHz). The same wiring, resistor and Pico binary (`UsbDevicePio`) as T14 and T15. This is the board test of the wider program memory and of relative jumps (config byte 2, bit 5): `UsbHostNrziRx.pio` is 42 words, so it does not load without them.
+
+`UsbHostNrziRx.pio` has no bus reset and the Pico must start from its reset state, so `Tools/UsbOnePicoCheck.py` first resets the bus with the two-engine transmitter (`UsbHostNrzi.pio`, 12 ms of SE0), then loads `UsbHostNrziRx.pio` on engine 0 and runs the same enumeration and the same checks as T15 (descriptors, reports counting up, the Pico's own counters: one reset, six SETUP requests, the polls acknowledged, no packet it could not decode).
+
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=UsbDevicePio`.
+2. `python3 Tools/UsbOnePicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico with the host in one engine (42 words, relative jumps): address 5, configuration 1, 4 reports polled, and its counters moved as the host's did`.
+
+**Results (2026-12-03).** 11 of 11 runs passed. On the same bitstream T14 (`UsbHost.pio`) passed 8 of 8 and T15 8 of 8 in an alternating run, and the CRC and XOR check (`CrcHwCheck.py`, `crcHwTest`) 252 of 252.
+* **A serial-port problem, not a protocol one.** One batch of T14 runs gave `Input/output error` on `/dev/ttyUSB1`, `bad checksum` and `no acknowledgement` (1 pass in 10, then 0 in 10); after `usbreset 0403:6010` the same tests passed. Cause not found: a stuck FT2232 channel after many quick opens and closes is the guess.
+
+### 10.20 T17: the CRC16 of every data packet computed by the engine, against the Pico as a low-speed device
+
+**Passed on the board on 2026-12-03** (11 of 11 runs) with the bitstream of the merge (64-word memory, relative jumps, the CRC unit). The same wiring, resistor and Pico binary (`UsbDevicePio`) as T14 to T16. This is the first test in which a protocol program uses the CRC unit: `UsbHostNrziCrc.pio` (6.12.4 of `PioEngine.md`) is sent the data bytes of a packet, feeds them through the unit as they go out, and sends the two CRC bytes itself.
+
+`Tools/UsbCrcPicoCheck.py` resets the bus with the two-engine transmitter (the new program has no reset), loads `UsbHostNrziCrc.pio` on engine 0 with the CRC-16/USB settings, keeps `UsbHostRx.pio` on engine 1, and runs the same enumeration and checks as T15: the descriptors, the reports counting up, and the Pico's own counters (one reset, six SETUP requests, the polls acknowledged, **no packet it could not decode**: the Pico checks the CRC16 of every data packet, and the SETUP data packets, 8 bytes each, are the ones the engine made).
+
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=UsbDevicePio`.
+2. `python3 Tools/UsbCrcPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico with the CRC16 of every data packet computed by the engine (UsbHostNrziCrc.pio, 43 words): address 5, configuration 1, 4 reports polled, and its counters moved as the host's did`.
+
+In simulation `PioUsbCrcTb` checks the bus symbol by symbol against `PioUsb.encode` (6.12.4).

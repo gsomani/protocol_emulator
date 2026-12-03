@@ -59,16 +59,28 @@ module PioExecute
     logic [2:0]  sideCount;
     logic        sideEn, pullNow;
     logic [5:0]  bitCnt, pushThr, pullThr, inCount, outCount;
-    logic [31:0] movData, inIsr, outData, outOsr;
+    logic [31:0] movData, srcData, inIsr, outData, outOsr;
     PioOperands operands (
         .cur(cur), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
-        .x(st.x), .y(st.y), .osr(st.osr), .isr(st.isr), .osrCount(st.osrCount), .isrCount(st.isrCount),
+        .x(st.x), .y(st.y), .osr(st.osr), .isr(st.isr), .crc(st.crc), .osrCount(st.osrCount), .isrCount(st.isrCount),
         .pinsSync(pinsSync), .txRdData(txRdData), .txLevel(txLevel), .rxLevel(rxLevel),
         .delayVal(delayVal), .sideRaw(sideRaw), .sideEn(sideEn), .sideBitsN(sideCount),
         .bitCnt(bitCnt), .pushThr(pushThr), .pullThr(pullThr),
-        .movData(movData), .inIsr(inIsr), .inCount(inCount), .pullNow(pullNow),
+        .movData(movData), .srcData(srcData), .inIsr(inIsr), .inCount(inCount), .pullNow(pullNow),
         .outData(outData), .outOsr(outOsr), .outCount(outCount)
     );
+
+    // ---------------------------------------------------------------- CRC unit
+    // The bits an IN or an OUT shifts are folded into the register (PioCrc) while the unit is on and the direction is fed; an IN whose source is the CRC
+    // itself does not feed it. The update is only used when the instruction really executes (not while it stalls), see below.
+    logic        isIn, isOut, crcFeeds;
+    logic [31:0] crcNext;
+    assign isIn     = (opcode == OP_IN);
+    assign isOut    = (opcode == OP_OUT);
+    assign crcFeeds = st.crcOn && ((isIn && shiftCfg.crcFeedIn && srcSel_t'(cur[7:5]) != SRC_CRC) || (isOut && shiftCfg.crcFeedOut));
+    PioCrc crcUnit (
+        .crc(st.crc), .data(isIn ? srcData : outData), .count(bitCnt), .shiftRight(isIn ? shiftCfg.inShiftRight : shiftCfg.outShiftRight),
+        .poly(shiftCfg.crcPoly), .next(crcNext));
 
     assign levelReq.setData  = cur[4:0];
     assign dirReq.setData    = cur[4:0];
@@ -84,7 +96,13 @@ module PioExecute
 
     // ---------------------------------------------------------------- next state
     logic       stall, jumpTaken, cond;
-    logic [4:0] jumpTarget;
+    logic [PROG_ADDR_BITS-1:0] jumpTarget;
+
+    // Where a JMP goes. Absolute (as on silicon): the 5-bit field, so the first 32 words. Relative (progCfg.relativeJumps): a signed offset from the
+    // address of the JMP itself (st.pc; for an EXEC'd JMP that is the address of the next instruction to fetch), modulo the size of the memory.
+    // OUT PC and MOV PC take a full-width address in relative mode and the low 5 bits in absolute mode, as on silicon.
+    logic [PROG_ADDR_BITS-1:0] jmpTarget;
+    assign jmpTarget = progCfg.relativeJumps ? st.pc + {{(PROG_ADDR_BITS - 5){cur[4]}}, cur[4:0]} : PROG_ADDR_BITS'(cur[4:0]);
     logic [2:0] flag;
 
     always_comb begin
@@ -113,7 +131,7 @@ module PioExecute
                         JMP_PIN: cond = pinsSync[pinCfg.jmpPin];
                         JMP_NOT_OSRE: cond = (st.osrCount < pullThr);
                     endcase
-                    if (cond) begin jumpTaken = 1'b1; jumpTarget = cur[4:0]; end
+                    if (cond) begin jumpTaken = 1'b1; jumpTarget = jmpTarget; end
                 end
                 // ---------------------------------------------------- WAIT
                 OP_WAIT: begin
@@ -152,7 +170,7 @@ module PioExecute
                             OUT_X: nst.x = outData;
                             OUT_Y: nst.y = outData;
                             OUT_PINDIRS: begin dirReq.outEn = 1'b1; dirReq.outData = outData; end
-                            OUT_PC: begin jumpTaken = 1'b1; jumpTarget = outData[4:0]; end
+                            OUT_PC: begin jumpTaken = 1'b1; jumpTarget = progCfg.relativeJumps ? outData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS'(outData[4:0]); end
                             OUT_ISR: begin nst.isr = outData; nst.isrCount = bitCnt; end
                             OUT_EXEC: begin nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
                             default: ;
@@ -190,9 +208,9 @@ module PioExecute
                         MOV_Y: nst.y = movData;
                         MOV_PINDIRS: begin dirReq.outEn = 1'b1; dirReq.outData = movData; end
                         MOV_EXEC: begin nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
-                        MOV_PC: begin jumpTaken = 1'b1; jumpTarget = movData[4:0]; end
-                        MOV_ISR: begin nst.isr = movData; nst.isrCount = 0; end
-                        MOV_OSR: begin nst.osr = movData; nst.osrCount = 0; end
+                        MOV_PC: begin jumpTaken = 1'b1; jumpTarget = progCfg.relativeJumps ? movData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS'(movData[4:0]); end
+                        MOV_ISR: begin nst.isr = movData; if (movOp_t'(cur[4:3]) != MOV_OP_XOR) nst.isrCount = 0; end
+                        MOV_OSR: begin nst.osr = movData; if (movOp_t'(cur[4:3]) != MOV_OP_XOR) nst.osrCount = 0; end
                     endcase
                 end
                 // ---------------------------------------------------- IRQ
@@ -215,6 +233,7 @@ module PioExecute
                         SET_X: nst.x = {27'(0), cur[4:0]};
                         SET_Y: nst.y = {27'(0), cur[4:0]};
                         SET_PINDIRS: dirReq.setEn = 1'b1;
+                        SET_CRC: begin nst.crcOn = cur[1]; if (cur[0]) nst.crc = shiftCfg.crcInit; end
                         default: ;
                     endcase
                 end
@@ -226,6 +245,7 @@ module PioExecute
                     nst.isr = st.isr;  nst.isrCount = st.isrCount;
                 end
                 if (!stall) begin
+                    if (crcFeeds) nst.crc = crcNext;
                     nst.delayCnt = delayVal;
                     if (st.execValid) nst.execValid = 1'b0;
                     if (jumpTaken)        nst.pc = jumpTarget;

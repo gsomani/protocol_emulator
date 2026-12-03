@@ -16,7 +16,7 @@
 
 module FrameParser #(
     parameter int TIMEOUT_CLKS   = 270_000,   // 10 ms at 27 MHz
-    parameter int MAX_LOAD_WORDS = 32,
+    parameter int MAX_LOAD_WORDS = PioIsaPkg::PROG_WORDS,
     parameter int MAX_DATA_WORDS = 8
 ) (
     input  logic          clk,

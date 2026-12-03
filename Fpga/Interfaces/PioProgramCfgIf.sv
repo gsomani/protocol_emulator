@@ -4,12 +4,13 @@
 `default_nettype none
 
 interface PioProgramCfgIf;
-    logic [4:0]  wrapBottom;
-    logic [4:0]  wrapTop;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapBottom;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] wrapTop;
     logic [2:0]  sideSetCount;      // includes the enable bit when optional
     logic        sideSetOpt;
     logic        sideSetPindirs;
+    logic        relativeJumps;     // JMP's address field is a signed offset from the jump's own address (-16 .. +15), not an absolute address
 
-    modport regs (output wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs);
-    modport user (input  wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs);
+    modport regs (output wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs, relativeJumps);
+    modport user (input  wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs, relativeJumps);
 endinterface

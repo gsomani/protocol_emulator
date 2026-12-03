@@ -11,13 +11,13 @@ module PioEngineSpiDut (
     input  logic        clk,
     input  logic        rstN,
     // program sources
-    input  logic [4:0]  romAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  romAddr,
     output logic [15:0] instr0,
     output logic [15:0] instr1,
-    output logic [4:0]  wrapB0,
-    output logic [4:0]  wrapT0,
-    output logic [4:0]  wrapB1,
-    output logic [4:0]  wrapT1,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapB0,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapT0,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapB1,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapT1,
     output logic [2:0]  sideCount0,
     output logic [2:0]  sideCount1,
     output logic        sideOpt0,
@@ -27,10 +27,10 @@ module PioEngineSpiDut (
     // the block
     input  logic        enable,
     input  logic        progWrEn,
-    input  logic [4:0]  progAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  progAddr,
     input  logic [15:0] progData,
-    input  logic [4:0]  wrapBottom,
-    input  logic [4:0]  wrapTop,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottom,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTop,
     input  logic [2:0]  sideSetCount,
     input  logic        sideSetOpt,
     input  logic        sideSetPindirs,
@@ -56,7 +56,7 @@ module PioEngineSpiDut (
 
     // ---------------------------------------------------------------- the block
     logic [7:0] irqFlags;
-    WritePortIf #(.ADDR_W(5), .DATA_W(16)) prog ();
+    WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) prog ();
     PioProgramCfgIf progCfg ();
     PioClockCfgIf clkCfg ();
     PioPinCfgIf pinCfg ();
@@ -79,6 +79,8 @@ module PioEngineSpiDut (
     assign shiftCfg.autoPush = 1;  assign shiftCfg.autoPull = 1;
     assign shiftCfg.pushThresh = 8;  assign shiftCfg.pullThresh = 8;
     assign shiftCfg.statusSel = 0;  assign shiftCfg.statusN = 0;
+    assign shiftCfg.crcReflected = 0;  assign shiftCfg.crcFeedIn = 0;  assign shiftCfg.crcFeedOut = 0;
+    assign shiftCfg.crcPoly = 0;  assign shiftCfg.crcInit = 0;  assign shiftCfg.crcXorOut = 0;  assign shiftCfg.crcResidue = 0;
     assign pinCfg.pinsOutInit = 0;  assign pinCfg.pinsDirInit = 3;  assign pinCfg.padOeInvert = 0;
     assign tx.wrEn = txWrEn;  assign tx.wrData = txWrData;  assign rx.rdEn = rxRdEn;
     assign rxEmpty = rx.empty;

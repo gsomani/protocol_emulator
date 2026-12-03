@@ -16,13 +16,13 @@ module ProgramLoader (
     output logic        run,
     output logic        loadOk           // pulse: program loaded and started
 );
-    import HostProtocolPkg::*;
+    import HostProtocolPkg::*, PioIsaPkg::PROG_ADDR_BITS;
 
     logic       isLoad;
-    logic [5:0] wordByte;               // payload index counted from the first word byte
+    logic [PROG_ADDR_BITS:0] wordByte;  // payload index counted from the first word byte (two bytes a word)
     logic [7:0] lowByte;
     assign isLoad   = (frame.frameType == TYPE_LOAD);
-    assign wordByte = 6'(frame.payloadIdx - 9'(HEADER_BYTES));
+    assign wordByte = (PROG_ADDR_BITS + 1)'(frame.payloadIdx - 9'(HEADER_BYTES));
 
     always_ff @(posedge clk) begin
         cfg.wrEn <= 1'b0;
@@ -37,13 +37,13 @@ module ProgramLoader (
             if (frame.payloadValid && isLoad) begin
                 if (frame.payloadIdx < 9'(HEADER_BYTES)) begin
                     cfg.wrEn <= 1'b1;
-                    cfg.addr <= frame.payloadIdx[4:0];
+                    cfg.addr <= frame.payloadIdx[5:0];
                     cfg.data <= frame.payloadByte;
                 end else if (!wordByte[0]) begin
                     lowByte <= frame.payloadByte;
                 end else begin
                     ram.wrEn   <= 1'b1;
-                    ram.addr <= wordByte[5:1];
+                    ram.addr <= wordByte[PROG_ADDR_BITS:1];
                     ram.data <= {frame.payloadByte, lowByte};
                 end
             end

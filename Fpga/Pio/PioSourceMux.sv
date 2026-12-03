@@ -12,6 +12,7 @@ module PioSourceMux
     input  logic [31:0] isr,
     input  logic [31:0] osr,
     input  logic [31:0] status,
+    input  logic [31:0] crc,     // the CRC register XOR crcXorOut
     output logic [31:0] value
 );
     always_comb begin
@@ -20,6 +21,7 @@ module PioSourceMux
             SRC_X:       value = x;
             SRC_Y:       value = y;
             SRC_STATUS: value = status;
+            SRC_CRC:     value = crc;
             SRC_ISR:     value = isr;
             SRC_OSR:     value = osr;
             default: value = 0;   // NULL and reserved

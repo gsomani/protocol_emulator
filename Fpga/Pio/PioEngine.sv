@@ -35,7 +35,7 @@ module PioEngine
     input  logic        enable,           // low: held in reset state, pins take their init values
 
     // program memory (a generated ROM or PioProgramRam)
-    output logic [4:0]  instrAddr,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0] instrAddr,
     input  logic [15:0] instr,
 
     // settings

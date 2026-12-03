@@ -22,7 +22,7 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
 | `PioClockDivider` | 16.8 fractional divider producing `tick` |
 | `PioInputSync` | two-flop input synchroniser |
 | `PioFifo` | TX and RX FIFOs |
-| `PioProgramRam` | 32 x 16-bit program memory with a host write port |
+| `PioProgramRam` | `PROG_WORDS` (64) x 16-bit program memory with a host write port (6.13) |
 | `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (`UartEcho`, testbenches) |
 | `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
 | `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
@@ -75,17 +75,17 @@ Encoding is the RP2040/RP2350 one: `[15:13]` opcode, `[12:8]` delay/side-set,
 
 | Opcode | Instruction | Behaviour in the engine |
 |---|---|---|
-| `000` | `JMP` | conditions: always, `!x`, `x--` (decrements even when not taken), `!y`, `y--`, `x!=y`, `pin` (via `jmpPin`), `!osre` |
+| `000` | `JMP` | conditions: always, `!x`, `x--` (decrements even when not taken), `!y`, `y--`, `x!=y`, `pin` (via `jmpPin`), `!osre`. The 5-bit address is absolute, or a signed offset when `relativeJumps` is set (6.13) |
 | `001` | `WAIT` | polarity + source: GPIO (absolute), PIN (`inBase`-relative), IRQ (waiting for 1 clears the flag), JMPPIN. Stalls until satisfied |
-| `010` | `IN` | sources pins (rotated by `inBase`), X, Y, NULL, ISR, OSR; shifts into ISR left or right; autopush at `pushThresh` |
+| `010` | `IN` | sources pins (rotated by `inBase`), X, Y, NULL, ISR, OSR, and CRC (extension, 6.14); shifts into ISR left or right; autopush at `pushThresh` |
 | `011` | `OUT` | destinations pins, X, Y, NULL, PINDIRS, PC, ISR, EXEC; shifts from OSR; autopull at `pullThresh` |
 | `100` | `PUSH` / `PULL` | `IfFull` / `IfEmpty`, block / noblock. Non-blocking PULL on an empty FIFO copies X into OSR; non-blocking PUSH on a full FIFO discards and clears ISR |
-| `101` | `MOV` | destinations pins, X, Y, PINDIRS, EXEC, PC, ISR, OSR; sources pins, X, Y, NULL, STATUS, ISR, OSR; operations none, invert, bit-reverse |
+| `101` | `MOV` | destinations pins, X, Y, PINDIRS, EXEC, PC, ISR, OSR; sources pins, X, Y, NULL, STATUS, ISR, OSR, and CRC (extension, 6.14); operations none, invert, bit-reverse, and XOR (extension, 6.14) |
 | `110` | `IRQ` | set / clear / wait, index 0-7, bit 4 = relative (adds `SM_ID` to the low 2 bits) |
-| `111` | `SET` | destinations pins, X, Y, PINDIRS (5-bit immediate) |
+| `111` | `SET` | destinations pins, X, Y, PINDIRS (5-bit immediate), and CRC (extension, 6.14) |
 
 Bit counts of 0 mean 32. `MOV STATUS` compares the TX or RX FIFO level
-(`statusSel`) against `statusN`.
+(`statusSel` 0 or 1) against `statusN`, or, with the extension (`statusSel` 2), tells whether the CRC register is at its residue.
 
 ### 6.3 Ports and the matching Pico `Config`
 
@@ -97,7 +97,7 @@ FIFOs through `TxPortIf` / `RxPortIf`; the signal names are the same.
 |---|---|---|
 | Run | `clk`, `rstN`, `enable` | `set_enable` |
 | Divider | `clkDivInt[15:0]`, `clkDivFrac[7:0]` | `clock_divider_x256` = `int << 8 \| frac` |
-| ROM | `instrAddr`, `instr`, `wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs` | `use_program` (from the generated ROM) |
+| ROM | `instrAddr`, `instr`, `wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs`, `relativeJumps` | `use_program` (from the generated ROM); `relativeJumps` has no equivalent |
 | Pin mapping | `inBase`, `outBase`+`outCount`, `setBase`+`setCount`, `sideBase`, `jmpPin` | `set_in_pins`, `set_out_pins`, `set_set_pins`, side-set pins, `set_jmp_pin` |
 | Shifting | `inShiftRight`, `outShiftRight`, `autoPush`, `autoPull`, `pushThresh`, `pullThresh` | `shift_in` / `shift_out` (direction, auto_fill, threshold); thresholds of 0 mean 32 |
 | Status | `statusSel`, `statusN` | `status_sel`, `status_n` |
@@ -127,6 +127,8 @@ None of these affect the UART programs; they matter if you port other programs.
   There is one state machine per `PioEngine` instance and no neighbouring PIO block for the previous and
   next modes to address. The eight flags are shared between the two engines of `PioLoadCore`, as the flags of the
   state machines of a PIO block are (6.6.1); a single `PioEngine` has its own.
+* The program memory is 64 words, not 32, and a program longer than 32 words runs with relative jumps (6.13). A program of up to 32 words
+  with absolute jumps behaves exactly as on silicon. Programs that use the extra words or relative jumps run only here.
 * `PioEngine` reads its program from outside; `PioBlock` (6.5) supplies a writable
   program memory. The UART demo top levels still use generated ROMs.
 * The input synchroniser (two flops, always on) has no bypass, so a program that
@@ -138,7 +140,7 @@ None of these affect the UART programs; they matter if you port other programs.
 
 `PioBlock` is `PioEngine` plus `PioProgramRam`. It has no protocol in it:
 
-1. With `enable` low, write the 32-word program through `progWrEn` /
+1. With `enable` low, write the program (up to 64 words) through `progWrEn` /
    `progWrAddr` / `progWrData`.
 2. Set the program-dependent inputs (`wrapBottom`, `wrapTop`, `sideSetCount`,
    `sideSetOpt`, `sideSetPindirs`), which a generated ROM module would otherwise
@@ -210,7 +212,7 @@ stray `A5`, and a frame that stalls for 10 ms (`TIMEOUT_CLKS`) are all handled.
 
 | Direction | Type | Layout after `A5 5A type` | Meaning |
 |---|---|---|---|
-| host to FPGA | `01` (`11` engine 1) | `len`, 26 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..32 words, written from address 0 |
+| host to FPGA | `01` (`11` engine 1) | `len`, 43 settings bytes, `len` x 2 bytes (little endian), checksum | load a program; `len` = 1..64 words (more than 32 only with `relativeJumps`), written from address 0 |
 | host to FPGA | `02` (`12`) | `n`, `n` x 4 bytes (little endian), checksum | push `n` = 1..64 words into the TX FIFO |
 | FPGA to host | `81` (`91`) | `01`, `status`, checksum | acknowledgement, one per host frame |
 | FPGA to host | `82` (`92`) | `n`, `n` x 4 bytes (little endian), checksum | words the engine pushed to its RX FIFO |
@@ -252,16 +254,18 @@ reference):
 |---|---|---|---|
 | 0 | wrapBottom | 13 | shift flags: bit 0 inShiftRight, 1 outShiftRight, 2 autoPush, 3 autoPull |
 | 1 | wrapTop | 14 | pushThresh (0 = 32) |
-| 2 | side-set: bits 2:0 count (includes the enable bit when optional), bit 3 optional, bit 4 pindirs | 15 | pullThresh (0 = 32) |
+| 2 | side-set: bits 2:0 count (includes the enable bit when optional), bit 3 optional, bit 4 pindirs; **bit 5 relativeJumps** | 15 | pullThresh (0 = 32) |
 | 3-4 | clkDivInt, little endian | 16-19 | pinsOutInit, little endian |
 | 5 | clkDivFrac | 20-23 | pinsDirInit, little endian |
-| 6 | inBase | 24 | status: bit 0 statusSel, bits 4:1 statusN |
+| 6 | inBase | 24 | status: bit 0 statusSel (low bit), bits 4:1 statusN, bit 5 statusSel (high bit) |
 | 7 | outBase | | |
 | 8 | outCount | | |
 | 9 | setBase | | |
 | 10 | setCount | | |
 | 11 | sideBase | | |
 | 12 | jmpPin | 25 | padOeInvert: bit n inverts the output enable of pad n (open drain, see 6.8) |
+
+Bytes 26 to 42 are the settings of the CRC unit (6.14): byte 26 = bit 5 reflected, bit 6 feedIn, bit 7 feedOut; bytes 27-30 crcPoly, 31-34 crcInit, 35-38 crcXorOut, 39-42 crcResidue, all little endian, in the unit's own domain (6.14; `PioLoad.py` converts them from the numbers a CRC catalogue gives).
 
 **Host tools** (Python, pyserial for the serial port):
 
@@ -660,3 +664,165 @@ engines do with the words. `PioUsbTwoTb` loads both engines, replays an enumerat
 acknowledged and no packet it could not decode, and that the device saw exactly one bus reset. Cutting the flag from the transmitter to the receiver makes it fail (the receiver never wakes).
 
 Not here: the board; and the receiver cannot be pointed at a different time-out or size without loading another program. The transmitter has no spare word left.
+
+#### 6.12.3 Transmitter and receiver in one engine (`UsbHostNrziRx.pio`)
+
+`Pico/src/PioPrograms/UsbHostNrziRx.pio` puts the transmitter of 6.12.1 and the receiver of `UsbHost.pio` in one engine: 42 words, so it needs the 64-word memory and
+relative jumps (6.13); it declares that with the line `; PioToHex: relative`. Every jump is local. The two jumps back to the start of the program are forward jumps (+14
+and +7) to the last word, a `nop`, where the wrap returns to the command. The command word is that of `UsbHost.pio` with the first field changed: bits 3:0 = idle J bit times before the packet
+minus 1, 7:4 = words to receive, 31:8 = the time-out; the byte words are those of 6.12.1. What it receives is raw symbols, as before, so the
+decoding and the CRC stay on the host.
+
+`Tools/PioUsbNrzi.py` has `NrziUsbHost`, `PioUsb.UsbHost` with its primitive rebuilt for this program, so the whole enumeration of `PioUsb.py` runs on it, and
+`NrziBusModel`, which says what the program does with the words. `PioUsbNrziRxTb` replays an enumeration (40 data frames, 140 RX words) against the C++ device model at real timing:
+GET_DESCRIPTOR, SET_ADDRESS, both descriptors, SET_CONFIGURATION and three polls. Every RX word is the predicted one, and the device (which checks SYNC, bit stuffing, PID, CRC5 and CRC16 of
+what the program transmits) ends at address 5, configuration 1, with three reports acknowledged and no packet it could not decode. With the `relativeJumps` bit cleared in the load
+frame the same test fails (148 errors), so the mode bit is what makes it work.
+
+Not here: the bus reset (12 ms of SE0), and anything on the board. The idle gap before a packet, the receive time-out and the words to receive are set by the command word, as before.
+
+#### 6.12.4 The CRC16 computed in the engine (`UsbHostNrziCrc.pio`)
+
+`Pico/src/PioPrograms/UsbHostNrziCrc.pio` is the transmitter of 6.12.1 with the CRC unit of 6.14 doing the CRC16 of a data packet, so the host sends the data bytes and **no CRC**. It has no bus reset (the two-engine transmitter does that), 43 words, relative jumps (6.13), and the receiver stays `UsbHostRx.pio` on engine 1. The CRC unit is
+set up for CRC-16/USB with `OUT` feeding (`--crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out`).
+
+How it works: the bit loop is unchanged, so every `out x, 1` of a data bit feeds the unit when it is on, and a stuffed 0 (put on the pins with `mov pins`, never shifted) does not. **At the end of every byte the program jumps where the byte's TX word says**: `mov x, osr` reads what is above the byte (bits 13:8 of the word) and `mov pc, x` is an absolute jump (6 bits, relative jumps being on), so
+the decision is two instructions whatever the number of cases, and each case is a block of its own that ends in the same cycle of the 18-cycle pass:
+
+| bits 13:8 | block | what it does |
+|---|---|---|
+| 32 | `cont` | another byte follows |
+| 19 | `crcStart` | the PID byte is out: `set crc, 3` (reset, feed from the next bit on), so SYNC and the PID are not in the CRC |
+| 13 | `append` | the last data byte is out: `set crc, 0`, `mov osr, crc`, `out x, 8` (the low CRC byte), `pull` the host's placeholder word, `xor osr, x`: the byte is in the OSR and goes out through the loop, bit stuffing and all |
+| 7 | `hiPrep` | the low CRC byte is out: the same for the high byte (the stopped register still holds the CRC) |
+| 34 | `last` | the packet is over: EOP, J, release the bus, `irq set 0` if the command word asked for an answer |
+
+The words of a data packet are the command word, SYNC (32), PID (19), the data bytes (32, the last one 13), a placeholder word (data bits 0, 7) and one more (data bits 0, 34); any other packet is its bytes with 32 and the last one 34. A data packet with no data bytes has a CRC of 0000 and goes out as it is. `Tools/PioUsbNrzi.py` has `crcPacketWords`, `CrcUsbHost` (`TwoEngineUsbHost` with those words) and the addresses `CRC_*`;
+`PioUsbNrziTest.py` checks that the words of the assembled program are at those addresses.
+
+**Tests.** `PioUsbCrcTb` sends 23 packets (the packets of `PioUsbNrziTb`: tokens, handshakes, empty and 8-byte data packets, runs of ones, a stuffed 0 as the last bit) and checks the bus symbol by symbol against `PioUsb.encode(packet)`, which includes the CRC16 that `PioUsb.crc16` computes: 1,500 symbols, every pass 18 clocks. A wrong polynomial in the load frame makes 12 of the 23 packets fail.
+Hardware test T17: see `HardwareTests.md` 10.20: the Pico accepts every data packet of an enumeration with the CRC16 from the engine.
+
+**Limits.** A packet cannot use the CRC unit for a CRC5: a token's CRC5 covers 11 bits, which is not a whole number of bytes, and the host still computes it. The idle J before a packet is 38 clocks (about 2.1 bit times) and there is no bus reset in this program.
+
+### 6.13 A bigger program memory and relative jumps
+
+Silicon has 32 instruction words, and a JMP carries a 5-bit absolute address. The engine keeps the instruction format and widens everything around it:
+
+* **The program counter, the wrap points and the program memory are `PROG_ADDR_BITS` wide** (`Fpga/Interfaces/PioIsaPkg.sv`, 6 = 64 words). `PioToHex` (`PROG_ADDR_BITS` in `main.rs`) and
+  `Tools/PioFrame.py` have the same constant; `PioFrameTest.py` fails if the three differ. Unwritten words are `jmp 0`. The frame parser accepts load frames of up to `PROG_WORDS` words.
+* **`relativeJumps`** (config byte 2, bit 5, `PioProgramCfgIf`; `PioRomConfig` has a parameter `RELATIVE_JUMPS`) changes what a JMP's 5-bit field means. Off (the reset value): the address,
+  0 to 31, exactly as on silicon. On: a signed offset, -16 to +15, from the address of the JMP itself, modulo the size of the memory; offset 0 is a jump to itself. The conditions, the
+  delay and the side-set are unchanged. A jump that is taken still replaces the wrap. An EXEC'd JMP takes its offset from the address of the next instruction to fetch.
+* **`OUT PC` and `MOV PC`** take the low 5 bits when `relativeJumps` is off (as on silicon) and a full `PROG_ADDR_BITS`-wide absolute address when it is on, so a computed jump reaches the whole memory.
+* **The wrap** works at any address: `.wrap_target` and `.wrap` may be above 31. After the last word of the memory the counter goes back to 0.
+
+The mode is a property of the loaded program, not of the instruction, because every encoding of JMP is already in use. A program is either all-absolute (up to 32 words, runs on silicon too) or all-relative.
+
+**`PioToHex`** assembles a program with relative jumps when it is given `--relative` or finds the line `; PioToHex: relative` in the source. `pio-core` resolves a label as 8 bits but encodes it in 5, so a jump to a label above 31
+would corrupt the condition; the sources are therefore rewritten first: every `jmp` target becomes its 5-bit offset and the assembler only sees numbers. It refuses a jump that is out of reach
+(`the label 'top' is -20 words away, a relative jump reaches -16 to +15`), a jump to something that is not a label, and an absolute program of more than 32 words. The `.json` has `relativeJumps`, `PioLoad.py` sends it, and the `.v` ROM
+modules are 6 bits wide (set `RELATIVE_JUMPS` in `PioRomConfig` for a relative program).
+
+**The reach of ±16 words** is the constraint to design around: a loop or a branch has to be local. A jump from the end of the program back to the start does not fit; let the wrap do it (the
+last word is the wrap source, and a forward jump to it ends a path early, as `UsbHostNrziRx.pio` does).
+
+**What it costs.** `make loadTop` (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz) before and after: LUT4 10,411 (50 %) to 12,146 (58 %), MUX2_LUT5 2,715 to 3,564, RAM16SDP4 16 to 32 (the program RAMs are
+distributed RAM and now twice as deep, read combinationally, so the instruction fetch is a wider mux), flip-flops 1,618 to 1,726, block RAM unchanged at 12 of 46. The maximum clock goes from 47 and 52 MHz (the two clock nets) to 42.4 and 45.7 MHz; both
+pass at 27 MHz. A smaller `PROG_ADDR_BITS` gives part of that back.
+
+**Both together (the 64-word memory, relative jumps, the two engines' shared IRQ flags and the CRC unit).** `make loadTop`: LUT4 14,598 (70 %), flip-flops 2,059 (13 %), block RAM unchanged; the maximum clock is 47.1 MHz after routing (44.7 MHz at placement), passing at 27. The two costs add up: about 12,100 LUT4 for the wider memory and about 750 for the CRC unit and its settings on top of the earlier design, plus the doubled program RAMs of both engines.
+
+**Tests.** `PioEngineTb` `runRel` runs `TestRel.pio`, 57 words: forward jumps of +15 and +9 across the boundary at 32, a backward loop from 35 to 29, a conditional jump at 37, `OUT PC` with the address 46 and a wrap from 54 to 50; every region a jump must
+skip is filled with `set x, 31`, so a wrong target changes a pushed word. Relative mode off, a base of pc + 1, and a 5-bit `OUT PC` each make it fail. `ProgramLoaderTb` loads 64 words (the upper half read back),
+a wrap point of 37 and the `relativeJumps` bit, and refuses 65 words. `PioToHexTest.py` checks the conversion against the absolute words of the same program and the error cases, `PioFrameTest.py` the config byte, the limits and the shared constant.
+
+### 6.14 Extensions: XOR and a CRC unit
+
+PIO has no ALU: only moves, shifts and compares. The engine adds two things that take a few encodings that are free in the instruction format (and are therefore **not on silicon**: a program that uses them runs only here), so that a program can compute
+a CRC or a parity bit as the bits go through it, and reject a bad packet without the laptop.
+
+| Instruction | Encoding | Meaning |
+|---|---|---|
+| `xor <dst>, <src>` | `MOV` with operation `11` | `dst ^= src`, for dst X, Y, ISR, OSR (any other destination: a plain move); the shift counts of ISR and OSR are left alone |
+| `mov <dst>, crc` (also `~crc`, `::crc`) | `MOV` source `100` | the CRC register XOR `crcXorOut` (right-aligned for a reflected CRC, left-aligned for an MSB-first one, see below) |
+| `in crc, <n>` | `IN` source `100` | shifts n bits of that value into the ISR (it does not feed the CRC) |
+| `set crc, <n>` | `SET` destination `101` | bit 0: load the register with `crcInit`; bit 1: feeding on (1) or off (0), whichever bit 0 says. `set crc, 3` resets and starts, `set crc, 0` stops, `set crc, 2` resumes without reloading |
+| `mov <dst>, status` with `statusSel` 2 | the existing STATUS source | all ones when the register equals `crcResidue`, else 0 |
+
+**The CRC register** is a shift register beside the ISR and OSR. While it is on, every `in` (if `crcFeedIn`) and every `out` (if `crcFeedOut`) of **1, 2, 4 or 8 bits** folds the bits it shifts into the register, one bit at a time, **in the order they go on
+the wire**: least significant bit of the chunk first when that direction shifts right, most significant first when it shifts left. An `in` or `out` of any other number of bits leaves the register alone, and so does one that stalls (a full RX FIFO, an empty TX FIFO) until it executes.
+The definition, per bit (a width of 1 to 32 bits; `Tools/PioCrcModel.py` is the reference):
+
+* MSB-first (`crcReflected` 0): `feedback = crc[width-1] ^ bit; crc = (crc << 1) & mask; if feedback: crc ^= poly`
+* reflected (`crcReflected` 1): `feedback = crc[0] ^ bit; crc = crc >> 1; if feedback: crc ^= poly` (the polynomial in its reflected form)
+
+**What is different in the hardware, and why.** A first version took any width and any shift of up to 32 bits and did not fit: it used 88 % of the chip's LUTs and reached 21 MHz against the 27 MHz clock. Most of that was shifters and variable indexes, not the CRC itself. So the register lives in one
+32-bit domain in which every CRC looks the same, with the feedback always bit 31 and one LUT level per step: an MSB-first CRC of `width` bits is shifted up by `32 - width` (left-aligned), a reflected one is bit-reversed (a reflected CRC is the MSB-first CRC of the reversed register, and reversing is only wiring).
+The load frame carries `crcPoly`, `crcInit`, `crcXorOut` and `crcResidue` in that domain; **`PioFrame.py` / `PioLoad.py` convert them from the numbers a catalogue gives** (`PioCrcModel.engineWords`), so a user never sees it, except in one place: `mov x, crc` reads the register in its domain, which is the natural number
+**right-aligned for a reflected CRC** (ready to be shifted out to the right, least significant bit first) and **left-aligned for an MSB-first one** (ready to be shifted out to the left). A 16-bit XMODEM CRC reads `31C30000`, not `31C3`; `in crc, 16` takes the top 16 bits of it.
+One chain of 8 steps serves all counts: its taps after 1, 2, 4 and 8 steps give those shifts, and no per-step enable is needed.
+
+**What it costs.** `make loadTop` (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz): LUT4 10,918 (52 %) to 11,668 (56 %), about 750 for the state, the 17 settings bytes, `xor`, the status mode and the chain, in both engines; flip-flops 1,618 to 1,951 (the 33-bit register and the settings
+of each engine); block RAM unchanged; maximum clock 50.5 and 47.6 MHz to 45.9 and 45.4 MHz, both passing at 27. The first version (any width, any shift of up to 32 bits) was 18,347 LUT4 (88 %) and 21 MHz, which fails. Synthesis-only counts (yosys) for the loader top, which show where it went:
+no extension 3,941; this design 4,750; the first design with a 1-bit feed 5,470, with 8 bits 6,681, with 16 bits 9,226.
+
+The settings are part of the load frame (bytes 26 to 42, `PioLoad.py --crcWidth --crcPoly --crcInit --crcXorOut --crcResidue --crcReflected --crcFeed in,out`), not of the instructions, so one engine covers many CRCs:
+
+| CRC | width | poly | init | xorOut | residue | reflected |
+|---|---|---|---|---|---|---|
+| CRC-16/USB | 16 | `A001` | `FFFF` | `FFFF` | `B001` | yes |
+| CRC-5/USB | 5 | `14` | `1F` | `1F` | `06` | yes |
+| CRC-32 (Ethernet, zlib) | 32 | `EDB88320` | `FFFFFFFF` | `FFFFFFFF` | `DEBB20E3` | yes |
+| CRC-16/XMODEM | 16 | `1021` | 0 | 0 | 0 | no (bytes MSB first: a left-shifting `out`) |
+| odd parity bit (PS/2, SWD) | 1 | `1` | 0 | `1` | 0 | yes (for one bit the same as no, and it reads 0 or 1) |
+
+**The residue** is what makes a check one instruction: after the data and its own CRC (as it is sent) have gone through, the register of a good packet is always the same number. So a receiver feeds every bit of a packet, CRC included, through `in`, and ends with
+`mov x, status` and `jmp !x bad`: a bad packet is rejected inside the FPGA. A transmitter feeds the data through `out`, stops (`set crc, 0`) and sends `mov osr, crc` as the next bits.
+
+```
+    ; send a USB data packet's CRC16: a bit at a time, as the transmit loop of UsbHostNrzi.pio shifts it
+    set crc, 3            ; reset, start feeding
+data:
+    out pins, 1 ...       ; each OUT feeds its bit as it goes to the pin (1 bit: it feeds)
+    set crc, 0            ; the data is over
+    mov osr, crc          ; the CRC, already complemented by xorOut, right-aligned (reflected)
+    out pins, 1 ... x16   ; sent least significant bit first (not fed: the unit is off)
+```
+
+Bit stuffing needs no special case: a stuffed bit is put on the pin with `set pins` or skipped with a `jmp`, not shifted with `in` or `out`, so it never reaches the register.
+
+**The assembler** (`PioToHex`) knows the forms above: `pio-parser` does not, so they are rewritten to the standard instruction with the same shape (`xor x, y` to `mov x, y`, `mov x, crc` to `mov x, null`, `in crc, 16` to `in null, 16`, `set crc, 3` to `set pindirs, 3`)
+and the encoding is patched after the assembly. Delays, side-set, labels and comments stay as written. `xor` with a destination other than x, y, isr, osr is an error.
+
+**Tests.** `Tools/PioCrcModel.py` is the reference model; `PioCrcModelTest.py` checks it against `zlib.crc32`, `binascii.crc_hqx`, the catalogue's check values (CRC-16/USB B4C8, CRC-5/USB 19), `PioUsb.crc16` and `PioUsb.crc5`, and the residues above, and that the engine's domain
+(the chain on the left-aligned register, the conversions, the words of the standard CRCs) is the bit-by-bit definition for every width in both modes. `PioEngineTb` `runCrc` runs five engines at once with the model's expected words: CRC-16/USB on `out` (the check value, `CRC good` after the data and its CRC and not after one more byte,
+`in crc` shifting the value into the ISR without feeding it, a stopped unit that does not move, one that resumes, a reload of init), CRC-16/XMODEM on `in` with a left shift (MSB-first, read left-aligned, an `out` that is not fed, the residue 0), CRC-5/USB shifted as 8 + 2 + 1 and 4 + 1 bits
+(a good CRC5 and a wrong one), an odd parity bit and a 32-bit `out` that does not feed, and `xor` on X, OSR (the count of bits used stays) and ISR (so does its count: a `push iffull` still sees 16 bits) and with the pins as a source.
+`PioToHexExtensionTest.py` checks the encodings of every form against values worked out from the instruction format, and that delays, side-set and labels survive; `ProgramLoaderTb` and `PioFrameTest.py` the 17 new bytes of the load frame and the two bits of `statusSel`.
+Mutations that each make `runCrc` fail: the bits fed in the wrong order, a reflected CRC treated as MSB-first, an `in crc` that feeds itself, `xor` as a plain move, the two bits of `set crc` swapped, `xor` on the ISR resetting its count, `CRC good` ignoring the residue.
+
+**Limits.** None of this runs on a Pico. Only shifts of 1, 2, 4 and 8 bits feed the register (an 11-bit field is 8 + 2 + 1), and the 16-bit and 32-bit `in`/`out` that a CRC-32 loop might use do not feed: a 32-bit CRC works, one byte or bit at a time.
+The update of the register is one combinational path of 8 steps in the engine's single clock cycle.
+
+### 6.15 What runs in the FPGA and what stays on the host
+
+None of the protocols runs without the host: every transaction starts with a command or data word from the laptop (6.6), and the link is 115200 baud, so the host can never answer inside a protocol's turnaround window. What differs is how much of the protocol the PIO program itself does. This table comes from the header of each program in `Pico/src/PioPrograms` and its tool in `Tools/`.
+
+| Protocol (program) | In the PIO program | Left to the host |
+|---|---|---|
+| UART (`UartTx`, `UartRx`) | 8N1 framing, bit timing; the receiver drops a byte with a low stop bit and raises IRQ flag 4 + the state machine number | which bytes to send; what to do with the received bytes. There is no parity. |
+| SPI (`SpiCpha0`, `SpiCpha1`) | clocking, shifting out and in, autopull/autopush of the frame | the chip select ("left to the caller") and what the words mean |
+| PS/2 (`Ps2`) | the 11-bit receive frame (start, 8 data, parity, stop), the send handshake with the device's acknowledge, the idle check at start-up | **the odd parity**: the program does not check parity or the stop bit on receive, and the host puts the parity bit in a word it sends |
+| I2C (`I2c`) | the 8 data bits and the ACK slot; start, stop and repeated start are 16-bit instructions that the host sends and the engine executes (`out exec, 16`) | the address and data bytes and the start/stop sequence. An unexpected NAK raises IRQ 0 and stops the program, unless the word's `Final` bit allows it. |
+| SWD (`Swd`) | a generic shifter: write or read of 1 to 32 bits, one command word per primitive | **everything about the protocol**: the request packet, its parity, the turnaround, the acknowledge and the data parity. The program cannot branch on the acknowledge, so the host reads it and decides. |
+| JTAG (`Jtag`) | a generic shifter: 1 to 16 clocks of TDI and TMS, TDO sampled once per clock | the walk through the TAP state machine (the TMS bits), the IR and DR values, and reading the result |
+| USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 313 us window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. |
+
+Three groups come out of this:
+
+* **The program owns the protocol bits** (UART, SPI, I2C data and ACK slot, PS/2 framing): the host supplies bytes and reads bytes.
+* **The program is only a bit shifter** (SWD, JTAG): the host builds the whole protocol, including parity, acknowledge handling and state walking, and every decision that depends on a received value is made on the laptop.
+* **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA.
+
+The CRC and XOR extensions (6.14) are what lets a program compute or check a CRC or a parity bit itself (`PS/2` parity, the USB CRCs). They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation) but **no protocol program uses them yet**: the USB transmitter does not fit in 32 words with the CRC handling added, so the CRC is still computed on the host.

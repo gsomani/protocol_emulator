@@ -60,6 +60,14 @@ def buildParser():
                         help="pads that drive when their direction bit is 0 (open drain, I2C); bit n = pad n")
     parser.add_argument("--engine", type=int, default=0, choices=[0, 1], help="which of the loader's two engines gets the program (they share the pads)")
     parser.add_argument("--pinsDirInit", type=intArg, default=0, help="initial pin directions (1 = output)")
+    crc = parser.add_argument_group("CRC unit", "settings of the engine's CRC register (Tools/PioCrcModel.py); it acts when the program feeds it and switches it on")
+    crc.add_argument("--crcWidth", type=int, default=32, help="1 .. 32 bits")
+    crc.add_argument("--crcPoly", type=intArg, default=0, help="polynomial (reflected form with --crcReflected)")
+    crc.add_argument("--crcInit", type=intArg, default=0)
+    crc.add_argument("--crcXorOut", type=intArg, default=0, help="what `mov x, crc` reads is the register XOR this")
+    crc.add_argument("--crcResidue", type=intArg, default=0, help="the register after good data and its CRC: the status `CRC good` (--statusSel 2)")
+    crc.add_argument("--crcReflected", action="store_true", help="shift right (LSB-first CRCs such as USB and CRC-32)")
+    crc.add_argument("--crcFeed", default="", help="which shifts feed the CRC: in, out, or in,out")
     return parser
 
 
@@ -70,7 +78,8 @@ def configFromArgs(args):
         inShiftRight=args.inShift == "right", outShiftRight=args.outShift == "right",
         autoPush=args.autoPush, autoPull=args.autoPull, statusSel=args.statusSel,
         statusN=args.statusN, pinsOutInit=args.pinsOutInit, pinsDirInit=args.pinsDirInit,
-        padOeInvert=args.oeInvert)
+        padOeInvert=args.oeInvert, crcWidth=args.crcWidth, crcPoly=args.crcPoly, crcInit=args.crcInit, crcXorOut=args.crcXorOut,
+        crcResidue=args.crcResidue, crcReflected=args.crcReflected, crcFeedIn="in" in args.crcFeed.split(","), crcFeedOut="out" in args.crcFeed.split(","))
 
 
 def sendFrame(frame, portName, baud, engine=0):

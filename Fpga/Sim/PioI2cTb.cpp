@@ -73,7 +73,7 @@ int main(int argc, char **argv) {
     t.delay(1);
     t.dut.rstN = 1;
     t.clocks(10);
-    t.check("frames read", t.frames[0].size() == 69 && t.frames[1].size() == 37 && t.frames[2].size() == 29, 1);
+    t.check("frames read", t.frames[0].size() == 86 && t.frames[1].size() == 37 && t.frames[2].size() == 29, 1);
     t.check("idle bus", t.dut.busValue, 3);
 
     t.sendSlot(0, "load");

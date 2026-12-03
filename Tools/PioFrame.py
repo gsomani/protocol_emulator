@@ -1,7 +1,7 @@
 """Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
 
 Host to FPGA, one byte per field unless noted:
-  A5 5A  01  len  <26 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
+  A5 5A  01  len  <43 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
   A5 5A  02  n    <n x 4 bytes, little endian>                              checksum   push n words to the TX FIFO
 FPGA to host:
   A5 5A  81  01   status                                                   checksum   acknowledgement
@@ -16,6 +16,8 @@ Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
 import json
 from dataclasses import dataclass
 
+from PioCrcModel import CrcConfig, engineWords
+
 MAGIC = bytes([0xA5, 0x5A])
 TYPE_LOAD = 0x01
 TYPE_DATA = 0x02
@@ -23,10 +25,12 @@ RESP_ACK = 0x81
 RESP_DATA = 0x82
 ENGINE_BIT = 0x10      # added to a frame type (both ways) for engine 1
 ENGINES = 2
-MAX_WORDS = 32          # instruction words in a load frame
+PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in Fpga/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
+MAX_WORDS = 1 << PROG_ADDR_BITS     # instruction words in a load frame: the engine's program memory (silicon has 32; more needs relativeJumps)
+SILICON_WORDS = 32
 MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
 DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
-HEADER_BYTES = 26
+HEADER_BYTES = 43        # 26 settings of the engine, then 17 of its CRC unit
 
 STATUS_NAMES = {0: "ok", 1: "bad checksum", 2: "bad frame type", 3: "bad length",
                 4: "timeout", 5: "engine not running", 6: "TX FIFO full"}
@@ -42,6 +46,7 @@ class ProgramMeta:
     sideSetOpt: bool = False
     sideSetPindirs: bool = False
     origin: int = -1            # -1 when the program has no .origin
+    relativeJumps: bool = False  # JMP's field is a signed offset from the jump (programs longer than 32 words); PioToHex --relative
 
 
 @dataclass
@@ -64,6 +69,16 @@ class LoadConfig:
     pinsOutInit: int = 0
     pinsDirInit: int = 0
     padOeInvert: int = 0        # bit n = 1: pad n drives when its direction bit is 0 (open drain)
+    # the CRC unit (Fpga/Pio/PioCrc.sv, Tools/PioCrcModel.py); it only acts when a program feeds it (crcFeedIn / crcFeedOut) and switches it on (set crc). The numbers are the
+    # CRC's own, as a catalogue gives them; configBytes converts them to the engine's domain (PioCrcModel.engineWords). Only shifts of 1, 2, 4 and 8 bits feed it.
+    crcWidth: int = 32          # 1..32 bits
+    crcPoly: int = 0            # reflected form when crcReflected
+    crcInit: int = 0
+    crcXorOut: int = 0
+    crcResidue: int = 0         # what the register holds after the data and a good CRC: the status `CRC good` (statusSel 2)
+    crcReflected: bool = False
+    crcFeedIn: bool = False
+    crcFeedOut: bool = False
 
 
 def loadMeta(prefix):
@@ -75,7 +90,7 @@ def loadMeta(prefix):
     if info["words"] != len(words):
         raise ValueError(f"{prefix}: .json says {info['words']} words, .hex has {len(words)}")
     return ProgramMeta(words, info["wrapBottom"], info["wrapTop"], info["sideSetCount"],
-                       info["sideSetOpt"], info["sideSetPindirs"], info["origin"])
+                       info["sideSetOpt"], info["sideSetPindirs"], info["origin"], info.get("relativeJumps", False))
 
 
 def encodeClkDiv(divide):
@@ -102,18 +117,24 @@ def thresholdField(name, bits):
 
 
 def configBytes(meta, cfg):
-    """The 26 configuration bytes, in the order of PioConfigRegs."""
+    """The 43 configuration bytes, in the order of PioConfigRegs."""
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
     pushOn, pushField = thresholdField("autoPush", cfg.autoPush)
     pullOn, pullField = thresholdField("autoPull", cfg.autoPull)
     sideSet = (checkRange("sideSetCount", meta.sideSetCount, 0, 5)
-               | (int(meta.sideSetOpt) << 3) | (int(meta.sideSetPindirs) << 4))
+               | (int(meta.sideSetOpt) << 3) | (int(meta.sideSetPindirs) << 4) | (int(meta.relativeJumps) << 5))
     shiftFlags = (int(cfg.inShiftRight) | (int(cfg.outShiftRight) << 1)
                   | (int(pushOn) << 2) | (int(pullOn) << 3))
-    status = checkRange("statusSel", cfg.statusSel, 0, 1) | (checkRange("statusN", cfg.statusN, 0, 15) << 1)
+    statusSel = checkRange("statusSel", cfg.statusSel, 0, 2)
+    status = (statusSel & 1) | (checkRange("statusN", cfg.statusN, 0, 15) << 1) | ((statusSel >> 1) << 5)
+    width = checkRange("crcWidth", cfg.crcWidth, 1, 32)
+    crcCtl = (int(cfg.crcReflected) << 5) | (int(cfg.crcFeedIn) << 6) | (int(cfg.crcFeedOut) << 7)
+    for name, value in (("crcPoly", cfg.crcPoly), ("crcInit", cfg.crcInit), ("crcXorOut", cfg.crcXorOut), ("crcResidue", cfg.crcResidue)):
+        checkRange(name, value, 0, (1 << width) - 1)
+    crcWords = engineWords(CrcConfig(width, cfg.crcPoly, cfg.crcInit, cfg.crcXorOut, cfg.crcResidue, cfg.crcReflected))
     out = [
-        checkRange("wrapBottom", meta.wrapBottom, 0, 31),
-        checkRange("wrapTop", meta.wrapTop, 0, 31),
+        checkRange("wrapBottom", meta.wrapBottom, 0, MAX_WORDS - 1),
+        checkRange("wrapTop", meta.wrapTop, 0, MAX_WORDS - 1),
         sideSet,
         divInt & 0xFF, divInt >> 8, divFrac,
         checkRange("inBase", cfg.inBase, 0, 31),
@@ -129,6 +150,9 @@ def configBytes(meta, cfg):
         out += list(checkRange(name, value, 0, 0xFFFFFFFF).to_bytes(4, "little"))
     out.append(status)
     out.append(checkRange("padOeInvert", cfg.padOeInvert, 0, 0xFF))
+    out.append(crcCtl)
+    for word in crcWords:
+        out += list(word.to_bytes(4, "little"))
     assert len(out) == HEADER_BYTES
     return bytes(out)
 
@@ -142,6 +166,8 @@ def buildFrame(meta, cfg, engine=0):
     """Returns the complete frame for loading `meta` with settings `cfg` into the engine."""
     if not 1 <= len(meta.words) <= MAX_WORDS:
         raise ValueError(f"program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}")
+    if len(meta.words) > SILICON_WORDS and not meta.relativeJumps:
+        raise ValueError(f"program has {len(meta.words)} words: more than {SILICON_WORDS} needs relative jumps (assemble with PioToHex --relative)")
     if meta.origin not in (-1, 0):
         raise ValueError(f"program is assembled for origin {meta.origin}; the loader writes at address 0")
     body = bytes([engineType(TYPE_LOAD, engine), len(meta.words)]) + configBytes(meta, cfg)

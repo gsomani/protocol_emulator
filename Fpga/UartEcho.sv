@@ -38,8 +38,8 @@ module UartEcho (
     assign rxLine = uartRx & pmodRx;   // both idle high
 
     // ---------------------------------------------------------------- receiver
-    logic [4:0]  rxAddr;   logic [15:0] rxInstr;
-    logic [4:0] rxWrapBottom, rxWrapTop;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  rxAddr;   logic [15:0] rxInstr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] rxWrapBottom, rxWrapTop;
     logic [2:0]  rxSideCount; logic rxSideOpt, rxSidePindirs;
     UartRxRom rxRom (
         .addr(rxAddr), .instr(rxInstr), .wrapBottom(rxWrapBottom), .wrapTop(rxWrapTop),
@@ -80,8 +80,8 @@ module UartEcho (
     );
 
     // ---------------------------------------------------------------- transmitter
-    logic [4:0]  txAddr;   logic [15:0] txInstr;
-    logic [4:0] txWrapBottom, txWrapTop;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  txAddr;   logic [15:0] txInstr;
+    logic [PioIsaPkg::PROG_ADDR_BITS-1:0] txWrapBottom, txWrapTop;
     logic [2:0]  txSideCount; logic txSideOpt, txSidePindirs;
     UartTxRom txRom (
         .addr(txAddr), .instr(txInstr), .wrapBottom(txWrapBottom), .wrapTop(txWrapTop),

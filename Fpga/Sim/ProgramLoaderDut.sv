@@ -8,17 +8,18 @@ module ProgramLoaderDut (
     input  logic        rstN,
     input  logic        byteValid,
     input  logic [7:0]  byteData,
-    input  logic [4:0]  rdAddr,
+    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  rdAddr,
     output logic [15:0] rdData,
     output logic        loadOk,
     output logic        run,
     output logic        endBad,
     output logic [2:0]  status,
-    output logic [4:0]  wrapBottom,
-    output logic [4:0]  wrapTop,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottom,
+    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTop,
     output logic [2:0]  sideSetCount,
     output logic        sideSetOpt,
     output logic        sideSetPindirs,
+    output logic        relativeJumps,
     output logic [15:0] clkDivInt,
     output logic [7:0]  clkDivFrac,
     output logic [4:0]  inBase,
@@ -37,8 +38,15 @@ module ProgramLoaderDut (
     output logic        autoPull,
     output logic [4:0]  pushThresh,
     output logic [4:0]  pullThresh,
-    output logic        statusSel,
-    output logic [3:0]  statusN
+    output logic [1:0]  statusSel,
+    output logic [3:0]  statusN,
+    output logic        crcReflected,
+    output logic        crcFeedIn,
+    output logic        crcFeedOut,
+    output logic [31:0] crcPoly,
+    output logic [31:0] crcInit,
+    output logic [31:0] crcXorOut,
+    output logic [31:0] crcResidue
 );
     ByteStreamIf rxBytes ();
     assign rxBytes.data  = byteData;
@@ -48,8 +56,8 @@ module ProgramLoaderDut (
     assign endBad = parsed.endBad;
     assign status = parsed.status;
 
-    WritePortIf #(.ADDR_W(5), .DATA_W(8))  cfgWr ();
-    WritePortIf #(.ADDR_W(5), .DATA_W(16)) progWr ();
+    WritePortIf #(.ADDR_W(6), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) progWr ();
     ProgramLoader loader (
         .clk(clk), .rstN(rstN), .frame(parsed), .cfg(cfgWr), .ram(progWr), .run(run), .loadOk(loadOk));
 
@@ -67,6 +75,7 @@ module ProgramLoaderDut (
     assign sideSetCount   = progCfg.sideSetCount;
     assign sideSetOpt     = progCfg.sideSetOpt;
     assign sideSetPindirs = progCfg.sideSetPindirs;
+    assign relativeJumps  = progCfg.relativeJumps;
     assign clkDivInt      = clkCfg.clkDivInt;
     assign clkDivFrac     = clkCfg.clkDivFrac;
     assign inBase         = pinCfg.inBase;
@@ -86,5 +95,12 @@ module ProgramLoaderDut (
     assign pushThresh     = shiftCfg.pushThresh;
     assign pullThresh     = shiftCfg.pullThresh;
     assign statusSel      = shiftCfg.statusSel;
+    assign crcReflected   = shiftCfg.crcReflected;
+    assign crcFeedIn      = shiftCfg.crcFeedIn;
+    assign crcFeedOut     = shiftCfg.crcFeedOut;
+    assign crcPoly        = shiftCfg.crcPoly;
+    assign crcInit        = shiftCfg.crcInit;
+    assign crcXorOut      = shiftCfg.crcXorOut;
+    assign crcResidue     = shiftCfg.crcResidue;
     assign statusN        = shiftCfg.statusN;
 endmodule

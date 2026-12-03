@@ -14,10 +14,10 @@ package HostProtocolPkg;
     localparam logic [7:0] TYPE_ACK     = 8'h81;   // acknowledgement
     localparam logic [7:0] TYPE_RX      = 8'h82;   // words from the engine's RX FIFO
 
-    localparam int         HEADER_BYTES = 26;      // configuration bytes of a load frame
+    localparam int         HEADER_BYTES = 43;      // configuration bytes of a load frame (26 settings of the engine, then 17 of its CRC unit)
 
     // configuration byte numbers in a load frame (see PioConfigRegs)
-    typedef enum logic [4:0] {
+    typedef enum logic [5:0] {
         CFG_WRAP_BOTTOM    = 0,
         CFG_WRAP_TOP       = 1,
         CFG_SIDE_SET       = 2,
@@ -43,7 +43,24 @@ package HostProtocolPkg;
         CFG_PINS_DIR_INIT2 = 22,
         CFG_PINS_DIR_INIT3 = 23,
         CFG_STATUS         = 24,
-        CFG_PAD_OE_INVERT  = 25
+        CFG_PAD_OE_INVERT  = 25,
+        CFG_CRC_CTL        = 26,    // [5] reflected, [6] feedIn, [7] feedOut (the four numbers below are in the engine's CRC domain, see PioCrc)
+        CFG_CRC_POLY0      = 27,    // little endian, bytes 0..3
+        CFG_CRC_POLY1      = 28,
+        CFG_CRC_POLY2      = 29,
+        CFG_CRC_POLY3      = 30,
+        CFG_CRC_INIT0      = 31,
+        CFG_CRC_INIT1      = 32,
+        CFG_CRC_INIT2      = 33,
+        CFG_CRC_INIT3      = 34,
+        CFG_CRC_XOROUT0    = 35,
+        CFG_CRC_XOROUT1    = 36,
+        CFG_CRC_XOROUT2    = 37,
+        CFG_CRC_XOROUT3    = 38,
+        CFG_CRC_RESIDUE0   = 39,
+        CFG_CRC_RESIDUE1   = 40,
+        CFG_CRC_RESIDUE2   = 41,
+        CFG_CRC_RESIDUE3   = 42
     } cfgReg_t;
 
     // acknowledgement status codes (0 = ok)
