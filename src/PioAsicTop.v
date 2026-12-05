@@ -845,21 +845,21 @@ module tt_um_pioEmulator (
 							wire enable;
 							wire tick;
 							reg [15:0] divCnt;
-							reg [15:0] divPeriod;
+							reg [16:0] divPeriod;
 							reg [7:0] fracAcc;
 							wire [8:0] fracSum;
 							assign fracSum = {1'b0, fracAcc} + {1'b0, tt_um_pioEmulator.core.slice0.clkCfg.clkDivFrac};
-							assign tick = enable && (({1'b0, divCnt} + 1) >= {1'b0, divPeriod});
+							assign tick = enable && (({1'b0, divCnt} + 17'd1) >= divPeriod);
 							always @(posedge clk)
 								if (!rstN || !enable) begin
 									divCnt <= 0;
 									fracAcc <= 0;
-									divPeriod <= tt_um_pioEmulator.core.slice0.clkCfg.clkDivInt;
+									divPeriod <= {1'b0, tt_um_pioEmulator.core.slice0.clkCfg.clkDivInt};
 								end
 								else if (tick) begin
 									divCnt <= 0;
 									fracAcc <= fracSum[7:0];
-									divPeriod <= tt_um_pioEmulator.core.slice0.clkCfg.clkDivInt + {15'sd0, fracSum[8]};
+									divPeriod <= {1'b0, tt_um_pioEmulator.core.slice0.clkCfg.clkDivInt} + {16'sd0, fracSum[8]};
 								end
 								else
 									divCnt <= divCnt + 1;
@@ -1168,6 +1168,7 @@ module tt_um_pioEmulator (
 							reg stall;
 							reg jumpTaken;
 							reg cond;
+							reg execIssue;
 							reg [5:0] jumpTarget;
 							wire [5:0] jmpTarget;
 							assign jmpTarget = (tt_um_pioEmulator.core.slice0.progCfg.relativeJumps ? st[201-:6] + {cur[4], cur[4:0]} : sv2v_cast_6(cur[4:0]));
@@ -1190,6 +1191,7 @@ module tt_um_pioEmulator (
 								stall = 1'b0;
 								jumpTaken = 1'b0;
 								jumpTarget = 0;
+								execIssue = 1'b0;
 								cond = 1'b0;
 								flag = 0;
 								if (tick) begin
@@ -1274,6 +1276,7 @@ module tt_um_pioEmulator (
 															nst[61-:6] = bitCnt;
 														end
 														3'b111: begin
+															execIssue = 1'b1;
 															nst[50] = 1'b1;
 															nst[49-:16] = outData[15:0];
 														end
@@ -1318,6 +1321,7 @@ module tt_um_pioEmulator (
 														tt_um_pioEmulator.core.slice0.block.engine.dirReq.outData = movData;
 													end
 													3'b100: begin
+														execIssue = 1'b1;
 														nst[50] = 1'b1;
 														nst[49-:16] = movData[15:0];
 													end
@@ -1376,9 +1380,8 @@ module tt_um_pioEmulator (
 										if (!stall) begin
 											if (crcFeeds)
 												nst[32-:32] = crcNext;
-											nst[55-:5] = delayVal;
-											if (st[50])
-												nst[50] = 1'b0;
+											nst[55-:5] = (execIssue ? 5'd0 : delayVal);
+											nst[50] = execIssue;
 											if (jumpTaken)
 												nst[201-:6] = jumpTarget;
 											else if (!st[50])
@@ -1961,21 +1964,21 @@ module tt_um_pioEmulator (
 							wire enable;
 							wire tick;
 							reg [15:0] divCnt;
-							reg [15:0] divPeriod;
+							reg [16:0] divPeriod;
 							reg [7:0] fracAcc;
 							wire [8:0] fracSum;
 							assign fracSum = {1'b0, fracAcc} + {1'b0, tt_um_pioEmulator.core.slice1.clkCfg.clkDivFrac};
-							assign tick = enable && (({1'b0, divCnt} + 1) >= {1'b0, divPeriod});
+							assign tick = enable && (({1'b0, divCnt} + 17'd1) >= divPeriod);
 							always @(posedge clk)
 								if (!rstN || !enable) begin
 									divCnt <= 0;
 									fracAcc <= 0;
-									divPeriod <= tt_um_pioEmulator.core.slice1.clkCfg.clkDivInt;
+									divPeriod <= {1'b0, tt_um_pioEmulator.core.slice1.clkCfg.clkDivInt};
 								end
 								else if (tick) begin
 									divCnt <= 0;
 									fracAcc <= fracSum[7:0];
-									divPeriod <= tt_um_pioEmulator.core.slice1.clkCfg.clkDivInt + {15'sd0, fracSum[8]};
+									divPeriod <= {1'b0, tt_um_pioEmulator.core.slice1.clkCfg.clkDivInt} + {16'sd0, fracSum[8]};
 								end
 								else
 									divCnt <= divCnt + 1;
@@ -2284,6 +2287,7 @@ module tt_um_pioEmulator (
 							reg stall;
 							reg jumpTaken;
 							reg cond;
+							reg execIssue;
 							reg [5:0] jumpTarget;
 							wire [5:0] jmpTarget;
 							assign jmpTarget = (tt_um_pioEmulator.core.slice1.progCfg.relativeJumps ? st[201-:6] + {cur[4], cur[4:0]} : sv2v_cast_6(cur[4:0]));
@@ -2306,6 +2310,7 @@ module tt_um_pioEmulator (
 								stall = 1'b0;
 								jumpTaken = 1'b0;
 								jumpTarget = 0;
+								execIssue = 1'b0;
 								cond = 1'b0;
 								flag = 0;
 								if (tick) begin
@@ -2390,6 +2395,7 @@ module tt_um_pioEmulator (
 															nst[61-:6] = bitCnt;
 														end
 														3'b111: begin
+															execIssue = 1'b1;
 															nst[50] = 1'b1;
 															nst[49-:16] = outData[15:0];
 														end
@@ -2434,6 +2440,7 @@ module tt_um_pioEmulator (
 														tt_um_pioEmulator.core.slice1.block.engine.dirReq.outData = movData;
 													end
 													3'b100: begin
+														execIssue = 1'b1;
 														nst[50] = 1'b1;
 														nst[49-:16] = movData[15:0];
 													end
@@ -2492,9 +2499,8 @@ module tt_um_pioEmulator (
 										if (!stall) begin
 											if (crcFeeds)
 												nst[32-:32] = crcNext;
-											nst[55-:5] = delayVal;
-											if (st[50])
-												nst[50] = 1'b0;
+											nst[55-:5] = (execIssue ? 5'd0 : delayVal);
+											nst[50] = execIssue;
 											if (jumpTaken)
 												nst[201-:6] = jumpTarget;
 											else if (!st[50])

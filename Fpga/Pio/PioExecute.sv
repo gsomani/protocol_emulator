@@ -95,7 +95,7 @@ module PioExecute
     assign dirReq.sideEn   = sideWr &&  progCfg.sideSetPindirs;
 
     // ---------------------------------------------------------------- next state
-    logic       stall, jumpTaken, cond;
+    logic       stall, jumpTaken, cond, execIssue;
     logic [PROG_ADDR_BITS-1:0] jumpTarget;
 
     // Where a JMP goes. Absolute (as on silicon): the 5-bit field, so the first 32 words. Relative (progCfg.relativeJumps): a signed offset from the
@@ -111,7 +111,7 @@ module PioExecute
         txPop = 1'b0;  rxPush = 1'b0;  rxPushData = st.isr;
         levelReq.outEn = 1'b0;  dirReq.outEn = 1'b0;  levelReq.setEn = 1'b0;  dirReq.setEn = 1'b0;
         levelReq.outData = 0;  dirReq.outData = 0;
-        stall = 1'b0;  jumpTaken = 1'b0;  jumpTarget = 0;
+        stall = 1'b0;  jumpTaken = 1'b0;  jumpTarget = 0;  execIssue = 1'b0;
         cond = 1'b0;  flag = 0;
 
         if (tick) begin
@@ -172,7 +172,7 @@ module PioExecute
                             OUT_PINDIRS: begin dirReq.outEn = 1'b1; dirReq.outData = outData; end
                             OUT_PC: begin jumpTaken = 1'b1; jumpTarget = progCfg.relativeJumps ? outData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS'(outData[4:0]); end
                             OUT_ISR: begin nst.isr = outData; nst.isrCount = bitCnt; end
-                            OUT_EXEC: begin nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
+                            OUT_EXEC: begin execIssue = 1'b1; nst.execValid = 1'b1; nst.execInstr = outData[15:0]; end
                             default: ;
                         endcase
                     end
@@ -207,7 +207,7 @@ module PioExecute
                         MOV_X: nst.x = movData;
                         MOV_Y: nst.y = movData;
                         MOV_PINDIRS: begin dirReq.outEn = 1'b1; dirReq.outData = movData; end
-                        MOV_EXEC: begin nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
+                        MOV_EXEC: begin execIssue = 1'b1; nst.execValid = 1'b1; nst.execInstr = movData[15:0]; end
                         MOV_PC: begin jumpTaken = 1'b1; jumpTarget = progCfg.relativeJumps ? movData[PROG_ADDR_BITS-1:0] : PROG_ADDR_BITS'(movData[4:0]); end
                         MOV_ISR: begin nst.isr = movData; if (movOp_t'(cur[4:3]) != MOV_OP_XOR) nst.isrCount = 0; end
                         MOV_OSR: begin nst.osr = movData; if (movOp_t'(cur[4:3]) != MOV_OP_XOR) nst.osrCount = 0; end
@@ -246,8 +246,8 @@ module PioExecute
                 end
                 if (!stall) begin
                     if (crcFeeds) nst.crc = crcNext;
-                    nst.delayCnt = delayVal;
-                    if (st.execValid) nst.execValid = 1'b0;
+                    nst.delayCnt = execIssue ? 5'd0 : delayVal;   // as on silicon: an OUT/MOV EXEC's own delay is ignored, the executee's counts
+                    nst.execValid = execIssue;                     // an EXEC'd instruction is used up, unless it is an EXEC itself
                     if (jumpTaken)        nst.pc = jumpTarget;
                     else if (!st.execValid)  nst.pc = (st.pc == progCfg.wrapTop) ? progCfg.wrapBottom : st.pc + 1;
                 end
