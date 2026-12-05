@@ -1,0 +1,1332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formal proofs - PIO on FPGA and Pico</title>
+<link rel="stylesheet" href="Assets/Style.css">
+<script>window.siteTheme = localStorage.getItem("siteTheme") || "";
+if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;</script>
+</head>
+<body>
+<header class="topBar">
+  <button id="navToggle" class="iconButton" type="button" aria-label="Toggle navigation">&#9776;</button>
+  <a class="brand" href="Index.html">PIO on <span>FPGA</span> + Pico</a>
+  <div class="searchBox"><input id="searchInput" type="search" placeholder="Search the docs ( / )" autocomplete="off"><div id="searchResults" hidden></div></div>
+  <div class="levelControl" role="group" aria-label="Level of detail">
+    <span class="levelLabel">Detail</span>
+    <button type="button" data-level="0">Concepts</button>
+    <button type="button" data-level="1">Walkthroughs</button>
+    <button type="button" data-level="2">Source</button>
+  </div>
+  <button id="themeToggle" class="iconButton" type="button" aria-label="Toggle dark mode">&#9680;</button>
+</header>
+<div class="layout">
+  <nav class="sideNav" id="sideNav">
+<div class="navGroup">Start</div><ul>
+<li><a href="Index.html">Overview</a></li>
+<li><a href="Design.html">Design and reasoning</a></li>
+</ul>
+<div class="navGroup">What runs</div><ul>
+<li><a href="PioPrograms.html">PIO programs</a></li>
+<li><a href="BuildFlow.html">Build flow</a></li>
+</ul>
+<div class="navGroup">Hardware, top down</div><ul>
+<li><a href="TopLevel.html">Board top level</a></li>
+<li><a href="HostLink.html">UART host link</a></li>
+<li><a href="Engine.html">The PIO engine</a></li>
+<li><a href="Interfaces.html">SystemVerilog interfaces</a></li>
+</ul>
+<div class="navGroup">Software</div><ul>
+<li><a href="HostTools.html">Host tools (Python)</a></li>
+<li><a href="PicoFirmware.html">Pico firmware</a></li>
+</ul>
+<div class="navGroup">Verification</div><ul>
+<li><a href="Testing.html">Tests</a></li>
+<li><a href="Formal.html" class="current">Formal proofs</a></li>
+</ul>
+  </nav>
+  <main class="content">
+    <h1>Formal proofs</h1>
+<p class="lead">Formal proofs check properties for <em>every</em> input, not only for the stimuli a testbench picks. <code>make formal</code> runs 27 SymbiYosys tasks in about 4 minutes; most are unbounded proofs.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> Beside <a href="Testing.html">the simulation tests</a>: the FIFO, the clock divider, the whole instruction set, the SRAM program memory and the host link's receive side, each against a reference model or a set of properties.</p>
+
+<h2 id="formalOverview">Overview</h2>
+<div class="flow">
+  <div class="node sw"><b>make formal</b></div><span class="arrow">&rarr;</span>
+  <div class="node sw"><b>PioFifo</b><small>8 tasks</small></div>
+  <div class="node sw"><b>PioClockDivider</b><small>3 tasks</small></div>
+  <div class="node sw"><b>PioExecute</b><small>11 tasks</small></div>
+  <div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
+  <div class="node sw"><b>HostLink</b><small>3 tasks</small></div>
+</div>
+<p>Each checker is a SystemVerilog module in <code>Formal/</code> (<code>&lt;Name&gt;Formal.sv</code>) with a SymbiYosys file beside it (<code>&lt;Name&gt;.sby</code>) that lists its tasks; results and logs go to <code>Build/Formal/</code>. Three kinds of task:</p>
+<table>
+<tr><th>Task</th><th>What it shows</th></tr>
+<tr><td><code>prove</code></td><td>The property holds for ever (k-induction). The checker states the invariants that make the induction go through.</td></tr>
+<tr><td><code>bmc</code></td><td>The property holds for the first N clocks after reset. A failure gives a readable trace.</td></tr>
+<tr><td><code>cover</code></td><td>The interesting cases are reachable, so a proof is not vacuous (an assumption that ruled everything out would make any assertion pass).</td></tr>
+</table>
+<p>The checkers read the design with the oss-cad-suite's yosys-slang frontend (<code>read_slang</code>). It takes the <a href="Interfaces.html">interfaces</a> as they are written and lets a checker read the design's internal signals by hierarchical reference (<code>dut.wrPtr</code>), so nothing in <code>Fpga/</code> is there only for the proofs.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The formal rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 257-277 (21)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="257"># Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/&lt;Name&gt;.sby, one run per task, results in
+# Build/Formal/. Each entry is &lt;Name&gt;:&lt;task&gt;. Two slow bounded tasks are left out (run them by hand, see the README):
+# PioProgSram:bmc (about 35 minutes) and HostLink:deep (about 20 minutes); the unbounded proofs of both checkers are in.
+.PHONY: formal
+formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioFifo:prove8 PioFifo:proveBram PioFifo:cover \
+               PioClockDivider:prove PioClockDivider:bmc PioClockDivider:cover \
+               $(foreach t,op0 op1 op2 op3 op4 op5 op6 op7 rel1 rel6 idle,PioExecute:$(t)) \
+               PioProgSram:prove PioProgSram:cover \
+               HostLink:prove HostLink:bmc HostLink:cover
+# The SRAM macro&#x27;s behavioural model without `celldefine (read_slang keeps a cell&#x27;s boundary, so the miter could not look inside it).
+formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_IHPSG13_1P_core_behavioral.v)
+$(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
+	@mkdir -p $(dir $@)
+	@sed &#x27;/`celldefine\|`endcelldefine/d&#x27; $&lt; &gt; $@
+formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.sv) $(formalSram)
+	@mkdir -p $(buildDir)/Formal
+	@for entry in $(formalTasks); do \
+	    name=$${entry%:*}; task=$${entry#*:}; echo &quot;== formal $$name $$task&quot;; \
+	    (cd Formal &amp;&amp; $(fpgaEnv) sby -f -d ../$(buildDir)/Formal/$${name}_$$task $$name.sby $$task) &gt; $(buildDir)/Formal/$${name}_$$task.log 2&gt;&amp;1 \
+	        &amp;&amp; echo &quot;   PASS&quot; || { echo &quot;   FAIL (see $(buildDir)/Formal/$${name}_$$task.log)&quot;; exit 1; }; \
+	done</code></pre></div></details>
+
+<div class="why"><b class="whyTitle">Why proofs as well as simulations</b>
+<p>A testbench checks the cases someone thought of. The three bugs the proofs found were all outside them: a clock divider of 65535 with a fraction (a 16-bit register wrapped to 0, so a period lasted one clock instead of 65536), an <code>out exec</code> with a delay, and an EXEC'd instruction that was itself an EXEC. Every simulation passed with all three in the design. All three are fixed.</p></div>
+
+<h2 id="formalCheckers">What each checker proves</h2>
+<table>
+<tr><th>Checker</th><th>What is proved</th><th>Bound</th></tr>
+<tr><td><code>PioFifo</code></td><td><a href="Engine.html">PioFifo</a> against a reference model: the level and full/empty always match, and an arbitrary tracked word comes out in order with its data (bypass, look-ahead read, pointer wrap)</td><td>unbounded at depths 4 and 8 and in the block-RAM branch; 16 clocks at 2, 4, 8</td></tr>
+<tr><td><code>PioClockDivider</code></td><td><code>tick</code> equals a phase-accumulator reference on every clock (the k-th tick comes <code>k &times; int + floor((k &minus; 1) &times; frac / 256)</code> clocks after enable), for every setting from 1 to 65535.996</td><td>unbounded</td></tr>
+<tr><td><code>PioExecute</code></td><td>The instruction set: <code>PioExecute</code> and its two <code>PioPinUpdate</code> against <code>PioIsaSpec.sv</code>, a reference written from the RP2040/RP2350 datasheets and the engine's documented differences. One step from any state, instruction and setting, so a complete proof for every program; the state invariants it assumes are shown to be kept</td><td>complete (the logic has no registers)</td></tr>
+<tr><td><code>PioProgSram</code></td><td>A <code>PioBlock</code> with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock</td><td>unbounded</td></tr>
+<tr><td><code>HostLink</code></td><td><a href="HostLink.html">FrameParser</a> against a model of the frame format (every event, index, byte, status and time-out); <code>ProgramLoader</code> writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; <code>DataPush</code> pushes a frame whole or not at all, one <code>done</code> per frame with the right status, never into a full FIFO</td><td>unbounded</td></tr>
+</table>
+
+<h2 id="formalIsa">The instruction set in one step</h2>
+<p><code>PioExecute</code> is the engine's whole next-state logic and holds no registers: the state lives in <code>PioEngine</code>. So a check with every input free (the state, the instruction word, every setting, the pins, the FIFO status and the IRQ flags) that compares one step of the design with one step of the reference covers every reachable state and every program at once. The reference uses the datasheet's raw encodings rather than <code>PioIsaPkg</code>'s names, and bit loops rather than the design's masks and rotators, so that a mistake in one is unlikely to be repeated in the other.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioIsaSpec.sv: what the reference assumes</span><span class="snipMeta">Formal/PioIsaSpec.sv &middot; lines 1-19 (19)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Reference model of one PIO state machine step, for the formal check of PioExecute (Formal/PioExecuteFormal.sv).
+//
+// Written from the instruction set (RP2040 / RP2350 datasheets, PIO chapter) and the deviations PioEngine.sv documents, NOT from the RTL:
+// the encodings are the raw numbers of the datasheet (not PioIsaPkg&#x27;s names), and the shifts, rotations and pin windows are bit loops
+// rather than the RTL&#x27;s masks and rotators, so a mistake in either is unlikely to be repeated in the other.
+//
+// One call: the state before a clock, the instruction word, the settings and what the engine sees (pins, FIFO status, IRQ flags) give the
+// state after it, the FIFO strobes, the IRQ flags set and cleared, and the next pin levels and directions.
+//
+// Semantics, beyond the datasheet&#x27;s (the engine&#x27;s documented choices):
+//  * nothing happens on a clock without a divider tick;
+//  * a delay counts down one tick at a time; the instruction&#x27;s own work and its side-set happen on its first tick (delayCnt == 0);
+//  * side-set is applied on every tick of a stalled instruction (the same value each time), and wins over OUT/MOV/SET on the same pin;
+//  * autopull is lazy: an OUT that finds the OSR at the threshold pulls first (and stalls on an empty TX FIFO), then shifts;
+//  * an IN whose autopush finds the RX FIFO full stalls without shifting;
+//  * IRQ / WAIT IRQ index: bit 4 = relative (SM_ID added to bits 1:0, modulo 4), bit 3 ignored;
+//  * extensions: relative jumps, MOV source CRC, MOV operation XOR, SET CRC, the CRC unit, WAIT JMPPIN, MOV PINDIRS (RP2350);
+//  * an OUT EXEC or MOV EXEC ignores its own delay (datasheet: &quot;delay cycles on the initial OUT/MOV are ignored, but the executee may
+//    insert delay cycles as normal&quot;), and an EXEC&#x27;d OUT/MOV EXEC passes its instruction on to the next clock.</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioIsaSpec.sv: the reference model</span><span class="snipMeta">Formal/PioIsaSpec.sv &middot; lines 22-333 (312)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="22">module PioIsaSpec #(
+    parameter int SM_ID      = 0,
+    parameter int ADDR_BITS  = 6      // program counter width (PioIsaPkg::PROG_ADDR_BITS)
+) (
+    input  logic        tick,
+    input  logic [15:0] instr,
+
+    // settings
+    input  logic [ADDR_BITS-1:0] wrapBottom, wrapTop,
+    input  logic [2:0]  sideSetCount,   // side-set bits, the enable bit included when optional
+    input  logic        sideSetOpt, sideSetPindirs, relativeJumps,
+    input  logic [4:0]  inBase, outBase, setBase, sideBase, jmpPin,
+    input  logic [5:0]  outCount,
+    input  logic [2:0]  setCount,
+    input  logic        inShiftRight, outShiftRight, autoPush, autoPull,
+    input  logic [4:0]  pushThresh, pullThresh,   // 0 = 32
+    input  logic [1:0]  statusSel,
+    input  logic [3:0]  statusN,
+    input  logic        crcReflected, crcFeedIn, crcFeedOut,
+    input  logic [31:0] crcPoly, crcInit, crcXorOut, crcResidue,
+
+    // state before the clock
+    input  PioStatePkg::pioState_t st,
+    input  logic [31:0] pinsOut, pinsDir,
+
+    // what the engine sees
+    input  logic [7:0]  irqFlags,
+    input  logic [31:0] pinsSync,
+    input  logic        txEmpty, rxFull,
+    input  logic [31:0] txRdData,       // the oldest TX word (meaningful when !txEmpty)
+    input  logic [9:0]  txLevel, rxLevel,
+
+    // the step
+    output PioStatePkg::pioState_t nst,
+    output logic [31:0] nPinsOut, nPinsDir,
+    output logic [7:0]  irqSet, irqClr,
+    output logic        txPop, rxPush,
+    output logic [31:0] rxPushData
+);
+    // ---------------------------------------------------------------- helpers (bit loops)
+    function automatic logic [31:0] reverse32(input logic [31:0] v);
+        logic [31:0] r;
+        for (int i = 0; i &lt; 32; i++) r[i] = v[31 - i];
+        return r;
+    endfunction
+
+    // bit i of the result is pin (base + i) mod 32
+    function automatic logic [31:0] pinsFrom(input logic [31:0] pins, input logic [4:0] base);
+        logic [31:0] r;
+        for (int i = 0; i &lt; 32; i++) r[i] = pins[5&#x27;(base + 5&#x27;(i))];
+        return r;
+    endfunction
+
+    // pins base .. base + count - 1 (mod 32) take data bits 0 .. count - 1
+    function automatic logic [31:0] writeWindow(input logic [31:0] v, input logic [4:0] base, input logic [5:0] count, input logic [31:0] data);
+        for (int i = 0; i &lt; 32; i++) if (i &lt; count) v[5&#x27;(base + 5&#x27;(i))] = data[i];
+        return v;
+    endfunction
+
+    // the CRC register after the n bits of a shift (n = 1, 2, 4 or 8; any other count leaves it alone), in the order they go on the wire:
+    // bit 0 first for a right shift, bit n - 1 first for a left shift. One LFSR step per bit, feedback = bit 31 ^ the bit.
+    function automatic logic [31:0] crcFeed(input logic [31:0] crc, input logic [31:0] poly, input logic [31:0] data, input logic [5:0] n,
+                                            input logic right);
+        logic b;
+        if (n == 1 || n == 2 || n == 4 || n == 8)
+            for (int k = 0; k &lt; 8; k++)
+                if (k &lt; n) begin
+                    b   = right ? data[k] : data[n - 6&#x27;d1 - 6&#x27;(k)];
+                    crc = (crc &lt;&lt; 1) ^ ((crc[31] ^ b) ? poly : 32&#x27;h0);
+                end
+        return crc;
+    endfunction
+
+    function automatic logic [2:0] irqIndex(input logic [4:0] idx);
+        logic [1:0] low;
+        low = idx[4] ? idx[1:0] + 2&#x27;(SM_ID) : idx[1:0];
+        return {idx[2], low};
+    endfunction
+
+    // ---------------------------------------------------------------- the step
+    logic [15:0] c;
+    logic [2:0]  op;
+    logic [5:0]  n, pushThr, pullThr, delayBits, sideBits;
+    logic [4:0]  delay;
+    logic [31:0] sideData;
+    logic        sideApplies;
+
+    always_comb begin
+        logic        stall, jump, execNext, cond, b;
+        logic [ADDR_BITS-1:0] target;
+        logic [31:0] src, val, data, sh, outPins, outDirs;
+        logic [5:0]  cnt;
+        logic        outPinsEn, outDirsEn;
+        logic [2:0]  flag;
+
+        nst = st;
+        nPinsOut = pinsOut;  nPinsDir = pinsDir;
+        irqSet = &#x27;0;  irqClr = &#x27;0;
+        txPop = 1&#x27;b0;  rxPush = 1&#x27;b0;  rxPushData = &#x27;0;
+
+        c  = st.execValid ? st.execInstr : instr;
+        op = c[15:13];
+        n       = (c[4:0] == 0) ? 6&#x27;d32 : 6&#x27;(c[4:0]);
+        pushThr = (pushThresh == 0) ? 6&#x27;d32 : 6&#x27;(pushThresh);
+        pullThr = (pullThresh == 0) ? 6&#x27;d32 : 6&#x27;(pullThresh);
+
+        // delay / side-set field, bits 12:8: the top sideSetCount bits are side-set (bit 12 its enable when optional), the rest the delay
+        sideBits  = 6&#x27;(sideSetCount);
+        delayBits = 6&#x27;d5 - sideBits;
+        delay = &#x27;0;
+        for (int i = 0; i &lt; 5; i++) if (i &lt; delayBits) delay[i] = c[8 + i];
+        sideData = &#x27;0;
+        for (int i = 0; i &lt; 5; i++) if (i &lt; sideBits) sideData[i] = c[8 + delayBits + 6&#x27;(i)];
+        if (sideSetOpt) sideData[sideBits - 6&#x27;d1] = 1&#x27;b0;   // the enable bit is not a pin value
+        sideApplies = (sideBits != 0) &amp;&amp; (!sideSetOpt || c[12]);
+
+        stall = 1&#x27;b0;  jump = 1&#x27;b0;  target = &#x27;0;  execNext = 1&#x27;b0;
+        outPinsEn = 1&#x27;b0;  outDirsEn = 1&#x27;b0;  outPins = &#x27;0;  outDirs = &#x27;0;
+        cond = 1&#x27;b0;  b = 1&#x27;b0;  flag = &#x27;0;  src = &#x27;0;  val = &#x27;0;  data = &#x27;0;  sh = &#x27;0;  cnt = &#x27;0;
+
+        if (tick) begin
+            if (st.delayCnt != 0) begin
+                nst.delayCnt = st.delayCnt - 5&#x27;d1;
+            end else begin
+                case (op)
+                3&#x27;d0: begin   // JMP
+                    case (c[7:5])
+                        3&#x27;d0: cond = 1&#x27;b1;
+                        3&#x27;d1: cond = (st.x == 0);
+                        3&#x27;d2: begin cond = (st.x != 0); nst.x = st.x - 1; end
+                        3&#x27;d3: cond = (st.y == 0);
+                        3&#x27;d4: begin cond = (st.y != 0); nst.y = st.y - 1; end
+                        3&#x27;d5: cond = (st.x != st.y);
+                        3&#x27;d6: cond = pinsSync[jmpPin];
+                        3&#x27;d7: cond = (st.osrCount &lt; pullThr);       // !OSRE
+                    endcase
+                    jump   = cond;
+                    target = relativeJumps ? st.pc + ADDR_BITS&#x27;($signed(c[4:0])) : ADDR_BITS&#x27;(c[4:0]);
+                end
+                3&#x27;d1: begin   // WAIT polarity, source, index
+                    flag = irqIndex(c[4:0]);
+                    case (c[6:5])
+                        2&#x27;d0: b = pinsSync[c[4:0]];
+                        2&#x27;d1: b = pinsSync[5&#x27;(inBase + c[4:0])];
+                        2&#x27;d2: b = irqFlags[flag];
+                        2&#x27;d3: b = pinsSync[5&#x27;(jmpPin + 5&#x27;(c[1:0]))];
+                    endcase
+                    stall = (b != c[7]);
+                    if (!stall &amp;&amp; c[6:5] == 2&#x27;d2 &amp;&amp; c[7]) irqClr[flag] = 1&#x27;b1;
+                end
+                3&#x27;d2: begin   // IN source, bit count
+                    case (c[7:5])
+                        3&#x27;d0: src = pinsFrom(pinsSync, inBase);
+                        3&#x27;d1: src = st.x;
+                        3&#x27;d2: src = st.y;
+                        3&#x27;d4: src = crcReflected ? reverse32(st.crc ^ crcXorOut) : (st.crc ^ crcXorOut);
+                        3&#x27;d6: src = st.isr;
+                        3&#x27;d7: src = st.osr;
+                        default: src = &#x27;0;                           // NULL, and STATUS (reserved for IN)
+                    endcase
+                    sh = st.isr;
+                    for (int k = 0; k &lt; 32; k++)
+                        if (k &lt; n) sh = inShiftRight ? {src[k], sh[31:1]} : {sh[30:0], src[n - 6&#x27;d1 - 6&#x27;(k)]};
+                    cnt = (st.isrCount + n &gt; 6&#x27;d32) ? 6&#x27;d32 : st.isrCount + n;
+                    if (autoPush &amp;&amp; cnt &gt;= pushThr) begin
+                        if (rxFull) stall = 1&#x27;b1;
+                        else begin rxPush = 1&#x27;b1; rxPushData = sh; sh = &#x27;0; cnt = &#x27;0; end
+                    end
+                    if (!stall) begin
+                        nst.isr = sh;  nst.isrCount = cnt;
+                        if (st.crcOn &amp;&amp; crcFeedIn &amp;&amp; c[7:5] != 3&#x27;d4)
+                            nst.crc = crcFeed(st.crc, crcPoly, src, n, inShiftRight);
+                    end
+                end
+                3&#x27;d3: begin   // OUT destination, bit count
+                    if (autoPull &amp;&amp; st.osrCount &gt;= pullThr &amp;&amp; txEmpty) begin
+                        stall = 1&#x27;b1;
+                    end else begin
+                        sh  = st.osr;  cnt = st.osrCount;
+                        if (autoPull &amp;&amp; st.osrCount &gt;= pullThr) begin
+                            sh = txRdData;  cnt = &#x27;0;  txPop = 1&#x27;b1;
+                        end
+                        data = &#x27;0;
+                        for (int k = 0; k &lt; 32; k++)
+                            if (k &lt; n) begin
+                                if (outShiftRight) begin data[k] = sh[0]; sh = sh &gt;&gt; 1; end
+                                else               begin data = {data[30:0], sh[31]}; sh = sh &lt;&lt; 1; end
+                            end
+                        nst.osr = sh;
+                        nst.osrCount = (cnt + n &gt; 6&#x27;d32) ? 6&#x27;d32 : cnt + n;
+                        case (c[7:5])
+                            3&#x27;d0: begin outPinsEn = 1&#x27;b1; outPins = data; end
+                            3&#x27;d1: nst.x = data;
+                            3&#x27;d2: nst.y = data;
+                            3&#x27;d4: begin outDirsEn = 1&#x27;b1; outDirs = data; end
+                            3&#x27;d5: begin jump = 1&#x27;b1; target = relativeJumps ? data[ADDR_BITS-1:0] : ADDR_BITS&#x27;(data[4:0]); end
+                            3&#x27;d6: begin nst.isr = data; nst.isrCount = n; end
+                            3&#x27;d7: begin execNext = 1&#x27;b1; nst.execInstr = data[15:0]; end
+                            default: ;                               // NULL
+                        endcase
+                        if (st.crcOn &amp;&amp; crcFeedOut) nst.crc = crcFeed(st.crc, crcPoly, data, n, outShiftRight);
+                    end
+                end
+                3&#x27;d4: begin   // PUSH (bit 7 = 0) / PULL (bit 7 = 1); bit 6 IfFull / IfEmpty, bit 5 Block
+                    if (!c[7]) begin
+                        if (c[6] &amp;&amp; st.isrCount &lt; pushThr) ;          // IfFull, below the threshold: nothing
+                        else if (rxFull &amp;&amp; c[5]) stall = 1&#x27;b1;
+                        else begin
+                            if (!rxFull) begin rxPush = 1&#x27;b1; rxPushData = st.isr; end   // full and noblock: the word is lost
+                            nst.isr = &#x27;0;  nst.isrCount = &#x27;0;
+                        end
+                    end else begin
+                        if (c[6] &amp;&amp; st.osrCount &lt; pullThr) ;          // IfEmpty, not empty: nothing
+                        else if (txEmpty &amp;&amp; c[5]) stall = 1&#x27;b1;
+                        else begin
+                            if (txEmpty) nst.osr = st.x;              // noblock on an empty FIFO copies X
+                            else begin nst.osr = txRdData; txPop = 1&#x27;b1; end
+                            nst.osrCount = &#x27;0;
+                        end
+                    end
+                end
+                3&#x27;d5: begin   // MOV destination, operation, source
+                    case (c[2:0])
+                        3&#x27;d0: src = pinsFrom(pinsSync, inBase);
+                        3&#x27;d1: src = st.x;
+                        3&#x27;d2: src = st.y;
+                        3&#x27;d3: src = &#x27;0;
+                        3&#x27;d4: src = crcReflected ? reverse32(st.crc ^ crcXorOut) : (st.crc ^ crcXorOut);
+                        3&#x27;d5: begin                                     // STATUS: all ones when the selected level is below N
+                            case (statusSel)
+                                2&#x27;d0: b = (txLevel &lt; 10&#x27;(statusN));
+                                2&#x27;d1: b = (rxLevel &lt; 10&#x27;(statusN));
+                                2&#x27;d2: b = (st.crc == crcResidue);
+                                default: b = 1&#x27;b0;                      // (excluded by the checker)
+                            endcase
+                            src = b ? 32&#x27;hFFFF_FFFF : 32&#x27;h0;
+                        end
+                        3&#x27;d6: src = st.isr;
+                        3&#x27;d7: src = st.osr;
+                    endcase
+                    case (c[4:3])
+                        2&#x27;d0: val = src;
+                        2&#x27;d1: val = ~src;
+                        2&#x27;d2: val = reverse32(src);
+                        2&#x27;d3: case (c[7:5])                             // XOR: into X, Y, ISR, OSR; anything else gets the source
+                                  3&#x27;d1: val = st.x ^ src;
+                                  3&#x27;d2: val = st.y ^ src;
+                                  3&#x27;d6: val = st.isr ^ src;
+                                  3&#x27;d7: val = st.osr ^ src;
+                                  default: val = src;
+                              endcase
+                    endcase
+                    case (c[7:5])
+                        3&#x27;d0: begin outPinsEn = 1&#x27;b1; outPins = val; end
+                        3&#x27;d1: nst.x = val;
+                        3&#x27;d2: nst.y = val;
+                        3&#x27;d3: begin outDirsEn = 1&#x27;b1; outDirs = val; end
+                        3&#x27;d4: begin execNext = 1&#x27;b1; nst.execInstr = val[15:0]; end
+                        3&#x27;d5: begin jump = 1&#x27;b1; target = relativeJumps ? val[ADDR_BITS-1:0] : ADDR_BITS&#x27;(val[4:0]); end
+                        3&#x27;d6: begin nst.isr = val; if (c[4:3] != 2&#x27;d3) nst.isrCount = &#x27;0; end
+                        3&#x27;d7: begin nst.osr = val; if (c[4:3] != 2&#x27;d3) nst.osrCount = &#x27;0; end
+                    endcase
+                end
+                3&#x27;d6: begin   // IRQ: bit 6 clear, bit 5 wait, index
+                    flag = irqIndex(c[4:0]);
+                    if (c[6]) irqClr[flag] = 1&#x27;b1;
+                    else if (st.irqWaitActive) begin
+                        if (irqFlags[flag]) stall = 1&#x27;b1;
+                        else nst.irqWaitActive = 1&#x27;b0;
+                    end else begin
+                        irqSet[flag] = 1&#x27;b1;
+                        if (c[5]) begin nst.irqWaitActive = 1&#x27;b1; stall = 1&#x27;b1; end
+                    end
+                end
+                3&#x27;d7: begin   // SET destination, data
+                    case (c[7:5])
+                        3&#x27;d0: nPinsOut = writeWindow(pinsOut, setBase, 6&#x27;(setCount), 32&#x27;(c[4:0]));
+                        3&#x27;d1: nst.x = 32&#x27;(c[4:0]);
+                        3&#x27;d2: nst.y = 32&#x27;(c[4:0]);
+                        3&#x27;d4: nPinsDir = writeWindow(pinsDir, setBase, 6&#x27;(setCount), 32&#x27;(c[4:0]));
+                        3&#x27;d5: begin nst.crcOn = c[1]; if (c[0]) nst.crc = crcInit; end
+                        default: ;
+                    endcase
+                end
+                endcase
+
+                // OUT/MOV pin writes (SET wrote its own above); side-set comes last, below
+                if (outPinsEn) nPinsOut = writeWindow(pinsOut, outBase, outCount, outPins);
+                if (outDirsEn) nPinsDir = writeWindow(pinsDir, outBase, outCount, outDirs);
+
+                if (stall) begin
+                    // a stalled instruction changes nothing but its IRQ wait flag (and the side-set below)
+                    nst = st;
+                    nst.irqWaitActive = (op == 3&#x27;d6 &amp;&amp; !c[6] &amp;&amp; c[5]) ? 1&#x27;b1 : st.irqWaitActive;
+                    nPinsOut = pinsOut;  nPinsDir = pinsDir;
+                    irqClr = &#x27;0;  txPop = 1&#x27;b0;  rxPush = 1&#x27;b0;
+                end else begin
+                    nst.delayCnt  = execNext ? 5&#x27;d0 : delay;
+                    nst.execValid = execNext;
+                    if (jump)                nst.pc = target;
+                    else if (!st.execValid)  nst.pc = (st.pc == wrapTop) ? wrapBottom : st.pc + 1&#x27;b1;
+                end
+            end
+
+            // side-set: on the first tick of the instruction, stalled or not, over whatever the instruction wrote
+            if (st.delayCnt == 0 &amp;&amp; sideApplies) begin
+                if (sideSetPindirs) nPinsDir = writeWindow(nPinsDir, sideBase, sideBits - 6&#x27;(sideSetOpt), sideData);
+                else                nPinsOut = writeWindow(nPinsOut, sideBase, sideBits - 6&#x27;(sideSetOpt), sideData);
+            end
+        end
+    end
+endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioExecuteFormal.sv: the harness, the assumptions and the comparison</span><span class="snipMeta">Formal/PioExecuteFormal.sv &middot; lines 1-146 (146)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal check of the PIO instruction set: PioExecute (with the two PioPinUpdate that apply its pin writes, as in PioEngine) against the
+// independent reference model PioIsaSpec, for ONE step from any state.
+//
+// Every input is free: the state, the instruction word, the settings, the pins, the FIFO status and the IRQ flags. PioExecute has no
+// registers, so the one-step check (depth 1) covers every program and every reachable state: it is a complete proof, not a bounded one.
+//
+// Assumed (and why it is sound):
+//  * the state satisfies the engine&#x27;s invariants (stateOk below). They hold after reset (all zero, osrCount 32), and the check asserts that
+//    the next state satisfies them again whenever the current one does, so by induction they hold in every reachable state;
+//  * the FIFO status is consistent (empty = level 0, full = level DEPTH, levels up to DEPTH), as PioFifo gives it (Formal/PioFifoFormal.sv);
+//  * the settings are valid: side-set count up to 5 (at least 1 when optional), SET count up to 5, OUT count up to 32, STATUS source 0..2.
+//    The host tools write only such settings; the loader does not check them (see the README).
+//
+// Task opN restricts the instruction to opcode N (one solver run per opcode, easier to read); task idle checks the clocks without a tick.
+`default_nettype none
+
+module PioExecuteFormal
+    import PioStatePkg::*;
+#(
+    parameter int OPCODE     = -1,    // 0..7: only this opcode; -1: any
+    parameter int SM_ID      = 0,
+    parameter int FIFO_DEPTH = 4,
+    parameter bit TICK_ONLY  = 1&#x27;b1   // 1: clocks with a divider tick; 0: clocks without one
+) (
+    input  logic        tick,
+    input  logic [15:0] instr,
+    input  logic [5:0]  wrapBottom, wrapTop,
+    input  logic [2:0]  sideSetCount,
+    input  logic        sideSetOpt, sideSetPindirs, relativeJumps,
+    input  logic [4:0]  inBase, outBase, setBase, sideBase, jmpPin,
+    input  logic [5:0]  outCount,
+    input  logic [2:0]  setCount,
+    input  logic        inShiftRight, outShiftRight, autoPush, autoPull,
+    input  logic [4:0]  pushThresh, pullThresh,
+    input  logic [1:0]  statusSel,
+    input  logic [3:0]  statusN,
+    input  logic        crcReflected, crcFeedIn, crcFeedOut,
+    input  logic [31:0] crcPoly, crcInit, crcXorOut, crcResidue,
+    input  pioState_t   st,
+    input  logic [31:0] pinsOut, pinsDir,
+    input  logic [7:0]  irqFlags,
+    input  logic [31:0] pinsSync,
+    input  logic        txEmpty, rxFull,
+    input  logic [31:0] txRdData,
+    input  logic [9:0]  txLevel, rxLevel
+);
+    // ---------------------------------------------------------------- the design
+    PioProgramCfgIf progCfg ();
+    PioPinCfgIf     pinCfg ();
+    PioShiftCfgIf   shiftCfg ();
+    assign progCfg.wrapBottom = wrapBottom;      assign progCfg.wrapTop        = wrapTop;
+    assign progCfg.sideSetCount = sideSetCount;  assign progCfg.sideSetOpt     = sideSetOpt;
+    assign progCfg.sideSetPindirs = sideSetPindirs;  assign progCfg.relativeJumps = relativeJumps;
+    assign pinCfg.inBase = inBase;    assign pinCfg.outBase = outBase;    assign pinCfg.outCount = outCount;
+    assign pinCfg.setBase = setBase;  assign pinCfg.setCount = setCount;  assign pinCfg.sideBase = sideBase;
+    assign pinCfg.jmpPin = jmpPin;    assign pinCfg.pinsOutInit = &#x27;0;     assign pinCfg.pinsDirInit = &#x27;0;
+    assign pinCfg.padOeInvert = &#x27;0;
+    assign shiftCfg.inShiftRight = inShiftRight;  assign shiftCfg.outShiftRight = outShiftRight;
+    assign shiftCfg.autoPush = autoPush;          assign shiftCfg.autoPull = autoPull;
+    assign shiftCfg.pushThresh = pushThresh;      assign shiftCfg.pullThresh = pullThresh;
+    assign shiftCfg.statusSel = statusSel;        assign shiftCfg.statusN = statusN;
+    assign shiftCfg.crcReflected = crcReflected;  assign shiftCfg.crcFeedIn = crcFeedIn;  assign shiftCfg.crcFeedOut = crcFeedOut;
+    assign shiftCfg.crcPoly = crcPoly;  assign shiftCfg.crcInit = crcInit;  assign shiftCfg.crcXorOut = crcXorOut;
+    assign shiftCfg.crcResidue = crcResidue;
+
+    pioState_t   nst;
+    logic [7:0]  irqSet, irqClr;
+    logic        txPop, rxPush;
+    logic [31:0] rxPushData, nOut, nDir;
+    PinWriteIf   levelReq ();
+    PinWriteIf   dirReq ();
+    PioExecute #(.SM_ID(SM_ID)) dut (
+        .tick(tick), .instr(instr), .progCfg(progCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
+        .st(st), .nst(nst), .irqFlags(irqFlags),
+        .pinsSync(pinsSync), .txEmpty(txEmpty), .rxFull(rxFull), .txRdData(txRdData), .txLevel(txLevel), .rxLevel(rxLevel),
+        .irqSet(irqSet), .irqClr(irqClr), .txPop(txPop), .rxPush(rxPush), .rxPushData(rxPushData),
+        .levelReq(levelReq), .dirReq(dirReq));
+    PioPinUpdate levelUpdate (.cur(pinsOut), .pinCfg(pinCfg), .req(levelReq), .next(nOut));
+    PioPinUpdate dirUpdate   (.cur(pinsDir), .pinCfg(pinCfg), .req(dirReq),   .next(nDir));
+
+    // ---------------------------------------------------------------- the reference
+    pioState_t   sNst;
+    logic [7:0]  sIrqSet, sIrqClr;
+    logic        sTxPop, sRxPush;
+    logic [31:0] sRxPushData, sOut, sDir;
+    PioIsaSpec #(.SM_ID(SM_ID), .ADDR_BITS(PioIsaPkg::PROG_ADDR_BITS)) spec (
+        .tick, .instr, .wrapBottom, .wrapTop, .sideSetCount, .sideSetOpt, .sideSetPindirs, .relativeJumps,
+        .inBase, .outBase, .setBase, .sideBase, .jmpPin, .outCount, .setCount,
+        .inShiftRight, .outShiftRight, .autoPush, .autoPull, .pushThresh, .pullThresh, .statusSel, .statusN,
+        .crcReflected, .crcFeedIn, .crcFeedOut, .crcPoly, .crcInit, .crcXorOut, .crcResidue,
+        .st, .pinsOut, .pinsDir, .irqFlags, .pinsSync, .txEmpty, .rxFull, .txRdData, .txLevel, .rxLevel,
+        .nst(sNst), .nPinsOut(sOut), .nPinsDir(sDir), .irqSet(sIrqSet), .irqClr(sIrqClr),
+        .txPop(sTxPop), .rxPush(sRxPush), .rxPushData(sRxPushData));
+
+    // ---------------------------------------------------------------- state invariants
+    logic [15:0] cur;
+    assign cur = st.execValid ? st.execInstr : instr;
+
+    function automatic logic isIrqWait(input logic [15:0] w);
+        return w[15:13] == 3&#x27;b110 &amp;&amp; !w[6] &amp;&amp; w[5];
+    endfunction
+
+    // the counts are at most 32; an IRQ wait in progress belongs to the instruction being executed, which is an `irq wait` past its delay
+    function automatic logic stateOk(input pioState_t s, input logic [15:0] w);
+        return s.osrCount &lt;= 6&#x27;d32 &amp;&amp; s.isrCount &lt;= 6&#x27;d32 &amp;&amp; (!s.irqWaitActive || (isIrqWait(w) &amp;&amp; s.delayCnt == 0));
+    endfunction
+
+    always_comb begin
+        // ---- assumptions
+        assume (stateOk(st, cur));
+        assume (txLevel &lt;= 10&#x27;(FIFO_DEPTH) &amp;&amp; rxLevel &lt;= 10&#x27;(FIFO_DEPTH));
+        assume (txEmpty == (txLevel == 0) &amp;&amp; rxFull == (rxLevel == 10&#x27;(FIFO_DEPTH)));
+        assume (sideSetCount &lt;= 3&#x27;d5 &amp;&amp; (!sideSetOpt || sideSetCount != 0));
+        assume (setCount &lt;= 3&#x27;d5 &amp;&amp; outCount &lt;= 6&#x27;d32 &amp;&amp; statusSel != 2&#x27;d3);
+        assume (tick == TICK_ONLY);
+        if (OPCODE &gt;= 0) assume (cur[15:13] == 3&#x27;(OPCODE));
+
+        // ---- the step matches the reference
+        assert (nst.pc            == sNst.pc);
+        assert (nst.x             == sNst.x);
+        assert (nst.y             == sNst.y);
+        assert (nst.osr           == sNst.osr);
+        assert (nst.isr           == sNst.isr);
+        assert (nst.osrCount      == sNst.osrCount);
+        assert (nst.isrCount      == sNst.isrCount);
+        assert (nst.delayCnt      == sNst.delayCnt);
+        assert (nst.execValid     == sNst.execValid);
+        if (sNst.execValid) assert (nst.execInstr == sNst.execInstr);   // (only meaningful while valid)
+        assert (nst.irqWaitActive == sNst.irqWaitActive);
+        assert (nst.crc           == sNst.crc);
+        assert (nst.crcOn         == sNst.crcOn);
+        assert (nOut   == sOut);
+        assert (nDir   == sDir);
+        assert (irqSet == sIrqSet);
+        assert (irqClr == sIrqClr);
+        assert (txPop  == sTxPop);
+        assert (rxPush == sRxPush);
+        if (sRxPush) assert (rxPushData == sRxPushData);
+
+        // ---- the invariants are kept: the counts stay in range, and an IRQ wait in progress keeps its instruction (same pc and EXEC
+        // state, so the same word comes back from the program memory, which does not change while the engine runs)
+        assert (nst.osrCount &lt;= 6&#x27;d32 &amp;&amp; nst.isrCount &lt;= 6&#x27;d32);
+        if (nst.irqWaitActive)
+            assert (nst.pc == st.pc &amp;&amp; nst.execValid == st.execValid &amp;&amp; nst.execInstr == st.execInstr &amp;&amp; nst.delayCnt == 0 &amp;&amp; isIrqWait(cur));
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="formalMiter">The SRAM program memory</h2>
+<p>On the ASIC the program can sit in an IHP SRAM macro, which reads one clock late, so the engine asks for the next instruction a clock early (<code>PROG_SRAM</code>). The miter runs a block with each memory side by side on the same inputs. Its invariants say the two engines' registers are equal and that the SRAM's output register holds the word at the pc while the engine runs. The vendor's behavioural model is used as it is, copied by <code>make formal</code> to <code>Build/Formal/Sram/</code> without <code>`celldefine</code> (slang keeps a cell's boundary, so the checker could not look inside it).</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioProgSramFormal.sv</span><span class="snipMeta">Formal/PioProgSramFormal.sv &middot; lines 1-176 (176)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal miter: a PioBlock with the program in flops (PROG_SRAM = 0, the FPGA build: combinational read of the current pc) against one with
+// the program in the IHP SRAM macro (PROG_SRAM = 1, the ASIC: registered read, the engine asks for the next pc a clock early). Both get
+// the same inputs; every clock their pins, FIFO ports and IRQ flags must be equal. So the ASIC&#x27;s program memory timing is invisible.
+//
+// Assumed, as the loader (ProgramLoader, PioSlice) guarantees:
+//  * the program and the settings are written only while the engine is stopped, and not in the clock just before it starts (the loader
+//    writes the last word at least a byte time before it sets run): the SRAM port must read word 0 in that clock;
+//  * the engine is stopped while rstN is low (run is a register of the loader, cleared by rstN);
+//  * the side-set count is valid (up to 5, at least 1 when optional), as for the instruction set check: PioDecode reads bit
+//    sideSetCount - 1 of a 5-bit field, so 6 or 7 (or 0 with the enable bit) is an out-of-range select, an X;
+//  * the start: rstN low in the first clock, and the two copies power up alike (equal registers; the SRAM, whose words would be garbage
+//    after power-up, starts as the flop memory: all 0).
+//
+// Proved without a bound (task prove, k-induction). The invariants: the two engines&#x27; registers are equal, the program memories are equal,
+// and while the engine runs the SRAM&#x27;s output register holds the word at the pc (after a stopped clock without a write, word 0).
+`default_nettype none
+
+module PioProgSramFormal #(
+    parameter int FIFO_DEPTH = 2
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        enable,
+    // program write port
+    input  logic        progWrEn,
+    input  logic [5:0]  progAddr,
+    input  logic [15:0] progData,
+    // settings (free, held while running)
+    input  logic [5:0]  wrapBottom, wrapTop,
+    input  logic [2:0]  sideSetCount,
+    input  logic        sideSetOpt, sideSetPindirs, relativeJumps,
+    input  logic [15:0] clkDivInt,
+    input  logic [7:0]  clkDivFrac,
+    input  logic [4:0]  inBase, outBase, setBase, sideBase, jmpPin,
+    input  logic [5:0]  outCount,
+    input  logic [2:0]  setCount,
+    input  logic [31:0] pinsOutInit, pinsDirInit,
+    input  logic        inShiftRight, outShiftRight, autoPush, autoPull,
+    input  logic [4:0]  pushThresh, pullThresh,
+    input  logic [1:0]  statusSel,
+    input  logic [3:0]  statusN,
+    input  logic        crcReflected, crcFeedIn, crcFeedOut,
+    input  logic [31:0] crcPoly, crcInit, crcXorOut, crcResidue,
+    // the world
+    input  logic [31:0] pinsIn,
+    input  logic        txWrEn,
+    input  logic [31:0] txWrData,
+    input  logic        rxRdEn,
+    input  logic [7:0]  irqClear, irqExtSet, irqExtClr
+);
+    // ---------------------------------------------------------------- shared settings and write port
+    WritePortIf #(.ADDR_W(6), .DATA_W(16)) prog ();
+    assign prog.wrEn = progWrEn;  assign prog.addr = progAddr;  assign prog.data = progData;
+
+    PioProgramCfgIf progCfg ();
+    PioClockCfgIf   clkCfg ();
+    PioPinCfgIf     pinCfg ();
+    PioShiftCfgIf   shiftCfg ();
+    assign progCfg.wrapBottom = wrapBottom;      assign progCfg.wrapTop        = wrapTop;
+    assign progCfg.sideSetCount = sideSetCount;  assign progCfg.sideSetOpt     = sideSetOpt;
+    assign progCfg.sideSetPindirs = sideSetPindirs;  assign progCfg.relativeJumps = relativeJumps;
+    assign clkCfg.clkDivInt = clkDivInt;  assign clkCfg.clkDivFrac = clkDivFrac;
+    assign pinCfg.inBase = inBase;    assign pinCfg.outBase = outBase;    assign pinCfg.outCount = outCount;
+    assign pinCfg.setBase = setBase;  assign pinCfg.setCount = setCount;  assign pinCfg.sideBase = sideBase;
+    assign pinCfg.jmpPin = jmpPin;    assign pinCfg.pinsOutInit = pinsOutInit;  assign pinCfg.pinsDirInit = pinsDirInit;
+    assign pinCfg.padOeInvert = &#x27;0;
+    assign shiftCfg.inShiftRight = inShiftRight;  assign shiftCfg.outShiftRight = outShiftRight;
+    assign shiftCfg.autoPush = autoPush;          assign shiftCfg.autoPull = autoPull;
+    assign shiftCfg.pushThresh = pushThresh;      assign shiftCfg.pullThresh = pullThresh;
+    assign shiftCfg.statusSel = statusSel;        assign shiftCfg.statusN = statusN;
+    assign shiftCfg.crcReflected = crcReflected;  assign shiftCfg.crcFeedIn = crcFeedIn;  assign shiftCfg.crcFeedOut = crcFeedOut;
+    assign shiftCfg.crcPoly = crcPoly;  assign shiftCfg.crcInit = crcInit;  assign shiftCfg.crcXorOut = crcXorOut;
+    assign shiftCfg.crcResidue = crcResidue;
+
+    // ---------------------------------------------------------------- the two blocks
+    PioPinsIf pinsR ();
+    PioPinsIf pinsS ();
+    TxPortIf  txR ();
+    TxPortIf  txS ();
+    RxPortIf  rxR ();
+    RxPortIf  rxS ();
+    assign pinsR.pinsIn = pinsIn;   assign pinsS.pinsIn = pinsIn;
+    assign txR.wrEn = txWrEn;       assign txS.wrEn = txWrEn;
+    assign txR.wrData = txWrData;   assign txS.wrData = txWrData;
+    assign rxR.rdEn = rxRdEn;       assign rxS.rdEn = rxRdEn;
+
+    logic [7:0] irqFlagsR, irqFlagsS, irqSetR, irqSetS, irqClrR, irqClrS;
+    PioBlock #(.SM_ID(0), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(1&#x27;b0)) blockR (
+        .clk, .rstN, .enable, .prog(prog), .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
+        .pins(pinsR), .tx(txR), .rx(rxR), .irqFlags(irqFlagsR), .irqClear, .irqExtSet, .irqExtClr, .irqSet(irqSetR), .irqClr(irqClrR));
+    PioBlock #(.SM_ID(0), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(1&#x27;b1)) blockS (
+        .clk, .rstN, .enable, .prog(prog), .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg),
+        .pins(pinsS), .tx(txS), .rx(rxS), .irqFlags(irqFlagsS), .irqClear, .irqExtSet, .irqExtClr, .irqSet(irqSetS), .irqClr(irqClrS));
+
+    // ---------------------------------------------------------------- assumptions
+    logic pastValid = 1&#x27;b0;
+    logic prevWrEn, prevEnable;
+    logic [383:0] cfgNow, cfgPrev;      // every setting (291 bits, zero-extended), to hold them while running
+    assign cfgNow = 384&#x27;({wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs, relativeJumps, clkDivInt, clkDivFrac,
+                          inBase, outBase, setBase, sideBase, jmpPin, outCount, setCount, inShiftRight, outShiftRight, autoPush, autoPull,
+                          pushThresh, pullThresh, statusSel, statusN, crcReflected, crcFeedIn, crcFeedOut,
+                          crcPoly, crcInit, crcXorOut, crcResidue, pinsOutInit, pinsDirInit});
+    always_ff @(posedge clk) begin
+        pastValid  &lt;= 1&#x27;b1;
+        prevWrEn   &lt;= progWrEn;
+        prevEnable &lt;= enable;
+        cfgPrev    &lt;= cfgNow;
+    end
+
+    always_comb begin
+        if (!pastValid) begin
+            assume (!rstN);
+        end
+        if (enable) assume (rstN &amp;&amp; !progWrEn &amp;&amp; !(prevWrEn &amp;&amp; pastValid));
+        if (enable &amp;&amp; pastValid) assume (cfgNow == cfgPrev);
+        assume (sideSetCount &lt;= 3&#x27;d5 &amp;&amp; (!sideSetOpt || sideSetCount != 0));
+    end
+
+    // ---------------------------------------------------------------- the blocks are indistinguishable
+    always_comb begin
+        if (pastValid) begin
+            assert (pinsR.pinsOut == pinsS.pinsOut);
+            assert (pinsR.pinsDir == pinsS.pinsDir);
+            assert (txR.full == txS.full &amp;&amp; txR.level == txS.level);
+            assert (rxR.empty == rxS.empty &amp;&amp; rxR.level == rxS.level);
+            if (!rxR.empty) assert (rxR.rdData == rxS.rdData);
+            assert (irqFlagsR == irqFlagsS &amp;&amp; irqSetR == irqSetS &amp;&amp; irqClrR == irqClrS);
+        end
+    end
+
+    // ---------------------------------------------------------------- induction invariants
+    // The two engines (the same RTL) hold equal registers; the program memories are equal; the SRAM&#x27;s output register holds the word the
+    // engine is about to execute. They are assumed in the first clock (the two copies power up alike: their registers are not all reset,
+    // and the FIFO output registers and memories never are) and asserted in every later one.
+    logic [15:0] sramOut;
+    logic [5:0]  pc;
+    assign sramOut = blockS.g.programRam.macro.i_SRAM_1P_behavioral.dr_r;
+    assign pc      = blockR.engine.st.pc;
+
+    localparam int N_EQ = 16;
+    logic [N_EQ-1:0] eq;
+    always_comb begin
+        eq = &#x27;1;
+        eq[0]  = blockR.engine.st == blockS.engine.st;
+        eq[1]  = blockR.engine.divider.divCnt == blockS.engine.divider.divCnt &amp;&amp; blockR.engine.divider.fracAcc == blockS.engine.divider.fracAcc
+                 &amp;&amp; blockR.engine.divider.divPeriod == blockS.engine.divider.divPeriod;
+        eq[2]  = blockR.engine.sync.stage0 == blockS.engine.sync.stage0 &amp;&amp; blockR.engine.sync.pinsSync == blockS.engine.sync.pinsSync;
+        eq[3]  = pinsR.pinsOut == pinsS.pinsOut &amp;&amp; pinsR.pinsDir == pinsS.pinsDir &amp;&amp; irqFlagsR == irqFlagsS;
+        eq[4]  = blockR.engine.txFifo.wrPtr == blockS.engine.txFifo.wrPtr &amp;&amp; blockR.engine.txFifo.rdPtr == blockS.engine.txFifo.rdPtr
+                 &amp;&amp; blockR.engine.txFifo.level == blockS.engine.txFifo.level &amp;&amp; blockR.engine.txFifo.bypass == blockS.engine.txFifo.bypass;
+        eq[5]  = blockR.engine.txFifo.memRd == blockS.engine.txFifo.memRd &amp;&amp; blockR.engine.txFifo.bypassData == blockS.engine.txFifo.bypassData;
+        eq[6]  = blockR.engine.rxFifo.wrPtr == blockS.engine.rxFifo.wrPtr &amp;&amp; blockR.engine.rxFifo.rdPtr == blockS.engine.rxFifo.rdPtr
+                 &amp;&amp; blockR.engine.rxFifo.level == blockS.engine.rxFifo.level &amp;&amp; blockR.engine.rxFifo.bypass == blockS.engine.rxFifo.bypass;
+        eq[7]  = blockR.engine.rxFifo.memRd == blockS.engine.rxFifo.memRd &amp;&amp; blockR.engine.rxFifo.bypassData == blockS.engine.rxFifo.bypassData;
+        for (int i = 0; i &lt; FIFO_DEPTH; i++) begin
+            if (blockS.engine.txFifo.g.mem[i] != blockR.engine.txFifo.g.mem[i]) eq[8] = 1&#x27;b0;
+            if (blockS.engine.rxFifo.g.mem[i] != blockR.engine.rxFifo.g.mem[i]) eq[9] = 1&#x27;b0;
+        end
+        for (int i = 0; i &lt; 64; i++)
+            if (blockS.g.programRam.macro.i_SRAM_1P_behavioral.memory[i] != blockR.g.programRam.mem[i]) eq[10] = 1&#x27;b0;
+        // the SRAM&#x27;s output register: the word at the pc while running; word 0 after a clock that was stopped (the engine asks for word 0) and
+        // without a write (which would take the port)
+        if (enable &amp;&amp; rstN) eq[11] = (sramOut == blockR.g.programRam.mem[pc]);
+        if (!enable &amp;&amp; !prevEnable &amp;&amp; !prevWrEn) eq[12] = (sramOut == blockR.g.programRam.mem[0]);
+    end
+    always_comb begin
+        if (!pastValid) assume (eq[10:0] == &#x27;1);
+        else for (int i = 0; i &lt; N_EQ; i++) assert (eq[i]);
+    end
+
+    // ---------------------------------------------------------------- reachability
+    always_comb begin
+        cover (pastValid &amp;&amp; enable &amp;&amp; pc == 6&#x27;d3);                          // the program runs past its first words
+        cover (pastValid &amp;&amp; enable &amp;&amp; prevEnable &amp;&amp; pc == 6&#x27;d0 &amp;&amp; blockR.engine.st.x != 0);   // and jumps back
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="formalOthers">The other checkers</h2>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioFifoFormal.sv: FIFO scoreboard and induction invariants</span><span class="snipMeta">Formal/PioFifoFormal.sv &middot; lines 1-128 (128)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal checker for PioFifo: the FIFO under test with free (solver-chosen) inputs, and a reference model beside it.
+//
+// Checks, for every input sequence (up to the bounded depth set in PioFifo.sby):
+//   1. level / full / empty always match an independent occupancy counter (so nothing is lost, duplicated or over-filled)
+//   2. first-word fall-through: whenever !empty, rdData is the oldest word (scoreboard on one arbitrary word, see below)
+//   3. a write while full and a read while empty change nothing
+//
+// Scoreboard: the solver picks one word number `trackIdx` (a free input held constant by an assumption). Its value is captured when the trackIdx-th word is
+// accepted, and must be on rdData whenever it is the oldest word. As the choice is arbitrary, this holds for every word,
+// so it proves the order and the data of the FIFO, including the bypass path, the look-ahead read and the pointer wrap.
+//
+// Unbounded proof (task prove, k-induction): the word counters wrap (CNT_W bits, more than twice DEPTH, so a word number
+// modulo 2^CNT_W still names one word among those in the FIFO). The induction invariants are below (the model agrees with
+// itself and with the read pointer, and the tracked word, while it is in the FIFO, is in the memory at its slot) and in
+// PioFifo itself (`ifdef FORMAL`: the pointers, the level and the output registers agree).
+`default_nettype none
+
+module PioFifoFormal #(
+    parameter int DEPTH    = 4,
+    parameter int BRAM_MIN = 64
+) (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        clear,
+    input  logic        wrEn,
+    input  logic [31:0] wrData,
+    input  logic        rdEn,
+    input  logic [5:0]  trackIdx      // the tracked word number: free, but held constant (assumed below)
+);
+    logic        full, empty;
+    logic [31:0] rdData;
+    logic [9:0]  level;
+
+    localparam int ADDR_BITS = $clog2(DEPTH);
+
+    PioFifo #(.DEPTH(DEPTH), .BRAM_MIN(BRAM_MIN)) dut (.*);
+
+    // ---- reference model: occupancy and word counters, from the accepted operations only ----
+    localparam int CNT_W = 6;
+
+    logic [CNT_W-1:0] modelLevel, wrCount, rdCount;
+    logic             modelFull, modelEmpty, doWr, doRd, resetNow;
+    logic [31:0]      trackData;
+    logic             trackValid;
+
+    assign modelFull  = (modelLevel == CNT_W&#x27;(DEPTH));
+    assign modelEmpty = (modelLevel == &#x27;0);
+    assign doWr       = wrEn &amp;&amp; !modelFull;
+    assign doRd       = rdEn &amp;&amp; !modelEmpty;
+    assign resetNow   = !rstN || clear;
+
+    always_ff @(posedge clk) begin
+        if (resetNow) begin
+            modelLevel &lt;= &#x27;0;
+            wrCount    &lt;= &#x27;0;
+            rdCount    &lt;= &#x27;0;
+            trackValid &lt;= 1&#x27;b0;
+        end else begin
+            modelLevel &lt;= modelLevel + CNT_W&#x27;(doWr) - CNT_W&#x27;(doRd);
+            wrCount    &lt;= wrCount + CNT_W&#x27;(doWr);
+            rdCount    &lt;= rdCount + CNT_W&#x27;(doRd);
+            if (doWr &amp;&amp; wrCount == trackIdx) begin
+                trackData  &lt;= wrData;
+                trackValid &lt;= 1&#x27;b1;
+            end
+        end
+    end
+
+    // ---- the design starts in reset, and the inputs are otherwise unconstrained ----
+    logic pastValid = 1&#x27;b0;
+    always_ff @(posedge clk) pastValid &lt;= 1&#x27;b1;
+    logic [CNT_W-1:0] prevTrackIdx;
+    always_ff @(posedge clk) prevTrackIdx &lt;= trackIdx;
+    always_comb begin
+        if (!pastValid) assume (!rstN);
+        else            assume (trackIdx == prevTrackIdx);
+    end
+
+    logic trackInFifo;
+    assign trackInFifo = CNT_W&#x27;(trackIdx - rdCount) &lt; modelLevel;
+
+    // ---- properties (the model registers are all reset together with the DUT, so they are in step after cycle 0) ----
+    always_comb begin
+        if (pastValid) begin
+            assert (modelLevel &lt;= CNT_W&#x27;(DEPTH));
+            assert (level == 10&#x27;(modelLevel));
+            assert (full  == modelFull);
+            assert (empty == modelEmpty);
+
+            // the oldest word is word number rdCount; if that is the tracked one, it must be on rdData
+            if (!empty &amp;&amp; rdCount == trackIdx) begin
+                assert (trackValid);
+                assert (rdData == trackData);
+            end
+
+            // induction invariants. The counters and the pointers agree; the output registers hold the word at the read pointer (from the
+            // bypass register, or from the memory read); the tracked word, while it is in the FIFO (its number is one of rdCount ..
+            // rdCount + level - 1), is in the memory at its slot
+            assert (modelLevel == wrCount - rdCount);
+            assert (dut.rdPtr == ADDR_BITS&#x27;(rdCount));
+            assert (dut.wrPtr == ADDR_BITS&#x27;(wrCount));
+            if (dut.bypass) assert (!empty &amp;&amp; dut.bypassData == dut.g.mem[dut.rdPtr]);
+            else if (!empty) assert (dut.memRd == dut.g.mem[dut.rdPtr]);
+            if (trackInFifo) begin
+                assert (trackValid);
+                assert (dut.g.mem[ADDR_BITS&#x27;(trackIdx)] == trackData);
+            end
+        end
+    end
+
+    // a refused write or read leaves the level alone (checked one clock later)
+    logic        prevRefused, prevResetNow;
+    logic [9:0]  prevLevel;
+    always_ff @(posedge clk) begin
+        prevRefused  &lt;= (wrEn &amp;&amp; modelFull &amp;&amp; !rdEn) || (rdEn &amp;&amp; modelEmpty &amp;&amp; !wrEn);
+        prevResetNow &lt;= resetNow;
+        prevLevel    &lt;= level;
+        if (pastValid &amp;&amp; prevRefused &amp;&amp; !prevResetNow) assert (level == prevLevel);
+    end
+
+    // ---- reachability, so the proof cannot be vacuous ----
+    always_comb begin
+        cover (pastValid &amp;&amp; full);
+        cover (pastValid &amp;&amp; !empty &amp;&amp; rdCount == trackIdx &amp;&amp; trackIdx &gt;= CNT_W&#x27;(2 * DEPTH));  // a word after the pointers wrapped
+        cover (pastValid &amp;&amp; doWr &amp;&amp; doRd &amp;&amp; !empty);                                          // a push and a pop together
+        cover (pastValid &amp;&amp; doWr &amp;&amp; modelEmpty &amp;&amp; !doRd);                                     // the bypass case: write into empty
+    end
+endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioClockDividerFormal.sv: the phase-accumulator reference</span><span class="snipMeta">Formal/PioClockDividerFormal.sv &middot; lines 1-99 (99)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal checker for PioClockDivider: the divider under test against a reference that is plainly right, with a free setting.
+//
+// Reference: a phase accumulator in 1/256 clock units. Every clock adds 256; when it reaches the period P = 256 * clkDivInt + clkDivFrac
+// it ticks and P is taken off. So the ticks fall exactly where the ideal time crosses a multiple of the period: the k-th tick comes
+// k * clkDivInt + floor((k - 1) * clkDivFrac / 256) clocks after enable (the start value 255 + clkDivFrac sets that phase, the
+// divider&#x27;s own). Checked: tick == the reference&#x27;s tick on every clock, for every setting with clkDivInt &gt;= 1 (the host tool
+// refuses a divider below 1), held while the engine runs (the loader writes the settings only while it is stopped).
+//
+// Proved without a bound (k-induction): the invariant relating the accumulator to the divider&#x27;s counters is stated below.
+`default_nettype none
+
+module PioClockDividerFormal (
+    input  logic        clk,
+    input  logic        rstN,
+    input  logic        enable,
+    input  logic [15:0] clkDivInt,
+    input  logic [7:0]  clkDivFrac
+);
+    PioClockCfgIf clkCfg ();
+    assign clkCfg.clkDivInt  = clkDivInt;
+    assign clkCfg.clkDivFrac = clkDivFrac;
+
+    logic        tick;
+    PioClockDivider dut (.clk, .rstN, .enable, .clkCfg(clkCfg.user), .tick);
+    // the divider&#x27;s state (hierarchical references, read_slang)
+    logic [15:0] fDivCnt;
+    logic [16:0] fDivPeriod;
+    logic [7:0]  fFracAcc;
+    assign fDivCnt    = dut.divCnt;
+    assign fDivPeriod = dut.divPeriod;
+    assign fFracAcc   = dut.fracAcc;
+
+    // ---- the setting: at least 1, and constant while running ----
+    logic running, pastValid = 1&#x27;b0;
+    assign running = rstN &amp;&amp; enable;
+    logic [15:0] prevInt;
+    logic [7:0]  prevFrac;
+    always_ff @(posedge clk) begin
+        pastValid   &lt;= 1&#x27;b1;
+        prevInt     &lt;= clkDivInt;
+        prevFrac    &lt;= clkDivFrac;
+    end
+    always_comb begin
+        if (!pastValid) assume (!rstN);
+        assume (clkDivInt &gt;= 16&#x27;d1);
+        // the divider takes the setting on the last clock before it runs, so it must already be there then (the loader writes it at
+        // least a byte time before it starts the engine)
+        if (pastValid &amp;&amp; running) assume (clkDivInt == prevInt &amp;&amp; clkDivFrac == prevFrac);
+    end
+
+    // ---- reference ----
+    localparam int ACC_W = 26;
+    logic [ACC_W-1:0] acc, period, accStep;
+    logic             refTick, firstPeriod;
+    assign period  = {2&#x27;b0, clkDivInt, clkDivFrac};
+    assign accStep = acc + ACC_W&#x27;(256);
+    assign refTick = running &amp;&amp; (accStep &gt;= period);
+
+    always_ff @(posedge clk) begin
+        if (!running) begin
+            acc         &lt;= ACC_W&#x27;(255) + ACC_W&#x27;(clkDivFrac);
+            firstPeriod &lt;= 1&#x27;b1;
+        end else if (refTick) begin
+            acc         &lt;= accStep - period;
+            firstPeriod &lt;= 1&#x27;b0;
+        end else begin
+            acc         &lt;= accStep;
+        end
+    end
+
+    // ---- properties ----
+    logic [7:0] prevPhase;
+    assign prevPhase = fFracAcc - clkDivFrac;
+    always_comb begin
+        if (pastValid) begin
+            if (rstN) assert (tick == refTick);    // (tick does not look at rstN; the engine is held in reset then, so it is unused)
+
+            // induction invariant: the accumulator in terms of the divider&#x27;s state. In the first period after enable it counts 256 a clock from
+            // 255 + clkDivFrac. After k ticks fracAcc = k * clkDivFrac mod 256; with f = (k - 1) * clkDivFrac mod 256 (fracAcc - clkDivFrac) it counts
+            // from 255 - f, and this period has the extra clock when f + clkDivFrac carried.
+            if (running) begin
+                assert (17&#x27;(fDivCnt) &lt; fDivPeriod);
+                if (firstPeriod) begin
+                    assert (fDivPeriod == 17&#x27;(clkDivInt) &amp;&amp; fFracAcc == 8&#x27;d0);
+                    assert (acc == ACC_W&#x27;(256) * ACC_W&#x27;(fDivCnt) + ACC_W&#x27;(255) + ACC_W&#x27;(clkDivFrac));
+                end else begin
+                    assert (fDivPeriod == 17&#x27;(clkDivInt) + 17&#x27;({1&#x27;b0, prevPhase} + {1&#x27;b0, clkDivFrac} &gt;= 9&#x27;d256));
+                    assert (acc == ACC_W&#x27;(256) * ACC_W&#x27;(fDivCnt) + ACC_W&#x27;(255) - ACC_W&#x27;(prevPhase));
+                end
+            end
+        end
+    end
+
+    // ---- reachability (bounded: the long settings are covered by the unbounded proof, not by these) ----
+    always_comb begin
+        cover (pastValid &amp;&amp; running &amp;&amp; tick &amp;&amp; !firstPeriod &amp;&amp; fDivPeriod == 17&#x27;(clkDivInt) + 17&#x27;d1);   // a long period of a fractional divider
+        cover (pastValid &amp;&amp; running &amp;&amp; tick &amp;&amp; !firstPeriod &amp;&amp; clkDivInt &gt;= 16&#x27;d3 &amp;&amp; clkDivFrac != 0);  // a later tick of a slow fractional one
+    end
+endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLinkFormal.sv: frame-format model, loader and data-push properties</span><span class="snipMeta">Formal/HostLinkFormal.sv &middot; lines 1-312 (312)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal check of the host link&#x27;s receive side: FrameParser, and the ProgramLoader and DataPush that act on its frames, fed by a free
+// byte stream (anything a host or line noise can send).
+//
+// 1. FrameParser against a reference model of the frame format (A5 5A type len payload checksum, see FrameParser.sv), written from the
+//    format: every clock its events (frameStart, payloadValid with index and byte, endOk, endBad with the status code) are the ones the
+//    model predicts for the bytes so far, including a bad type, a bad length, a bad checksum and the time-out, and the frame fields
+//    (type, engine, length) are right and stay put while the frame lasts.
+// 2. ProgramLoader: the settings and the program are written only while the engine is stopped, never in the clock before it starts (the
+//    SRAM program memory needs that clock to read word 0, Formal/PioProgSramFormal.sv); run rises only when a load frame ends well (with
+//    loadOk) and falls only when one starts; every byte lands where it belongs (scoreboard on one free word address and one setting).
+// 3. DataPush: a data frame is pushed whole or not at all, exactly one `done` per data frame with the right status (5 stopped, 6 no room,
+//    0 pushed), never a word into a full FIFO, and the words are the frame&#x27;s (scoreboard on one free word number).
+//
+// Assumed: bytes at least GAP clocks apart (HostUartRx delivers one per ten bit times: hundreds of clocks). GAP = 2 is what (2) needs:
+// with back-to-back bytes the last program word would be written in the very clock before the engine starts. With GAP = 1 (task deep, a
+// bounded check deep enough for a load frame and then a data frame) that property and the induction invariants built on it are left out. The TX FIFO is a level
+// counter that the engine pops at will. The parameters are scaled down (time-out, words per data frame, FIFO depth); a load frame keeps
+// its real 43 setting bytes and up to 64 words.
+`default_nettype none
+
+module HostLinkFormal #(
+    parameter int TIMEOUT_CLKS   = 5,
+    parameter int MAX_DATA_WORDS = 2,
+    parameter int DEPTH          = 4,      // TX FIFO depth
+    parameter int GAP            = 2
+) (
+    input  logic       clk,
+    input  logic       rstN,
+    input  logic       byteValid,
+    input  logic [7:0] byteData,
+    input  logic       txPop,              // the engine takes a word from the TX FIFO (when there is one)
+    input  logic       runEngine,          // which engine&#x27;s frames the loader and the push act on: free, held
+    input  logic [5:0] trackAddr,          // scoreboard: a program word address, free, held
+    input  logic [5:0] trackCfg,           // scoreboard: a setting byte number, free, held
+    input  logic [5:0] trackWord           // scoreboard: a data word number, free, held
+);
+    import HostProtocolPkg::*;
+
+    // ---------------------------------------------------------------- the design
+    ByteStreamIf bytes ();
+    assign bytes.valid = byteValid;
+    assign bytes.data  = byteData;
+    FrameIf hostFrame ();
+    FrameParser #(.TIMEOUT_CLKS(TIMEOUT_CLKS), .MAX_DATA_WORDS(MAX_DATA_WORDS)) parser (.clk, .rstN, .bytes(bytes), .frame(hostFrame));
+
+    // the frames of one engine, as PioSlice passes them on
+    logic mine;
+    assign mine = (hostFrame.engine == runEngine);
+    FrameIf frame ();
+    assign frame.frameStart   = hostFrame.frameStart &amp;&amp; mine;
+    assign frame.frameType    = hostFrame.frameType;
+    assign frame.engine       = hostFrame.engine;
+    assign frame.frameLen     = hostFrame.frameLen;
+    assign frame.payloadValid = hostFrame.payloadValid &amp;&amp; mine;
+    assign frame.payloadIdx   = hostFrame.payloadIdx;
+    assign frame.payloadByte  = hostFrame.payloadByte;
+    assign frame.endOk        = hostFrame.endOk &amp;&amp; mine;
+    assign frame.endBad       = hostFrame.endBad &amp;&amp; mine;
+    assign frame.status       = hostFrame.status;
+
+    WritePortIf #(.ADDR_W(6), .DATA_W(8))  cfgWr ();
+    WritePortIf #(.ADDR_W(6), .DATA_W(16)) progWr ();
+    logic run, loadOk;
+    ProgramLoader loader (.clk, .rstN, .frame(frame), .cfg(cfgWr), .ram(progWr), .run, .loadOk);
+
+    TxPortIf    tx ();
+    logic       done;
+    logic [2:0] status;
+    DataPush #(.DEPTH(DEPTH), .MAX_WORDS(MAX_DATA_WORDS)) push (.clk, .rstN, .frame(frame), .run, .tx(tx), .done, .status);
+
+    // the TX FIFO: its level, pushed by DataPush, popped by the engine
+    logic [9:0] txLevel;
+    logic       txWr, txRd;
+    assign tx.level = txLevel;
+    assign tx.full  = (txLevel == 10&#x27;(DEPTH));
+    assign txWr = tx.wrEn &amp;&amp; !tx.full;
+    assign txRd = txPop &amp;&amp; txLevel != 0;
+    always_ff @(posedge clk)
+        if (!rstN) txLevel &lt;= &#x27;0;
+        else       txLevel &lt;= txLevel + 10&#x27;(txWr) - 10&#x27;(txRd);
+
+    // ---------------------------------------------------------------- assumptions
+    logic pastValid = 1&#x27;b0;
+    logic [3:0] sinceByte;                 // clocks since the last byte (saturating)
+    logic [5:0] prevTrackAddr, prevTrackCfg, prevTrackWord;
+    logic       prevRunEngine;
+    always_ff @(posedge clk) begin
+        pastValid     &lt;= 1&#x27;b1;
+        sinceByte     &lt;= byteValid ? 4&#x27;d0 : (sinceByte == 4&#x27;d15 ? 4&#x27;d15 : sinceByte + 4&#x27;d1);
+        prevTrackAddr &lt;= trackAddr;  prevTrackCfg &lt;= trackCfg;  prevTrackWord &lt;= trackWord;  prevRunEngine &lt;= runEngine;
+    end
+    always_comb begin
+        if (!pastValid) assume (!rstN);
+        else assume (trackAddr == prevTrackAddr &amp;&amp; trackCfg == prevTrackCfg &amp;&amp; trackWord == prevTrackWord &amp;&amp; runEngine == prevRunEngine);
+        if (pastValid &amp;&amp; byteValid) assume (32&#x27;(sinceByte) + 1 &gt;= GAP);
+        assume (trackCfg &lt; 6&#x27;(HEADER_BYTES) &amp;&amp; trackWord &lt; 6&#x27;(MAX_DATA_WORDS));
+    end
+
+    // ================================================================ 1. FrameParser against the frame format
+    // The model reads the same bytes and predicts the events of the next clock (the parser&#x27;s outputs are registered).
+    localparam int MAX_LOAD_WORDS = PioIsaPkg::PROG_WORDS;
+    logic [1:0] hunt;                      // outside a frame: 0 idle, 1 after A5, 2 after A5 5A (the next byte is the type)
+    logic       inFrame, lenSeen, mEngine;
+    logic [7:0] mType, mLen, mSum;
+    logic [8:0] mCount, mTotal;
+    logic [$clog2(TIMEOUT_CLKS+2)-1:0] quiet;   // clocks without a byte since the last one, while a frame or its magic is under way
+    logic       eStart, ePayload, eOk, eBad;
+    logic [2:0] eStatus;
+    logic [8:0] eIdx;
+    logic [7:0] eByte;
+
+    function automatic logic typeOk(input logic [7:0] t);
+        return t == 8&#x27;h01 || t == 8&#x27;h02 || t == 8&#x27;h11 || t == 8&#x27;h12;
+    endfunction
+
+    always_ff @(posedge clk) begin
+        eStart &lt;= 1&#x27;b0;  ePayload &lt;= 1&#x27;b0;  eOk &lt;= 1&#x27;b0;  eBad &lt;= 1&#x27;b0;
+        if (!rstN) begin
+            hunt &lt;= 2&#x27;d0;  inFrame &lt;= 1&#x27;b0;  quiet &lt;= &#x27;0;
+        end else if (byteValid) begin
+            quiet &lt;= &#x27;0;
+            if (!inFrame) begin
+                case (hunt)
+                    2&#x27;d2: begin                                // the type byte
+                        hunt &lt;= 2&#x27;d0;
+                        if (typeOk(byteData)) begin
+                            eStart &lt;= 1&#x27;b1;  inFrame &lt;= 1&#x27;b1;  lenSeen &lt;= 1&#x27;b0;  mCount &lt;= &#x27;0;
+                            mSum &lt;= byteData;  mType &lt;= byteData &amp; 8&#x27;hEF;  mEngine &lt;= byteData[4];
+                        end else begin
+                            eBad &lt;= 1&#x27;b1;  eStatus &lt;= 3&#x27;d2;
+                        end
+                    end
+                    2&#x27;d1:    hunt &lt;= (byteData == 8&#x27;h5A) ? 2&#x27;d2 : (byteData == 8&#x27;hA5) ? 2&#x27;d1 : 2&#x27;d0;
+                    default: hunt &lt;= (byteData == 8&#x27;hA5) ? 2&#x27;d1 : 2&#x27;d0;
+                endcase
+            end else if (!lenSeen) begin                       // the length byte: 1 .. the most words of the type
+                if (byteData &gt;= 8&#x27;d1 &amp;&amp; byteData &lt;= ((mType == 8&#x27;h01) ? 8&#x27;(MAX_LOAD_WORDS) : 8&#x27;(MAX_DATA_WORDS))) begin
+                    lenSeen &lt;= 1&#x27;b1;  mLen &lt;= byteData;  mSum &lt;= mSum + byteData;
+                    mTotal  &lt;= (mType == 8&#x27;h01) ? 9&#x27;(HEADER_BYTES) + 9&#x27;(2 * byteData) : 9&#x27;(4 * byteData);
+                end else begin
+                    eBad &lt;= 1&#x27;b1;  eStatus &lt;= 3&#x27;d3;  inFrame &lt;= 1&#x27;b0;
+                end
+            end else if (mCount &lt; mTotal) begin               // a payload byte
+                ePayload &lt;= 1&#x27;b1;  eIdx &lt;= mCount;  eByte &lt;= byteData;
+                mCount &lt;= mCount + 9&#x27;d1;  mSum &lt;= mSum + byteData;
+            end else begin                                     // the checksum: everything from the type on adds up to 0
+                if (8&#x27;(mSum + byteData) == 8&#x27;d0) eOk &lt;= 1&#x27;b1;
+                else begin eBad &lt;= 1&#x27;b1; eStatus &lt;= 3&#x27;d1; end
+                inFrame &lt;= 1&#x27;b0;
+            end
+        end else if (inFrame || hunt != 2&#x27;d0) begin
+            if (32&#x27;(quiet) == TIMEOUT_CLKS) begin             // the sender went quiet: give up (reported once the type byte was due)
+                if (inFrame || hunt == 2&#x27;d2) begin eBad &lt;= 1&#x27;b1; eStatus &lt;= 3&#x27;d4; end
+                inFrame &lt;= 1&#x27;b0;  hunt &lt;= 2&#x27;d0;  quiet &lt;= &#x27;0;
+            end else begin
+                quiet &lt;= quiet + 1&#x27;b1;
+            end
+        end
+    end
+
+    always_comb begin
+        if (pastValid) begin
+            assert (hostFrame.frameStart   == eStart);
+            assert (hostFrame.payloadValid == ePayload);
+            assert (hostFrame.endOk        == eOk);
+            assert (hostFrame.endBad       == eBad);
+            if (eBad)     assert (hostFrame.status == eStatus);
+            if (eBad &amp;&amp; eStatus == 3&#x27;d2) assert (!hostFrame.engine);           // a bad type is reported to engine 0
+            if (ePayload) assert (hostFrame.payloadIdx == eIdx &amp;&amp; hostFrame.payloadByte == eByte);
+            // the frame&#x27;s fields, from its start (type, engine) and its length byte on, until it ends
+            if (eStart || (inFrame &amp;&amp; rstN)) assert (hostFrame.frameType == mType &amp;&amp; hostFrame.engine == mEngine);
+            if (inFrame &amp;&amp; lenSeen &amp;&amp; rstN) assert (hostFrame.frameLen == mLen[6:0]);
+            if (eOk) assert (hostFrame.frameType == mType &amp;&amp; hostFrame.engine == mEngine &amp;&amp; hostFrame.frameLen == mLen[6:0]);
+        end
+    end
+
+    // parser induction invariants: its state (0 MAGIC0, 1 MAGIC1, 2 TYPE, 3 LEN, 4 PAYLOAD, 5 SUM) in terms of the model&#x27;s
+    always_comb begin
+        if (pastValid &amp;&amp; rstN) begin
+            assert ((32&#x27;(parser.state) == 0)  == (!inFrame &amp;&amp; hunt == 2&#x27;d0));
+            assert ((32&#x27;(parser.state) == 1)  == (!inFrame &amp;&amp; hunt == 2&#x27;d1));
+            assert ((32&#x27;(parser.state) == 2)    == (!inFrame &amp;&amp; hunt == 2&#x27;d2));
+            assert ((32&#x27;(parser.state) == 3)     == (inFrame &amp;&amp; !lenSeen));
+            assert ((32&#x27;(parser.state) == 4) == (inFrame &amp;&amp; lenSeen &amp;&amp; mCount &lt; mTotal));
+            assert ((32&#x27;(parser.state) == 5)     == (inFrame &amp;&amp; lenSeen &amp;&amp; mCount == mTotal));
+            assert (!hunt[0] || !hunt[1]);
+            assert (!inFrame || hunt == 2&#x27;d0);
+            // one event per clock (also a promise to the consumers), each with the model state it leaves behind
+            assert (32&#x27;(eStart) + 32&#x27;(ePayload) + 32&#x27;(eOk) + 32&#x27;(eBad) &lt;= 1);
+            if (eStart)   assert (inFrame &amp;&amp; !lenSeen);
+            if (ePayload) assert (inFrame &amp;&amp; lenSeen &amp;&amp; mCount != 0 &amp;&amp; eIdx == mCount - 9&#x27;d1);
+            if (eOk || eBad) assert (!inFrame);
+            if (32&#x27;(parser.state) != 0) assert (32&#x27;(parser.idleCnt) == 32&#x27;(quiet) &amp;&amp; 32&#x27;(quiet) &lt;= TIMEOUT_CLKS);
+            if (inFrame) assert (parser.sum == mSum &amp;&amp; (mType == 8&#x27;h01 || mType == 8&#x27;h02));
+            if (!inFrame &amp;&amp; hunt == 2&#x27;d2) assert (parser.sum == 8&#x27;d0);         // cleared by the 5A
+            if (inFrame &amp;&amp; !lenSeen) assert (mCount == 9&#x27;d0);
+            if (inFrame &amp;&amp; lenSeen) begin
+                assert (parser.idx == mCount &amp;&amp; parser.payloadTotal == mTotal &amp;&amp; mCount &lt;= mTotal);
+                assert (mLen &gt;= 8&#x27;d1 &amp;&amp; mLen &lt;= ((mType == 8&#x27;h01) ? 8&#x27;(MAX_LOAD_WORDS) : 8&#x27;(MAX_DATA_WORDS)));
+                assert (mTotal == ((mType == 8&#x27;h01) ? 9&#x27;(HEADER_BYTES) + 9&#x27;(2 * mLen) : 9&#x27;(4 * mLen)));
+            end
+        end
+    end
+
+    // ================================================================ 2. ProgramLoader
+    logic prevRun, prevProgWr, prevLoadStart, prevLoadOk, prevRstN;
+    always_ff @(posedge clk) begin
+        prevRstN      &lt;= rstN;
+        prevRun       &lt;= run;
+        prevProgWr    &lt;= progWr.wrEn;
+        prevLoadStart &lt;= frame.frameStart &amp;&amp; frame.frameType == TYPE_LOAD;
+        prevLoadOk    &lt;= frame.endOk &amp;&amp; frame.frameType == TYPE_LOAD;
+    end
+
+    // scoreboards: the low byte of the tracked word, and whether its write and the tracked setting&#x27;s write are due next clock
+    logic [7:0]  trackLow, cfgByte;
+    logic [15:0] wordData;
+    logic        wordDue, cfgDue;
+    logic [8:0]  wordIdx, cfgIdx;
+    assign wordIdx = 9&#x27;(HEADER_BYTES) + {2&#x27;b0, trackAddr, 1&#x27;b0};
+    assign cfgIdx  = 9&#x27;(trackCfg);
+    always_ff @(posedge clk) begin
+        wordDue &lt;= 1&#x27;b0;  cfgDue &lt;= 1&#x27;b0;
+        if (rstN &amp;&amp; frame.payloadValid &amp;&amp; frame.frameType == TYPE_LOAD) begin
+            if (frame.payloadIdx == wordIdx) trackLow &lt;= frame.payloadByte;
+            if (frame.payloadIdx == wordIdx + 9&#x27;d1) begin wordDue &lt;= 1&#x27;b1; wordData &lt;= {frame.payloadByte, trackLow}; end
+            if (frame.payloadIdx == cfgIdx) begin cfgDue &lt;= 1&#x27;b1; cfgByte &lt;= frame.payloadByte; end
+        end
+    end
+
+    always_comb begin
+        if (pastValid &amp;&amp; rstN) begin
+            assert (!cfgWr.wrEn  || !run);                                  // written only while the engine is stopped
+            assert (!progWr.wrEn || !run);
+            if (run &amp;&amp; !prevRun) assert (prevLoadOk &amp;&amp; (GAP &lt; 2 || !prevProgWr));   // starts after a good load frame, not right after a write
+            assert (loadOk == (run &amp;&amp; !prevRun));
+            if (!run &amp;&amp; prevRun &amp;&amp; prevRstN) assert (prevLoadStart);                   // stops only when a load frame starts
+            // every program word and setting byte goes where it belongs, and nowhere else
+            if (wordDue) assert (progWr.wrEn &amp;&amp; progWr.addr == trackAddr &amp;&amp; progWr.data == wordData);
+            if (progWr.wrEn &amp;&amp; progWr.addr == trackAddr) assert (wordDue);
+            if (cfgDue) assert (cfgWr.wrEn &amp;&amp; cfgWr.addr == trackCfg &amp;&amp; cfgWr.data == cfgByte);
+            if (cfgWr.wrEn &amp;&amp; cfgWr.addr == trackCfg) assert (cfgDue);
+
+            // induction invariants: a load frame of this engine under way has stopped it; a write belongs to such a frame (its checksum byte
+            // is at least GAP clocks after the last word&#x27;s high byte, so the frame is still open when the word is written); the loader&#x27;s
+            // low byte is the tracked word&#x27;s while its high byte is due
+            if (inFrame &amp;&amp; mType == 8&#x27;h01 &amp;&amp; mEngine == runEngine &amp;&amp; !eStart) assert (!run &amp;&amp; !loadOk);   // (from the clock after its start)
+            if (GAP &gt;= 2 &amp;&amp; (cfgWr.wrEn || progWr.wrEn)) assert (inFrame &amp;&amp; mType == 8&#x27;h01 &amp;&amp; mEngine == runEngine);
+            if (inFrame &amp;&amp; lenSeen &amp;&amp; mType == 8&#x27;h01 &amp;&amp; mEngine == runEngine &amp;&amp; mCount == wordIdx + 9&#x27;d1 &amp;&amp; !ePayload)
+                assert (loader.lowByte == trackLow);
+            if (GAP &gt;= 2 &amp;&amp; (wordDue || cfgDue)) assert (inFrame &amp;&amp; mType == 8&#x27;h01 &amp;&amp; mEngine == runEngine);
+        end
+    end
+
+    // ================================================================ 3. DataPush
+    // The model: a data frame that ends well is answered after up to MAX_DATA_WORDS clocks with one `done`: status 5 if the engine is
+    // stopped, 6 if the FIFO cannot take every word, otherwise 0 after exactly frameLen pushes of the frame&#x27;s words, in order.
+    logic       pending, pushingM;
+    logic [2:0] expStatus;
+    logic [6:0] wordsLeft, wordsDone;
+    logic [7:0] wordBytes [4];
+    logic [31:0] trackData;
+    always_comb if (!pastValid) for (int i = 0; i &lt; 4; i++) assume (wordBytes[i] == push.dataBuf[4 * trackWord + i]);
+    always_ff @(posedge clk) begin
+        if (rstN &amp;&amp; frame.payloadValid &amp;&amp; frame.frameType == TYPE_DATA &amp;&amp; frame.payloadIdx[8:2] == 7&#x27;(trackWord))
+            wordBytes[frame.payloadIdx[1:0]] &lt;= frame.payloadByte;
+        if (!rstN) begin
+            pending &lt;= 1&#x27;b0;  pushingM &lt;= 1&#x27;b0;
+        end else begin
+            if (frame.endOk &amp;&amp; frame.frameType == TYPE_DATA) begin
+                pending   &lt;= 1&#x27;b1;
+                pushingM  &lt;= run &amp;&amp; 12&#x27;(txLevel) + 12&#x27;(frame.frameLen) &lt;= 12&#x27;(DEPTH);
+                expStatus &lt;= !run ? STATUS_NOT_RUNNING : (12&#x27;(txLevel) + 12&#x27;(frame.frameLen) &gt; 12&#x27;(DEPTH)) ? STATUS_TX_FULL : 3&#x27;d0;
+                wordsLeft &lt;= frame.frameLen;  wordsDone &lt;= &#x27;0;
+                trackData &lt;= {wordBytes[3], wordBytes[2], wordBytes[1], wordBytes[0]};
+            end
+            if (tx.wrEn) begin wordsLeft &lt;= wordsLeft - 7&#x27;d1; wordsDone &lt;= wordsDone + 7&#x27;d1; end
+            if (done) begin pending &lt;= 1&#x27;b0; pushingM &lt;= 1&#x27;b0; end
+        end
+    end
+
+    always_comb begin
+        if (pastValid &amp;&amp; rstN) begin
+            if (frame.endOk &amp;&amp; frame.frameType == TYPE_DATA) assert (!pending);   // the previous one is answered before the next can end
+            assert (!tx.wrEn || !tx.full);                                       // never a word into a full FIFO
+            if (tx.wrEn) assert (pending &amp;&amp; pushingM &amp;&amp; wordsLeft != 0);         // words only for an accepted frame, no more than it has
+            if (tx.wrEn &amp;&amp; wordsDone == 7&#x27;(trackWord)) assert (tx.wrData == trackData);
+            if (done) assert (pending &amp;&amp; status == expStatus &amp;&amp; (pushingM ? wordsLeft == 7&#x27;d1 &amp;&amp; tx.wrEn : !tx.wrEn));
+            if (pending &amp;&amp; pushingM) assert (wordsLeft != 0);
+
+            // induction invariants: DataPush&#x27;s registers in terms of the model (idx counts the words issued, tx.wrEn shows each a clock later)
+            if (!pending) assert (!push.pushing &amp;&amp; !done &amp;&amp; !tx.wrEn);
+            if (pending &amp;&amp; !pushingM) assert (done &amp;&amp; !tx.wrEn &amp;&amp; !push.pushing);
+            if (pending &amp;&amp; pushingM) assert (push.pushing != done &amp;&amp; 7&#x27;(push.count) == wordsDone + wordsLeft
+                                             &amp;&amp; 7&#x27;(push.idx) == wordsDone + 7&#x27;(tx.wrEn) &amp;&amp; wordsLeft &lt;= 7&#x27;(MAX_DATA_WORDS));
+            if (push.pushing) assert (7&#x27;(push.idx) &lt; 7&#x27;(push.count));
+            if (pending &amp;&amp; pushingM &amp;&amp; wordsDone &lt;= 7&#x27;(trackWord) &amp;&amp; 7&#x27;(trackWord) &lt; 7&#x27;(push.count))
+                for (int i = 0; i &lt; 4; i++) assert (push.dataBuf[4 * trackWord + i] == trackData[8 * i +: 8]);
+            if (pending &amp;&amp; pushingM) assert (32&#x27;(txLevel) + 32&#x27;(wordsLeft) - 32&#x27;(tx.wrEn) &lt;= DEPTH);
+            if (GAP &gt;= 2 &amp;&amp; pending) assert (!inFrame &amp;&amp; hunt != 2&#x27;d2);         // the next frame cannot start before this one is answered
+        end
+        for (int i = 0; i &lt; 4; i++) assert (!pastValid || wordBytes[i] == push.dataBuf[4 * trackWord + i]);   // written by the same events
+    end
+
+    // ---------------------------------------------------------------- reachability
+    always_comb begin
+        cover (pastValid &amp;&amp; eOk &amp;&amp; mType == 8&#x27;h02);                              // a data frame ends well
+        cover (pastValid &amp;&amp; done &amp;&amp; status == 3&#x27;d0 &amp;&amp; wordsDone == 7&#x27;(MAX_DATA_WORDS - 1));   // and is pushed whole
+        cover (pastValid &amp;&amp; eBad &amp;&amp; eStatus == 3&#x27;d4);                            // a time-out
+        cover (pastValid &amp;&amp; eBad &amp;&amp; eStatus == 3&#x27;d1);                            // a bad checksum
+    end
+endmodule</code></pre></div></details>
+
+<h2 id="formalAssumptions">Assumptions and limits</h2>
+<ul>
+<li>The settings are valid and are held while the engine runs: side-set count up to 5 (at least 1 when optional), SET count up to 5, OUT count up to 32, STATUS source 0 to 2. The host tools write only such settings. The loader does not check them: a side-set count of 6 or 7 makes <code>PioDecode</code> select a bit that does not exist, so side-set is then undefined.</li>
+<li>The program is written only while the engine is stopped, which <code>ProgramLoader</code> guarantees (proved in <code>HostLink</code>).</li>
+<li>Host bytes arrive at least 2 clocks apart; the UART gives hundreds. With back-to-back bytes the last program word would be written in the very clock before the engine starts, too late for the SRAM.</li>
+<li>Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame. A load frame keeps its real 43 setting bytes and up to 64 words.</li>
+<li>Two slow bounded tasks pass but are not in <code>make formal</code>: <code>PioProgSram</code> <code>bmc</code> (20 clocks, about 35 minutes) and <code>HostLink</code> <code>deep</code> (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes).</li>
+</ul>
+<details class="detail" data-level="1"><summary>Running one task by hand</summary><div class="detailBody">
+<p>From <code>Formal/</code>: <code>sby -f -d ../Build/Formal/PioExecute_op3 PioExecute.sby op3</code>. A failing <code>bmc</code> or basecase leaves a trace in <code>engine_0/trace.vcd</code>; a failing induction step leaves <code>trace_induct.vcd</code>, a state that satisfies the invariants but breaks a property one step later (either a bug or a missing invariant). The SRAM tasks need the copied macro model first: <code>make Build/Formal/Sram/RM_IHPSG13_1P_64x16_c2.v Build/Formal/Sram/RM_IHPSG13_1P_core_behavioral.v</code>.</p>
+</div></details>
+
+    <div class="pager"><a class="pagerPrev" href="Testing.html"><small>Previous</small>Tests</a></div>
+  </main>
+  <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#formalOverview">Overview</a>
+<a class="toc2" href="#formalCheckers">What each checker proves</a>
+<a class="toc2" href="#formalIsa">The instruction set in one step</a>
+<a class="toc2" href="#formalMiter">The SRAM program memory</a>
+<a class="toc2" href="#formalOthers">The other checkers</a>
+<a class="toc2" href="#formalAssumptions">Assumptions and limits</a>
+  </aside>
+</div>
+<script src="Assets/SearchIndex.js"></script>
+<script src="Assets/App.js"></script>
+</body>
+</html>

@@ -43,11 +43,12 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html" class="current">Tests</a></li>
+<li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
   <main class="content">
     <h1>Tests</h1>
-<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests check the design against real UARTs, a Pico and a laptop.</p>
+<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests check the design against real UARTs, a Pico and a laptop. <a href="Formal.html">Formal proofs</a> (<code>make formal</code>) cover every input of the FIFO, the clock divider, the instruction set, the SRAM program memory and the host link.</p>
 <p class="crumb"><b>Level 1 &middot; System.</b> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board against a Pico.</p>
 
 <h2 id="simOverview">Simulation overview</h2>
@@ -1554,7 +1555,7 @@ int main(int argc, char **argv) {
 <li>Repeat with <code>SpiCpha1.pio</code>. Removing the wire makes it FAIL (bytes read back as <code>ff</code>), which proves the test goes through the pins.</li>
 </ol></div></details>
 
-    <div class="pager"><a class="pagerPrev" href="PicoFirmware.html"><small>Previous</small>Pico firmware</a></div>
+    <div class="pager"><a class="pagerPrev" href="PicoFirmware.html"><small>Previous</small>Pico firmware</a><a class="pagerNext" href="Formal.html"><small>Next</small>Formal proofs</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#simOverview">Simulation overview</a>

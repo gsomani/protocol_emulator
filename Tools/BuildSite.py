@@ -49,6 +49,7 @@ pages = [
     ("HostTools", "Host tools (Python)", "Software"),
     ("PicoFirmware", "Pico firmware", "Software"),
     ("Testing", "Tests", "Verification"),
+    ("Formal", "Formal proofs", "Verification"),
 ]
 
 languages = {".sv": "sv", ".svh": "sv", ".v": "sv", ".rs": "rust", ".py": "py", ".pio": "pio",
