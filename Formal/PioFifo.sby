@@ -3,30 +3,41 @@
 #   d8    a larger power of 2 (pointer wrap at a different width)
 #   d2    the smallest depth (1-bit pointers)
 #   bram  depth 8 with BRAM_MIN 8: the block-RAM branch of the generate
-# The depth of the check (16 clocks) is enough to fill, drain and wrap the pointers of every case several times.
+#   prove4 prove8 proveBram   the same properties without a bound (k-induction), depths 4 and 8 and the block-RAM branch
+# The depth of the bounded checks (16 clocks) is enough to fill, drain and wrap the pointers of every case several times.
 
 [tasks]
 d2
 d4
 d8
 bram
+prove4 prove
+prove8 prove
+proveBram prove
 cover
 
 [options]
 ~cover: mode bmc
 cover: mode cover
+prove: mode prove
 depth 16
+prove: depth 4
 
 [engines]
 smtbmc bitwuzla
 
 [script]
-read -formal -sv PioFifo.sv PioFifoFormal.sv
-d2:    chparam -set DEPTH 2 PioFifoFormal
-d4:    chparam -set DEPTH 4 PioFifoFormal
-d8:    chparam -set DEPTH 8 PioFifoFormal
-bram:  chparam -set DEPTH 8 -set BRAM_MIN 8 PioFifoFormal
-cover: chparam -set DEPTH 4 PioFifoFormal
+# read_slang (the yosys-slang frontend) elaborates as it reads, so the parameters are given to it (-G); the checker reads the FIFO's
+# internals by hierarchical reference, which it supports
+plugin -i slang
+d2:        read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=2
+d4:        read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=4
+d8:        read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=8
+bram:      read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=8 -G BRAM_MIN=8
+cover:     read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=4
+prove4:    read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=4
+prove8:    read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=8
+proveBram: read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=8 -G BRAM_MIN=8
 prep -top PioFifoFormal
 
 [files]

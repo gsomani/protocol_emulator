@@ -1,0 +1,43 @@
+# The host link's receive side: FrameParser against a model of the frame format, ProgramLoader and DataPush on its frames
+# (see HostLinkFormal.sv).  Run: make formal
+#   prove   no bound (k-induction)
+#   bmc     30 clocks (a readable trace if the proof fails)
+#   deep    70 clocks with bytes back to back: a whole load frame, then data frames (bounded; the GAP >= 2 properties left out)
+#   cover   (70 clocks, bytes back to back)  a data frame pushed whole, a time-out, a bad checksum
+
+[tasks]
+prove gap2
+bmc gap2
+deep gap1
+cover gap1
+
+[options]
+prove: mode prove
+prove: depth 6
+bmc: mode bmc
+bmc: depth 30
+deep: mode bmc
+deep: depth 70
+cover: mode cover
+cover: depth 70
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+gap2: read_slang PioIsaPkg.sv HostProtocolPkg.sv ByteStreamIf.sv FrameIf.sv WritePortIf.sv TxPortIf.sv FrameParser.sv ProgramLoader.sv DataPush.sv HostLinkFormal.sv --top HostLinkFormal
+gap1: read_slang PioIsaPkg.sv HostProtocolPkg.sv ByteStreamIf.sv FrameIf.sv WritePortIf.sv TxPortIf.sv FrameParser.sv ProgramLoader.sv DataPush.sv HostLinkFormal.sv --top HostLinkFormal -G GAP=1
+prep -top HostLinkFormal
+
+[files]
+../Fpga/Interfaces/PioIsaPkg.sv
+../Fpga/Interfaces/HostProtocolPkg.sv
+../Fpga/Interfaces/ByteStreamIf.sv
+../Fpga/Interfaces/FrameIf.sv
+../Fpga/Interfaces/WritePortIf.sv
+../Fpga/Interfaces/TxPortIf.sv
+../Fpga/Pio/FrameParser.sv
+../Fpga/Pio/ProgramLoader.sv
+../Fpga/Pio/DataPush.sv
+HostLinkFormal.sv

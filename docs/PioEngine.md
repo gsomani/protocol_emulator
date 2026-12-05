@@ -49,7 +49,8 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
 * **Tick.** A fractional divider generates `tick`; the state machine advances
   only on ticks. With `clkDivInt`/`clkDivFrac` the divide ratio is
   `clkDivInt + clkDivFrac/256`; the period alternates between `int` and `int+1`
-  using an 8-bit phase accumulator. Between ticks nothing changes except the
+  using an 8-bit phase accumulator (up to 65536 clocks at `clkDivInt` 65535 with a
+  fraction). Between ticks nothing changes except the
   input synchroniser and FIFOs.
 * **Next-state logic** is one `always @*` block that computes the next state `nst`
   (the `pioState_t` struct held as `st` in `PioEngine`) and the FIFO push/pop strobes from the current state; one clocked block
@@ -60,7 +61,9 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
   instruction is active, as on silicon.
 * **Delay.** When an instruction completes, `delayCnt` is loaded from the delay
   field and the following ticks are spent counting it down. Delay bits are
-  `5 - sideSetCount` wide.
+  `5 - sideSetCount` wide. As on silicon, an `out exec` or `mov exec` ignores its
+  own delay (the executed instruction follows on the next tick and counts its own),
+  and an EXEC'd instruction that is itself an EXEC passes its instruction on.
 * **PC.** After a completed instruction: taken jump -> target; otherwise
   `wrapTop` -> `wrapBottom`, else `pc + 1`.
 * **Disabled / reset.** While `enable` is low the engine holds `pc = 0`, clears

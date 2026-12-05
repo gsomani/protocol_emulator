@@ -1,0 +1,59 @@
+# PROG_SRAM miter: a PioBlock with the program in flops against one with it in the IHP SRAM macro (see PioProgSramFormal.sv).  Run: make formal
+#   prove   indistinguishable on every clock, no bound (k-induction)
+#   bmc     the same, 20 clocks (a readable trace if the proof fails)
+#   cover   a program runs and loops
+# The SRAM is the vendor's behavioural model with FUNCTIONAL (no timing checks) and SYNTHESIS (no simulation-only checks) defined,
+# copied by make formal to Build/Formal/Sram without `celldefine (read_slang keeps a cell's boundary, so the checker could not look inside).
+
+[tasks]
+prove
+bmc
+cover
+
+[options]
+prove: mode prove
+prove: depth 3
+bmc: mode bmc
+bmc: depth 20
+cover: mode cover
+cover: depth 20
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+read_slang -DFUNCTIONAL -DSYNTHESIS PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioClockCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv WritePortIf.sv PioPinsIf.sv TxPortIf.sv RxPortIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioClockDivider.sv PioInputSync.sv PioFifo.sv PioEngine.sv PioProgramRam.sv PioProgramSram.sv PioBlock.sv RM_IHPSG13_1P_64x16_c2.v RM_IHPSG13_1P_core_behavioral.v PioProgSramFormal.sv --top PioProgSramFormal
+prep -top PioProgSramFormal
+
+[files]
+../Fpga/Interfaces/PioIsaPkg.sv
+../Fpga/Interfaces/PioStatePkg.sv
+../Fpga/Interfaces/PioProgramCfgIf.sv
+../Fpga/Interfaces/PioClockCfgIf.sv
+../Fpga/Interfaces/PioPinCfgIf.sv
+../Fpga/Interfaces/PioShiftCfgIf.sv
+../Fpga/Interfaces/PinWriteIf.sv
+../Fpga/Interfaces/WritePortIf.sv
+../Fpga/Interfaces/PioPinsIf.sv
+../Fpga/Interfaces/TxPortIf.sv
+../Fpga/Interfaces/RxPortIf.sv
+../Fpga/Pio/PioDecode.sv
+../Fpga/Pio/PioSourceMux.sv
+../Fpga/Pio/PioShiftIn.sv
+../Fpga/Pio/PioShiftOut.sv
+../Fpga/Pio/PioCrc.sv
+../Fpga/Pio/PioOperands.sv
+../Fpga/Pio/PioExecute.sv
+../Fpga/Pio/PioPinMerge.sv
+../Fpga/Pio/PioPinUpdate.sv
+../Fpga/Pio/PioClockDivider.sv
+../Fpga/Pio/PioInputSync.sv
+../Fpga/Pio/PioFifo.sv
+../Fpga/Pio/PioEngine.sv
+../Fpga/Pio/PioProgramRam.sv
+../Fpga/Pio/PioProgramSram.sv
+../Fpga/Pio/PioBlock.sv
+../Build/Formal/Sram/RM_IHPSG13_1P_64x16_c2.v
+../Build/Formal/Sram/RM_IHPSG13_1P_core_behavioral.v
+PioProgSramFormal.sv

@@ -40,14 +40,37 @@ Section numbers are in `docs/PioEngine.md` unless noted.
 ## Formal verification
 
 ```sh
-make formal           # SymbiYosys bounded model checks of Formal/*.sby (about 3 minutes); logs in Build/Formal/
+make formal           # SymbiYosys proofs of Formal/*.sby, 27 tasks (about 4 minutes); logs in Build/Formal/
 ```
 
-`Formal/PioFifoFormal.sv` wraps `PioFifo` with free inputs and a reference model: occupancy and full/empty always match,
-and an arbitrary tracked word comes out in order with its data (covers the bypass, the look-ahead read and the pointer
-wrap). Tasks `d2`, `d4` (the ASIC depth), `d8` and `bram` (the block-RAM branch) check 16 clocks each; `cover` shows the
-interesting cases (full, wrapped pointers, push and pop together, write into empty) are reachable, so the proofs are not
-vacuous. These are bounded proofs, not unbounded ones.
+The checkers read the SystemVerilog with the oss-cad-suite's yosys-slang frontend (`read_slang`), which takes the
+interfaces as they are and lets a checker read the design's internal signals by hierarchical reference, so nothing in
+`Fpga/` is formal-only. `prove` tasks are unbounded (k-induction: the checker states the invariants that make it go
+through); `bmc` tasks are bounded; `cover` tasks show the interesting cases are reachable, so the proofs are not vacuous.
+
+| Checker | What is proved |
+|---------|----------------|
+| `PioFifo` | `PioFifo` against a reference model: occupancy and full/empty always match, and an arbitrary tracked word comes out in order with its data (bypass, look-ahead read, pointer wrap). Unbounded at depths 4 and 8 and in the block-RAM branch; bounded at 2, 4, 8 |
+| `PioClockDivider` | `tick` equals a phase-accumulator reference (the k-th tick `k * int + floor((k - 1) * frac / 256)` clocks after enable) on every clock, for every setting from 1 to 65535.996; unbounded |
+| `PioExecute` | the instruction set: `PioExecute` with its two `PioPinUpdate` against `Formal/PioIsaSpec.sv`, a reference written from the RP2040/RP2350 datasheets and the documented differences (raw encodings, bit loops). One step from any state, any instruction and any setting, so a complete proof for every program; also that the state invariants it assumes (counts up to 32, an IRQ wait belongs to its instruction) are kept. One task per opcode, IRQ/WAIT as state machine 1, and the clocks without a tick |
+| `PioProgSram` | a `PioBlock` with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock; unbounded. Uses the vendor model with `FUNCTIONAL`, copied by `make formal` to `Build/Formal/Sram/` without `` `celldefine `` |
+| `HostLink` | `FrameParser` against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes the settings and the program only while the engine is stopped, never in the clock before it starts, and every byte where it belongs; `DataPush` pushes a frame whole or not at all, one `done` per frame with the right status, never into a full FIFO, the frame's words in order; unbounded |
+
+Assumptions, stated in each checker: the settings are valid (side-set count up to 5, at least 1 when optional; SET count
+up to 5, OUT count up to 32, STATUS source 0 to 2) and held while the engine runs; the program is written only while it
+is stopped; host bytes arrive at least 2 clocks apart (the UART gives hundreds). The scaled-down parameters are in the
+checkers (FIFO depths 2 to 8, time-out of 5 clocks, 2 words per data frame); a load frame keeps its 43 setting bytes.
+
+Two slow bounded tasks are not in `make formal`: `PioProgSram` `bmc` (20 clocks, about 35 minutes) and `HostLink` `deep`
+(70 clocks with back-to-back bytes, a whole load frame and then data frames, about 20 minutes). Both pass; run one with
+`make Build/Formal/Sram/RM_IHPSG13_1P_64x16_c2.v Build/Formal/Sram/RM_IHPSG13_1P_core_behavioral.v` and then
+`cd Formal && sby -f -d ../Build/Formal/PioProgSram_bmc PioProgSram.sby bmc`.
+
+Found by these proofs and fixed: the clock divider's long period wrapped to one clock at `clkDivInt` 65535 with a
+fraction (`divPeriod` is now 17 bits); an `out exec` / `mov exec` applied its own delay before the executed instruction
+(silicon ignores it); and an EXEC'd instruction that was itself an EXEC lost the instruction it passed on. Not changed:
+a side-set count of 6 or 7 in a load frame (or 0 with the optional bit) makes `PioDecode` select a bit that does not
+exist, so side-set is undefined; the loader does not check that byte (the host tools never send such a value).
 
 ## Tiny Tapeout ASIC
 

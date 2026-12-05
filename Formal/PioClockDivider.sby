@@ -1,0 +1,30 @@
+# PioClockDivider against a phase-accumulator reference (see PioClockDividerFormal.sv).  Run: make formal
+#   prove   tick matches the reference on every clock, every setting >= 1, no bound (k-induction)
+#   bmc     the same, bounded (gives a readable trace if the proof fails)
+#   cover   the extra clock of a fractional setting is reachable
+
+[tasks]
+prove
+bmc
+cover
+
+[options]
+prove: mode prove
+prove: depth 4
+bmc: mode bmc
+bmc: depth 24
+cover: mode cover
+cover: depth 24
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+read_slang PioClockCfgIf.sv PioClockDivider.sv PioClockDividerFormal.sv --top PioClockDividerFormal
+prep -top PioClockDividerFormal
+
+[files]
+../Fpga/Interfaces/PioClockCfgIf.sv
+../Fpga/Pio/PioClockDivider.sv
+PioClockDividerFormal.sv

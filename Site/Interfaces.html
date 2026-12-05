@@ -290,7 +290,7 @@ endinterface</code></pre></div></details>
 endpackage</code></pre></div></details>
 <h3 id="pioStatePkg">PioStatePkg</h3>
 <p>The registers of one state machine as a single packed struct, <code>pioState_t</code>. <code>PioEngine</code> holds the current value <code>st</code>, <code>PioExecute</code> computes the next value <code>nst</code>, and after reset or while the engine is disabled the state becomes <code>STATE_RESET</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioStatePkg</span><span class="snipMeta">Fpga/Interfaces/PioStatePkg.sv &middot; lines 5-30 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">package PioStatePkg;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioStatePkg</span><span class="snipMeta">Fpga/Interfaces/PioStatePkg.sv &middot; lines 5-25 (21)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">package PioStatePkg;
     import PioIsaPkg::PROG_ADDR_BITS;
 
     typedef struct packed {
@@ -309,12 +309,7 @@ endpackage</code></pre></div></details>
         logic        crcOn;         // the unit folds in the bits of IN and OUT (set crc)
     } pioState_t;
 
-    // after reset or while the engine is disabled
-    localparam pioState_t STATE_RESET = &#x27;{
-        pc: &#x27;0, x: &#x27;0, y: &#x27;0, osr: &#x27;0, isr: &#x27;0,
-        osrCount: 32, isrCount: &#x27;0, delayCnt: &#x27;0,
-        execValid: 1&#x27;b0, execInstr: &#x27;0, irqWaitActive: 1&#x27;b0, crc: &#x27;0, crcOn: 1&#x27;b0
-    };
+    // the state after reset or while the engine is disabled is all zero but osrCount = 32 (PioEngine)
 endpackage</code></pre></div></details>
 
     <div class="pager"><a class="pagerPrev" href="Engine.html"><small>Previous</small>The PIO engine</a><a class="pagerNext" href="HostTools.html"><small>Next</small>Host tools (Python)</a></div>

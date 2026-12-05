@@ -1144,7 +1144,9 @@ struct FrameBuild {
         sealFrame();
     }
 };</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadDut</span><span class="snipMeta">Fpga/Sim/PioLoadDut.sv &middot; lines 6-44 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioLoadDut (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadDut</span><span class="snipMeta">Fpga/Sim/PioLoadDut.sv &middot; lines 6-46 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioLoadDut #(
+    parameter bit PROG_SRAM = 1&#x27;b0       // program memories in SRAM macros (the *SramTb builds set it)
+) (
     input  logic        clk,
     input  logic        rstN,
     input  logic        uartRx,
@@ -1169,7 +1171,7 @@ struct FrameBuild {
     assign miso = csN[0] ? misoW[1] : misoW[0];
 
     assign pins.pinsIn = {29&#x27;(0), miso, sck, mosi};
-    PioLoadCore #(.FIFO_DEPTH(8), .MAX_FRAME_WORDS(8)) core (            // the old sizes: this testbench checks the &quot;TX FIFO full&quot; status at 8 words
+    PioLoadCore #(.FIFO_DEPTH(8), .MAX_FRAME_WORDS(8), .PROG_SRAM(PROG_SRAM)) core (            // the old sizes: this testbench checks the &quot;TX FIFO full&quot; status at 8 words
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
@@ -1183,7 +1185,9 @@ struct FrameBuild {
 
     HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cDut</span><span class="snipMeta">Fpga/Sim/PioI2cDut.sv &middot; lines 8-66 (59)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module PioI2cDut (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cDut</span><span class="snipMeta">Fpga/Sim/PioI2cDut.sv &middot; lines 8-68 (61)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module PioI2cDut #(
+    parameter bit PROG_SRAM = 1&#x27;b0       // program memories in SRAM macros (the *SramTb builds set it)
+) (
     input  logic       clk,
     input  logic       rstN,
     input  logic       uartRx,
@@ -1216,7 +1220,7 @@ endmodule</code></pre></div></details>
     PioPads #(.N_PADS(2)) pads (
         .pad(bus), .enable(run), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
-    PioLoadCore core (
+    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
@@ -1374,12 +1378,14 @@ private:
     std::deque&lt;uint32_t&gt;  ackQ;
     std::deque&lt;uint32_t&gt;  wordQ;
 };</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxDut: the plain-port top level of the C++ testbench</span><span class="snipMeta">Fpga/Sim/HostUartRxDut.sv &middot; lines 1-20 (20)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// HostUartRx with plain ports, the top level of the C++ testbench (HostUartRxTb.cpp).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxDut: the plain-port top level of the C++ testbench</span><span class="snipMeta">Fpga/Sim/HostUartRxDut.sv &middot; lines 1-22 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// HostUartRx with plain ports, the top level of the C++ testbench (HostUartRxTb.cpp).
 // A module with an interface port cannot be the top level of a Verilator model, so the
 // ByteStreamIf is made here and its members are brought out.
 `default_nettype none
 
-module HostUartRxDut (
+module HostUartRxDut #(
+    parameter int CLK_HZ = 27_000_000       // the clock of the design that is monitored
+) (
     input  logic       clk,
     input  logic       rstN,
     input  logic       rx,
@@ -1392,7 +1398,7 @@ module HostUartRxDut (
     assign data        = bytes.data;
     assign valid       = bytes.valid;
 
-    HostUartRx dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
+    HostUartRx #(.CLK_HZ(CLK_HZ)) dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
 endmodule</code></pre></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxTb.cpp</span><span class="snipMeta">Fpga/Sim/HostUartRxTb.cpp &middot; lines 1-119 (119)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// HostUartRx at real 27 MHz / 115200 timing: back-to-back bytes, transmitters
 // 3 % slow and 3 % fast, a bad stop bit, a break, and a glitch on the idle line.

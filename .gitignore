@@ -17,3 +17,4 @@ Tools/*/target/
 abc.history
 *.swp
 __pycache__/
+Formal/*/

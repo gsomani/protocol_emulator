@@ -454,6 +454,16 @@ The hand-built frames (`ProgramLoaderTb`, `DataPushTb`) and the tool-built frame
 Python tools and the Verilog fails the end-to-end test. `PioLoadTb` and
 `PioLoadTopTb` read the frames written by the Makefile into `Build/Frames/`.
 
+### 9.6 Formal proofs (`make formal`)
+
+Beside the simulations, SymbiYosys proves properties for every input rather than for the
+stimuli a testbench chooses (`Formal/`, see the README for the table): the FIFO, the clock
+divider and the SRAM program memory against reference models, the whole instruction set in
+one step from any state (`Formal/PioIsaSpec.sv`, written from the datasheets), and the host
+link's receive side (frame format, loader, data push). Most are unbounded (k-induction).
+They found three bugs the simulations had missed (the divider at 65535, the delay of an
+EXEC, a chained EXEC), all fixed.
+
 ## 10. Hardware test plan
 
 The tests T1 to T15 (wiring, expected results, the Pico firmware each one uses) are in
