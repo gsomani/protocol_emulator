@@ -1651,8 +1651,8 @@ endmodule</code></pre></div></details>
 
 <h2 id="formalEquiv">From the SystemVerilog to the chip</h2>
 <p>Two equivalence checks (EQY) cover the steps between the code that is proved and simulated and the chip. <code>Formal/AsicSrc.eqy</code> proves <code>src/</code>, the sv2v output the GDS flow reads, equivalent to <code>Fpga/</code>. <code>Formal/AsicNetlist.eqy</code> proves the routed gate-level netlist of a GDS run equivalent to that run's <code>src/</code>, with the cells' logic taken from the PDK's Liberty file; the flow's own LVS then ties the layout to that netlist. Both pair every flip-flop by name, so each partition is the logic in front of one flip-flop and a pass is an unbounded proof.</p>
-<p>Synthesis re-encodes two state machines one-hot (<code>core.responder.state</code>, <code>core.uart.state</code>). The <code>[recode]</code> sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (<code>Formal/FsmStateSanitize.v</code>), since a partition sees the state register as a free input. The netlist is only as recent as the last GDS run: after a change under <code>src/</code>, run the <code>gds</code> workflow, then <code>make gdsNetlist formalNetlist</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">AsicNetlist.eqy</span><span class="snipMeta">Formal/AsicNetlist.eqy &middot; lines 1-137 (137)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1"># Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run&#x27;s
+<p>Synthesis re-encodes two state machines one-hot (<code>core.responder.state</code>, <code>core.uart.state</code>). The <code>[recode]</code> sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (<code>Formal/FsmStateSanitize.v</code>), since a partition sees the state register as a free input. Flip-flops that synthesis removed as constant (the pad synchronisers the ASIC ties low, and three registers without a reset that are only ever written one value) are removed from the RTL side too, and a flip-flop that drives an output port is matched by the port's name. The netlist is only as recent as the last GDS run: after a change under <code>src/</code>, run the <code>gds</code> workflow, then <code>make gdsNetlist formalNetlist</code>.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">AsicNetlist.eqy</span><span class="snipMeta">Formal/AsicNetlist.eqy &middot; lines 1-182 (182)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1"># Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run&#x27;s
 # tt_submission artifact holds both (src/*.v, the sv2v output, and tt_submission/tt_um_pioEmulator.v, the routed gate-level netlist).
 # With Formal/AsicSrc.eqy (Fpga/ against src/) this closes the chain from the SystemVerilog to the cells on the chip.
 # Run: make formalNetlist   (make gdsNetlist first fetches the artifact of the latest successful gds workflow run into Build/Gds/)
@@ -1688,7 +1688,25 @@ rename \uartStateFf0.raw \core.uart.state
 rename \respStateFf0.raw \core.responder.state
 cd ..
 rename -hide w:uartStateFf* w:respStateFf*
+# flip-flops that are constant after reset, which synthesis removed: in the RTL they would start anywhere in a partition&#x27;s induction.
+# opt_dff -sat finds most (the synchronisers of the pads the ASIC ties to 0); it is repeated because they are chained
+opt -keepdc
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
 memory_map
+# no power-up values: the chip&#x27;s flip-flops have none (the RTL&#x27;s initial values serve the FPGA and the simulation); the comparison is
+# from reset, as in AsicSrc.eqy
+setattr -unset init w:*
 opt_clean
 simplemap t:$*dff*
 # one wire per flip-flop, as in the netlist; the two re-encoded state registers are joined again (3 bits each), for the recode
@@ -1711,10 +1729,29 @@ connect -set \core.uart.state[2] fsmUart2
 cd ..
 rename -hide w:fsmResp* w:fsmUart*
 opt_clean
+# three that it cannot find, as they have no reset (power-up X) and are only ever written one value: frameType[4] (0) takes baseType[4],
+# the type byte with the engine bit masked off; payloadTotal[8] (0), at most 43 + 2 x 64 = 171 whenever lenOk lets it be written; and
+# the UART transmitter&#x27;s shift[8] (1), loaded with the stop bit and shifted with ones from the top
+cd tt_um_pioEmulator
+delete w:core.frame.frameType?4? %x:+[Q] w:core.frame.frameType?4? %d
+delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
+delete w:core.uartOut.shift?8? %x:+[Q] w:core.uartOut.shift?8? %d
+connect -set \core.frame.frameType[4] 1&#x27;0
+connect -set \core.parser.payloadTotal[8] 1&#x27;0
+connect -set \core.uartOut.shift[8] 1&#x27;1
+cd ..
+# flip-flops that synthesis merged because they are identical (the two engines&#x27; synchronisers of the same pads): merged here too, twice
+# for the two stages, so the netlist&#x27;s one flip-flop has both names
+opt_merge -share_all
+opt_merge -share_all
 # match on registers and ports only (other names are free to differ between the RTL and synthesis); every name of a flip-flop&#x27;s
 # output (%a: its aliases through the module ports, e.g. core.ok0 for the loader&#x27;s loadOk), since the netlist keeps one of them
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d
+# a flip-flop that drives an output port directly (uo_out[0] tx, [2] rejected, [3] uartError) is matched by the port&#x27;s name alone: EQY
+# would treat the port and the register name as two signals and cut the flip-flop&#x27;s hold loop (in the netlist the loop reads the port&#x27;s
+# net) at the port, as if it were free
+rename -hide o:* %a o:* %d
 
 [gate]
 read_liberty -ignore_miss_func @LIBERTY@
@@ -1762,6 +1799,14 @@ opt -purge
 simplemap t:$*dff*
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d
+rename -hide o:* %a o:* %d
+
+# output ports that the logic also reads (uo_out[4], the activity LED, which the netlist&#x27;s pulse stretcher reads for cnt != 0) are not
+# cut points for their readers: their logic is copied into the readers&#x27; partitions (a cut would forget that uo_out[4] is cnt != 0)
+[partition tt_um_pioEmulator]
+amend uo_out*
+amend uio_oe*
+amend uio_out*
 
 # names the flow chose for a flip-flop that the RTL computes rather than names: the frame type without the engine bit is the received
 # byte (bits 0..3, 5, 6), and bit 1 of the delay field&#x27;s width (5 - sideSetCount) is sideSetCount[1]

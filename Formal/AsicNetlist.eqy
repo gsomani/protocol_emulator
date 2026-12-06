@@ -75,13 +75,16 @@ connect -set \core.uart.state[2] fsmUart2
 cd ..
 rename -hide w:fsmResp* w:fsmUart*
 opt_clean
-# two that it cannot find, as they have no reset (power-up X) and are only ever written 0: frameType[4] takes baseType[4], the type
-# byte with the engine bit masked off, and payloadTotal[8], at most 43 + 2 x 64 = 171 whenever lenOk lets it be written
+# three that it cannot find, as they have no reset (power-up X) and are only ever written one value: frameType[4] (0) takes baseType[4],
+# the type byte with the engine bit masked off; payloadTotal[8] (0), at most 43 + 2 x 64 = 171 whenever lenOk lets it be written; and
+# the UART transmitter's shift[8] (1), loaded with the stop bit and shifted with ones from the top
 cd tt_um_pioEmulator
 delete w:core.frame.frameType?4? %x:+[Q] w:core.frame.frameType?4? %d
 delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
+delete w:core.uartOut.shift?8? %x:+[Q] w:core.uartOut.shift?8? %d
 connect -set \core.frame.frameType[4] 1'0
 connect -set \core.parser.payloadTotal[8] 1'0
+connect -set \core.uartOut.shift[8] 1'1
 cd ..
 # flip-flops that synthesis merged because they are identical (the two engines' synchronisers of the same pads): merged here too, twice
 # for the two stages, so the netlist's one flip-flop has both names
@@ -91,6 +94,10 @@ opt_merge -share_all
 # output (%a: its aliases through the module ports, e.g. core.ok0 for the loader's loadOk), since the netlist keeps one of them
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d
+# a flip-flop that drives an output port directly (uo_out[0] tx, [2] rejected, [3] uartError) is matched by the port's name alone: EQY
+# would treat the port and the register name as two signals and cut the flip-flop's hold loop (in the netlist the loop reads the port's
+# net) at the port, as if it were free
+rename -hide o:* %a o:* %d
 
 [gate]
 read_liberty -ignore_miss_func @LIBERTY@
@@ -138,6 +145,14 @@ opt -purge
 simplemap t:$*dff*
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d
+rename -hide o:* %a o:* %d
+
+# output ports that the logic also reads (uo_out[4], the activity LED, which the netlist's pulse stretcher reads for cnt != 0) are not
+# cut points for their readers: their logic is copied into the readers' partitions (a cut would forget that uo_out[4] is cnt != 0)
+[partition tt_um_pioEmulator]
+amend uo_out*
+amend uio_oe*
+amend uio_out*
 
 # names the flow chose for a flip-flop that the RTL computes rather than names: the frame type without the engine bit is the received
 # byte (bits 0..3, 5, 6), and bit 1 of the delay field's width (5 - sideSetCount) is sideSetCount[1]
