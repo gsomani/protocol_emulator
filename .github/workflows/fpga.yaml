@@ -2,6 +2,7 @@ name: fpga
 
 # The FPGA flow of the Tang Primer 20K: every simulation, then the bitstream. Started by hand.
 on:
+  push:
   workflow_dispatch:
 
 env:

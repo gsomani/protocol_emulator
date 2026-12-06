@@ -48,8 +48,8 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   </nav>
   <main class="content">
     <h1>Formal proofs</h1>
-<p class="lead">Formal proofs check properties for <em>every</em> input, not only for the stimuli a testbench picks. <code>make formal</code> runs 27 SymbiYosys tasks in about 4 minutes; most are unbounded proofs.</p>
-<p class="crumb"><b>Level 1 &middot; System.</b> Beside <a href="Testing.html">the simulation tests</a>: the FIFO, the clock divider, the whole instruction set, the SRAM program memory and the host link's receive side, each against a reference model or a set of properties.</p>
+<p class="lead">Formal proofs check properties for <em>every</em> input, not only for the stimuli a testbench picks. <code>make formal</code> runs 35 SymbiYosys tasks in about 5 minutes; most are unbounded proofs. Two equivalence checks (<code>make formalSrc</code>, <code>make formalNetlist</code>) link the SystemVerilog to the cells on the chip.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> Beside <a href="Testing.html">the simulation tests</a>: the FIFO, the clock divider, the whole instruction set, the SRAM program memory and both sides of the host link, each against a reference model or a set of properties.</p>
 
 <h2 id="formalOverview">Overview</h2>
 <div class="flow">
@@ -59,6 +59,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <div class="node sw"><b>PioExecute</b><small>11 tasks</small></div>
   <div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
   <div class="node sw"><b>HostLink</b><small>3 tasks</small></div>
+  <div class="node sw"><b>HostTx</b><small>8 tasks</small></div>
 </div>
 <p>Each checker is a SystemVerilog module in <code>Formal/</code> (<code>&lt;Name&gt;Formal.sv</code>) with a SymbiYosys file beside it (<code>&lt;Name&gt;.sby</code>) that lists its tasks; results and logs go to <code>Build/Formal/</code>. Three kinds of task:</p>
 <table>
@@ -68,7 +69,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>cover</code></td><td>The interesting cases are reachable, so a proof is not vacuous (an assumption that ruled everything out would make any assertion pass).</td></tr>
 </table>
 <p>The checkers read the design with the oss-cad-suite's yosys-slang frontend (<code>read_slang</code>). It takes the <a href="Interfaces.html">interfaces</a> as they are written and lets a checker read the design's internal signals by hierarchical reference (<code>dut.wrPtr</code>), so nothing in <code>Fpga/</code> is there only for the proofs.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The formal rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 257-277 (21)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="257"># Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/&lt;Name&gt;.sby, one run per task, results in
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The formal rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 257-278 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="257"># Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/&lt;Name&gt;.sby, one run per task, results in
 # Build/Formal/. Each entry is &lt;Name&gt;:&lt;task&gt;. Two slow bounded tasks are left out (run them by hand, see the README):
 # PioProgSram:bmc (about 35 minutes) and HostLink:deep (about 20 minutes); the unbounded proofs of both checkers are in.
 .PHONY: formal
@@ -76,7 +77,8 @@ formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioF
                PioClockDivider:prove PioClockDivider:bmc PioClockDivider:cover \
                $(foreach t,op0 op1 op2 op3 op4 op5 op6 op7 rel1 rel6 idle,PioExecute:$(t)) \
                PioProgSram:prove PioProgSram:cover \
-               HostLink:prove HostLink:bmc HostLink:cover
+               HostLink:prove HostLink:bmc HostLink:cover \
+               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover
 # The SRAM macro&#x27;s behavioural model without `celldefine (read_slang keeps a cell&#x27;s boundary, so the miter could not look inside it).
 formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_IHPSG13_1P_core_behavioral.v)
 $(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
@@ -101,6 +103,7 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 <tr><td><code>PioExecute</code></td><td>The instruction set: <code>PioExecute</code> and its two <code>PioPinUpdate</code> against <code>PioIsaSpec.sv</code>, a reference written from the RP2040/RP2350 datasheets and the engine's documented differences. One step from any state, instruction and setting, so a complete proof for every program; the state invariants it assumes are shown to be kept</td><td>complete (the logic has no registers)</td></tr>
 <tr><td><code>PioProgSram</code></td><td>A <code>PioBlock</code> with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock</td><td>unbounded</td></tr>
 <tr><td><code>HostLink</code></td><td><a href="HostLink.html">FrameParser</a> against a model of the frame format (every event, index, byte, status and time-out); <code>ProgramLoader</code> writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; <code>DataPush</code> pushes a frame whole or not at all, one <code>done</code> per frame with the right status, never into a full FIFO</td><td>unbounded</td></tr>
+<tr><td><code>HostTx</code></td><td><a href="HostLink.html">HostResponder</a> against a reader of the frames it sends, for any byte sink: only whole, well-formed frames with a correct checksum; each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement goes next; data alternates between the engines when both have words; a byte on offer stays until taken. <code>HostUartTx</code>: the line is the 8N1 waveform of each byte, <code>ready</code> exactly when idle</td><td>unbounded (the UART at the ASIC's 43 clocks per bit, and at 2 and 3)</td></tr>
 </table>
 
 <h2 id="formalIsa">The instruction set in one step</h2>
@@ -1302,11 +1305,496 @@ module HostLinkFormal #(
         cover (pastValid &amp;&amp; eBad &amp;&amp; eStatus == 3&#x27;d1);                            // a bad checksum
     end
 endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostTxFormal.sv: the frame reader, the order properties and the responder&#x27;s invariants</span><span class="snipMeta">Formal/HostTxFormal.sv &middot; lines 1-262 (262)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal check of the host link&#x27;s transmit side: HostResponder, the frames it sends back to the host (see HostResponder.sv for the format).
+//
+// The byte sink is free: `ready` is any sequence (HostUartTx is one of them, see HostUartTxFormal.sv), so the checks hold whatever the
+// UART does. The two RX FIFOs are models (a level and word numbers, pushed by free inputs, popped by the responder) whose words are free,
+// except for one tracked word. A reader model parses the bytes the sink takes, and checks:
+//
+// 1. Format: every frame is A5 5A type len payload checksum, with type 81 / 91 (acknowledgement, len 1, status byte) or 82 / 92 (RX data,
+//    len 1 .. MAX_WORDS, 4 x len bytes), and a checksum that makes the bytes from the type on add up to 0. Nothing but whole frames.
+// 2. Acknowledgements: each request is sent exactly once, with its status and engine, and none is made up.
+// 3. RX data: the words of each engine go out in FIFO order, each exactly once, unchanged (scoreboard on one free word number of one free
+//    engine); a FIFO is popped only for the word about to be sent, never when empty, and a frame announces no more words than are queued.
+// 4. Order: an acknowledgement waiting when a frame ends is the next frame (data never overtakes it by more than the frame already under
+//    way); when a data frame of one engine ends and the other engine has words, the next data frame is the other engine&#x27;s.
+// 5. Handshake: a byte on offer stays on offer, unchanged, until the sink takes it.
+//
+// Assumed: a new acknowledgement is requested only when none is waiting (the host waits for each acknowledgement before sending the next
+// frame; HostResponder holds one request while another frame is being sent, a second one would overwrite it). The FIFO depth and the
+// words per frame are scaled down (parameters).
+//
+// Proved without a bound (k-induction): the invariants relating the responder&#x27;s registers to the reader model are below.
+`default_nettype none
+
+module HostTxFormal #(
+    parameter int MAX_WORDS = 2,           // words in an RX frame
+    parameter int DEPTH     = 4,           // RX FIFO depth
+    parameter int CNT_W     = 4            // word numbers, modulo 2^CNT_W (more than twice DEPTH)
+) (
+    input  logic                 clk,
+    input  logic                 rstN,
+    input  logic                 ackValid,
+    input  logic [2:0]           ackStatus,
+    input  logic                 ackEngine,
+    input  logic [1:0]           push,         // a word into engine e&#x27;s RX FIFO (taken when there is room)
+    input  logic [31:0]          rdData0,      // the oldest word of each FIFO: free, except for the tracked word
+    input  logic [31:0]          rdData1,
+    input  logic                 txReady,      // the sink
+    input  logic                 trackEngine,  // scoreboard: engine, word number and value, free, held
+    input  logic [CNT_W-1:0]     trackWord,
+    input  logic [31:0]          trackData
+);
+    import HostProtocolPkg::*;
+
+    // ---------------------------------------------------------------- the design and its FIFOs
+    RxPortIf rx0 (), rx1 ();
+    ByteStreamIf out ();
+    assign out.ready = txReady;
+    HostResponder #(.MAX_WORDS(MAX_WORDS)) dut (.clk, .rstN, .ackValid, .ackStatus, .ackEngine, .rx0(rx0), .rx1(rx1), .out(out));
+
+    logic [9:0]       lvl [2];             // words queued
+    logic [CNT_W-1:0] pc  [2];             // words pushed, popped (word numbers, wrapping)
+    logic [CNT_W-1:0] oc  [2];
+    logic [1:0]       rdEn, pushOk;
+    assign rdEn = {rx1.rdEn, rx0.rdEn};
+    always_comb for (int e = 0; e &lt; 2; e++) pushOk[e] = push[e] &amp;&amp; lvl[e] != 10&#x27;(DEPTH);
+    assign rx0.empty  = (lvl[0] == 0);
+    assign rx1.empty  = (lvl[1] == 0);
+    assign rx0.level  = lvl[0];
+    assign rx1.level  = lvl[1];
+    assign rx0.rdData = rdData0;
+    assign rx1.rdData = rdData1;
+    always_ff @(posedge clk)
+        for (int e = 0; e &lt; 2; e++)
+            if (!rstN) begin
+                lvl[e] &lt;= &#x27;0;  pc[e] &lt;= &#x27;0;  oc[e] &lt;= &#x27;0;
+            end else begin
+                lvl[e] &lt;= lvl[e] + 10&#x27;(pushOk[e]) - 10&#x27;(rdEn[e] &amp;&amp; lvl[e] != 0);
+                if (pushOk[e]) pc[e] &lt;= pc[e] + 1&#x27;b1;
+                if (rdEn[e])   oc[e] &lt;= oc[e] + 1&#x27;b1;
+            end
+
+    // ---------------------------------------------------------------- the reader model
+    // mState: the byte expected next (0 A5, 1 5A, 2 type, 3 len, 4 payload, 5 checksum)
+    logic       pastValid = 1&#x27;b0;
+    logic [2:0] mState;
+    logic       mAck, mEng;
+    logic [6:0] mLen;
+    logic [7:0] mSum;
+    logic [8:0] mCnt;                      // payload bytes taken so far
+    logic [6:0] mPops;                     // words popped for this frame
+    logic [CNT_W-1:0] sent [2];            // words of each engine sent whole
+    logic       acc;
+    logic [7:0] b;
+    assign acc = out.valid &amp;&amp; out.ready;
+    assign b   = out.data;
+
+    // acknowledgements requested and not yet sent (their type byte not yet taken), and the one being sent
+    logic [1:0] waiting;
+    logic [2:0] wStatus, expStatus;
+    logic       wEngine;
+    // order: an acknowledgement due next, the engine whose data is due next, data frames begun while an acknowledgement waits
+    logic       ackDue, fairDue, fairEng;
+    logic [1:0] overtaken;
+
+    logic       ackType, rxType;
+    assign ackType = (b == TYPE_ACK) || (b == (TYPE_ACK | TYPE_ENGINE1));
+    assign rxType  = (b == TYPE_RX)  || (b == (TYPE_RX  | TYPE_ENGINE1));
+
+    // the tracked word&#x27;s byte k, and whether the payload byte on offer belongs to it
+    logic       trackByte;
+    assign trackByte = !mAck &amp;&amp; mEng == trackEngine &amp;&amp; sent[mEng] == trackWord;
+
+    always_ff @(posedge clk) begin
+        pastValid &lt;= 1&#x27;b1;
+        if (!rstN) begin
+            mState &lt;= 3&#x27;d0;  waiting &lt;= 2&#x27;d0;  ackDue &lt;= 1&#x27;b0;  fairDue &lt;= 1&#x27;b0;  overtaken &lt;= 2&#x27;d0;
+            sent[0] &lt;= &#x27;0;  sent[1] &lt;= &#x27;0;
+        end else begin
+            if (ackValid) begin waiting &lt;= waiting + 2&#x27;d1; wStatus &lt;= ackStatus; wEngine &lt;= ackEngine; end
+            for (int e = 0; e &lt; 2; e++) if (rdEn[e]) mPops &lt;= mPops + 7&#x27;d1;
+            if (acc) begin
+                case (mState)
+                    3&#x27;d0: mState &lt;= 3&#x27;d1;
+                    3&#x27;d1: mState &lt;= 3&#x27;d2;
+                    3&#x27;d2: begin
+                        mState &lt;= 3&#x27;d3;  mAck &lt;= ackType;  mEng &lt;= b[4];  mSum &lt;= b;  mCnt &lt;= &#x27;0;  mPops &lt;= &#x27;0;
+                        ackDue &lt;= 1&#x27;b0;
+                        if (ackType) begin
+                            expStatus &lt;= wStatus;
+                            waiting   &lt;= waiting - 2&#x27;d1 + 2&#x27;(ackValid);
+                            overtaken &lt;= 2&#x27;d0;
+                        end else begin
+                            if (waiting != 0) overtaken &lt;= overtaken + 2&#x27;d1;
+                            fairDue &lt;= 1&#x27;b0;
+                        end
+                    end
+                    3&#x27;d3: begin mState &lt;= 3&#x27;d4;  mLen &lt;= b[6:0];  mSum &lt;= mSum + b; end
+                    3&#x27;d4: begin
+                        mSum &lt;= mSum + b;  mCnt &lt;= mCnt + 9&#x27;d1;
+                        if (mAck || mCnt + 9&#x27;d1 == {mLen, 2&#x27;b00}) mState &lt;= 3&#x27;d5;
+                        if (!mAck &amp;&amp; mCnt[1:0] == 2&#x27;b11) sent[mEng] &lt;= sent[mEng] + 1&#x27;b1;
+                    end
+                    default: begin                                       // the checksum: the frame is over
+                        mState &lt;= 3&#x27;d0;
+                        ackDue &lt;= (waiting != 0) || ackValid;
+                        if (!mAck) begin fairDue &lt;= (lvl[!mEng] != 0);  fairEng &lt;= !mEng; end
+                    end
+                endcase
+            end
+        end
+    end
+
+    // ---------------------------------------------------------------- assumptions
+    logic             prevTrackEngine;
+    logic [CNT_W-1:0] prevTrackWord;
+    logic [31:0]      prevTrackData;
+    always_ff @(posedge clk) begin prevTrackEngine &lt;= trackEngine; prevTrackWord &lt;= trackWord; prevTrackData &lt;= trackData; end
+    always_comb begin
+        if (!pastValid) assume (!rstN);
+        else assume (trackEngine == prevTrackEngine &amp;&amp; trackWord == prevTrackWord &amp;&amp; trackData == prevTrackData);
+        if (pastValid &amp;&amp; rstN &amp;&amp; ackValid) assume (waiting == 2&#x27;d0);
+        // the FIFO shows the tracked word when it is the oldest
+        if (trackEngine == 1&#x27;b0 &amp;&amp; lvl[0] != 0 &amp;&amp; oc[0] == trackWord) assume (rdData0 == trackData);
+        if (trackEngine == 1&#x27;b1 &amp;&amp; lvl[1] != 0 &amp;&amp; oc[1] == trackWord) assume (rdData1 == trackData);
+    end
+
+    // ---------------------------------------------------------------- the checks
+    logic       prevValid, prevAcc, prevRstN;
+    logic [7:0] prevData;
+    always_ff @(posedge clk) begin prevValid &lt;= out.valid; prevAcc &lt;= acc; prevData &lt;= out.data; prevRstN &lt;= rstN; end
+
+    always_comb begin
+        if (pastValid &amp;&amp; rstN) begin
+            // 1. format, 2. acknowledgements, 3. data
+            if (acc) begin
+                case (mState)
+                    3&#x27;d0: assert (b == MAGIC0);
+                    3&#x27;d1: assert (b == MAGIC1);
+                    3&#x27;d2: begin
+                        assert (ackType || rxType);
+                        if (ackType) assert (waiting != 0 &amp;&amp; b[4] == wEngine);            // a request is answered, with its engine
+                        if (ackDue)  assert (ackType);                                    // 4. a waiting acknowledgement goes next
+                        if (rxType &amp;&amp; waiting != 0) assert (overtaken == 2&#x27;d0);          // ... overtaken by at most one data frame
+                        if (rxType &amp;&amp; fairDue) assert (b[4] == fairEng);                  // 4. the other engine&#x27;s data goes next
+                    end
+                    3&#x27;d3: if (mAck) assert (b == 8&#x27;h01);
+                          else      assert (b &gt;= 8&#x27;d1 &amp;&amp; b &lt;= 8&#x27;(MAX_WORDS) &amp;&amp; 10&#x27;(b) &lt;= lvl[mEng]);
+                    3&#x27;d4: if (mAck) assert (b == {5&#x27;b0, expStatus});
+                          else if (trackByte) assert (b == trackData[8 * mCnt[1:0] +: 8]);
+                    default: begin
+                        assert (8&#x27;(mSum + b) == 8&#x27;d0);
+                        if (!mAck) assert (mPops == mLen);                                // every word announced was popped
+                    end
+                endcase
+            end
+            // 3. pops: only for the next word of the data frame under way, from a FIFO that has it
+            assert (!(rdEn[0] &amp;&amp; rdEn[1]));
+            for (int e = 0; e &lt; 2; e++)
+                if (rdEn[e]) assert (lvl[e] != 0 &amp;&amp; mState == 3&#x27;d4 &amp;&amp; !mAck &amp;&amp; mEng == 1&#x27;(e) &amp;&amp; mCnt[1:0] == 2&#x27;b00
+                                     &amp;&amp; 9&#x27;(mPops) == (mCnt &gt;&gt; 2) &amp;&amp; 7&#x27;(mCnt &gt;&gt; 2) &lt; mLen &amp;&amp; oc[e] == sent[e]);
+            // 5. handshake
+            if (prevRstN &amp;&amp; prevValid &amp;&amp; !prevAcc) assert (out.valid &amp;&amp; out.data == prevData);
+        end
+    end
+
+    // ---------------------------------------------------------------- induction invariants
+    // the responder&#x27;s state (0 IDLE, 1 ACK, 2 HDR, 3 LOAD, 4 WORD, 5 SUM) against the reader&#x27;s
+    logic [2:0] st, idx;
+    assign st  = 3&#x27;(dut.state);
+    assign idx = dut.idx;
+    always_comb begin
+        if (pastValid &amp;&amp; rstN) begin
+            assert (st &lt;= 3&#x27;d5);
+            assert (waiting &lt;= 2&#x27;d1 &amp;&amp; overtaken &lt;= 2&#x27;d1);
+            assert (lvl[0] &lt;= 10&#x27;(DEPTH) &amp;&amp; lvl[1] &lt;= 10&#x27;(DEPTH));
+            assert (pc[0] - oc[0] == CNT_W&#x27;(lvl[0]) &amp;&amp; pc[1] - oc[1] == CNT_W&#x27;(lvl[1]));
+            // where the reader is, for each responder state
+            if (st == 3&#x27;d0) assert (mState == 3&#x27;d0);
+            if (st == 3&#x27;d1) assert (idx &lt;= 3&#x27;d5 &amp;&amp; mState == idx);
+            if (st == 3&#x27;d2) assert (idx &lt;= 3&#x27;d3 &amp;&amp; mState == idx);
+            if (st == 3&#x27;d3) assert (mState == 3&#x27;d4 &amp;&amp; mCnt[1:0] == 2&#x27;b00 &amp;&amp; 7&#x27;(mCnt &gt;&gt; 2) &lt; mLen &amp;&amp; 9&#x27;(mPops) == (mCnt &gt;&gt; 2));
+            if (st == 3&#x27;d4) assert (mState == 3&#x27;d4 &amp;&amp; 2&#x27;(idx) == mCnt[1:0] &amp;&amp; idx &lt;= 3&#x27;d3 &amp;&amp; 9&#x27;(mPops) == (mCnt &gt;&gt; 2) + 9&#x27;d1
+                                    &amp;&amp; 7&#x27;(mCnt &gt;&gt; 2) &lt; mLen);
+            if (st == 3&#x27;d5) assert (mState == 3&#x27;d5 &amp;&amp; !mAck &amp;&amp; mPops == mLen);
+            if (st == 3&#x27;d1 &amp;&amp; mState &gt;= 3&#x27;d3) assert (mAck &amp;&amp; mEng == dut.curEngine &amp;&amp; expStatus == dut.curStatus);
+            if (st == 3&#x27;d1 &amp;&amp; mState == 3&#x27;d4) assert (mCnt == 9&#x27;d0 &amp;&amp; mSum == dut.typeAck + 8&#x27;h01);
+            if (st == 3&#x27;d1 &amp;&amp; mState == 3&#x27;d5) assert (mSum == dut.typeAck + 8&#x27;h01 + {5&#x27;b0, dut.curStatus});
+            if (st &gt;= 3&#x27;d2 &amp;&amp; mState &gt;= 3&#x27;d3) assert (!mAck &amp;&amp; mEng == dut.curEngine);
+            if (st &gt;= 3&#x27;d2 &amp;&amp; mState &gt;= 3&#x27;d4) assert (mLen == dut.n);
+            if (st &gt;= 3&#x27;d2) assert (dut.lastData == dut.curEngine);
+            if (st == 3&#x27;d2) assert (dut.n &gt;= 7&#x27;d1 &amp;&amp; dut.n &lt;= 7&#x27;(MAX_WORDS) &amp;&amp; 10&#x27;(dut.n) &lt;= lvl[dut.curEngine]
+                                    &amp;&amp; dut.sum == dut.typeRx + {1&#x27;b0, dut.n} &amp;&amp; dut.lastData == dut.curEngine);
+            if (st == 3&#x27;d2 &amp;&amp; mState == 3&#x27;d3) assert (mSum == dut.typeRx);
+            if (st == 3&#x27;d1 &amp;&amp; mState == 3&#x27;d3) assert (mSum == dut.typeAck);
+            if (st == 3&#x27;d2 &amp;&amp; mState == 3&#x27;d4) assert (mSum == dut.sum &amp;&amp; mCnt == 9&#x27;d0 &amp;&amp; mPops == 7&#x27;d0);
+            if (st &gt;= 3&#x27;d3) assert (mSum == dut.sum &amp;&amp; dut.wordsLeft == mLen - 7&#x27;(mCnt &gt;&gt; 2));
+            if (mState &gt;= 3&#x27;d4 &amp;&amp; !mAck) assert (32&#x27;(lvl[mEng]) + 32&#x27;(mPops) &gt;= 32&#x27;(mLen) &amp;&amp; mLen &gt;= 7&#x27;d1 &amp;&amp; mLen &lt;= 7&#x27;(MAX_WORDS)
+                                                 &amp;&amp; 9&#x27;(mPops) &lt;= (mCnt &gt;&gt; 2) + 9&#x27;d1);
+            if (mState == 3&#x27;d5 &amp;&amp; mAck) assert (mCnt == 9&#x27;d1);
+            if (mState == 3&#x27;d5 &amp;&amp; !mAck) assert (mCnt == {mLen, 2&#x27;b00});
+            if (mState == 3&#x27;d3) assert (mCnt == 9&#x27;d0 &amp;&amp; mPops == 7&#x27;d0);
+            if (mState == 3&#x27;d4 &amp;&amp; mAck) assert (mCnt == 9&#x27;d0);
+            // the words: popped one ahead of the one being sent; the word register holds it
+            for (int e = 0; e &lt; 2; e++)
+                if (!(st == 3&#x27;d4 &amp;&amp; dut.curEngine == 1&#x27;(e))) assert (oc[e] == sent[e]);
+                else assert (oc[e] == sent[e] + 1&#x27;b1);
+            if (st == 3&#x27;d4 &amp;&amp; trackByte) assert (dut.wordReg == trackData);
+            // acknowledgements: the waiting one is held (pending, or taken into the ACK state before its type byte)
+            if (waiting == 0) assert (!dut.ackPending &amp;&amp; !(st == 3&#x27;d1 &amp;&amp; mState &lt;= 3&#x27;d2));
+            if (waiting != 0) begin
+                assert (dut.ackPending != (st == 3&#x27;d1 &amp;&amp; mState &lt;= 3&#x27;d2));
+                if (dut.ackPending) assert (dut.pendingStatus == wStatus &amp;&amp; dut.pendingEngine == wEngine);
+                else                assert (dut.curStatus == wStatus &amp;&amp; dut.curEngine == wEngine);
+                if (st == 3&#x27;d2 &amp;&amp; mState &lt;= 3&#x27;d2) assert (overtaken == 2&#x27;d0);
+            end
+            if (overtaken != 0) assert (waiting != 0 &amp;&amp; !(st == 3&#x27;d2 &amp;&amp; mState &lt;= 3&#x27;d2));
+            if (ackDue) assert (waiting != 0 &amp;&amp; (st == 3&#x27;d0 || (st == 3&#x27;d1 &amp;&amp; mState &lt;= 3&#x27;d2)));
+            if (fairDue &amp;&amp; !(st == 3&#x27;d2 &amp;&amp; mState &lt;= 3&#x27;d2)) assert (dut.lastData == !fairEng);   // (a data frame chosen: its engine)
+            if (fairDue) assert (lvl[fairEng] != 0);
+            if (fairDue &amp;&amp; st == 3&#x27;d2 &amp;&amp; mState &lt;= 3&#x27;d2) assert (dut.curEngine == fairEng);
+            if (st == 3&#x27;d0) assert (out.valid == 1&#x27;b0);
+            if (st == 3&#x27;d3) assert (!out.valid);
+        end
+    end
+
+    // ---------------------------------------------------------------- reachability
+    always_comb begin
+        cover (pastValid &amp;&amp; rstN &amp;&amp; acc &amp;&amp; mState == 3&#x27;d5 &amp;&amp; !mAck &amp;&amp; mLen == 7&#x27;(MAX_WORDS));               // a full data frame
+        cover (pastValid &amp;&amp; rstN &amp;&amp; acc &amp;&amp; mState == 3&#x27;d5 &amp;&amp; mAck &amp;&amp; waiting != 0);                        // an acknowledgement while one waits
+        cover (pastValid &amp;&amp; rstN &amp;&amp; acc &amp;&amp; mState == 3&#x27;d2 &amp;&amp; rxType &amp;&amp; fairDue);                           // data alternating between engines
+        cover (pastValid &amp;&amp; rstN &amp;&amp; acc &amp;&amp; mState == 3&#x27;d2 &amp;&amp; ackType &amp;&amp; ackDue &amp;&amp; overtaken != 0);         // an acknowledgement after a data frame
+    end
+endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartTxFormal.sv: the 8N1 waveform reference</span><span class="snipMeta">Formal/HostUartTxFormal.sv &middot; lines 1-81 (81)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// Formal check of HostUartTx: the line it drives against an 8N1 waveform reference, for any byte stream.
+//
+// Reference: a byte taken on the clock where valid and ready are both high goes out from the next clock as ten bit times of CLKS_PER_BIT
+// clocks each: a start bit (0), the eight data bits LSB first, a stop bit (1). Checked on every clock: the line is the reference&#x27;s bit,
+// the line is high (idle or stop) whenever no byte is in flight, and ready is high exactly when no byte is in flight (the next byte starts
+// right after the stop bit: a stop bit lasts CLKS_PER_BIT + 1 clocks between back-to-back bytes, the ready clock).
+//
+// Proved without a bound (k-induction), at the ASIC&#x27;s bit time (5 MHz / 115200 baud: 43 clocks) and at 2 and 3 clocks per bit; the
+// invariants relating the reference&#x27;s bit clock to the transmitter&#x27;s counters are below. HostUartTx needs at least 2 clocks per bit
+// (its counter would have no bits at 1).
+`default_nettype none
+
+module HostUartTxFormal #(
+    parameter int CLK_HZ = 5_000_000,
+    parameter int BAUD   = 115_200
+) (
+    input  logic       clk,
+    input  logic       rstN,
+    input  logic       valid,
+    input  logic [7:0] data
+);
+    localparam int CPB    = (CLK_HZ + BAUD / 2) / BAUD;   // clocks per bit, as HostUartTx
+    localparam int FRAME  = 10 * CPB;                     // clocks a byte takes, start bit to stop bit
+    localparam int T_W    = $clog2(FRAME + 1);
+
+    ByteStreamIf bytes ();
+    assign bytes.valid = valid;
+    assign bytes.data  = data;
+    logic tx;
+    HostUartTx #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) dut (.clk, .rstN, .bytes(bytes), .tx);
+
+    // ---------------------------------------------------------------- the reference
+    logic           pastValid = 1&#x27;b0;
+    logic           busy;                   // a byte is in flight
+    logic [T_W-1:0] t;                      // its clock, 1 .. FRAME
+    logic [7:0]     d;
+    always_ff @(posedge clk) begin
+        pastValid &lt;= 1&#x27;b1;
+        if (!rstN) busy &lt;= 1&#x27;b0;
+        else if (!busy) begin
+            if (valid) begin busy &lt;= 1&#x27;b1; t &lt;= T_W&#x27;(1); d &lt;= data; end        // taken (ready is !busy, checked below)
+        end else if (32&#x27;(t) == FRAME) busy &lt;= 1&#x27;b0;
+        else t &lt;= t + 1&#x27;b1;
+    end
+
+    logic [3:0] bitNo;                      // 0 start, 1..8 data, 9 stop
+    logic       refBit;
+    assign bitNo  = 4&#x27;((32&#x27;(t) - 1) / CPB);
+    assign refBit = (bitNo == 4&#x27;d0) ? 1&#x27;b0 : (bitNo == 4&#x27;d9) ? 1&#x27;b1 : d[bitNo - 4&#x27;d1];
+
+    always_comb begin
+        if (!pastValid) assume (!rstN);
+        if (pastValid &amp;&amp; rstN) begin
+            assert (bytes.ready == !busy);
+            assert (tx == (busy ? refBit : 1&#x27;b1));
+        end
+    end
+
+    // ---------------------------------------------------------------- induction invariants
+    logic [17:0] shiftRef;
+    assign shiftRef = {9&#x27;h1FF, 1&#x27;b1, d} &gt;&gt; bitNo;                // shifted once per bit time, ones in from the top
+    always_comb begin
+        if (pastValid &amp;&amp; rstN) begin
+            if (busy) begin
+                assert (32&#x27;(t) &gt;= 1 &amp;&amp; 32&#x27;(t) &lt;= FRAME);
+                assert (32&#x27;(dut.periodsLeft) == 10 - 32&#x27;(bitNo));
+                assert (32&#x27;(dut.cnt) == CPB - 1 - (32&#x27;(t) - 1) % CPB);
+                assert (dut.shift == shiftRef[8:0]);
+            end else begin
+                assert (dut.periodsLeft == 4&#x27;d0);
+            end
+        end
+    end
+
+    // ---------------------------------------------------------------- reachability
+    logic [1:0] bytesDone;
+    always_ff @(posedge clk)
+        if (!rstN) bytesDone &lt;= &#x27;0;
+        else if (busy &amp;&amp; 32&#x27;(t) == FRAME &amp;&amp; bytesDone != 2&#x27;d3) bytesDone &lt;= bytesDone + 2&#x27;d1;
+    always_comb cover (pastValid &amp;&amp; rstN &amp;&amp; bytesDone == 2&#x27;d1 &amp;&amp; busy &amp;&amp; t == T_W&#x27;(1));    // a second byte right after the first
+endmodule</code></pre></div></details>
+
+<h2 id="formalEquiv">From the SystemVerilog to the chip</h2>
+<p>Two equivalence checks (EQY) cover the steps between the code that is proved and simulated and the chip. <code>Formal/AsicSrc.eqy</code> proves <code>src/</code>, the sv2v output the GDS flow reads, equivalent to <code>Fpga/</code>. <code>Formal/AsicNetlist.eqy</code> proves the routed gate-level netlist of a GDS run equivalent to that run's <code>src/</code>, with the cells' logic taken from the PDK's Liberty file; the flow's own LVS then ties the layout to that netlist. Both pair every flip-flop by name, so each partition is the logic in front of one flip-flop and a pass is an unbounded proof.</p>
+<p>Synthesis re-encodes two state machines one-hot (<code>core.responder.state</code>, <code>core.uart.state</code>). The <code>[recode]</code> sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (<code>Formal/FsmStateSanitize.v</code>), since a partition sees the state register as a free input. The netlist is only as recent as the last GDS run: after a change under <code>src/</code>, run the <code>gds</code> workflow, then <code>make gdsNetlist formalNetlist</code>.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">AsicNetlist.eqy</span><span class="snipMeta">Formal/AsicNetlist.eqy &middot; lines 1-137 (137)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1"># Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run&#x27;s
+# tt_submission artifact holds both (src/*.v, the sv2v output, and tt_submission/tt_um_pioEmulator.v, the routed gate-level netlist).
+# With Formal/AsicSrc.eqy (Fpga/ against src/) this closes the chain from the SystemVerilog to the cells on the chip.
+# Run: make formalNetlist   (make gdsNetlist first fetches the artifact of the latest successful gds workflow run into Build/Gds/)
+#
+# The cells are read from the PDK&#x27;s Liberty file as logic (read_liberty without -lib turns each cell&#x27;s function into gates, the flip-flop
+# into a $_DFF_ with its reset), so the cells&#x27; behaviour comes from the same data the flow synthesised against. Filler, decap, antenna
+# and tie cells have no function besides their tie value. The flow keeps the register names (one bit per flip-flop, named &lt;reg&gt;[&lt;bit&gt;]),
+# so the gold&#x27;s registers are split into bits with the same names and each flip-flop is matched, as in AsicSrc.eqy: a pass is unbounded.
+#
+# Except two state machines, which synthesis (yosys fsm) re-encodes one-hot: core.responder.state (3 bits, 6 states) and core.uart.state
+# (3 bits, 5 states). The gate&#x27;s flip-flops of each are gathered into one wire of the RTL&#x27;s name, and the [recode] sections below map the
+# one-hot codes back to the RTL&#x27;s (the table yosys prints in the synthesis log, 06-yosys-synthesis/yosys-synthesis.log of the GDS run:
+# &quot;000 -&gt; -----1&quot; is RTL code 000 on flip-flop 0). Should a later flow encode them differently, those partitions fail: they cannot pass
+# by mistake.
+#
+# Paths: GDS_DIR (the unpacked artifact), LIBERTY and FORMAL_DIR (this directory) are substituted by make formalNetlist into
+# Build/Formal/AsicNetlist.eqy.
+
+[gold]
+read_verilog -sv @GDS_DIR@/src/*.v
+prep -top tt_um_pioEmulator
+flatten
+# the two re-encoded state registers: their unreachable codes made X for the readers (Formal/FsmStateSanitize.v explains why and why
+# that is sound); the flip-flop itself keeps the register&#x27;s name
+rename -enumerate -pattern uartStateFf% w:core.uart.state %x:+[Q] w:core.uart.state %d
+rename -enumerate -pattern respStateFf% w:core.responder.state %x:+[Q] w:core.responder.state %d
+chtype -set $__UartStateDff c:uartStateFf*
+chtype -set $__RespStateDff c:respStateFf*
+techmap -map @FORMAL_DIR@/FsmStateSanitize.v c:uartStateFf* c:respStateFf*
+rename -hide w:core.uart.state w:core.responder.state
+cd tt_um_pioEmulator
+rename \uartStateFf0.raw \core.uart.state
+rename \respStateFf0.raw \core.responder.state
+cd ..
+rename -hide w:uartStateFf* w:respStateFf*
+memory_map
+opt_clean
+simplemap t:$*dff*
+# one wire per flip-flop, as in the netlist; the two re-encoded state registers are joined again (3 bits each), for the recode
+splitnets
+cd tt_um_pioEmulator
+rename \core.responder.state[0] fsmResp0
+rename \core.responder.state[1] fsmResp1
+rename \core.responder.state[2] fsmResp2
+rename \core.uart.state[0] fsmUart0
+rename \core.uart.state[1] fsmUart1
+rename \core.uart.state[2] fsmUart2
+add -wire \core.responder.state 3
+add -wire \core.uart.state 3
+connect -set \core.responder.state[0] fsmResp0
+connect -set \core.responder.state[1] fsmResp1
+connect -set \core.responder.state[2] fsmResp2
+connect -set \core.uart.state[0] fsmUart0
+connect -set \core.uart.state[1] fsmUart1
+connect -set \core.uart.state[2] fsmUart2
+cd ..
+rename -hide w:fsmResp* w:fsmUart*
+opt_clean
+# match on registers and ports only (other names are free to differ between the RTL and synthesis); every name of a flip-flop&#x27;s
+# output (%a: its aliases through the module ports, e.g. core.ok0 for the loader&#x27;s loadOk), since the netlist keeps one of them
+select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
+rename -hide w:* @keepNames %d
+
+[gate]
+read_liberty -ignore_miss_func @LIBERTY@
+read_verilog @GDS_DIR@/tt_submission/tt_um_pioEmulator.v
+hierarchy -top tt_um_pioEmulator
+# only the netlist&#x27;s own names count: flatten brings in the cells&#x27; pin and state wires (_123_.A1, _456_.IQ), which must not win over
+# the register names when opt_clean merges the wires
+setattr -set netlistName 1 tt_um_pioEmulator/w:*
+flatten
+rename -hide w:* a:netlistName %d
+# and the names the flow made up (net123 after a buffer, clknet_* of the clock tree, _123_) must not win over the register names either
+# (a hold or fanout buffer between a flip-flop and its named wire becomes a plain connection here)
+rename -hide w:net* w:clknet_* w:_*_
+# the one-hot state flip-flops, gathered into one wire each (6 and 5 bits) for the recode
+cd tt_um_pioEmulator
+rename \core.responder.state[0] fsmResp0
+rename \core.responder.state[1] fsmResp1
+rename \core.responder.state[2] fsmResp2
+rename \core.responder.state[3] fsmResp3
+rename \core.responder.state[4] fsmResp4
+rename \core.responder.state[5] fsmResp5
+rename \core.uart.state[0] fsmUart0
+rename \core.uart.state[1] fsmUart1
+rename \core.uart.state[2] fsmUart2
+rename \core.uart.state[3] fsmUart3
+rename \core.uart.state[4] fsmUart4
+add -wire \core.responder.state 6
+add -wire \core.uart.state 5
+connect -set \core.responder.state[0] fsmResp0
+connect -set \core.responder.state[1] fsmResp1
+connect -set \core.responder.state[2] fsmResp2
+connect -set \core.responder.state[3] fsmResp3
+connect -set \core.responder.state[4] fsmResp4
+connect -set \core.responder.state[5] fsmResp5
+connect -set \core.uart.state[0] fsmUart0
+connect -set \core.uart.state[1] fsmUart1
+connect -set \core.uart.state[2] fsmUart2
+connect -set \core.uart.state[3] fsmUart3
+connect -set \core.uart.state[4] fsmUart4
+cd ..
+rename -hide w:fsmResp* w:fsmUart*
+opt_clean
+# the flow ties every flip-flop&#x27;s asynchronous reset high (the design resets synchronously): the constant removes the reset
+opt -purge
+simplemap t:$*dff*
+select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
+rename -hide w:* @keepNames %d
+
+# names the flow chose for a flip-flop that the RTL computes rather than names: the frame type without the engine bit is the received
+# byte (bits 0..3, 5, 6), and bit 1 of the delay field&#x27;s width (5 - sideSetCount) is sideSetCount[1]
+[match tt_um_pioEmulator]
+gold-match /core\.rxBytes\.data\[([0-35-6])\]/ /core\.parser\.baseType\[\1\]/
+gold-match /core\.slice([01])\.progCfg\.sideSetCount\[1\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.delayBits\[1\]/
+
+# RTL code -&gt; gate code (one-hot), from the synthesis log
+[recode tt_um_pioEmulator core.responder.state]
+000 000001
+100 000010
+010 000100
+001 001000
+101 010000
+011 100000
+
+[recode tt_um_pioEmulator core.uart.state]
+000 00001
+100 00010
+010 00100
+001 01000
+011 10000
+
+[strategy sby]
+use sby
+depth 2
+engine smtbmc bitwuzla</code></pre></div></details>
 
 <h2 id="formalAssumptions">Assumptions and limits</h2>
 <ul>
 <li>The settings are valid and are held while the engine runs: side-set count up to 5 (at least 1 when optional), SET count up to 5, OUT count up to 32, STATUS source 0 to 2. The host tools write only such settings. The loader does not check them: a side-set count of 6 or 7 makes <code>PioDecode</code> select a bit that does not exist, so side-set is then undefined.</li>
 <li>The program is written only while the engine is stopped, which <code>ProgramLoader</code> guarantees (proved in <code>HostLink</code>).</li>
+<li>A new acknowledgement is requested only when none is waiting: the host waits for each one, and <code>HostResponder</code> holds one request while another frame goes out (a second would overwrite it).</li>
 <li>Host bytes arrive at least 2 clocks apart; the UART gives hundreds. With back-to-back bytes the last program word would be written in the very clock before the engine starts, too late for the SRAM.</li>
 <li>Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame. A load frame keeps its real 43 setting bytes and up to 64 words.</li>
 <li>Two slow bounded tasks pass but are not in <code>make formal</code>: <code>PioProgSram</code> <code>bmc</code> (20 clocks, about 35 minutes) and <code>HostLink</code> <code>deep</code> (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes).</li>
@@ -1323,6 +1811,7 @@ endmodule</code></pre></div></details>
 <a class="toc2" href="#formalIsa">The instruction set in one step</a>
 <a class="toc2" href="#formalMiter">The SRAM program memory</a>
 <a class="toc2" href="#formalOthers">The other checkers</a>
+<a class="toc2" href="#formalEquiv">From the SystemVerilog to the chip</a>
 <a class="toc2" href="#formalAssumptions">Assumptions and limits</a>
   </aside>
 </div>

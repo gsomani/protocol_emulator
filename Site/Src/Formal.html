@@ -1,5 +1,5 @@
-<p class="lead">Formal proofs check properties for <em>every</em> input, not only for the stimuli a testbench picks. <code>make formal</code> runs 27 SymbiYosys tasks in about 4 minutes; most are unbounded proofs.</p>
-<p class="crumb"><b>Level 1 &middot; System.</b> Beside <a href="Testing.html">the simulation tests</a>: the FIFO, the clock divider, the whole instruction set, the SRAM program memory and the host link's receive side, each against a reference model or a set of properties.</p>
+<p class="lead">Formal proofs check properties for <em>every</em> input, not only for the stimuli a testbench picks. <code>make formal</code> runs 35 SymbiYosys tasks in about 5 minutes; most are unbounded proofs. Two equivalence checks (<code>make formalSrc</code>, <code>make formalNetlist</code>) link the SystemVerilog to the cells on the chip.</p>
+<p class="crumb"><b>Level 1 &middot; System.</b> Beside <a href="Testing.html">the simulation tests</a>: the FIFO, the clock divider, the whole instruction set, the SRAM program memory and both sides of the host link, each against a reference model or a set of properties.</p>
 
 <h2 id="formalOverview">Overview</h2>
 <div class="flow">
@@ -9,6 +9,7 @@
   <div class="node sw"><b>PioExecute</b><small>11 tasks</small></div>
   <div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
   <div class="node sw"><b>HostLink</b><small>3 tasks</small></div>
+  <div class="node sw"><b>HostTx</b><small>8 tasks</small></div>
 </div>
 <p>Each checker is a SystemVerilog module in <code>Formal/</code> (<code>&lt;Name&gt;Formal.sv</code>) with a SymbiYosys file beside it (<code>&lt;Name&gt;.sby</code>) that lists its tasks; results and logs go to <code>Build/Formal/</code>. Three kinds of task:</p>
 <table>
@@ -31,6 +32,7 @@
 <tr><td><code>PioExecute</code></td><td>The instruction set: <code>PioExecute</code> and its two <code>PioPinUpdate</code> against <code>PioIsaSpec.sv</code>, a reference written from the RP2040/RP2350 datasheets and the engine's documented differences. One step from any state, instruction and setting, so a complete proof for every program; the state invariants it assumes are shown to be kept</td><td>complete (the logic has no registers)</td></tr>
 <tr><td><code>PioProgSram</code></td><td>A <code>PioBlock</code> with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock</td><td>unbounded</td></tr>
 <tr><td><code>HostLink</code></td><td><a href="HostLink.html">FrameParser</a> against a model of the frame format (every event, index, byte, status and time-out); <code>ProgramLoader</code> writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; <code>DataPush</code> pushes a frame whole or not at all, one <code>done</code> per frame with the right status, never into a full FIFO</td><td>unbounded</td></tr>
+<tr><td><code>HostTx</code></td><td><a href="HostLink.html">HostResponder</a> against a reader of the frames it sends, for any byte sink: only whole, well-formed frames with a correct checksum; each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement goes next; data alternates between the engines when both have words; a byte on offer stays until taken. <code>HostUartTx</code>: the line is the 8N1 waveform of each byte, <code>ready</code> exactly when idle</td><td>unbounded (the UART at the ASIC's 43 clocks per bit, and at 2 and 3)</td></tr>
 </table>
 
 <h2 id="formalIsa">The instruction set in one step</h2>
@@ -47,11 +49,19 @@
 <snip src="Formal/PioFifoFormal.sv" title="PioFifoFormal.sv: FIFO scoreboard and induction invariants"></snip>
 <snip src="Formal/PioClockDividerFormal.sv" title="PioClockDividerFormal.sv: the phase-accumulator reference"></snip>
 <snip src="Formal/HostLinkFormal.sv" title="HostLinkFormal.sv: frame-format model, loader and data-push properties"></snip>
+<snip src="Formal/HostTxFormal.sv" title="HostTxFormal.sv: the frame reader, the order properties and the responder's invariants"></snip>
+<snip src="Formal/HostUartTxFormal.sv" title="HostUartTxFormal.sv: the 8N1 waveform reference"></snip>
+
+<h2 id="formalEquiv">From the SystemVerilog to the chip</h2>
+<p>Two equivalence checks (EQY) cover the steps between the code that is proved and simulated and the chip. <code>Formal/AsicSrc.eqy</code> proves <code>src/</code>, the sv2v output the GDS flow reads, equivalent to <code>Fpga/</code>. <code>Formal/AsicNetlist.eqy</code> proves the routed gate-level netlist of a GDS run equivalent to that run's <code>src/</code>, with the cells' logic taken from the PDK's Liberty file; the flow's own LVS then ties the layout to that netlist. Both pair every flip-flop by name, so each partition is the logic in front of one flip-flop and a pass is an unbounded proof.</p>
+<p>Synthesis re-encodes two state machines one-hot (<code>core.responder.state</code>, <code>core.uart.state</code>). The <code>[recode]</code> sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (<code>Formal/FsmStateSanitize.v</code>), since a partition sees the state register as a free input. The netlist is only as recent as the last GDS run: after a change under <code>src/</code>, run the <code>gds</code> workflow, then <code>make gdsNetlist formalNetlist</code>.</p>
+<snip src="Formal/AsicNetlist.eqy" title="AsicNetlist.eqy"></snip>
 
 <h2 id="formalAssumptions">Assumptions and limits</h2>
 <ul>
 <li>The settings are valid and are held while the engine runs: side-set count up to 5 (at least 1 when optional), SET count up to 5, OUT count up to 32, STATUS source 0 to 2. The host tools write only such settings. The loader does not check them: a side-set count of 6 or 7 makes <code>PioDecode</code> select a bit that does not exist, so side-set is then undefined.</li>
 <li>The program is written only while the engine is stopped, which <code>ProgramLoader</code> guarantees (proved in <code>HostLink</code>).</li>
+<li>A new acknowledgement is requested only when none is waiting: the host waits for each one, and <code>HostResponder</code> holds one request while another frame goes out (a second would overwrite it).</li>
 <li>Host bytes arrive at least 2 clocks apart; the UART gives hundreds. With back-to-back bytes the last program word would be written in the very clock before the engine starts, too late for the SRAM.</li>
 <li>Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame. A load frame keeps its real 43 setting bytes and up to 64 words.</li>
 <li>Two slow bounded tasks pass but are not in <code>make formal</code>: <code>PioProgSram</code> <code>bmc</code> (20 clocks, about 35 minutes) and <code>HostLink</code> <code>deep</code> (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes).</li>

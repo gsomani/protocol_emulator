@@ -1,0 +1,59 @@
+# The host link's transmit side (see HostTxFormal.sv and HostUartTxFormal.sv).  Run: make formal
+#   prove      HostResponder against a reader of the frames it sends, any byte sink, no bound (k-induction)
+#   proveAsic  the same with the ASIC's words per frame (4)
+#   bmc        the same, 40 clocks (a readable trace if the proof fails)
+#   cover      a full data frame, an acknowledgement after a data frame, data alternating between the engines
+#   uart       HostUartTx's line against an 8N1 waveform reference, at the ASIC's bit time (43 clocks), no bound
+#   uart2 uart3  the same at 2 and 3 clocks per bit (the smallest counter, and one that is not a power of 2)
+#   uartCover  two bytes back to back
+
+[tasks]
+prove resp small
+proveAsic resp
+bmc resp small
+cover resp small
+uart uartTop
+uart2 uartTop
+uart3 uartTop
+uartCover uartTop
+
+[options]
+prove: mode prove
+prove: depth 4
+proveAsic: mode prove
+proveAsic: depth 4
+bmc: mode bmc
+bmc: depth 40
+cover: mode cover
+cover: depth 40
+uart: mode prove
+uart: depth 4
+uart2: mode prove
+uart2: depth 4
+uart3: mode prove
+uart3: depth 4
+uartCover: mode cover
+uartCover: depth 100
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+small: read_slang HostProtocolPkg.sv ByteStreamIf.sv RxPortIf.sv HostResponder.sv HostTxFormal.sv --top HostTxFormal
+proveAsic: read_slang HostProtocolPkg.sv ByteStreamIf.sv RxPortIf.sv HostResponder.sv HostTxFormal.sv --top HostTxFormal -G MAX_WORDS=4
+resp: prep -top HostTxFormal
+uart: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal
+uartCover: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=4 -G BAUD=1
+uart2: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=2 -G BAUD=1
+uart3: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=3 -G BAUD=1
+uartTop: prep -top HostUartTxFormal
+
+[files]
+../Fpga/Interfaces/HostProtocolPkg.sv
+../Fpga/Interfaces/ByteStreamIf.sv
+../Fpga/Interfaces/RxPortIf.sv
+../Fpga/Pio/HostResponder.sv
+../Fpga/Pio/HostUartTx.sv
+HostTxFormal.sv
+HostUartTxFormal.sv

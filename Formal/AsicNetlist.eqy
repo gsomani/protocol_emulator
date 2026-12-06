@@ -1,0 +1,167 @@
+# Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run's
+# tt_submission artifact holds both (src/*.v, the sv2v output, and tt_submission/tt_um_pioEmulator.v, the routed gate-level netlist).
+# With Formal/AsicSrc.eqy (Fpga/ against src/) this closes the chain from the SystemVerilog to the cells on the chip.
+# Run: make formalNetlist   (make gdsNetlist first fetches the artifact of the latest successful gds workflow run into Build/Gds/)
+#
+# The cells are read from the PDK's Liberty file as logic (read_liberty without -lib turns each cell's function into gates, the flip-flop
+# into a $_DFF_ with its reset), so the cells' behaviour comes from the same data the flow synthesised against. Filler, decap, antenna
+# and tie cells have no function besides their tie value. The flow keeps the register names (one bit per flip-flop, named <reg>[<bit>]),
+# so the gold's registers are split into bits with the same names and each flip-flop is matched, as in AsicSrc.eqy: a pass is unbounded.
+#
+# Except two state machines, which synthesis (yosys fsm) re-encodes one-hot: core.responder.state (3 bits, 6 states) and core.uart.state
+# (3 bits, 5 states). The gate's flip-flops of each are gathered into one wire of the RTL's name, and the [recode] sections below map the
+# one-hot codes back to the RTL's (the table yosys prints in the synthesis log, 06-yosys-synthesis/yosys-synthesis.log of the GDS run:
+# "000 -> -----1" is RTL code 000 on flip-flop 0). Should a later flow encode them differently, those partitions fail: they cannot pass
+# by mistake.
+#
+# Paths: GDS_DIR (the unpacked artifact), LIBERTY and FORMAL_DIR (this directory) are substituted by make formalNetlist into
+# Build/Formal/AsicNetlist.eqy.
+
+[gold]
+read_verilog -sv @GDS_DIR@/src/*.v
+prep -top tt_um_pioEmulator
+flatten
+# the two re-encoded state registers: their unreachable codes made X for the readers (Formal/FsmStateSanitize.v explains why and why
+# that is sound); the flip-flop itself keeps the register's name
+rename -enumerate -pattern uartStateFf% w:core.uart.state %x:+[Q] w:core.uart.state %d
+rename -enumerate -pattern respStateFf% w:core.responder.state %x:+[Q] w:core.responder.state %d
+chtype -set $__UartStateDff c:uartStateFf*
+chtype -set $__RespStateDff c:respStateFf*
+techmap -map @FORMAL_DIR@/FsmStateSanitize.v c:uartStateFf* c:respStateFf*
+rename -hide w:core.uart.state w:core.responder.state
+cd tt_um_pioEmulator
+rename \uartStateFf0.raw \core.uart.state
+rename \respStateFf0.raw \core.responder.state
+cd ..
+rename -hide w:uartStateFf* w:respStateFf*
+# flip-flops that are constant after reset, which synthesis removed: in the RTL they would start anywhere in a partition's induction.
+# opt_dff -sat finds most (the synchronisers of the pads the ASIC ties to 0); it is repeated because they are chained
+opt -keepdc
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+opt_dff -sat
+opt_expr -keepdc
+opt_clean
+memory_map
+# no power-up values: the chip's flip-flops have none (the RTL's initial values serve the FPGA and the simulation); the comparison is
+# from reset, as in AsicSrc.eqy
+setattr -unset init w:*
+opt_clean
+simplemap t:$*dff*
+# one wire per flip-flop, as in the netlist; the two re-encoded state registers are joined again (3 bits each), for the recode
+splitnets
+cd tt_um_pioEmulator
+rename \core.responder.state[0] fsmResp0
+rename \core.responder.state[1] fsmResp1
+rename \core.responder.state[2] fsmResp2
+rename \core.uart.state[0] fsmUart0
+rename \core.uart.state[1] fsmUart1
+rename \core.uart.state[2] fsmUart2
+add -wire \core.responder.state 3
+add -wire \core.uart.state 3
+connect -set \core.responder.state[0] fsmResp0
+connect -set \core.responder.state[1] fsmResp1
+connect -set \core.responder.state[2] fsmResp2
+connect -set \core.uart.state[0] fsmUart0
+connect -set \core.uart.state[1] fsmUart1
+connect -set \core.uart.state[2] fsmUart2
+cd ..
+rename -hide w:fsmResp* w:fsmUart*
+opt_clean
+# two that it cannot find, as they have no reset (power-up X) and are only ever written 0: frameType[4] takes baseType[4], the type
+# byte with the engine bit masked off, and payloadTotal[8], at most 43 + 2 x 64 = 171 whenever lenOk lets it be written
+cd tt_um_pioEmulator
+delete w:core.frame.frameType?4? %x:+[Q] w:core.frame.frameType?4? %d
+delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
+connect -set \core.frame.frameType[4] 1'0
+connect -set \core.parser.payloadTotal[8] 1'0
+cd ..
+# flip-flops that synthesis merged because they are identical (the two engines' synchronisers of the same pads): merged here too, twice
+# for the two stages, so the netlist's one flip-flop has both names
+opt_merge -share_all
+opt_merge -share_all
+# match on registers and ports only (other names are free to differ between the RTL and synthesis); every name of a flip-flop's
+# output (%a: its aliases through the module ports, e.g. core.ok0 for the loader's loadOk), since the netlist keeps one of them
+select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
+rename -hide w:* @keepNames %d
+
+[gate]
+read_liberty -ignore_miss_func @LIBERTY@
+read_verilog @GDS_DIR@/tt_submission/tt_um_pioEmulator.v
+hierarchy -top tt_um_pioEmulator
+# only the netlist's own names count: flatten brings in the cells' pin and state wires (_123_.A1, _456_.IQ), which must not win over
+# the register names when opt_clean merges the wires
+setattr -set netlistName 1 tt_um_pioEmulator/w:*
+flatten
+rename -hide w:* a:netlistName %d
+# and the names the flow made up (net123 after a buffer, clknet_* of the clock tree, _123_) must not win over the register names either
+# (a hold or fanout buffer between a flip-flop and its named wire becomes a plain connection here)
+rename -hide w:net* w:clknet_* w:_*_
+# the one-hot state flip-flops, gathered into one wire each (6 and 5 bits) for the recode
+cd tt_um_pioEmulator
+rename \core.responder.state[0] fsmResp0
+rename \core.responder.state[1] fsmResp1
+rename \core.responder.state[2] fsmResp2
+rename \core.responder.state[3] fsmResp3
+rename \core.responder.state[4] fsmResp4
+rename \core.responder.state[5] fsmResp5
+rename \core.uart.state[0] fsmUart0
+rename \core.uart.state[1] fsmUart1
+rename \core.uart.state[2] fsmUart2
+rename \core.uart.state[3] fsmUart3
+rename \core.uart.state[4] fsmUart4
+add -wire \core.responder.state 6
+add -wire \core.uart.state 5
+connect -set \core.responder.state[0] fsmResp0
+connect -set \core.responder.state[1] fsmResp1
+connect -set \core.responder.state[2] fsmResp2
+connect -set \core.responder.state[3] fsmResp3
+connect -set \core.responder.state[4] fsmResp4
+connect -set \core.responder.state[5] fsmResp5
+connect -set \core.uart.state[0] fsmUart0
+connect -set \core.uart.state[1] fsmUart1
+connect -set \core.uart.state[2] fsmUart2
+connect -set \core.uart.state[3] fsmUart3
+connect -set \core.uart.state[4] fsmUart4
+cd ..
+rename -hide w:fsmResp* w:fsmUart*
+opt_clean
+# the flow ties every flip-flop's asynchronous reset high (the design resets synchronously): the constant removes the reset
+opt -purge
+simplemap t:$*dff*
+select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
+rename -hide w:* @keepNames %d
+
+# names the flow chose for a flip-flop that the RTL computes rather than names: the frame type without the engine bit is the received
+# byte (bits 0..3, 5, 6), and bit 1 of the delay field's width (5 - sideSetCount) is sideSetCount[1]
+[match tt_um_pioEmulator]
+gold-match /core\.rxBytes\.data\[([0-35-6])\]/ /core\.parser\.baseType\[\1\]/
+gold-match /core\.slice([01])\.progCfg\.sideSetCount\[1\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.delayBits\[1\]/
+
+# RTL code -> gate code (one-hot), from the synthesis log
+[recode tt_um_pioEmulator core.responder.state]
+000 000001
+100 000010
+010 000100
+001 001000
+101 010000
+011 100000
+
+[recode tt_um_pioEmulator core.uart.state]
+000 00001
+100 00010
+010 00100
+001 01000
+011 10000
+
+[strategy sby]
+use sby
+depth 2
+engine smtbmc bitwuzla

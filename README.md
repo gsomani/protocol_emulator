@@ -40,7 +40,10 @@ Section numbers are in `docs/PioEngine.md` unless noted.
 ## Formal verification
 
 ```sh
-make formal           # SymbiYosys proofs of Formal/*.sby, 27 tasks (about 4 minutes); logs in Build/Formal/
+make formal           # SymbiYosys proofs of Formal/*.sby, 35 tasks (about 5 minutes); logs in Build/Formal/
+make formalSrc        # equivalence: Fpga/*.sv against src/*.v, the sv2v output (EQY, about 45 minutes)
+make gdsNetlist       # fetch the tt_submission artifact of the latest successful gds run into Build/Gds/
+make formalNetlist    # equivalence: that run's src/*.v against its routed gate-level netlist (EQY)
 ```
 
 The checkers read the SystemVerilog with the oss-cad-suite's yosys-slang frontend (`read_slang`), which takes the
@@ -55,16 +58,27 @@ through); `bmc` tasks are bounded; `cover` tasks show the interesting cases are 
 | `PioExecute` | the instruction set: `PioExecute` with its two `PioPinUpdate` against `Formal/PioIsaSpec.sv`, a reference written from the RP2040/RP2350 datasheets and the documented differences (raw encodings, bit loops). One step from any state, any instruction and any setting, so a complete proof for every program; also that the state invariants it assumes (counts up to 32, an IRQ wait belongs to its instruction) are kept. One task per opcode, IRQ/WAIT as state machine 1, and the clocks without a tick |
 | `PioProgSram` | a `PioBlock` with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock; unbounded. Uses the vendor model with `FUNCTIONAL`, copied by `make formal` to `Build/Formal/Sram/` without `` `celldefine `` |
 | `HostLink` | `FrameParser` against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes the settings and the program only while the engine is stopped, never in the clock before it starts, and every byte where it belongs; `DataPush` pushes a frame whole or not at all, one `done` per frame with the right status, never into a full FIFO, the frame's words in order; unbounded |
+| `HostTx` | `HostResponder` against a reader of the frames it sends, for any byte sink (free `ready`): only whole frames (A5 5A type len payload checksum, the right types and lengths, a correct checksum); each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement is the next frame; data alternates between the engines when both have words; a byte on offer stays until taken. Unbounded (2 and 4 words per frame). `HostUartTx`: the line is the 8N1 waveform of each byte taken, `ready` exactly when idle; unbounded at the ASIC's 43 clocks per bit and at 2 and 3 |
 
 Assumptions, stated in each checker: the settings are valid (side-set count up to 5, at least 1 when optional; SET count
 up to 5, OUT count up to 32, STATUS source 0 to 2) and held while the engine runs; the program is written only while it
-is stopped; host bytes arrive at least 2 clocks apart (the UART gives hundreds). The scaled-down parameters are in the
+is stopped; host bytes arrive at least 2 clocks apart (the UART gives hundreds); a new acknowledgement is requested only
+when none is waiting (the host waits for each one; `HostResponder` holds one while another frame goes out). The scaled-down parameters are in the
 checkers (FIFO depths 2 to 8, time-out of 5 clocks, 2 words per data frame); a load frame keeps its 43 setting bytes.
 
 Two slow bounded tasks are not in `make formal`: `PioProgSram` `bmc` (20 clocks, about 35 minutes) and `HostLink` `deep`
 (70 clocks with back-to-back bytes, a whole load frame and then data frames, about 20 minutes). Both pass; run one with
 `make Build/Formal/Sram/RM_IHPSG13_1P_64x16_c2.v Build/Formal/Sram/RM_IHPSG13_1P_core_behavioral.v` and then
 `cd Formal && sby -f -d ../Build/Formal/PioProgSram_bmc PioProgSram.sby bmc`.
+
+The two equivalence checks (EQY) chain the SystemVerilog to the chip: `Formal/AsicSrc.eqy` proves `src/` (what the GDS
+flow reads) equivalent to `Fpga/`, and `Formal/AsicNetlist.eqy` proves the routed netlist of a GDS run equivalent to that
+run's `src/`, with the cells' logic read from the PDK's Liberty file (the layout against the netlist is the flow's LVS).
+Both match every flip-flop by name, so a pass is unbounded. Synthesis re-encodes two state machines one-hot
+(`core.responder.state`, `core.uart.state`); the `[recode]` sections map them back, from the table in the synthesis log,
+and on the RTL side the codes those machines never take are don't-care (`Formal/FsmStateSanitize.v`).
+The netlist is only as recent as the last GDS run: after a change under `src/`, run the `gds` workflow, then
+`make gdsNetlist formalNetlist`.
 
 Found by these proofs and fixed: the clock divider's long period wrapped to one clock at `clkDivInt` 65535 with a
 fraction (`divPeriod` is now 17 bits); an `out exec` / `mov exec` applied its own delay before the executed instruction

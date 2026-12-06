@@ -262,7 +262,8 @@ formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioF
                PioClockDivider:prove PioClockDivider:bmc PioClockDivider:cover \
                $(foreach t,op0 op1 op2 op3 op4 op5 op6 op7 rel1 rel6 idle,PioExecute:$(t)) \
                PioProgSram:prove PioProgSram:cover \
-               HostLink:prove HostLink:bmc HostLink:cover
+               HostLink:prove HostLink:bmc HostLink:cover \
+               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover
 # The SRAM macro's behavioural model without `celldefine (read_slang keeps a cell's boundary, so the miter could not look inside it).
 formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_IHPSG13_1P_core_behavioral.v)
 $(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
@@ -275,6 +276,37 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 	    (cd Formal && $(fpgaEnv) sby -f -d ../$(buildDir)/Formal/$${name}_$$task $$name.sby $$task) > $(buildDir)/Formal/$${name}_$$task.log 2>&1 \
 	        && echo "   PASS" || { echo "   FAIL (see $(buildDir)/Formal/$${name}_$$task.log)"; exit 1; }; \
 	done
+
+# Equivalence checks (EQY), each an unbounded proof over every flip-flop; together they link Fpga/ to the cells on the chip:
+#   formalSrc      Fpga/*.sv (yosys-slang) against src/*.v, the sv2v output the GDS flow reads (Formal/AsicSrc.eqy; ~45 minutes)
+#   formalNetlist  a GDS run's src/*.v against the routed gate-level netlist it produced (Formal/AsicNetlist.eqy), cells from the
+#                  PDK's Liberty file. GDS_DIR is the unpacked tt_submission artifact: make gdsNetlist fetches the one of the latest
+#                  successful gds workflow run into $(buildDir)/Gds/<commit> and points $(buildDir)/Gds/latest at it.
+# The netlist is only as current as the GDS run: after a change to src/, run the gds workflow again before make formalNetlist.
+.PHONY: formalSrc formalNetlist gdsNetlist
+eqyJobs  ?= $(shell nproc)
+PDK_ROOT ?= $(HOME)/.ciel
+GDS_DIR  ?= $(buildDir)/Gds/latest
+LIBERTY  ?= $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
+formalSrc:
+	@mkdir -p $(buildDir)/Formal
+	cd Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d ../$(buildDir)/Formal/AsicSrc AsicSrc.eqy > ../$(buildDir)/Formal/AsicSrc.log 2>&1 \
+	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/AsicSrc.log)"; exit 1; }
+formalNetlist: Formal/AsicNetlist.eqy Formal/FsmStateSanitize.v
+	@test -f $(GDS_DIR)/tt_submission/tt_um_pioEmulator.v || { echo "no netlist in $(GDS_DIR): make gdsNetlist"; exit 1; }
+	@mkdir -p $(buildDir)/Formal
+	@sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@LIBERTY@#$(LIBERTY)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" Formal/AsicNetlist.eqy > $(buildDir)/Formal/AsicNetlist.eqy
+	@echo "netlist of $$(grep -o '"commit": *"[0-9a-f]*"' $(GDS_DIR)/tt_submission/commit_id.json)"
+	cd $(buildDir)/Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d AsicNetlist AsicNetlist.eqy > AsicNetlist.log 2>&1 \
+	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/AsicNetlist.log)"; exit 1; }
+gdsNetlist:
+	@run=$$(gh run list --workflow gds.yaml --status success -L 1 --json databaseId,headSha -q '.[0] | "\(.databaseId) \(.headSha)"'); \
+	    id=$${run% *}; sha=$${run#* }; short=$$(echo $$sha | cut -c1-7); \
+	    test -n "$$id" -a -n "$$short" || { echo "no successful gds run found"; exit 1; }; \
+	    dir=$(buildDir)/Gds/$$short; echo "gds run $$id, commit $$sha -> $$dir"; \
+	    test ! -e $$dir || { echo "$$dir exists already (delete it to fetch again)"; exit 1; }; \
+	    mkdir -p $$dir && gh run download $$id -n tt_submission -D $$dir && ln -sfn $$short $(buildDir)/Gds/latest; \
+	    git diff --quiet $$sha HEAD -- src || echo "note: src/ has changed since that run (the check is of the run's own src/ and netlist)"
 
 .PHONY: toolsTest loaderSim
 toolsTest: $(frameDir)/Usb_rx.txt
