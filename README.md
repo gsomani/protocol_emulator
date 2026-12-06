@@ -1,4 +1,4 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg)
+![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg) ![](../../workflows/formal/badge.svg) ![](../../workflows/synth/badge.svg)
 
 # PIO protocol emulator
 
@@ -103,7 +103,7 @@ running, `uo[2]` last frame rejected, `uo[3]` UART framing error seen, `uo[4]` s
 ```sh
 make asicSrc          # sv2v: Fpga/*.sv -> src/*.v (generated, never edit), and source_files in info.yaml
 make Build/Verilator/PioAsicTb/VPioAsicTb && Build/Verilator/PioAsicTb/VPioAsicTb   # the local testbench (part of make loaderSim)
-make asicTest         # the cocotb test of the Tiny Tapeout CI (test/test.py; needs cocotb)
+make asicTest         # the cocotb test of the Tiny Tapeout CI (test/test.py; Python 3.11 and cocotb in Build/AsicTest/venv)
 ```
 
 Run `make asicSrc` after changing anything under `Fpga/`: `src/` is what the GDS workflow reads. The hardening runs

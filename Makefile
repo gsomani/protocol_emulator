@@ -461,5 +461,15 @@ asicParts := $(call svOut,Fpga/PioAsicTop.sv) $(filter-out %/PioPads.v %/PioRomC
 .PHONY: asicSrc asicTest
 asicSrc: $(asicParts)
 	@python3 -I Tools/AsicSources.py src info.yaml $(asicParts)
-asicTest: asicSrc
-	$(fpgaEnv) $(MAKE) -C test -B
+# The test runs as in the test workflow: Python 3.11 (uv fetches it) with test/requirements.txt (cocotb, pytest) in
+# $(buildDir)/AsicTest/venv, which comes first on the PATH, and the distribution's Icarus Verilog (iverilog, as the workflow's apt
+# package; not the oss-cad-suite's, whose vvp cannot load this Python); the result is checked from results.xml, as there.
+asicTestDir := $(abspath $(buildDir))/AsicTest
+$(asicTestDir)/venv/.installed: test/requirements.txt
+	@test -x $(asicTestDir)/uvVenv/bin/uv || { python3 -m venv $(asicTestDir)/uvVenv && $(asicTestDir)/uvVenv/bin/pip -q install uv; }
+	UV_PYTHON_INSTALL_DIR=$(asicTestDir)/python $(asicTestDir)/uvVenv/bin/uv venv -q --allow-existing --python 3.11 $(asicTestDir)/venv
+	VIRTUAL_ENV=$(asicTestDir)/venv $(asicTestDir)/uvVenv/bin/uv pip install -q -r test/requirements.txt
+	@touch $@
+asicTest: asicSrc $(asicTestDir)/venv/.installed
+	cd test && PATH=$(asicTestDir)/venv/bin:$$PATH $(MAKE) -B     # cd, not -C: test/Makefile finds its files from $$PWD
+	PATH=$(asicTestDir)/venv/bin:$$PATH python -m cocotb_tools.check_results test/results.xml
