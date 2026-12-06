@@ -1,0 +1,49 @@
+name: synth
+
+# The gds workflow's flow up to and including yosys synthesis, on every push: minutes instead of the GDS run's hours. Tools/AsicSynth.sh
+# runs the same steps as tt-gds-action (tt-support-tools main, tt_tool.py --create-user-config, LibreLane 3.1.0.dev8 --dockerized with
+# LibreLane's container image and the PDK version it pins), then stops after Yosys.Synthesis. The netlist and the sources it came from
+# are uploaded in the layout of the gds run's tt_submission artifact (make formalNetlist GDS_DIR=<unpacked artifact> checks them).
+on: [push, workflow_dispatch]
+
+jobs:
+  synth:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: checkout repo
+        uses: actions/checkout@v7
+
+      - name: Setup python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Synthesis (LibreLane up to Yosys.Synthesis)
+        env:
+          LIBRELANE_DOCKERIZED: 1
+        run: Tools/AsicSynth.sh Build/AsicSynth Build/Gds/local
+
+      - name: Synthesis summary
+        if: always()
+        run: |
+          dir=$(ls -d Build/AsicSynth/work/runs/wokwi/*-yosys-synthesis 2> /dev/null | tail -1)
+          {
+            echo "## Synthesis"
+            echo '```'
+            grep -h -m1 "Chip area for" "$dir"/reports/*.rpt 2> /dev/null || true
+            echo "cells: $(grep -cE '^\s*sg13cmos5l_' Build/Gds/local/tt_submission/tt_um_pioEmulator.v 2> /dev/null || echo none)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the synthesised netlist
+        uses: actions/upload-artifact@v7
+        with:
+          name: synth_netlist
+          path: Build/Gds/local
+
+      - name: Upload the LibreLane logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: synth_logs
+          path: Build/AsicSynth/work/runs/wokwi

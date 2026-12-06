@@ -1,0 +1,58 @@
+name: formal
+
+# The SymbiYosys proofs (make formal: Formal/*.sby, the tasks in formalTasks of the Makefile, about 5 minutes), on every push, with the
+# same oss-cad-suite build as the fpga workflow (sby, the yosys-slang frontend, the solvers). The logs are uploaded either way.
+on:
+  push:
+  workflow_dispatch:
+
+env:
+  OSS_CAD_SUITE_DATE: '2026-11-25'
+  OSS_CAD_SUITE: /home/runner/oss-cad-suite
+
+jobs:
+  formal:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Cache oss-cad-suite
+        id: ossCache
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.OSS_CAD_SUITE }}
+          key: oss-cad-suite-${{ env.OSS_CAD_SUITE_DATE }}
+
+      - name: Download oss-cad-suite
+        if: steps.ossCache.outputs.cache-hit != 'true'
+        run: |
+          date="${OSS_CAD_SUITE_DATE//-/}"
+          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_SUITE_DATE}/oss-cad-suite-linux-x64-${date}.tgz" | tar -xz -C /home/runner
+
+      - name: Formal proofs
+        run: make formal
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Formal proofs"
+            echo '| task | result |'
+            echo '|---|---|'
+            for f in Build/Formal/*_*/status; do
+              [ -f "$f" ] || continue
+              task=$(basename "$(dirname "$f")")
+              echo "| $task | $(awk '{print $1}' "$f") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: formal_logs
+          path: |
+            Build/Formal/*.log
+            Build/Formal/*/status
+            Build/Formal/*/engine_*/*.vcd

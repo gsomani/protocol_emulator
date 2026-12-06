@@ -40,10 +40,12 @@ Section numbers are in `docs/PioEngine.md` unless noted.
 ## Formal verification
 
 ```sh
-make formal           # SymbiYosys proofs of Formal/*.sby, 35 tasks (about 5 minutes); logs in Build/Formal/
+make formal           # SymbiYosys proofs of Formal/*.sby, 35 tasks (about 5 minutes; the formal workflow runs it on every push)
 make formalSrc        # equivalence: Fpga/*.sv against src/*.v, the sv2v output (EQY, about 45 minutes)
 make gdsNetlist       # fetch the tt_submission artifact of the latest successful gds run into Build/Gds/
 make formalNetlist    # equivalence: that run's src/*.v against its routed gate-level netlist (EQY)
+make asicSynth        # the gds workflow's flow up to synthesis, locally (~1 minute; same LibreLane as CI, no container)
+make formalSynth      # equivalence: the current src/*.v against that synthesised netlist, without a GDS run
 ```
 
 The checkers read the SystemVerilog with the oss-cad-suite's yosys-slang frontend (`read_slang`), which takes the
@@ -78,7 +80,13 @@ Both match every flip-flop by name, so a pass is unbounded. Synthesis re-encodes
 (`core.responder.state`, `core.uart.state`); the `[recode]` sections map them back, from the table in the synthesis log,
 and on the RTL side the codes those machines never take are don't-care (`Formal/FsmStateSanitize.v`).
 The netlist is only as recent as the last GDS run: after a change under `src/`, run the `gds` workflow, then
-`make gdsNetlist formalNetlist`.
+`make gdsNetlist formalNetlist`. For a quicker check, `make asicSynth formalSynth` synthesises the current `src/` locally
+the way the workflow does (`Tools/AsicSynth.sh`: Python 3.11, tt-support-tools `main`, LibreLane `3.1.0.dev8`) and checks
+that netlist; it covers synthesis only, not the buffers and resizing of place and route. Locally the script takes yosys
+0.66 from PyPI (`pyosys`, the version in LibreLane's container image) and the PDK installed in `~/.ciel`, so nothing big
+is downloaded; the netlist is close to CI's but not identical. The `synth` workflow runs the same script on every push
+with LibreLane's container image and the PDK version it pins (`LIBRELANE_DOCKERIZED=1`), as the `gds` workflow does, and
+uploads the netlist as the `synth_netlist` artifact.
 
 Found by these proofs and fixed: the clock divider's long period wrapped to one clock at `clkDivInt` 65535 with a
 fraction (`divPeriod` is now 17 bits); an `out exec` / `mov exec` applied its own delay before the executed instruction

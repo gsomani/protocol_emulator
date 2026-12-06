@@ -283,8 +283,14 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 #                  PDK's Liberty file. GDS_DIR is the unpacked tt_submission artifact: make gdsNetlist fetches the one of the latest
 #                  successful gds workflow run into $(buildDir)/Gds/<commit> and points $(buildDir)/Gds/latest at it.
 # The netlist is only as current as the GDS run: after a change to src/, run the gds workflow again before make formalNetlist.
-.PHONY: formalSrc formalNetlist gdsNetlist
+#   asicSynth      the gds workflow's flow up to and including synthesis, locally (~1 minute; Tools/AsicSynth.sh: the same
+#                  tt-support-tools and LibreLane version as CI, yosys 0.66 from PyPI instead of LibreLane's container image,
+#                  the PDK in PDK_ROOT), from a fresh make asicSrc, into $(buildDir)/Gds/local in the artifact's layout. The synth
+#                  workflow runs the same script with the container on every push and uploads the netlist (synth_netlist)
+#   formalSynth    formalNetlist on that netlist: the current src/ against what synthesis makes of it, without a GDS run
+.PHONY: formalSrc formalNetlist gdsNetlist asicSynth formalSynth
 eqyJobs  ?= $(shell nproc)
+netlistRun ?= AsicNetlist
 PDK_ROOT ?= $(HOME)/.ciel
 GDS_DIR  ?= $(buildDir)/Gds/latest
 LIBERTY  ?= $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
@@ -295,10 +301,14 @@ formalSrc:
 formalNetlist: Formal/AsicNetlist.eqy Formal/FsmStateSanitize.v
 	@test -f $(GDS_DIR)/tt_submission/tt_um_pioEmulator.v || { echo "no netlist in $(GDS_DIR): make gdsNetlist"; exit 1; }
 	@mkdir -p $(buildDir)/Formal
-	@sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@LIBERTY@#$(LIBERTY)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" Formal/AsicNetlist.eqy > $(buildDir)/Formal/AsicNetlist.eqy
+	@sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@LIBERTY@#$(LIBERTY)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" Formal/AsicNetlist.eqy > $(buildDir)/Formal/$(netlistRun).eqy
 	@echo "netlist of $$(grep -o '"commit": *"[0-9a-f]*"' $(GDS_DIR)/tt_submission/commit_id.json)"
-	cd $(buildDir)/Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d AsicNetlist AsicNetlist.eqy > AsicNetlist.log 2>&1 \
-	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/AsicNetlist.log)"; exit 1; }
+	cd $(buildDir)/Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d $(netlistRun) $(netlistRun).eqy > $(netlistRun).log 2>&1 \
+	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/$(netlistRun).log)"; exit 1; }
+asicSynth: asicSrc
+	Tools/AsicSynth.sh $(buildDir)/AsicSynth $(buildDir)/Gds/local
+formalSynth:
+	$(MAKE) formalNetlist GDS_DIR=$(buildDir)/Gds/local netlistRun=AsicSynth
 gdsNetlist:
 	@run=$$(gh run list --workflow gds.yaml --status success -L 1 --json databaseId,headSha -q '.[0] | "\(.databaseId) \(.headSha)"'); \
 	    id=$${run% *}; sha=$${run#* }; short=$$(echo $$sha | cut -c1-7); \
