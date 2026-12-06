@@ -12,10 +12,10 @@ env:
 
 jobs:
   sim:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Cache oss-cad-suite
         id: ossCache
@@ -48,10 +48,10 @@ jobs:
         run: make lint
 
   bitstream:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Cache oss-cad-suite
         id: ossCache
