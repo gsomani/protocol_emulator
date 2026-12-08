@@ -1,5 +1,5 @@
 # Equivalence of the ASIC sources: the committed sv2v output in src/ (what the Tiny Tapeout GDS flow synthesises) against the
-# SystemVerilog it was generated from (Fpga/PioAsicTop.sv and Fpga/Pio/*.sv, read by the yosys-slang frontend).  Run: make formal
+# SystemVerilog it was generated from (Fpga/PioAsicTop.sv and Fpga/Pio/*.sv, read by the yosys-slang frontend).  Run: make formalSrc
 # A converter mistake, or a src/ that was not regenerated after a change under Fpga/ (make asicSrc), shows up here.
 # Every flip-flop is matched by name, bit by bit (the registers, memory words and ports have the same names on both sides), so each
 # partition is the logic in front of one flip-flop and a pass is an unbounded proof.
@@ -19,7 +19,7 @@ select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d i:* o:* %u
 rename -hide w:* @keepNames %d
 
 [gate]
-read_verilog ../src/PioAsicTop.v ../src/PioCrc.v ../src/PioFifo.v ../src/PioInputSync.v ../src/PioPinMerge.v ../src/PioShiftIn.v ../src/PioShiftOut.v ../src/PioSourceMux.v ../src/PulseStretch.v 
+read_verilog ../src/*.v
 prep -top tt_um_pioEmulator
 flatten
 memory_map

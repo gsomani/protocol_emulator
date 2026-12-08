@@ -26,17 +26,23 @@ smtbmc bitwuzla
 
 [script]
 plugin -i slang
-op0: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=0
-op1: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=1
-op2: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=2
-op3: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=3
-op4: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=4
-op5: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=5
-op6: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=6
-op7: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=7
-rel1: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=1 -G SM_ID=1
-rel6: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G OPCODE=6 -G SM_ID=1
-idle: read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal -G TICK_ONLY=0
+--pycode-begin--
+# every task reads the same files; only the parameters differ
+params = {
+    "op0": "-G OPCODE=0",
+    "op1": "-G OPCODE=1",
+    "op2": "-G OPCODE=2",
+    "op3": "-G OPCODE=3",
+    "op4": "-G OPCODE=4",
+    "op5": "-G OPCODE=5",
+    "op6": "-G OPCODE=6",
+    "op7": "-G OPCODE=7",
+    "rel1": "-G OPCODE=1 -G SM_ID=1",
+    "rel6": "-G OPCODE=6 -G SM_ID=1",
+    "idle": "-G TICK_ONLY=0",
+}
+output("read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv PioShiftCfgIf.sv PinWriteIf.sv PioDecode.sv PioSourceMux.sv PioShiftIn.sv PioShiftOut.sv PioCrc.sv PioOperands.sv PioExecute.sv PioPinMerge.sv PioPinUpdate.sv PioIsaSpec.sv PioExecuteFormal.sv --top PioExecuteFormal " + params[task])
+--pycode-end--
 prep -top PioExecuteFormal
 
 [files]
