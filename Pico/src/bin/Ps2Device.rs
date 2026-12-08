@@ -43,10 +43,10 @@ use embassy_time::{Duration, Instant, Ticker, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
 use PicoPio::Board::REPORT_INTERVAL_MS;
+use PicoPio::ByteWindow::ByteWindow;
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
-const WINDOW_LEN: usize = 16;
 const QUEUE_LEN: usize = 32;
 const HALF_US: u64 = 40; // clock low time and high time: 12.5 kHz
 const POLL_US: u64 = 5;
@@ -59,14 +59,14 @@ const SCAN_CODES: [u8; 8] = [0x1C, 0xF0, 0x1C, 0xE0, 0x75, 0xE0, 0xF0, 0x75];
 /// What the report task prints.
 struct Stats {
     received: u32,
-    window: [u8; WINDOW_LEN],
+    window: ByteWindow,
     parityErrors: u32,
     sent: u32,
     inhibits: u32,
 }
 
 static STATS: Mutex<CriticalSectionRawMutex, RefCell<Stats>> =
-    Mutex::new(RefCell::new(Stats { received: 0, window: [0; WINDOW_LEN], parityErrors: 0, sent: 0, inhibits: 0 }));
+    Mutex::new(RefCell::new(Stats { received: 0, window: ByteWindow::new(), parityErrors: 0, sent: 0, inhibits: 0 }));
 
 /// One open-drain line: pulled low or released (the pull-up does the rest).
 struct Line<'d> {
@@ -174,9 +174,7 @@ impl<'d> Keyboard<'d> {
         let bad = (byte.count_ones() % 2 == 1) == parity || !stop; // odd parity: ones in data + parity bit must be odd
         STATS.lock(|stats| {
             let mut stats = stats.borrow_mut();
-            // keep the last WINDOW_LEN bytes in order: shift left and append
-            stats.window.copy_within(1.., 0);
-            stats.window[WINDOW_LEN - 1] = byte;
+            stats.window.push(byte);
             stats.received += 1;
             if bad {
                 stats.parityErrors += 1;
@@ -260,10 +258,9 @@ async fn reportTask() -> ! {
             (stats.received, stats.window, stats.parityErrors, stats.sent, stats.inhibits)
         });
         usbPrintln!(
-            "Ps2Device: rx={} last={:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x} parityErrors={} sent={} inhibits={}",
+            "Ps2Device: rx={} last={} parityErrors={} sent={} inhibits={}",
             received,
-            window[0], window[1], window[2], window[3], window[4], window[5], window[6], window[7],
-            window[8], window[9], window[10], window[11], window[12], window[13], window[14], window[15],
+            window,
             parityErrors,
             sent,
             inhibits

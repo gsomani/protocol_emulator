@@ -23,10 +23,9 @@
 #![no_main]
 #![allow(non_snake_case)] // org convention: camelCase for functions and variables
 
-use core::future::poll_fn;
-use core::task::Poll;
 
 use embassy_executor::Spawner;
+use embassy_futures::yield_now;
 use embassy_rp::gpio::Pull;
 use embassy_rp::pio::program::pio_file;
 use embassy_rp::pio::{Config, Direction, FifoJoin, Pio, ShiftDirection};
@@ -40,21 +39,6 @@ use PicoPio::usbPrintln;
 const BUFFER_WORDS: usize = 4096; // 131072 samples
 const QUIET_BEFORE_END: Duration = Duration::from_secs(1);
 const WORDS_PER_LINE: usize = 8;
-
-/// Lets other tasks (USB) run once.
-async fn yieldNow() {
-    let mut yielded = false;
-    poll_fn(|context| {
-        if yielded {
-            Poll::Ready(())
-        } else {
-            yielded = true;
-            context.waker().wake_by_ref();
-            Poll::Pending
-        }
-    })
-    .await
-}
 
 #[embassy_executor::main]
 async fn main(spawner: Spawner) {
@@ -100,7 +84,7 @@ async fn main(spawner: Spawner) {
                 usbPrintln!("SwdCapture: waiting");
                 lastReport = Instant::now();
             }
-            yieldNow().await;
+            yield_now().await;
         };
         buffer[0] = first;
         count += 1;
@@ -114,7 +98,7 @@ async fn main(spawner: Spawner) {
                 if lastWord.elapsed() > QUIET_BEFORE_END {
                     break;
                 }
-                yieldNow().await;
+                yield_now().await;
             }
         }
 

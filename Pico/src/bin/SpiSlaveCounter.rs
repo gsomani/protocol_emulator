@@ -31,10 +31,9 @@
 #![allow(non_snake_case)] // org convention: camelCase for functions and variables
 
 use core::cell::RefCell;
-use core::future::poll_fn;
-use core::task::Poll;
 
 use embassy_executor::Spawner;
+use embassy_futures::yield_now;
 use embassy_rp::pac;
 use embassy_rp::spi::{Config, Spi};
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -43,10 +42,10 @@ use embassy_time::{Duration, Instant, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
 use PicoPio::Board::REPORT_INTERVAL_MS;
+use PicoPio::ByteWindow::ByteWindow;
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
-const WINDOW_LEN: usize = 16;
 const FIRST_TX_BYTE: u8 = 0x80;
 const CS_PIN: usize = 17;
 const IDLE_RESYNC_US: u64 = 2000;
@@ -55,28 +54,13 @@ const SCK_BIT: usize = 2; // GP18 within GPIO 16..23
 /// Received bytes, shared with the report task.
 struct Received {
     count: u32,
-    window: [u8; WINDOW_LEN],
+    window: ByteWindow,
     nextTx: u8,
     resyncs: u32,
 }
 
 static RECEIVED: Mutex<CriticalSectionRawMutex, RefCell<Received>> =
-    Mutex::new(RefCell::new(Received { count: 0, window: [0; WINDOW_LEN], nextTx: FIRST_TX_BYTE, resyncs: 0 }));
-
-/// Lets other tasks run once.
-async fn yieldNow() {
-    let mut yielded = false;
-    poll_fn(|context| {
-        if yielded {
-            Poll::Ready(())
-        } else {
-            yielded = true;
-            context.waker().wake_by_ref();
-            Poll::Pending
-        }
-    })
-    .await
-}
+    Mutex::new(RefCell::new(Received { count: 0, window: ByteWindow::new(), nextTx: FIRST_TX_BYTE, resyncs: 0 }));
 
 /// Puts SPI0 into slave mode: 8-bit frames, Motorola format, CPOL 0, CPHA 1.
 fn makeSlave() {
@@ -150,8 +134,7 @@ async fn serveTask() -> ! {
             let byte = spi.dr().read().data() as u8;
             RECEIVED.lock(|state| {
                 let mut state = state.borrow_mut();
-                state.window.rotate_left(1);
-                state.window[WINDOW_LEN - 1] = byte;
+                state.window.push(byte);
                 state.count = state.count.wrapping_add(1);
             });
         }
@@ -167,7 +150,7 @@ async fn serveTask() -> ! {
             });
             moved = false;
         }
-        yieldNow().await;
+        yield_now().await;
     }
 }
 
@@ -183,10 +166,9 @@ async fn reportTask() -> ! {
         });
         let levels = pinLevels();
         usbPrintln!(
-            "SpiSlaveCounter: rx={} last={:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}{:02x} tx={:02x} pins={:x} resync={}",
+            "SpiSlaveCounter: rx={} last={} tx={:02x} pins={:x} resync={}",
             count,
-            window[0], window[1], window[2], window[3], window[4], window[5], window[6], window[7],
-            window[8], window[9], window[10], window[11], window[12], window[13], window[14], window[15],
+            window,
             nextTx,
             levels,
             resyncs

@@ -11,6 +11,7 @@ embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "665cc
 embassy-rp = { git = "https://github.com/embassy-rs/embassy", rev = "665cc1e2a8811cbeaa8d673a1d07d06f037be279", features = ["rp235xa", "defmt", "time-driver", "critical-section-impl", "binary-info", "unstable-pac"] }
 embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "665cc1e2a8811cbeaa8d673a1d07d06f037be279", features = ["defmt", "defmt-timestamp-uptime"] }
 embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "665cc1e2a8811cbeaa8d673a1d07d06f037be279", features = ["defmt"] }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "665cc1e2a8811cbeaa8d673a1d07d06f037be279" }
 embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "665cc1e2a8811cbeaa8d673a1d07d06f037be279" }
 static_cell = "2.1"
 cortex-m = { version = "0.7", features = ["inline-asm"] }
