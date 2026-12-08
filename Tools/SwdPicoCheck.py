@@ -19,6 +19,7 @@ import argparse
 import sys
 
 from PicoSupport import loadProgram, withClkDiv
+from PioLoad import intArg
 from PioLink import Link, LinkError
 from PioSwd import (
     DP_ABORT,
@@ -90,7 +91,7 @@ def main():
     parser.add_argument("--load", action="store_true", help="load Swd.pio into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=None,
                         help="clock divider for --load (default 2: SWCLK 1.5 MHz; 64 gives about 47 kHz, for poor wiring)")
-    parser.add_argument("--targetsel", type=lambda t: int(t, 0), action="append", help="TARGETSEL value to try (repeatable)")
+    parser.add_argument("--targetsel", type=intArg, action="append", help="TARGETSEL value to try (repeatable)")
     args = parser.parse_args()
     if args.load:
         loadSwdProgram(args.port, args.clkDiv)

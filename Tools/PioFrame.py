@@ -29,6 +29,7 @@ ENGINES = 2
 PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in Fpga/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
 MAX_WORDS = 1 << PROG_ADDR_BITS     # instruction words in a load frame: the engine's program memory (silicon has 32; more needs relativeJumps)
 SILICON_WORDS = 32
+CLOCK_HZ = 27_000_000   # the clock of the FPGA board, and of the engines (Fpga/PioLoadTop.sv)
 MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
 DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
 HEADER_BYTES = 43        # 26 settings of the engine, then 17 of its CRC unit

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
+from PioLoad import intArg
 
 # PioLoad.py arguments for Swd.pio: SWCLK is pad 0 (side-set), SWDIO pad 1; 1.5 MHz SWCLK
 LOAD_ARGS = ("--clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 "
@@ -269,10 +270,6 @@ def writeScript(prefix, targetselValue):
     writeFrames(prefix, frames)
     Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in rx))
     return len(frames)
-
-
-def intArg(text):
-    return int(text, 0)
 
 
 def buildParser():

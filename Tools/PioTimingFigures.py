@@ -25,7 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PioFrame import HEADER_BYTES
+from PioFrame import HEADER_BYTES, PROG_ADDR_BITS, RESP_ACK, RESP_DATA, TYPE_DATA, TYPE_LOAD
+from PioUsb import BIT_CYCLES as USB_BIT, J, K, SE0, SE1       # USB_BIT: PIO cycles per low-speed bit at 27 MHz
 
 root = Path(__file__).resolve().parent.parent
 buildDir = root / "Build"
@@ -155,14 +156,8 @@ def bits(value, high, low):
     return -1 if "x" in field.lower() else int(field, 2)
 
 
-def progAddrBits():
-    """PROG_ADDR_BITS of Fpga/Interfaces/PioIsaPkg.sv: the width of the program counter."""
-    text = (root / "Fpga" / "Interfaces" / "PioIsaPkg.sv").read_text()
-    return int(re.search(r"PROG_ADDR_BITS\s*=\s*(\d+)", text).group(1))
-
-
 # state vector of one engine: Fpga/Interfaces/PioStatePkg.sv, most significant field first
-stateFields = [("pc", progAddrBits()), ("x", 32), ("y", 32), ("osr", 32), ("isr", 32), ("osrCount", 6), ("isrCount", 6),
+stateFields = [("pc", PROG_ADDR_BITS), ("x", 32), ("y", 32), ("osr", 32), ("isr", 32), ("osrCount", 6), ("isrCount", 6),
                ("delayCnt", 5), ("execValid", 1), ("execInstr", 16), ("irqWaitActive", 1), ("crc", 32), ("crcOn", 1)]
 
 
@@ -974,11 +969,11 @@ def frames(bytesList):
     while i + 3 < len(bytesList):
         t0, _ = bytesList[i]
         kind, count = bytesList[i + 2][1], bytesList[i + 3][1]
-        size = {0x01: 4 + HEADER_BYTES + 2 * count + 1, 0x02: 4 + 4 * count + 1, 0x81: 6, 0x82: 4 + 4 * count + 1}.get(kind)
+        size = {TYPE_LOAD: 4 + HEADER_BYTES + 2 * count + 1, TYPE_DATA: 4 + 4 * count + 1, RESP_ACK: 6, RESP_DATA: 4 + 4 * count + 1}.get(kind)
         if size is None or i + size > len(bytesList):
             break
-        label = {0x01: f"load frame, {count} words", 0x02: f"data frame, {count} words", 0x81: "ack", 0x82: f"RX data, {count} words"}[kind]
-        if kind == 0x81:
+        label = {TYPE_LOAD: f"load frame, {count} words", TYPE_DATA: f"data frame, {count} words", RESP_ACK: "ack", RESP_DATA: f"RX data, {count} words"}[kind]
+        if kind == RESP_ACK:
             label = f"ack {bytesList[i + 4][1]}"
         out.append((t0, bytesList[i + size - 1][0] + int(10 * bit), label))
         i += size
@@ -1283,9 +1278,6 @@ def jtagFigure(w):
                   f"are what Capture-IR loaded, 0001 shifted out LSB first: 1, 0, 0, 0. The host reads them as the value <b>1</b>, as the testbench expects.")
 
 
-USB_BIT = 18                                        # PIO cycles per low-speed bit at 27 MHz
-
-
 def usbBursts(w, dp, dm):
     """The packets on the bus of a trace: (time of the K that starts SYNC, symbols to the EOP, decoded packet or None)."""
     import PioUsb as U
@@ -1420,7 +1412,7 @@ def usbDiagram(u, lo, hi, packets, label, phaseMin, extraMarks=()):
     d.wave("D- (pad 2)", u["dm"][lo:hi])
     d.wave("host drives", u["host"][lo:hi])
     d.wave("device drives", u["dev"][lo:hi])
-    names = {0b10: "J", 0b01: "K", 0b00: "SE0", 0b11: "SE1"}
+    names = {J: "J", K: "K", SE0: "SE0", SE1: "SE1"}
     d.bus("line symbol", u["symbol"][lo:hi], lambda v: names[v])
     return d, n
 

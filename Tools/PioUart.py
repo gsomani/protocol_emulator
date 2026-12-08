@@ -23,10 +23,9 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import CLOCK_HZ, DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
-CLOCK_HZ = 27_000_000
 BAUD = 115200
 RX_PAD, TX_PAD = 0, 1
 

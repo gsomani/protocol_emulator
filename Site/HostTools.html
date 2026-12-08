@@ -86,7 +86,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><code>buildFrame</code> prepends <code>A5 5A 01 len</code>, appends the words (little endian) and the checksum <code>(-sum(body)) &amp; 0xFF</code>. It rejects programs that need an origin other than 0, because the loader writes at address 0.</li>
 </ol>
 <p><code>buildDataFrame(words)</code> does the same for type <code>02</code>. <code>parseResponses(data)</code> decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 120-158 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="120">def configBytes(meta, cfg):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 121-159 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="121">def configBytes(meta, cfg):
     &quot;&quot;&quot;The 43 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
     pushOn, pushField = thresholdField(&quot;autoPush&quot;, cfg.autoPush)
@@ -125,7 +125,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
         out += list(word.to_bytes(4, &quot;little&quot;))
     assert len(out) == HEADER_BYTES
     return bytes(out)</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">buildFrame</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 166-181 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="166">def buildFrame(meta, cfg, engine=0):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">buildFrame</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 167-182 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="167">def buildFrame(meta, cfg, engine=0):
     &quot;&quot;&quot;Returns the complete frame for loading `meta` with settings `cfg` into the engine.&quot;&quot;&quot;
     if not 1 &lt;= len(meta.words) &lt;= MAX_WORDS:
         raise ValueError(f&quot;program has {len(meta.words)} words; the loader takes 1..{MAX_WORDS}&quot;)
@@ -141,7 +141,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 
 def frameToHex(frame):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-242 (242)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-243 (243)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
 
 Host to FPGA, one byte per field unless noted:
   A5 5A  01  len  &lt;43 configuration bytes&gt;  &lt;len x 2 bytes, little endian&gt;  checksum   load a program
@@ -172,6 +172,7 @@ ENGINES = 2
 PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in Fpga/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
 MAX_WORDS = 1 &lt;&lt; PROG_ADDR_BITS     # instruction words in a load frame: the engine&#x27;s program memory (silicon has 32; more needs relativeJumps)
 SILICON_WORDS = 32
+CLOCK_HZ = 27_000_000   # the clock of the FPGA board, and of the engines (Fpga/PioLoadTop.sv)
 MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
 DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
 HEADER_BYTES = 43        # 26 settings of the engine, then 17 of its CRC unit
@@ -858,7 +859,7 @@ def sendByte(link, byte, badParity=False, timeout=2.0):</code></pre></div></deta
 <pre class="plain">PioSwd.py dpidr --port /dev/ttyUSB1                  # read the IDCODE
 PioSwd.py read dp 4 --port /dev/ttyUSB1              # read DP register at address 4
 PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 95-104 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="95">def packet(ap, read, address):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 96-105 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="96">def packet(ap, read, address):
     &quot;&quot;&quot;The 8 request bits, LSB first: start, APnDP, RnW, A[2], A[3], parity, stop, park.&quot;&quot;&quot;
     a2, a3 = (address &gt;&gt; 2) &amp; 1, (address &gt;&gt; 3) &amp; 1
     bits = [1, int(ap), int(read), a2, a3]
@@ -868,7 +869,7 @@ PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
 
 
 def idle(cycles=8):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 117-140 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="117">def lineReset(idleClocks=True):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 118-141 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="118">def lineReset(idleClocks=True):
     &quot;&quot;&quot;At least 50 clocks with SWDIO high, then (unless idleClocks is False) idle clocks with it low.&quot;&quot;&quot;
     return [writeBits(32, 0xFFFFFFFF), writeBits(32, 0xFFFFFFFF)] + (idle() if idleClocks else [])
 
@@ -892,7 +893,7 @@ def dormantToSwd():
 
 
 def targetSel(value):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 211-226 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="211">def readRegister(link, ap, address, retries=8, timeout=2.0):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 212-227 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="212">def readRegister(link, ap, address, retries=8, timeout=2.0):
     &quot;&quot;&quot;One DP or AP register read; returns the 32-bit value (WAIT is retried).&quot;&quot;&quot;
     for _ in range(retries):
         ack = ackFromWord(exchange(link, requestPhase(ap, True, address), timeout)[0])

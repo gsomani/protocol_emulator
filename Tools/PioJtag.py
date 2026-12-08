@@ -24,6 +24,7 @@ from pathlib import Path
 
 from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
+from PioLoad import intArg
 
 # PioLoad.py arguments for Jtag.pio: TCK is pad 0 (side-set), TDI and TMS pads 1 and 2 (OUT pins), TDO
 # pad 3 (IN pin); 1.5 MHz TCK
@@ -205,10 +206,6 @@ def writeScript(prefix):
     Path(f"{prefix}prims.txt").write_text("".join(f"{n}\n" for n in primClocks))
     Path(f"{prefix}scan.txt").write_text("".join(scanLines))
     return len(frames)
-
-
-def intArg(text):
-    return int(text, 0)
 
 
 def buildParser():

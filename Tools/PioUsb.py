@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PioFrame import buildDataFrame, parseDataFrame, writeFrames
+from PioFrame import CLOCK_HZ, buildDataFrame, parseDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
 
 # line symbols: bit 0 is D+, bit 1 is D-
@@ -36,8 +36,7 @@ MAX_TX_WORDS = 15                      # data words one primitive sends (the 4-b
 MAX_RX_WORDS = 15                      # words one primitive receives (the 4-bit m)
 ANSWER_WORDS = 8                       # what the host listens for after an IN token: a data packet of 8 bytes is 7 words
 PACKET_GAP = 8                         # idle J symbols between two packets sent in one primitive (about 5 us)
-CLOCK_HZ = 27_000_000
-BIT_CYCLES = 18                          # 1.5 Mbps
+BIT_CYCLES = 18                          # PIO cycles per low-speed bit at 27 MHz: 1.5 Mbps
 
 # the pad pins of PioLoad.py for UsbHost.pio (D+ pad 1, D- pad 2; idle J on the output register, pins released)
 LOAD_ARGS = ("--clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
