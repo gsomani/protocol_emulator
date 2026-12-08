@@ -5,11 +5,6 @@ on:
   push:
   workflow_dispatch:
 
-env:
-  OSS_CAD_SUITE_DATE: '2026-11-25'
-  OSS_CAD_SUITE: /home/runner/oss-cad-suite
-  SV2V_VERSION: v0.0.13
-
 jobs:
   sim:
     runs-on: ubuntu-26.04
@@ -17,29 +12,11 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
-      - name: Cache oss-cad-suite
-        id: ossCache
-        uses: actions/cache@v5
+      - name: oss-cad-suite (Verilator on the PATH) and sv2v
+        uses: ./.github/actions/OssCadSuite
         with:
-          path: ${{ env.OSS_CAD_SUITE }}
-          key: oss-cad-suite-${{ env.OSS_CAD_SUITE_DATE }}
-
-      - name: Download oss-cad-suite
-        if: steps.ossCache.outputs.cache-hit != 'true'
-        run: |
-          date="${OSS_CAD_SUITE_DATE//-/}"
-          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_SUITE_DATE}/oss-cad-suite-linux-x64-${date}.tgz" | tar -xz -C /home/runner
-
-      - name: Install sv2v
-        run: |
-          curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
-          mkdir -p "$HOME/.local/bin"
-          unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
-          chmod +x "$HOME/.local/bin/sv2v"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
-      - name: Put the oss-cad-suite tools (Verilator) on the path
-        run: echo "$OSS_CAD_SUITE/bin" >> "$GITHUB_PATH"
+          path: 'true'
+          sv2v: 'true'
 
       - name: Simulate
         run: make -j4 sim
@@ -53,26 +30,10 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
-      - name: Cache oss-cad-suite
-        id: ossCache
-        uses: actions/cache@v5
+      - name: oss-cad-suite and sv2v
+        uses: ./.github/actions/OssCadSuite
         with:
-          path: ${{ env.OSS_CAD_SUITE }}
-          key: oss-cad-suite-${{ env.OSS_CAD_SUITE_DATE }}
-
-      - name: Download oss-cad-suite
-        if: steps.ossCache.outputs.cache-hit != 'true'
-        run: |
-          date="${OSS_CAD_SUITE_DATE//-/}"
-          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_SUITE_DATE}/oss-cad-suite-linux-x64-${date}.tgz" | tar -xz -C /home/runner
-
-      - name: Install sv2v
-        run: |
-          curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
-          mkdir -p "$HOME/.local/bin"
-          unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
-          chmod +x "$HOME/.local/bin/sv2v"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          sv2v: 'true'
 
       - name: Build the bitstream
         run: make

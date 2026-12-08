@@ -6,10 +6,6 @@ on:
   push:
   workflow_dispatch:
 
-env:
-  OSS_CAD_SUITE_DATE: '2026-11-25'
-  OSS_CAD_SUITE: /home/runner/oss-cad-suite
-
 jobs:
   formal:
     runs-on: ubuntu-26.04
@@ -17,18 +13,8 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
-      - name: Cache oss-cad-suite
-        id: ossCache
-        uses: actions/cache@v5
-        with:
-          path: ${{ env.OSS_CAD_SUITE }}
-          key: oss-cad-suite-${{ env.OSS_CAD_SUITE_DATE }}
-
-      - name: Download oss-cad-suite
-        if: steps.ossCache.outputs.cache-hit != 'true'
-        run: |
-          date="${OSS_CAD_SUITE_DATE//-/}"
-          curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_CAD_SUITE_DATE}/oss-cad-suite-linux-x64-${date}.tgz" | tar -xz -C /home/runner
+      - name: oss-cad-suite
+        uses: ./.github/actions/OssCadSuite
 
       - name: Formal proofs
         run: make formal

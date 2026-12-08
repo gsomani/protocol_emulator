@@ -1,0 +1,63 @@
+name: oss-cad-suite
+description: >
+  The oss-cad-suite build the workflows use (cached), exported as OSS_CAD_SUITE for the Makefile (Fpga.mk sources its
+  environment before every tool); optionally its bin directory on the PATH (for Verilator, which the Makefile calls
+  directly) and sv2v.
+
+inputs:
+  date:
+    description: release of oss-cad-suite-build (bump it here, every workflow follows)
+    default: '2026-11-25'
+  dir:
+    description: where it is unpacked
+    default: /home/runner/oss-cad-suite
+  path:
+    description: "'true' puts its bin directory on the PATH"
+    default: 'false'
+  sv2v:
+    description: "'true' installs sv2v"
+    default: 'false'
+  sv2vVersion:
+    default: v0.0.13
+
+runs:
+  using: composite
+  steps:
+    - name: Cache oss-cad-suite
+      id: ossCache
+      uses: actions/cache@v5
+      with:
+        path: ${{ inputs.dir }}
+        key: oss-cad-suite-${{ inputs.date }}
+
+    - name: Download oss-cad-suite
+      if: steps.ossCache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        OSS_DATE: ${{ inputs.date }}
+        OSS_DIR: ${{ inputs.dir }}
+      run: |
+        mkdir -p "$(dirname "$OSS_DIR")"
+        curl -fsSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_DATE}/oss-cad-suite-linux-x64-${OSS_DATE//-/}.tgz" | tar -xz -C "$(dirname "$OSS_DIR")"
+
+    - name: Export OSS_CAD_SUITE
+      shell: bash
+      env:
+        OSS_DIR: ${{ inputs.dir }}
+        ON_PATH: ${{ inputs.path }}
+      run: |
+        echo "OSS_CAD_SUITE=$OSS_DIR" >> "$GITHUB_ENV"
+        if [ "$ON_PATH" = true ]; then echo "$OSS_DIR/bin" >> "$GITHUB_PATH"; fi
+
+    - name: Install sv2v
+      if: inputs.sv2v == 'true'
+      shell: bash
+      env:
+        SV2V_VERSION: ${{ inputs.sv2vVersion }}
+      run: |
+        curl -fsSL -o sv2v.zip "https://github.com/zachjs/sv2v/releases/download/${SV2V_VERSION}/sv2v-Linux.zip"
+        mkdir -p "$HOME/.local/bin"
+        unzip -j sv2v.zip '*/sv2v' -d "$HOME/.local/bin"
+        rm sv2v.zip
+        chmod +x "$HOME/.local/bin/sv2v"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
