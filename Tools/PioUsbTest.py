@@ -11,10 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import PioUsb as usb
 from PioUsb import (
     J, K, SE0, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_NAK, PID_OUT, PID_SETUP, PID_STALL, TIMEOUT_WORD, Packet, RecordingLink,
-    UsbError, UsbHost, commandWord, crc16, crc5, dataBytes, dataPacket, decode, encode, handshake, nrzi, stuff, symbolsToWords,
+    UsbError, UsbHost, commandWord, crc16, dataBytes, dataPacket, decode, encode, handshake, nrzi, stuff, symbolsToWords,
     tokenFields, tokenPacket, unstuff, wordsToSymbols,
 )
-from UsbDeviceModel import BusModel, CONFIG_DESCRIPTOR, DEVICE_DESCRIPTOR, UsbDevice, report
+from UsbDeviceModel import CONFIG_DESCRIPTOR, DEVICE_DESCRIPTOR, UsbDevice, report
 
 
 def host(device=None):

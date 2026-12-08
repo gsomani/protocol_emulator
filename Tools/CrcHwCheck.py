@@ -96,7 +96,7 @@ def commands(scenario, seed=1):
 
 def runOnBoard(port, baud):
     from PicoSupport import loadProgram
-    from PioLink import Link, LinkError
+    from PioLink import Link
     failures, total = 0, 0
     for scenario in SCENARIOS:
         loadProgram(scenario.program, port, scenario.loadArgs)

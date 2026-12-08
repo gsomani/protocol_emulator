@@ -132,7 +132,7 @@ class FakeLink:
                 self.out.append(self.target.read(bits))
                 i += 1
 
-    def expectAck(self, timeout=1.0):
+    def expectAck(self, timeout=1.0, engine=0):
         return self.lastStatus
 
     def expectOk(self, what, timeout=1.0):

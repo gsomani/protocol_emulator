@@ -9,6 +9,25 @@ class LinkError(Exception):
     pass
 
 
+# frame statuses worth resending: 1 bad checksum, 4 timeout (the frame was damaged on the serial link and had
+# no effect), 6 TX FIFO too full (the engine is still working through the last frame)
+RESEND_STATUSES = {1, 4, 6}
+RESEND_ATTEMPTS = 8
+
+
+def sendWithResend(link, frame, what, timeout=1.0, engine=0):
+    """Sends a frame until the engine acknowledges it with status 0. A status in RESEND_STATUSES means the frame had no
+    effect, so it is sent again (up to RESEND_ATTEMPTS times); any other raises LinkError("<what> refused: ...")."""
+    for attempt in range(RESEND_ATTEMPTS):
+        link.send(frame)
+        status = link.expectAck(timeout, engine)
+        if status == 0:
+            return
+        if status not in RESEND_STATUSES or attempt == RESEND_ATTEMPTS - 1:
+            raise LinkError(f"{what} refused: {STATUS_NAMES.get(status, status)}")
+        time.sleep(0.01)            # a damaged frame had no effect on the target: send it again
+
+
 class Link:
     """Wraps a pyserial port (or any object with read/write) for the frame protocol. The loader has two engines
     (ENGINES); what comes back from each is kept apart, so a program of one can be waited for while the other runs:
@@ -20,15 +39,6 @@ class Link:
         self.frames = []
         self.rxWords = [[] for _ in range(ENGINES)]       # RX words that arrived while waiting for something else, per engine
         self.acks = [[] for _ in range(ENGINES)]          # acknowledgements that arrived early, per engine
-
-    @property
-    def words(self):
-        """The waiting RX words of engine 0."""
-        return self.rxWords[0]
-
-    @words.setter
-    def words(self, value):
-        self.rxWords[0] = value
 
     @classmethod
     def open(cls, portName, baud=115200):

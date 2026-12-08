@@ -19,22 +19,17 @@ Every function that builds clocks assumes the TAP is in Run-Test/Idle on entry a
 
 import argparse
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
-from PioLink import Link, LinkError
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioLink import Link, LinkError, sendWithResend
 
 # PioLoad.py arguments for Jtag.pio: TCK is pad 0 (side-set), TDI and TMS pads 1 and 2 (OUT pins), TDO
 # pad 3 (IN pin); 1.5 MHz TCK
 LOAD_ARGS = ("--clkDiv 2 --inBase 3 --outBase 1 --outCount 2 --sideBase 0 "
              "--inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x7")
 
-# frame statuses worth resending: 1 bad checksum, 4 timeout (the frame was damaged on the serial link and had
-# no effect), 6 TX FIFO too full (the engine is still working through the last frame)
-RESEND_STATUSES = {1, 4, 6}
-RESEND_ATTEMPTS = 8
 
 MAX_CLOCKS = 16                 # clocks per primitive: one 32-bit data word holds a TDI and a TMS bit for each
 
@@ -133,14 +128,7 @@ def exchange(link, prims, timeout=2.0):
     words = []
     for group in groups(prims):
         frame = buildDataFrame([w for p in group for w in primWords(p)])
-        for attempt in range(RESEND_ATTEMPTS):
-            link.send(frame)
-            status = link.expectAck()
-            if status == 0:
-                break
-            if status not in RESEND_STATUSES or attempt == RESEND_ATTEMPTS - 1:
-                raise LinkError(f"JTAG primitives refused: {STATUS_NAMES.get(status, status)}")
-            time.sleep(0.01)            # a damaged frame had no effect on the target: send it again
+        sendWithResend(link, frame, "JTAG primitives")
         words += link.readWords(rxCount(group), timeout)
     return sampleBits(words, prims)
 

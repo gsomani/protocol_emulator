@@ -23,17 +23,13 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
-from PioLink import Link, LinkError
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioLink import Link, LinkError, sendWithResend
 
 CLOCK_HZ = 27_000_000
 BAUD = 115200
 RX_PAD, TX_PAD = 0, 1
 
-# frame statuses worth resending: 1 bad checksum, 4 timeout (the frame was damaged on the serial link and had
-# no effect), 6 TX FIFO too full (the engine is still working through the last frame)
-RESEND_STATUSES = {1, 4, 6}
-RESEND_ATTEMPTS = 8
 
 PRINTABLE_FIRST, PRINTABLE_LAST = 0x20, 0x7E
 PRINTABLE_COUNT = PRINTABLE_LAST - PRINTABLE_FIRST + 1
@@ -110,14 +106,7 @@ def sendBytes(link, data, timeout=5.0, engine=0, pace=0.0):
     the transmitter; `pace` seconds between frames spread a long send out (so that something else can happen meanwhile)."""
     for start in range(0, len(data), DEFAULT_DATA_WORDS):
         frame = buildDataFrame(list(data[start:start + DEFAULT_DATA_WORDS]), engine)
-        for attempt in range(RESEND_ATTEMPTS):
-            link.send(frame)
-            status = link.expectAck(timeout, engine)
-            if status == 0:
-                break
-            if status not in RESEND_STATUSES or attempt == RESEND_ATTEMPTS - 1:
-                raise LinkError(f"UART bytes refused: {STATUS_NAMES.get(status, status)}")
-            time.sleep(0.01)
+        sendWithResend(link, frame, "UART bytes", timeout, engine)
         if pace:
             time.sleep(pace)
 

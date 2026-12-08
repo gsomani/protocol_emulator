@@ -40,7 +40,7 @@ class FakeLink:
     def send(self, frame):
         self.sent.append(frame)
 
-    def expectAck(self, timeout=1.0):
+    def expectAck(self, timeout=1.0, engine=0):
         return self.statuses.pop(0) if self.statuses else 0
 
     def expectOk(self, what, timeout=1.0):

@@ -107,7 +107,7 @@ class FakeLink:
             samples = [self.tap.clock((pairs >> (2 * k)) & 1, (pairs >> (2 * k + 1)) & 1) for k in range(bits)]
             self.out.append(bitsToInt(samples) << (32 - bits))      # TDO bits fill the word from the top
 
-    def expectAck(self, timeout=1.0):
+    def expectAck(self, timeout=1.0, engine=0):
         return self.lastStatus
 
     def readWords(self, count, timeout=1.0):

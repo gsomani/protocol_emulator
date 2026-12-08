@@ -1412,7 +1412,6 @@ def usbPhases(cycles):
 def usbDiagram(u, lo, hi, packets, label, phaseMin, extraMarks=()):
     """The lanes shared by the two USB figures for the samples lo..hi; `packets` = [(start sample, [(name, first bit, bits)], packet name)]."""
     cycles = u["cycles"][lo:hi]
-    shift = lambda xs: [x - lo for x in xs]
     n = len(cycles)
     d = Diagram(n, None, rulerEvery=USB_BIT, rulerOrigin=(packets[0][0] - lo) % USB_BIT, labelEvery=4)
     phases = [(max(a, lo) - lo, min(b, hi) - lo, name if (min(b, hi) - max(a, lo)) >= phaseMin else "") for a, b, name in usbPhases(u["cycles"]) if b > lo and a < hi]

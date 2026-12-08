@@ -25,8 +25,8 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PioFrame import STATUS_NAMES, buildDataFrame, frameToHex
-from PioLink import Link, LinkError
+from PioFrame import buildDataFrame, frameToHex
+from PioLink import Link, LinkError, sendWithResend
 
 # line symbols: bit 0 is D+, bit 1 is D-
 J, K, SE0, SE1 = 0b10, 0b01, 0b00, 0b11
@@ -51,8 +51,6 @@ PID_NAMES = {PID_OUT: "OUT", PID_IN: "IN", PID_SOF: "SOF", PID_SETUP: "SETUP", P
              PID_DATA1: "DATA1", PID_ACK: "ACK", PID_NAK: "NAK", PID_STALL: "STALL"}
 
 SYNC_BITS = [0, 0, 0, 0, 0, 0, 0, 1]
-RESEND_STATUSES = {1, 4, 6}
-RESEND_ATTEMPTS = 8
 
 
 class UsbError(Exception):
@@ -240,15 +238,7 @@ def commandWord(txWords, rxWords, timeoutUs):
 
 def sendWords(link, words):
     """One data frame of TX words, resent if it was damaged on the serial link."""
-    frame = buildDataFrame(words)
-    for attempt in range(RESEND_ATTEMPTS):
-        link.send(frame)
-        status = link.expectAck()
-        if status == 0:
-            return
-        if status not in RESEND_STATUSES or attempt == RESEND_ATTEMPTS - 1:
-            raise LinkError(f"USB primitives refused: {STATUS_NAMES.get(status, status)}")
-        time.sleep(0.01)
+    sendWithResend(link, buildDataFrame(words), "USB primitives")
 
 
 # ---------------------------------------------------------------------------- the host
@@ -415,7 +405,7 @@ class RecordingLink:
         self.rxPerFrame.append(len(self.expected) - before)
         self.queue += self.expected[before:]
 
-    def expectAck(self, timeout=1.0):
+    def expectAck(self, timeout=1.0, engine=0):
         return 0
 
     def readWords(self, count, timeout=1.0):

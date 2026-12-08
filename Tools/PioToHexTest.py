@@ -6,7 +6,6 @@ distance to it (mod 32) must be the relative word, and nothing else may change."
 
 import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path

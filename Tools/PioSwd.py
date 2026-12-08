@@ -18,21 +18,16 @@ sees a TARGETSEL write with its own ID: --targetsel gives it (RP2040 core 0: 0x0
 
 import argparse
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame, frameToHex
-from PioLink import Link, LinkError
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioLink import Link, LinkError, sendWithResend
 
 # PioLoad.py arguments for Swd.pio: SWCLK is pad 0 (side-set), SWDIO pad 1; 1.5 MHz SWCLK
 LOAD_ARGS = ("--clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 "
              "--inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x1")
 
-# frame statuses worth resending: 1 bad checksum, 4 timeout (the frame was damaged on the serial link and had
-# no effect), 6 TX FIFO too full (the engine is still working through the last frame)
-RESEND_STATUSES = {1, 4, 6}
-RESEND_ATTEMPTS = 8
 
 ACK_OK, ACK_WAIT, ACK_FAULT = 1, 2, 4
 ACK_NAMES = {ACK_OK: "OK", ACK_WAIT: "WAIT", ACK_FAULT: "FAULT"}
@@ -185,14 +180,7 @@ def exchange(link, prims, timeout=2.0):
     words = []
     for group in groups(prims):
         frame = buildDataFrame([w for p in group for w in primWords(p)])
-        for attempt in range(RESEND_ATTEMPTS):
-            link.send(frame)
-            status = link.expectAck()
-            if status == 0:
-                break
-            if status not in RESEND_STATUSES or attempt == RESEND_ATTEMPTS - 1:
-                raise LinkError(f"SWD primitives refused: {STATUS_NAMES.get(status, status)}")
-            time.sleep(0.01)            # a damaged frame had no effect on the target: send it again
+        sendWithResend(link, frame, "SWD primitives")
         words += link.readWords(rxCount(group), timeout)
     return words
 

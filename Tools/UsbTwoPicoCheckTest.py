@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PioUsbNrzi import TwoEngineRecordingLink
 from UsbDeviceModel import UsbDevice
-from UsbPicoCheck import FIELDS, POLLS
+from UsbPicoCheck import FIELDS
 from UsbTwoPicoCheck import runCheck
 
 ZERO = {name: 0 for name in FIELDS}

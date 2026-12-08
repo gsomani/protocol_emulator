@@ -16,7 +16,7 @@ host is a laptop behind a 115200-baud link (see PioUsb.py).
 
 from PioUsb import (
     PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_NAK, PID_OUT, PID_SETUP, PID_SOF, PID_STALL, TIMEOUT_WORD,
-    UsbError, J, K, SE0, MAX_RX_WORDS, commandWord, dataBytes, dataPacket, decode, encode, handshake, symbolsToWords,
+    UsbError, J, K, SE0, dataBytes, dataPacket, decode, encode, handshake, symbolsToWords,
     tokenFields, wordsToSymbols,
 )
 

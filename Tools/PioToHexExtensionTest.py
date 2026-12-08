@@ -5,7 +5,6 @@ The expected words are worked out from the instruction format: MOV is 101 | dela
 SET is 111 | .. | dst[7:5] | value. The extensions use the free codes: MOV operation 11 (xor), MOV and IN source 100 (crc), SET destination 101 (crc)."""
 
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
