@@ -11,28 +11,13 @@
 //!
 //! The text of the instruction (its delay, side-set, comment) stays as it was.
 
+use crate::{code, splitLabel};
+
 /// A change to the encoded word of the instruction at `index`: `(word & !mask) | value`.
 pub struct Patch {
     pub index: usize,
     pub mask: u16,
     pub value: u16,
-}
-
-fn code(line: &str) -> &str {
-    let cut = [line.find(';'), line.find("//")].into_iter().flatten().min().unwrap_or(line.len());
-    line[..cut].trim()
-}
-
-/// Splits off a leading `label:` (or `public label:`); returns what follows.
-fn afterLabel(text: &str) -> &str {
-    let t = text.strip_prefix("public ").map(str::trim_start).unwrap_or(text);
-    if let Some(colon) = t.find(':') {
-        let name = t[..colon].trim();
-        if !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_') {
-            return t[colon + 1..].trim();
-        }
-    }
-    t
 }
 
 fn isInstruction(rest: &str) -> bool {
@@ -62,7 +47,7 @@ pub fn rewrite(source: &str) -> Result<(String, Vec<Patch>), String> {
         if text.to_ascii_lowercase().starts_with(".program") {
             index = 0;
         }
-        let rest = afterLabel(text);
+        let (_, rest) = splitLabel(text);
         let mut replaced: Option<String> = None;
         if isInstruction(rest) {
             let mnemonic = rest.split_whitespace().next().unwrap_or("").to_ascii_lowercase();

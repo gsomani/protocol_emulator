@@ -40,7 +40,7 @@ fn code(line: &str) -> &str {
 }
 
 /// Splits off a leading `label:` (or `public label:`); returns the label and what follows.
-fn split_label(text: &str) -> (Option<&str>, &str) {
+fn splitLabel(text: &str) -> (Option<&str>, &str) {
     let t = text.strip_prefix("public ").map(str::trim_start).unwrap_or(text);
     if let Some(colon) = t.find(':') {
         let name = t[..colon].trim();
@@ -64,7 +64,7 @@ fn makeRelative(source: &str) -> Result<String, String> {
             labels.clear();
             continue;
         }
-        let (label, rest) = split_label(text);
+        let (label, rest) = splitLabel(text);
         if let Some(name) = label {
             labels.insert(name.to_string(), count);
         }
@@ -79,7 +79,7 @@ fn makeRelative(source: &str) -> Result<String, String> {
         if text.to_ascii_lowercase().starts_with(".program") {
             index = 0;
         }
-        let (_, rest) = split_label(text);
+        let (_, rest) = splitLabel(text);
         let isInstr = !rest.is_empty() && (!rest.starts_with('.') || rest.to_ascii_lowercase().starts_with(".word"));
         let lower = rest.to_ascii_lowercase();
         let isJmp = isInstr && (lower == "jmp" || lower.starts_with("jmp ") || lower.starts_with("jmp\t"));
