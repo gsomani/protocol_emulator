@@ -1,6 +1,6 @@
 // The master side of PioJtagTb (PioLoadCoreDut: PioLoadCore + PioPads on TCK pad 0, TDI pad 1, TMS pad 2, TDO pad 3) against
 // the Pico's PIO TAP emulator: the target is a PioBlock that runs Pico/src/PioPrograms/JtagTap.pio (the
-// assembled JtagTapRom, written into the block's program RAM by the testbench), with pins mapped as on the
+// assembled program, written into the block's program RAM by the testbench), with pins mapped as on the
 // Pico (TCK = GPIO 16, TDI and TMS = the IN pins GPIO 18 and 19, TDO = the OUT pin GPIO 20). The block's FIFOs are
 // brought out (txWrEn/txWrData, rxRdEn/rxEmpty/rxData): the C++ testbench PioJtagTapPioTb.cpp, whose top level this
 // is, plays core 1 on them with a JtagTapModel (JtagTapModel.h) and decodes uartTx.
@@ -13,11 +13,7 @@ module PioJtagTapPioDut #(
     input  logic        clk,
     input  logic        rstN,
     input  logic        uartRx,
-    // the target block's program
-    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  romAddr,
-    output logic [15:0] instr,
-    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottomRom,
-    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTopRom,
+    // the target block's program (written by the testbench from Build/JtagTap.hex and .json)
     input  logic        enable,
     input  logic        progWrEn,
     input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  progAddr,
@@ -45,9 +41,6 @@ module PioJtagTapPioDut #(
     assign busValue = bus;
 
     // ---------------------------------------------------------------- the target: JtagTap.pio in a PioBlock
-    JtagTapRom rom (.addr(romAddr), .instr(instr), .wrapBottom(wrapBottomRom), .wrapTop(wrapTopRom),
-                    .sideSetCount(), .sideSetOpt(), .sideSetPindirs());
-
     logic [7:0] irqFlags;
     WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) prog ();
     PioProgramCfgIf progCfg ();

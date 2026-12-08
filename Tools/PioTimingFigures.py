@@ -424,17 +424,26 @@ def whole(x):
 # ------------------------------------------------------------------------- the traces
 
 
+# the blocks of PioBlockDut that the figures look at (the Slot enum of PioEngineTb.cpp) and its settings in the Makefile
+UART_TX = (3, 5)           # UartTx of pair 0 and pair 1; the UartRx of a pair is the next block
+STALL_SLOT, SPI_SLOT = 8, 17
+ENGINE_PARAMS = ("-GN_BLOCKS=18", "-GSM_IDS=64'h104000", "-GFIFO_LOG2=128'h22222222222222224444422222222222")
+
+
+def slot(i, below="block"):
+    return f"PioBlockDut.slot[{i}]" + (f".{below}" if below else "")
+
+
 def engineTrace():
-    sources = sorted(sim.glob("PioEngine*Dut.sv")) + sorted(pio.glob("*.sv"))
-    sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "TestCrcA", "TestCrcB", "TestCrcC", "TestCrcD", "TestXor", "TestRel", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
-    return simulate("EngineTb", "PioEngineDut", sources, [("PioEngineDut.uart", 0), ("PioEngineDut.spi", 0), ("PioEngineDut.stall", 0)],
-                    cpp=sim / "PioEngineTb.cpp")
+    sources = [sim / "PioBlockDut.sv"] + sorted(pio.glob("*.sv"))
+    keep = [(slot(i, None), 0) for i in (*UART_TX, UART_TX[0] + 1, STALL_SLOT, SPI_SLOT)]
+    return simulate("EngineTb", "PioBlockDut", sources, keep, cpp=sim / "PioEngineTb.cpp", params=ENGINE_PARAMS)
 
 
 def uartLine(w, pair, t):
-    """The UART line of one pair in PioUartLoopTest (bit `pair` of lineW)."""
-    value = w.at(w.find("PioEngineDut.uart", "lineW"), t)
-    return int(value.rjust(2, "0")[-1 - pair])
+    """The UART line of one pair in PioUartLoopTest (bit 0 of its UartTx block's pins)."""
+    value = w.at(w.find(slot(UART_TX[pair], "pins"), "pinsOut"), t)
+    return int(value[-1]) if value != "x" else 0
 
 
 def firstFall(line, after=1):
@@ -452,8 +461,8 @@ def meanTickGap(w, scope, clkScope):
 
 
 def uartTxFigure(w):
-    scope = "PioEngineDut.uart.pair[0].tx"
-    eng = Engine(w, scope, "PioEngineDut.uart")
+    scope = slot(UART_TX[0], "block.engine")
+    eng = Engine(w, scope, slot(UART_TX[0]))
     pop = w.edges(w.find(scope, "txPop"), "1")[0]
     cycles = eng.cycles(pop - 5 * 10000, pop + 150 * 10000, ticksOnly=True)
     text = programLines("UartTx")
@@ -504,8 +513,8 @@ def uartTxFigure(w):
 
 
 def uartRxFigure(w):
-    scope = "PioEngineDut.uart.pair[0].rx"
-    eng = Engine(w, scope, "PioEngineDut.uart")
+    scope = slot(UART_TX[0] + 1, "block.engine")
+    eng = Engine(w, scope, slot(UART_TX[0] + 1))
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     line = [uartLine(w, 0, c["t"]) for c in cycles]
     fall = firstFall(line)
@@ -549,7 +558,7 @@ def uartRxFigure(w):
     fact("uartRx.stopCheckBits", whole(stopCheck / bit + 0))
     fact("uartRx.bitCycles", bit)
     fact("uartRx.setLength", setX[1])
-    realGap, _, _ = meanTickGap(w, "PioEngineDut.uart.pair[1].tx", "PioEngineDut.uart")
+    realGap, _, _ = meanTickGap(w, slot(UART_TX[1], "block.engine"), slot(UART_TX[1]))
     syncClocks = int(round(seen * clk))
     inBit = samples[0] - bit                       # how far into its bit the first sample lands
     fact("uartRx.sampleIntoBit", inBit)
@@ -568,9 +577,9 @@ def uartRxFigure(w):
 
 
 def tickFigure(w):
-    scope = "PioEngineDut.uart.pair[1].tx"
-    eng = Engine(w, scope, "PioEngineDut.uart")
-    avgGap, tickTimes, _ = meanTickGap(w, scope, "PioEngineDut.uart")
+    scope = slot(UART_TX[1], "block.engine")
+    eng = Engine(w, scope, slot(UART_TX[1]))
+    avgGap, tickTimes, _ = meanTickGap(w, scope, slot(UART_TX[1]))
     gaps = [round((b - a) / eng.periodPs) for a, b in zip(tickTimes, tickTimes[1:])]
     short, long_ = min(gaps), max(gaps)
     assert long_ == short + 1, f"tick gaps are {sorted(set(gaps))}, expected two neighbouring values"
@@ -605,14 +614,18 @@ def tickFigure(w):
 
 
 def spiFigure(w, mode):
-    scope, spi = "PioEngineDut.spi.block.engine", "PioEngineDut.spi"
+    scope, spi = slot(SPI_SLOT, "block.engine"), slot(SPI_SLOT)
     eng = Engine(w, scope, spi)
-    ids = {k: w.find(spi, k) for k in ("sck", "mosi", "miso", "csN")}
-    cycles = eng.cycles(0, 10**12, ticksOnly=True)
+    pins = slot(SPI_SLOT, "pins")
+    pinsOut, pinsIn = w.find(pins, "pinsOut"), w.find(pins, "pinsIn")
+    ids = {"mosi": bitSignal(w, pinsOut, lambda v: v & 1), "sck": bitSignal(w, pinsOut, lambda v: v >> 1 & 1),
+           "miso": bitSignal(w, pinsIn, lambda v: v >> 2 & 1)}
+    # the runs of the test are the times the block is enabled: the first is mode 0 and the second mode 1, both at divider 4
+    starts = w.edges(w.find(slot(SPI_SLOT, "block"), "enable"), "1")
+    runStart, runEnd = starts[mode], starts[mode + 1] if mode + 1 < len(starts) else 10**15
+    cycles = eng.cycles(0, 10**15, ticksOnly=True)
     sck = [int(w.at(ids["sck"], c["t"])) for c in cycles]
-    csn = [w.at(ids["csN"], c["t"]).rjust(2, "0") for c in cycles]
-    select = "10" if mode == 0 else "01"            # the chip select of the run that uses this mode (divider 4)
-    rises = [k for k in range(1, len(cycles)) if sck[k - 1] == 0 and sck[k] == 1 and csn[k] == select]
+    rises = [k for k in range(1, len(cycles)) if sck[k - 1] == 0 and sck[k] == 1 and runStart <= cycles[k]["t"] < runEnd]
     period = {b - a for a, b in zip(rises[:8], rises[1:8])}
     assert len(period) == 1, f"SCK period is not constant: {sorted(period)}"
     period = period.pop()
@@ -797,8 +810,8 @@ def i2cZoomFigure(w):
 
 
 def stallFigures(w):
-    scope = "PioEngineDut.stall.eng"
-    eng = Engine(w, scope, "PioEngineDut.stall", extra={"rxFull": (scope, "rxFull"), "rxLevel": (scope + ".execute", "rxLevel")})
+    scope = slot(STALL_SLOT, "block.engine")
+    eng = Engine(w, scope, slot(STALL_SLOT), extra={"rxFull": (scope, "rxFull"), "rxLevel": (scope + ".execute", "rxLevel")})
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     text = ["in pins, 8", "jmp 0"]
     stalls = [k for k, c in enumerate(cycles) if c["stall"]]
@@ -850,8 +863,8 @@ def stallFigures(w):
 
 
 def syncFigure(w):
-    scope = "PioEngineDut.uart.pair[0].rx"
-    eng = Engine(w, scope, "PioEngineDut.uart")
+    scope = slot(UART_TX[0] + 1, "block.engine")
+    eng = Engine(w, scope, slot(UART_TX[0] + 1))
     cycles = eng.cycles(0, 10**12, ticksOnly=True)
     line = [uartLine(w, 0, c["t"]) for c in cycles]
     fall = firstFall(line)

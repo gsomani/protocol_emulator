@@ -6,7 +6,7 @@
   <div class="node sw"><b>make sim</b></div><span class="arrow">&rarr;</span>
   <div class="node sw"><b>toolsTest</b><small>Python unit tests</small></div>
   <div class="node sw"><b>loaderSim</b><small>UART link testbenches</small></div>
-  <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
+  <div class="node sw"><b>PioEngineTb</b><small>nine engine tests on 18 PioBlocks</small></div>
 </div>
 <p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
 <snip src="Fpga/Sim/ClockBench.h" title="ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches"></snip>
@@ -15,9 +15,10 @@
 <p>A failure in a big test says little. The link modules have their own testbenches, from a single module up to the board top level, so a fault is localised before the engine is blamed. The engine is then checked against behavioural SPI, I2C, PS/2 and SWD models, the echo runs at real timing, and only the hardware tests use real devices, with the Pico as the reference.</p></div>
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
-<p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
-<snip src="Fpga/Sim/PioEngineDut.sv" from="^module" title="PioEngineDut: the six test wrappers side by side"></snip>
-<snip src="Fpga/Sim/PioEngineTb.cpp" from="^int main" title="PioEngineTb.cpp: the six tests, one after the other"></snip>
+<p><code>PioEngineTb</code> runs nine tests one after the other on one top level, <code>PioBlockDut</code>: 18 <code>PioBlock</code>s (program RAM + engine) side by side, every port of every block an array the C++ testbench drives. Before the reset ends the testbench writes each block's program through its write port, from the assembled <code>Build/&lt;Name&gt;.hex</code> and <code>.json</code> (<code>PioBlockBench.h</code>), and sets each block's settings. What connects blocks (a UART line from one engine's pin to another's, two engines sharing their IRQ flags) and the SPI slaves are C++ too. The engines of a test stay disabled until its function starts them. It prints one PASS line only if all finish without errors.</p>
+<snip src="Fpga/Sim/PioBlockDut.sv" from="^module" title="PioBlockDut: N_BLOCKS PioBlocks with plain array ports"></snip>
+<snip src="Fpga/Sim/PioBlockBench.h" from="^struct PioProgram" title="PioBlockBench.h: programs and settings of the blocks"></snip>
+<snip src="Fpga/Sim/PioEngineTb.cpp" from="^int main" title="PioEngineTb.cpp: the tests, one after the other"></snip>
 <table>
 <tr><th>Module</th><th>Program</th><th>What it checks</th></tr>
 <tr><td><code>PioIsaTest</code> <small>(two blocks)</small></td><td><code>TestIsaA.pio</code>, <code>TestIsaB.pio</code></td><td>Every instruction family: <code>mov</code> (plain, invert, bit-reverse), <code>in</code>, <code>jmp</code> conditions, <code>set</code>, <code>push</code>, <code>pull</code> block/ifempty/noblock, <code>out</code> to X/Y/pins, <code>out exec</code>, <code>irq</code> set/clear/wait, <code>wait gpio</code>, side-set, <code>set pindirs</code>. Expected RX words and final pin/IRQ state are written down in the test.</td></tr>
@@ -27,13 +28,12 @@
 <tr><td><code>PioSpiTest</code></td><td><code>SpiCpha0/1</code></td><td>Both modes at dividers 2 and 4 through a <code>PioBlock</code>, reloading the program between runs, against <code>SpiSlaveModel</code></td></tr>
 </table>
 <details class="detail" data-level="1"><summary>How the test programs and expected values work</summary><div class="detailBody">
-<p>The engine test modules wire their engines with <code>PioRomConfig</code> (settings from the generated ROM plus parameters) and <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code> instances, the same interfaces the real designs use.</p>
-<p>The test programs are ordinary <code>.pio</code> files assembled by the same tool as the real ones, so the tests also exercise the assembler and the generated ROM modules. Each pushes known results to the RX FIFO; a monitor drains the FIFO into an array and the test compares it with expected words. The expected values were derived from the PIO instruction set documentation, not compared with silicon.</p>
+<p>Each block of <code>PioBlockDut</code> is wired with <code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code>, <code>PioShiftCfgIf</code>, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code> instances, the same interfaces the real designs use; the testbench sets their members (<code>BlockConfig</code>), and the wrap and side-set settings come from the assembler's <code>.json</code>.</p>
+<p>The test programs are ordinary <code>.pio</code> files assembled by the same tool as the real ones, so the tests also exercise the assembler. Each pushes known results to the RX FIFO; a monitor drains the FIFO into an array and the test compares it with expected words. The expected values were derived from the PIO instruction set documentation, not compared with silicon.</p>
 <p>The engine testbench was validated by <b>mutation</b>: deliberately breaking the engine (ignoring delays, bit-reverse, IN shift direction, the <code>jmp x--</code> decrement, relative IRQ numbering) made it fail every time. One gap was found and closed: a delay bug that affects TX and RX equally was invisible to the loopback, so the independent TX monitor was added.</p>
 <p><b>Not covered:</b> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised.</p></div></details>
 <snip src="Fpga/Sim/Programs/TestIsaA.pio" title="TestIsaA.pio"></snip>
-<snip src="Fpga/Sim/PioEngineIsaDut.sv" from="^module" title="PioEngineIsaDut"></snip>
-<snip src="Fpga/Sim/PioEngineAutoDut.sv" from="^module" title="PioEngineAutoDut"></snip>
+<snip src="Fpga/Sim/PioEngineTb.cpp" from="^enum Slot" to="^constexpr uint64_t SM_IDS" title="PioEngineTb.cpp: the blocks of each test"></snip>
 
 <h3 id="models">Slave models</h3>
 <p>The devices on the pins are C++ classes (<code>Fpga/Sim/*Model.h</code>), part of the testbench. <code>ClockBench.h</code> calls the testbench's <code>settle()</code> after every evaluation of the design; the models read the bus there and set the inputs they drive, and the design is evaluated again at the same time, so a model reacts as fast as a continuous assignment would. A model that waits (clock stretching, the keyboard's clock) asks for a step at a later time.</p>

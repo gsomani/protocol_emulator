@@ -60,7 +60,7 @@
 <h2 id="pioBlock">PioBlock: the generic engine</h2>
 <p>A <code>PioEngine</code> plus a writable <code>PioProgramRam</code>. <b>What it does for the level above:</b> it is a PIO state machine with no protocol in it. Load any program through <code>prog</code> while <code>enable</code> is low, set the configuration through the four configuration interfaces, then raise <code>enable</code>. Dropping <code>enable</code> resets the state machine and clears both FIFOs, after which a different program can be loaded.</p>
 <div class="why"><b class="whyTitle">Why a RAM and not a ROM</b>
-<p>The engine testbenches use a ROM that <code>PioToHex</code> generates from one <code>.pio</code> file, so changing the program means a new bitstream. A RAM that the host can write makes the program data, not hardware. The price is that the engine no longer sees a constant program, so the synthesis tool cannot simplify the logic for it. That is why the pin logic had to be written for speed (<a href="Design.html#history">history</a>).</p></div>
+<p>A ROM that <code>PioToHex</code> generates from one <code>.pio</code> file fixes the program, so changing it means a new bitstream. A RAM that the host can write makes the program data, not hardware. The price is that the engine no longer sees a constant program, so the synthesis tool cannot simplify the logic for it. That is why the pin logic had to be written for speed (<a href="Design.html#history">history</a>).</p></div>
 <p>One state machine for now; more could be added behind the same interfaces.</p>
 <snip src="Fpga/Pio/PioBlock.sv" from="^module" title="PioBlock"></snip>
 <h3 id="programRam">PioProgramRam</h3>

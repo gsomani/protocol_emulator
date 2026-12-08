@@ -1565,7 +1565,7 @@ endmodule</code></pre></div></details>
 endmodule</code></pre></div></details>
 
 <h2 id="romConfig">PioRomConfig: settings for a ROM-driven engine</h2>
-<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults. The engine testbenches use it. The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
+<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults, for an engine with a fixed program (no testbench uses it now: they write their programs into a <code>PioBlock</code>). The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioRomConfig.sv &middot; lines 9-88 (80)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">module PioRomConfig #(
     parameter logic [15:0] CLK_DIV_INT     = 1,
     parameter logic [7:0]  CLK_DIV_FRAC    = 0,

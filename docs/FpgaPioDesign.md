@@ -32,7 +32,8 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
                   +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
                              |
                              v
-                     a testbench top level = PioEngine + <Name>Rom (+ FIFO glue); the board top level is Fpga/PioLoadTop.sv
+                     a ROM-driven engine (PioEngine + <Name>Rom + PioRomConfig); the testbenches and the board top
+                     level (Fpga/PioLoadTop.sv) write .hex into a PioBlock's program RAM instead
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
                      Build/PioLoadTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
@@ -101,7 +102,8 @@ Fpga/
     PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb, PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioLoadTopTb    UART link testbenches (.cpp + Dut.sv), from one module up to the board top level
     PioLoadCoreDut.sv    the one top level of the protocol testbenches: PioLoadCore + PioPads, pads and pulls set per testbench (Makefile)
     UsbBench.h           the USB bus on PioLoadCoreDut, shared by the USB testbenches
-    PioEngineTb          the engine tests (PioEngineDut.sv holds the nine PioEngine<Test>Dut.sv wrappers)
+    PioEngineTb          the engine tests, on PioBlockDut.sv (18 PioBlocks with plain array ports)
+    PioBlockBench.h      a block's program (Build/<Name>.hex and .json) and settings, for PioEngineTb and the Pico-side benches
     SpiSlaveModel.h, I2cSlaveModel.h, Ps2DeviceModel.h, SwdTargetModel.h, JtagTapModel.h, UsbDeviceModel.h   C++ device models, run by the testbenches
     UartModel.h          the host's ends of a UART line in C++ (a monitor that decodes, a transmitter)
     Programs/*.pio       test programs (simulation only)
@@ -186,7 +188,8 @@ in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`,
 `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
 their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the
 four configuration interfaces from the ROM's wrap and side-set outputs plus parameters
-(pin mapping, shift control, initial pins); the engine testbenches use it.
+(pin mapping, shift control, initial pins). No testbench uses it now: they write the
+program into a `PioBlock` (`PioBlockBench.h`).
 The registers of one state machine (pc, X, Y, OSR, ISR, their counts, delay, EXEC, IRQ
 wait) are one `pioState_t` struct from `PioStatePkg`: `PioEngine` holds `st`, `PioExecute`
 computes `nst` from it, and the reset value is all zero but `osrCount` = 32. The small combinational
@@ -373,11 +376,14 @@ summary line.
 ### 9.1 `Fpga/Sim/PioEngineTb.cpp`
 
 `PioEngineTb` releases reset once and runs nine independent tests one after the
-other, each with its own engines, generated ROMs and result checks (the engines of
-a test stay disabled until its function starts them): `runIsa` (the `isaSet` rows,
-wrapper `PioEngineIsaDut`), `runAuto` (`PioEngineAutoDut`), `runUartLoop`
-(`pair`, TX monitor), `runFrameErr`, `runSpi` (9.4), `runStall`
-(`PioEngineAutopushStallDut`) `runShare` (two engines sharing the IRQ flags, `PioEngineShareDut`, 6.6.1 of [PioEngine.md](PioEngine.md)) `runCrc` (the CRC unit and XOR, five engines, `PioEngineCrcDut`, 6.14) and `runRel` (relative jumps in a 57-word program, `PioEngineRelDut`, 6.13). All nine wrappers sit in `PioEngineDut.sv`. It prints one PASS
+other on one top level, `PioBlockDut.sv`: 18 `PioBlock`s side by side whose ports
+are arrays (the `Slot` enum of the testbench says which block belongs to which test;
+the Makefile sets the blocks' SM_IDs and FIFO depths). Before the reset ends the
+testbench writes every block's program from `Build/<Name>.hex` and `.json`
+(`PioBlockBench.h`) and sets its settings; the UART loopback lines, the shared IRQ
+flags and the SPI slaves are wired in C++. The engines of a test stay disabled until
+its function starts them: `runIsa` (the `isaSet` rows), `runAuto`, `runUartLoop`
+(`pair`, TX monitor), `runFrameErr`, `runSpi` (9.4), `runStall`, `runShare` (two engines sharing the IRQ flags, 6.6.1 of [PioEngine.md](PioEngine.md)), `runCrc` (the CRC unit and XOR, five engines, 6.14) and `runRel` (relative jumps in a 57-word program, 6.13). It prints one PASS
 line only if all nine finish without errors. A monitor in the testbench drains the RX
 FIFOs into arrays.
 
@@ -394,7 +400,7 @@ FIFOs into arrays.
 | `fe` (`SM_ID=1`) | `UartRx` | good byte, byte with low stop bit (dropped, RX level unchanged, IRQ flag 5 = 4 + `SM_ID`), good byte |
 
 The test programs are ordinary `.pio` files assembled by the same tool, so the
-tests also exercise the assembler and the generated ROM modules.
+tests also exercise the assembler.
 
 ### 9.3 Confidence
 
@@ -410,7 +416,7 @@ MOV to PINDIRS and `PUSH` noblock on a full FIFO are implemented but not
 exercised. These are simulation tests only; the hardware results are in
 section 10.5.
 
-### 9.4 SPI on the generic block (`runSpi` in `Fpga/Sim/PioEngineTb.cpp`, `PioEngineSpiDut.sv`)
+### 9.4 SPI on the generic block (`runSpi` in `Fpga/Sim/PioEngineTb.cpp`)
 
 SPI master programs from `Pico/src/PioPrograms/` (`SpiCpha0.pio`, mode 0;
 `SpiCpha1.pio`, mode 1; 4 PIO cycles per bit, SCK on the side-set pin) are

@@ -378,9 +378,11 @@ $(eval $(call loadCoreTb,PioUartTb,-GN_PADS=2))                 # the FPGA's RX 
 $(foreach t,PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval $(call loadCoreTb,$(t),-GN_PADS=3 -GPULL_DOWN=3)))     # USB, see UsbBench.h
 # the Pico's PIO emulators against the master: a PioBlock with the Pico's program beside PioLoadCoreDut
 top_PioJtagTapPioTb  := PioJtagTapPioDut
-src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv) $(buildDir)/JtagTap.v
+src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)
+dep_PioJtagTapPioTb  := $(buildDir)/JtagTap.hex $(buildDir)/JtagTap.json
 top_PioSwdTargetPioTb := PioSwdTargetPioDut
-src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv) $(buildDir)/SwdTarget.v
+src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)
+dep_PioSwdTargetPioTb := $(buildDir)/SwdTarget.hex $(buildDir)/SwdTarget.json
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
 define fifoTb
 top_PioFifoD$(1)Tb := PioFifo
@@ -393,12 +395,17 @@ src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAs
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
-$(foreach t,PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL))
+$(foreach t,PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv)
-# the engine tests: one wrapper per test (Fpga/Sim/PioEngine<Test>Dut.sv) inside the top level PioEngineDut
-top_PioEngineTb      := PioEngineDut
-src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp $(wildcard Fpga/Sim/PioEngine*Dut.sv) $(pioEngineSv) $(simRoms) $(pioRoms)
+# the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
+# FIFOs of 16 words for the CRC blocks 11 to 15); the testbench writes the programs (Build/<Name>.hex and .json)
+engineSlotsSmIds  := 64'h104000
+engineSlotsFifos  := 128'h22222222222222224444422222222222
+top_PioEngineTb      := PioBlockDut
+src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp Fpga/Sim/PioBlockDut.sv $(pioEngineSv)
+vlx_PioEngineTb      := -GN_BLOCKS=18 -GSM_IDS="$(engineSlotsSmIds)" -GFIFO_LOG2="$(engineSlotsFifos)"
+dep_PioEngineTb      := $(pioPrograms)
 
 $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicData4.hex $(frameDir)/AsicData5.hex &: Tools/AsicFrames.py Tools/PioFrame.py
 	python3 Tools/AsicFrames.py $(frameDir)
@@ -408,9 +415,9 @@ loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t))
 	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
 
 # a C++ testbench, one rule per executable: Verilator makes the model and builds it with the .cpp
-# into V<Tb>; a change in any source (or the generated ROMs) rebuilds it
+# into V<Tb>; a change in any source (or the assembled programs it reads, dep_<Tb>) rebuilds it
 define cppTbRule
-$$(simDir)/$(1)/V$(1): $$(src_$(1)) $$(svIfaces) $$(wildcard Fpga/Sim/*.h)
+$$(simDir)/$(1)/V$(1): $$(src_$(1)) $$(dep_$(1)) $$(svIfaces) $$(wildcard Fpga/Sim/*.h)
 	@mkdir -p $$(simDir)
 	@echo "verilator $(1)"
 	@verilator $$(vlCppFlags) --top-module $$(top_$(1)) $$(vlx_$(1)) -o V$(1) -Mdir $$(simDir)/$(1) $$(svIfaces) $$(src_$(1)) > $$(simDir)/$(1).log 2>&1 || { cat $$(simDir)/$(1).log >&2; exit 1; }
@@ -429,10 +436,10 @@ docSite:
 	python3 Tools/BuildSite.py
 
 # The timing diagrams of the website are made from the simulation: the script builds the
-# testbenches with Verilator (tracing on) and reads their waveforms. It needs the generated ROMs
+# testbenches with Verilator (tracing on) and reads their waveforms. It needs the assembled programs
 # and the frame files the testbenches read. The result, Site/Src/Figures/, is committed, so
 # docSite does not need this.
-figureSrc := $(simRoms) $(pioRoms) $(loaderFrames)
+figureSrc := $(pioPrograms) $(loaderFrames)
 .PHONY: timingFigures timingCheck
 timingFigures: $(figureSrc)
 	python3 Tools/PioTimingFigures.py

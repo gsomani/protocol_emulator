@@ -19,7 +19,7 @@
 <tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
 <tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
 <tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
-<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>the engine testbenches (fixed ROMs)</td></tr>
+<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>an engine with a fixed program (<code>PioRomConfig</code>); the testbenches read <code>.hex</code> and <code>.json</code> instead</td></tr>
 </table>
 <p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a testbench top level, or the host over UART for <code>PioLoadTop</code>.</p>
 <snip src="Tools/PioToHex/src/main.rs" from="^#!\[allow" to="^use " title="PioToHex header and usage"></snip>

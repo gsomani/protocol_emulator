@@ -1,6 +1,6 @@
 // The master side of PioSwdTb (PioLoadCoreDut: PioLoadCore + PioPads, SWCLK pad 0 and SWDIO pad 1, a pulled-up bus) against the
 // Pico's PIO SWD target emulator: the target is a PioBlock that runs Pico/src/PioPrograms/SwdTarget.pio (the
-// assembled SwdTargetRom, written into the block's program RAM by the testbench), with pins mapped as on the Pico
+// assembled program, written into the block's program RAM by the testbench), with pins mapped as on the Pico
 // (SWCLK = GPIO 16, SWDIO = GPIO 18, both the IN and the OUT pin). The block's FIFOs are brought out
 // (txWrEn/txWrData, rxRdEn/rxEmpty/rxData): the C++ testbench PioSwdTargetPioTb.cpp, whose top level this is, plays
 // core 1 on them with a SwdTargetModel (SwdTargetModel.h) and decodes uartTx. bus[0] is SWCLK, bus[1] SWDIO.
@@ -13,11 +13,7 @@ module PioSwdTargetPioDut #(
     input  logic        clk,
     input  logic        rstN,
     input  logic        uartRx,
-    // the target block's program
-    input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  romAddr,
-    output logic [15:0] instr,
-    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapBottomRom,
-    output logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  wrapTopRom,
+    // the target block's program (written by the testbench from Build/SwdTarget.hex and .json)
     input  logic        enable,
     input  logic        progWrEn,
     input  logic [PioIsaPkg::PROG_ADDR_BITS-1:0]  progAddr,
@@ -45,9 +41,6 @@ module PioSwdTargetPioDut #(
     assign busValue = bus;
 
     // ---------------------------------------------------------------- the target: SwdTarget.pio in a PioBlock
-    SwdTargetRom rom (.addr(romAddr), .instr(instr), .wrapBottom(wrapBottomRom), .wrapTop(wrapTopRom),
-                      .sideSetCount(), .sideSetOpt(), .sideSetPindirs());
-
     logic [7:0] irqFlags;
     WritePortIf #(.ADDR_W(PioIsaPkg::PROG_ADDR_BITS), .DATA_W(16)) prog ();
     PioProgramCfgIf progCfg ();

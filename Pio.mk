@@ -15,10 +15,11 @@ pioNames ?= UartTx UartRx
 # Test programs for the Verilog engine (simulation only, not run on the Pico).
 simPioDir   ?= Fpga/Sim/Programs
 simPioNames ?= TestIsaA TestIsaB TestAuto TestShareA TestShareB TestCrcA TestCrcB TestCrcC TestCrcD TestXor TestRel SpiCpha0 SpiCpha1
-simRoms     := $(foreach n,$(simPioNames),$(buildDir)/$(n).v)
 pioTool  := Tools/PioToHex/target/release/PioToHex
 pioRoms  := $(foreach n,$(pioNames),$(buildDir)/$(n).v)
 pioHexes := $(foreach n,$(pioNames),$(buildDir)/$(n).hex)
+# what the engine testbench and the timing figures read: the words and the settings of every program
+pioPrograms := $(foreach n,$(simPioNames) $(pioNames),$(buildDir)/$(n).hex $(buildDir)/$(n).json)
 
 .PHONY: pioHex picoBuild picoFlash
 

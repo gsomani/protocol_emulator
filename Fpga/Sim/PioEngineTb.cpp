@@ -1,6 +1,9 @@
-// Testbench for PioEngine, C++ for Verilator (top level PioEngineDut, which holds the six test
-// designs; see PioEngine<Test>Dut.sv). The tests run one after the other on one clock and one
-// reset, each with its own checks; the engines of a test stay disabled until the test enables them.
+// Testbench for PioEngine, C++ for Verilator (top level PioBlockDut: 18 PioBlocks side by side, one or more per test, see
+// Slot below). The programs are written into the blocks' program RAMs before the reset ends (the SPI test loads its own),
+// the settings are those each test needs (BlockConfig, PioBlockBench.h), and what connects the blocks (a UART line from
+// one engine's pin to another's, two engines sharing their IRQ flags) and the SPI slaves are here in C++. The tests run
+// one after the other on one clock and one reset, each with its own checks; the engines of a test stay disabled until the
+// test enables them.
 //   runIsa          ISA sweep (TestIsaA / TestIsaB)
 //   runAuto         autopush / autopull
 //   runUartLoop     real UartTx / UartRx programs in loopback at two dividers
@@ -16,14 +19,32 @@
 #include <vector>
 
 #include "ClockBench.h"
+#include "PioBlockBench.h"
 #include "SpiSlaveModel.h"
-#include "VPioEngineDut.h"
+#include "VPioBlockDut.h"
 
 namespace {
 
 constexpr double HALF_CLK_NS = 5.0;            // 100 MHz
 constexpr double TIMEOUT_NS  = 20000000.0;
 constexpr uint32_t SPI_SLAVE_TX = 0x5AC30F81;  // what the SPI slaves send
+constexpr uint32_t PINS_A5      = 0xA5;        // the pin levels of the tests that read fixed pins
+
+// The blocks of PioBlockDut and the test each belongs to. The Makefile builds PioBlockDut with N_BLOCKS = N_SLOTS and the
+// SM_IDs and FIFO depths below (SM_IDS, FIFO_LOG2); the testbench checks SM_IDS through the smIds port.
+enum Slot {
+    ISA0, ISA1,                                         // TestIsaA, TestIsaB
+    AUTO,                                               // TestAuto
+    UART_TX0, UART_RX0, UART_TX1, UART_RX1,             // two UartTx -> UartRx pairs
+    FE,                                                 // UartRx, SM_ID 1
+    STALL,                                              // `in pins, 8 ; jmp 0`
+    SHARE0, SHARE1,                                     // TestShareA (SM_ID 0), TestShareB (SM_ID 1)
+    CRC0,                                               // TestCrcA to D and TestXor in CRC0 .. CRC0 + 4, FIFOs of 16 words
+    REL = CRC0 + 5,                                     // TestRel
+    SPI,                                                // SpiCpha0 / SpiCpha1, loaded by the test
+    N_SLOTS
+};
+constexpr uint64_t SM_IDS = 1ull << (2 * FE) | 1ull << (2 * SHARE1);
 
 // Empties an RX FIFO one word every other clock, like the monitor processes of the SystemVerilog
 // testbench: the read enable is a register, set from what the FIFO showed before the clock edge.
@@ -48,11 +69,25 @@ struct Feeder {
     int     sent = 0;
 };
 
-class Bench : public ClockBench<VPioEngineDut> {
+class Bench : public ClockBench<VPioBlockDut> {
 public:
     Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS) {
         dut.rstN = 0;
-        dut.spiCsN = 3;
+        configure();
+    }
+
+    // write every test's program into its block (one word per clock, all blocks at once)
+    void loadPrograms() {
+        for (int a = 0; a < PROG_WORDS; a++) {
+            for (int s = 0; s < N_SLOTS; s++) {
+                if (s == SPI) continue;
+                dut.progWrEn[s] = 1;
+                dut.progAddr[s] = a;
+                dut.progData[s] = program[s].word(a);
+            }
+            clocks(1);
+        }
+        for (int s = 0; s < N_SLOTS; s++) dut.progWrEn[s] = 0;
     }
 
     void runIsa();
@@ -65,6 +100,7 @@ public:
     void runCrc();
     void runRel();
 
+    PioProgram program[N_SLOTS];
     Drain isaDrain[2];
     Drain autoDrain;
     Drain shareDrain[2];
@@ -73,6 +109,7 @@ public:
     int   shareMismatch = 0;       // clocks in which the two copies of the shared IRQ flags differed
     Drain uartDrain[2];
     Drain spiDrain;
+    unsigned csN = 3;              // the SPI chip selects, active low
     spimodel::SpiSlaveModel spiSlave[2] = {{0, SPI_SLAVE_TX}, {1, SPI_SLAVE_TX}};     // CPHA 0 on csN[0], CPHA 1 on csN[1]
     Feeder uartFeed[2];
     const uint8_t uartMsg[6] = {'H', 'e', 'l', 'l', 'o', 0x55};
@@ -86,68 +123,119 @@ public:
     bool    wfPrev  = true;
 
 protected:
-    // the SPI slaves on the bus of the SPI test; MISO comes from the selected one
+    // what connects the blocks: the UART lines, the shared IRQ flags, and the SPI bus with its slaves
     bool settle() override {
-        bool m0   = spiSlave[0].update(dut.spiCsN & 1, dut.spiSck, dut.spiMosi);
-        bool m1   = spiSlave[1].update((dut.spiCsN >> 1) & 1, dut.spiSck, dut.spiMosi);
-        bool miso = (dut.spiCsN & 1) ? m1 : m0;
-        if (dut.spiMiso == miso) return false;
-        dut.spiMiso = miso;
-        return true;
+        bool changed = false;
+        for (int p = 0; p < 2; p++) changed |= drive(dut.pinsIn[UART_RX0 + 2 * p], dut.pinsOut[UART_TX0 + 2 * p] & 1);
+        changed |= drive(dut.irqExtSet[SHARE0], dut.irqSet[SHARE1]) | drive(dut.irqExtClr[SHARE0], dut.irqClr[SHARE1]);
+        changed |= drive(dut.irqExtSet[SHARE1], dut.irqSet[SHARE0]) | drive(dut.irqExtClr[SHARE1], dut.irqClr[SHARE0]);
+        // SPI: MOSI = pin 0 (OUT), SCK = pin 1 (side-set), MISO = pin 2 (IN)
+        bool mosi = dut.pinsDir[SPI] & dut.pinsOut[SPI] & 1, sck = (dut.pinsDir[SPI] & dut.pinsOut[SPI] & 2) != 0;
+        bool m0   = spiSlave[0].update(csN & 1, sck, mosi);
+        bool m1   = spiSlave[1].update((csN >> 1) & 1, sck, mosi);
+        bool miso = (csN & 1) ? m1 : m0;
+        changed |= drive(dut.pinsIn[SPI], static_cast<uint32_t>(miso) << 2 | sck << 1 | mosi);
+        return changed;
     }
 
     void beforeRisingEdge() override {
         // ISA: both RX FIFOs
-        dut.isaRxRd = (isaDrain[0].onEdge(dut.isaRxEmpty & 1, dut.isaRxData0) ? 1 : 0)
-                    | (isaDrain[1].onEdge((dut.isaRxEmpty >> 1) & 1, dut.isaRxData1) ? 2 : 0);
+        for (int g = 0; g < 2; g++) dut.rxRdEn[ISA0 + g] = isaDrain[g].onEdge(dut.rxEmpty[ISA0 + g], dut.rxData[ISA0 + g]);
 
         // auto
-        dut.autoRdEn = autoDrain.onEdge(dut.autoRxEmpty, dut.autoRxData);
+        dut.rxRdEn[AUTO] = autoDrain.onEdge(dut.rxEmpty[AUTO], dut.rxData[AUTO]);
 
         // shared IRQ flags: both RX FIFOs, and the two copies of the flags must always be equal
-        dut.shareRxRd = (shareDrain[0].onEdge(dut.shareRxEmpty & 1, dut.shareRxData0) ? 1 : 0)
-                      | (shareDrain[1].onEdge((dut.shareRxEmpty >> 1) & 1, dut.shareRxData1) ? 2 : 0);
-        if (dut.shareIrq0 != dut.shareIrq1) shareMismatch++;
+        for (int g = 0; g < 2; g++) dut.rxRdEn[SHARE0 + g] = shareDrain[g].onEdge(dut.rxEmpty[SHARE0 + g], dut.rxData[SHARE0 + g]);
+        if (dut.irqFlags[SHARE0] != dut.irqFlags[SHARE1]) shareMismatch++;
 
         // CRC and XOR: five engines
-        {
-            uint32_t rd = 0;
-            for (int g = 0; g < 5; g++) {
-                if (crcDrain[g].onEdge((dut.crcRxEmpty >> g) & 1, dut.crcRxData[g])) rd |= 1u << g;
-            }
-            dut.crcRxRd = rd;
-        }
+        for (int g = 0; g < 5; g++) dut.rxRdEn[CRC0 + g] = crcDrain[g].onEdge(dut.rxEmpty[CRC0 + g], dut.rxData[CRC0 + g]);
 
         // relative jumps
-        dut.relRdEn = relDrain.onEdge(dut.relRxEmpty, dut.relRxData);
+        dut.rxRdEn[REL] = relDrain.onEdge(dut.rxEmpty[REL], dut.rxData[REL]);
 
         // UART loop: transmit feeders and receive drains
-        {
-            uint8_t txWr = 0;
-            for (int p = 0; p < 2; p++) {
-                Feeder &f = uartFeed[p];
-                bool applied = f.wr;
-                (p == 0 ? dut.uartTxByte0 : dut.uartTxByte1) = f.byte;
-                if (applied) txWr |= 1 << p;
-                bool full = (dut.uartTxFull >> p) & 1;
-                bool en   = (dut.uartEn >> p) & 1;
-                f.wr = en && !full && f.sent < 6 && !applied;
-                if (f.wr) f.byte = uartMsg[f.sent++];
-            }
-            dut.uartTxWr = txWr;
-            dut.uartRxRd = (uartDrain[0].onEdge(dut.uartRxEmpty & 1, dut.uartRxWord0) ? 1 : 0)
-                         | (uartDrain[1].onEdge((dut.uartRxEmpty >> 1) & 1, dut.uartRxWord1) ? 2 : 0);
-            watchTxWaveform();
+        for (int p = 0; p < 2; p++) {
+            Feeder &f = uartFeed[p];
+            int tx = UART_TX0 + 2 * p, rx = UART_RX0 + 2 * p;
+            bool applied = f.wr;
+            dut.txWrData[tx] = f.byte;
+            dut.txWrEn[tx]   = applied;
+            f.wr = dut.enable[tx] && !dut.txFull[tx] && f.sent < 6 && !applied;
+            if (f.wr) f.byte = uartMsg[f.sent++];
+            dut.rxRdEn[rx] = uartDrain[p].onEdge(dut.rxEmpty[rx], dut.rxData[rx]);
         }
+        watchTxWaveform();
 
         // SPI
-        dut.spiRxRdEn = spiDrain.onEdge(dut.spiRxEmpty, dut.spiRxData, dut.spiEnable);
-        if (!dut.spiEnable) spiDrain.words.clear();
+        dut.rxRdEn[SPI] = spiDrain.onEdge(dut.rxEmpty[SPI], dut.rxData[SPI], dut.enable[SPI]);
+        if (!dut.enable[SPI]) spiDrain.words.clear();
     }
 
 private:
+    // the settings of every block, and the programs of all but the SPI block
+    void configure() {
+        BlockConfig isa;   isa.outCount = 8;  isa.setCount = 5;  isa.sideBase = 8;
+        BlockConfig au;    au.outCount = 1;  au.setCount = 1;  au.autoPush = au.autoPull = true;  au.pushThresh = au.pullThresh = 16;
+        BlockConfig stall; stall.inShiftRight = false;  stall.autoPush = true;  stall.pushThresh = 16;
+        BlockConfig fe;    fe.clkDivInt = 2;  fe.outCount = 1;  fe.setCount = 1;
+        BlockConfig rel;   rel.outCount = 1;  rel.setCount = 1;
+        BlockConfig crc[5];
+        crc[0].crcReflected = true;  crc[0].crcFeedIn = true;  crc[0].crcFeedOut = true;  crc[0].crcPoly = 0x80050000;
+        crc[0].crcInit = 0xFFFF0000;  crc[0].crcXorOut = 0xFFFF0000;  crc[0].crcResidue = 0x800D0000;  crc[0].statusSel = 2;  crc[0].autoPull = true;
+        crc[1].crcFeedIn = true;  crc[1].crcPoly = 0x10210000;  crc[1].statusSel = 2;  crc[1].inShiftRight = false;
+        crc[2].crcReflected = true;  crc[2].crcFeedOut = true;  crc[2].crcPoly = 0x28000000;  crc[2].crcInit = 0xF8000000;
+        crc[2].crcXorOut = 0xF8000000;  crc[2].crcResidue = 0x60000000;  crc[2].statusSel = 2;
+        crc[3].crcReflected = true;  crc[3].crcFeedOut = true;  crc[3].crcPoly = 0x80000000;  crc[3].crcXorOut = 0x80000000;
+        crc[4].pushThresh = 16;
+
+        program[ISA0] = PioProgram::load("TestIsaA");  setBlock(dut, ISA0, program[ISA0], isa);
+        program[ISA1] = PioProgram::load("TestIsaB");  setBlock(dut, ISA1, program[ISA1], isa);
+        program[AUTO] = PioProgram::load("TestAuto");  setBlock(dut, AUTO, program[AUTO], au);
+        for (int p = 0; p < 2; p++) {                   // pair 0 at divider 1, pair 1 at 29 + 76/256
+            BlockConfig tx, rx;
+            tx.clkDivInt = rx.clkDivInt = p ? 29 : 1;
+            tx.clkDivFrac = rx.clkDivFrac = p ? 76 : 0;
+            tx.outCount = rx.outCount = 1;
+            tx.setCount = rx.setCount = 1;
+            tx.pinsOutInit = tx.pinsDirInit = 1;
+            program[UART_TX0 + 2 * p] = PioProgram::load("UartTx");  setBlock(dut, UART_TX0 + 2 * p, program[UART_TX0 + 2 * p], tx);
+            program[UART_RX0 + 2 * p] = PioProgram::load("UartRx");  setBlock(dut, UART_RX0 + 2 * p, program[UART_RX0 + 2 * p], rx);
+        }
+        program[FE] = PioProgram::load("UartRx");  setBlock(dut, FE, program[FE], fe);
+        program[STALL].words = {0x4008, 0x0000};       // in pins, 8 ; jmp 0
+        program[STALL].wrapTop = 1;
+        setBlock(dut, STALL, program[STALL], stall);
+        program[SHARE0] = PioProgram::load("TestShareA");  setBlock(dut, SHARE0, program[SHARE0], BlockConfig());
+        program[SHARE1] = PioProgram::load("TestShareB");  setBlock(dut, SHARE1, program[SHARE1], BlockConfig());
+        const char *crcNames[5] = {"TestCrcA", "TestCrcB", "TestCrcC", "TestCrcD", "TestXor"};
+        for (int g = 0; g < 5; g++) {
+            program[CRC0 + g] = PioProgram::load(crcNames[g]);
+            setBlock(dut, CRC0 + g, program[CRC0 + g], crc[g]);
+        }
+        program[REL] = PioProgram::load("TestRel");  setBlock(dut, REL, program[REL], rel);
+        spiProgram[0] = PioProgram::load("SpiCpha0");
+        spiProgram[1] = PioProgram::load("SpiCpha1");
+        setBlock(dut, SPI, spiProgram[0], spiConfig(1));      // from the reset on: the pins' initial directions count
+
+        for (int s : {int(ISA0), int(ISA1), int(STALL), CRC0 + 0, CRC0 + 1, CRC0 + 2, CRC0 + 3, CRC0 + 4}) dut.pinsIn[s] = PINS_A5;
+        dut.pinsIn[FE] = 1;                             // the line of the framing error test idles high
+    }
+
+    // the fixed settings of the SPI programs; wrap and side-set come from the program
+    static BlockConfig spiConfig(unsigned divider) {
+        BlockConfig c;
+        c.clkDivInt = divider;
+        c.inBase = 2;  c.outBase = 0;  c.outCount = 1;  c.sideBase = 1;
+        c.inShiftRight = c.outShiftRight = false;
+        c.autoPush = c.autoPull = true;  c.pushThresh = c.pullThresh = 8;
+        c.pinsDirInit = 3;
+        return c;
+    }
+
     void watchTxWaveform() {
-        bool line = dut.uartLine & 1;
+        bool line = dut.pinsOut[UART_TX0] & 1;
         if (wfState == 1) {
             if (wfPrev && !line) { wfState = 2; wfCount = 0; wfByte = 0; }
         } else if (wfState == 2) {
@@ -163,6 +251,8 @@ private:
         }
         wfPrev = line;
     }
+
+    PioProgram spiProgram[2];
 };
 
 // FIFOs are cleared while disabled: enable first, then push; the programs block on `pull`.
@@ -171,29 +261,29 @@ void Bench::runIsa() {
                                      0xFFFFFFFF, 0xA5000000, 0x00000007};
     static const uint32_t expB[5] = {0x0000BEEF, 0x0000DEAD, 0x00123456, 0x00000009, 0x00000011};
 
-    dut.isaEn = 3;
-    clocks(1);  dut.isaTxWr = 2;  dut.isaTxData1 = 0xDEADBEEF;
-    clocks(1);  dut.isaTxData1 = 0x12345678;
-    clocks(1);  dut.isaTxData1 = 0x0000E029;
-    clocks(1);  dut.isaTxWr = 0;
+    dut.enable[ISA0] = dut.enable[ISA1] = 1;
+    clocks(1);  dut.txWrEn[ISA1] = 1;  dut.txWrData[ISA1] = 0xDEADBEEF;
+    clocks(1);  dut.txWrData[ISA1] = 0x12345678;
+    clocks(1);  dut.txWrData[ISA1] = 0x0000E029;
+    clocks(1);  dut.txWrEn[ISA1] = 0;
     clocks(300);
 
     check("isaA count", isaDrain[0].words.size(), 7);
     for (int n = 0; n < 7; n++) check("isaA word", isaDrain[0].at(n), expA[n]);
     check("isaB count", isaDrain[1].words.size(), 5);
     for (int n = 0; n < 5; n++) check("isaB word", isaDrain[1].at(n), expB[n]);
-    check("isaB pinsOut", dut.isaOut1, 0x0000017F);
-    check("isaB pinsDir", dut.isaDir1, 0x00000003);
-    check("isaB irq", dut.isaIrq1, 0x40);
+    check("isaB pinsOut", dut.pinsOut[ISA1], 0x0000017F);
+    check("isaB pinsDir", dut.pinsDir[ISA1], 0x00000003);
+    check("isaB irq", dut.irqFlags[ISA1], 0x40);
 }
 
 // Autopush at threshold 16 and autopull across two TX words (TestAuto.pio).
 void Bench::runAuto() {
-    dut.autoEn = 1;
+    dut.enable[AUTO] = 1;
     clocks(3);
-    dut.autoWrEn = 1;  dut.autoWrData = 0xCAFEBABE;
-    clocks(1);         dut.autoWrData = 0x11223344;
-    clocks(1);         dut.autoWrEn = 0;
+    dut.txWrEn[AUTO] = 1;  dut.txWrData[AUTO] = 0xCAFEBABE;
+    clocks(1);             dut.txWrData[AUTO] = 0x11223344;
+    clocks(1);             dut.txWrEn[AUTO] = 0;
     clocks(299);
 
     check("auto count", autoDrain.words.size(), 4);
@@ -207,8 +297,8 @@ void Bench::runAuto() {
 // 29 + 76/256 (115200 baud at 27 MHz). Also checks the TX waveform directly.
 void Bench::runUartLoop() {
     wfState = 1;
-    wfPrev  = dut.uartLine & 1;
-    dut.uartEn = 3;
+    wfPrev  = dut.pinsOut[UART_TX0] & 1;
+    for (int s = UART_TX0; s <= UART_RX1; s++) dut.enable[s] = 1;
     clocks(19999);
 
     check("uartA count", uartDrain[0].words.size(), 6);
@@ -217,8 +307,8 @@ void Bench::runUartLoop() {
         check("uartA byte", uartDrain[0].at(n) >> 24, uartMsg[n]);
         check("uartB byte", uartDrain[1].at(n) >> 24, uartMsg[n]);
     }
-    check("uart irq A", dut.uartRxIrq0, 0);
-    check("uart irq B", dut.uartRxIrq1, 0);
+    check("uart irq A", dut.irqFlags[UART_RX0], 0);
+    check("uart irq B", dut.irqFlags[UART_RX1], 0);
     check("tx waveform checked", wfState, 3);
 }
 
@@ -226,21 +316,21 @@ void Bench::runUartLoop() {
 // raised), then another good byte. One UART frame at 16 clk per bit (divider 2 * 8 cycles/bit).
 void Bench::runFrameErr() {
     auto sendFrame = [this](uint8_t b, int goodStop) {
-        dut.frameErrLine = 0;  clocks(16);
-        for (int k = 0; k < 8; k++) { dut.frameErrLine = (b >> k) & 1;  clocks(16); }
-        dut.frameErrLine = goodStop;  clocks(16);
-        dut.frameErrLine = 1;  clocks(32);
+        dut.pinsIn[FE] = 0;  clocks(16);
+        for (int k = 0; k < 8; k++) { dut.pinsIn[FE] = (b >> k) & 1;  clocks(16); }
+        dut.pinsIn[FE] = goodStop;  clocks(16);
+        dut.pinsIn[FE] = 1;  clocks(32);
     };
 
-    dut.frameErrLine = 1;
-    dut.frameEn = 1;  clocks(4);
+    dut.pinsIn[FE] = 1;
+    dut.enable[FE] = 1;  clocks(4);
     sendFrame(0x3C, 1);
-    check("fe level after good", dut.frameRxLevel, 1);
+    check("fe level after good", dut.rxLevel[FE], 1);
     sendFrame(0xA7, 0);
-    check("fe level after bad", dut.frameRxLevel, 1);
-    check("fe irq flag 5", dut.frameIrq, 0x20);
+    check("fe level after bad", dut.rxLevel[FE], 1);
+    check("fe irq flag 5", dut.irqFlags[FE], 0x20);
     sendFrame(0x96, 1);
-    check("fe level after 2nd good", dut.frameRxLevel, 2);
+    check("fe level after 2nd good", dut.rxLevel[FE], 2);
 }
 
 // SPI master on the generic PioBlock. The assembled SpiCpha0 / SpiCpha1 programs are written
@@ -251,42 +341,36 @@ void Bench::runSpi() {
     uint32_t masterTx = 0;
 
     // load program `mode` (0 = SpiCpha0, 1 = SpiCpha1) while the block is disabled
-    auto loadProgram = [this](int mode) {
-        dut.spiEnable = 0;
+    auto loadProgram = [this](int mode, uint16_t divider) {
+        dut.enable[SPI] = 0;
         for (int a = 0; a < 32; a++) {
-            dut.spiRomAddr = a;
             delay(1);
-            dut.spiProgAddr = a;
-            dut.spiProgData = mode ? dut.spiInstr1 : dut.spiInstr0;
-            dut.spiProgWrEn = 1;
+            dut.progAddr[SPI] = a;
+            dut.progData[SPI] = spiProgram[mode].word(a);
+            dut.progWrEn[SPI] = 1;
             clocks(1);
         }
-        dut.spiProgWrEn = 0;
-        dut.spiWrapBottom     = mode ? dut.spiWrapB1 : dut.spiWrapB0;
-        dut.spiWrapTop        = mode ? dut.spiWrapT1 : dut.spiWrapT0;
-        dut.spiSideSetCount   = mode ? dut.spiSideCount1 : dut.spiSideCount0;
-        dut.spiSideSetOpt     = mode ? dut.spiSideOpt1 : dut.spiSideOpt0;
-        dut.spiSideSetPindirs = mode ? dut.spiSidePin1 : dut.spiSidePin0;
+        dut.progWrEn[SPI] = 0;
+        setBlock(dut, SPI, spiProgram[mode], spiConfig(divider));
     };
 
     // run four bytes through the block with the given program and divider
     auto runTransfer = [&](int mode, uint16_t divider, uint32_t txWord) {
-        loadProgram(mode);
-        dut.spiClkDivInt = divider;
+        loadProgram(mode, divider);
         masterTx = txWord;
-        dut.spiCsN = mode ? 1 : 2;
-        dut.spiEnable = 1;
+        csN = mode ? 1 : 2;
+        dut.enable[SPI] = 1;
         clocks(1);
         for (int k = 0; k < 4; k++) {
-            dut.spiTxWrData = ((txWord >> (24 - 8 * k)) & 0xFF) << 24;    // frames are left-justified
-            dut.spiTxWrEn = 1;
+            dut.txWrData[SPI] = ((txWord >> (24 - 8 * k)) & 0xFF) << 24;    // frames are left-justified
+            dut.txWrEn[SPI] = 1;
             clocks(1);
         }
-        dut.spiTxWrEn = 0;
+        dut.txWrEn[SPI] = 0;
         int waitClks = 0;
         while (spiDrain.words.size() < 4 && waitClks < 4000) { clocks(1); waitClks++; }
         clocks(40);
-        dut.spiCsN = 3;
+        csN = 3;
         clocks(4);
     };
 
@@ -295,7 +379,7 @@ void Bench::runSpi() {
         for (int k = 0; k < 4; k++)
             check((name + " miso byte").c_str(), spiDrain.at(k), (SPI_SLAVE_TX >> (24 - 8 * k)) & 0xFF);
         check((name + " mosi bytes").c_str(), spiSlave[mode].rx, masterTx);
-        check((name + " sck idle").c_str(), dut.spiSck, 0);
+        check((name + " sck idle").c_str(), (dut.pinsDir[SPI] & dut.pinsOut[SPI] & 2) != 0, 0);
     };
 
     runTransfer(0, 4, 0xA53CFF00);  checkRun("spi mode0 div4", 0);
@@ -311,18 +395,18 @@ void Bench::runSpi() {
 // stall, must still be 0x0000A5A5 (an engine that shifts while stalled pushes 0xA5A5A5A5).
 void Bench::runStall() {
     clocks(1);
-    dut.stallEn = 1;
+    dut.enable[STALL] = 1;
     clocks(300);                                  // FIFO full, engine stalled on the push
-    check("rx full", dut.stallRxLevel, 4);
+    check("rx full", dut.rxLevel[STALL], 4);
 
     // drain slowly: eight words, the last four pushed after the stall
     for (int i = 0; i < 8; i++) {
-        uint32_t word  = dut.stallRxData;         // what the FIFO showed before the next edge
-        uint32_t empty = dut.stallRxEmpty;
+        uint32_t word  = dut.rxData[STALL];         // what the FIFO showed before the next edge
+        uint32_t empty = dut.rxEmpty[STALL];
         clocks(1);
         check("pushed word not empty", empty, 0);
         check("pushed word", word, 0x0000A5A5);
-        dut.stallRdEn = 1;  clocks(1);  dut.stallRdEn = 0;
+        dut.rxRdEn[STALL] = 1;  clocks(1);  dut.rxRdEn[STALL] = 0;
         clocks(30);
     }
 }
@@ -334,25 +418,25 @@ void Bench::runStall() {
 //  3. both stop and start again in the same clock: engine 0 sets flag 4 in the very cycle engine 1 clears it: set wins, so the flags end as 0x90.
 // The flags are only reset by the reset, not by stopping an engine, as on silicon.
 void Bench::runShare() {
-    dut.shareEn = 1;
+    dut.enable[SHARE0] = 1;
     clocks(60);
-    check("share phase 1 flags 0", dut.shareIrq0, 0x14);
-    check("share phase 1 flags 1", dut.shareIrq1, 0x14);
+    check("share phase 1 flags 0", dut.irqFlags[SHARE0], 0x14);
+    check("share phase 1 flags 1", dut.irqFlags[SHARE1], 0x14);
     check("share phase 1 engine 0 words", shareDrain[0].words.size(), 1);
 
-    dut.shareEn = 3;
+    dut.enable[SHARE1] = 1;
     clocks(100);
-    check("share phase 2 flags 0", dut.shareIrq0, 0x80);
-    check("share phase 2 flags 1", dut.shareIrq1, 0x80);
+    check("share phase 2 flags 0", dut.irqFlags[SHARE0], 0x80);
+    check("share phase 2 flags 1", dut.irqFlags[SHARE1], 0x80);
     check("share phase 2 engine 0 words", shareDrain[0].words.size(), 2);
     check("share phase 2 engine 1 words", shareDrain[1].words.size(), 1);
 
-    dut.shareEn = 0;
+    dut.enable[SHARE0] = dut.enable[SHARE1] = 0;
     clocks(10);
-    dut.shareEn = 3;
+    dut.enable[SHARE0] = dut.enable[SHARE1] = 1;
     clocks(100);
-    check("share phase 3 flags 0", dut.shareIrq0, 0x90);
-    check("share phase 3 flags 1", dut.shareIrq1, 0x90);
+    check("share phase 3 flags 0", dut.irqFlags[SHARE0], 0x90);
+    check("share phase 3 flags 1", dut.irqFlags[SHARE1], 0x90);
 
     check("share engine 0 count", shareDrain[0].words.size(), 4);
     check("share engine 0 R0", shareDrain[0].at(0), 1);   check("share engine 0 R1", shareDrain[0].at(1), 2);
@@ -362,7 +446,7 @@ void Bench::runShare() {
     check("share copies differed in", shareMismatch, 0);
 }
 
-// The CRC unit and XOR, five engines at once (PioEngineCrcDut, programs TestCrcA to D and TestXor). The expected words are the ones Tools/PioCrcModel.py gives (and
+// The CRC unit and XOR, five engines at once (slots CRC0 to CRC0 + 4, programs TestCrcA to D and TestXor). The expected words are the ones Tools/PioCrcModel.py gives (and
 // that PioCrcModelTest.py checks against zlib, binascii and the USB CRC functions): the CRC-16/USB of "123456789" is B4C8, the CRC-16/XMODEM 31C3 (read left-aligned: 31C30000), the status `CRC good`
 // is all ones after the data and its CRC and 0 after one more byte or a wrong CRC, the CRC value shifted into the ISR by `in crc`, a stopped unit that does not move and one that
 // resumes without reloading, a reload of the init value; CRC-5/USB of the field 1A5 is 18 as PioUsb.crc5 computes it; odd parity bits; and the XOR instruction on X, OSR and ISR.
@@ -382,20 +466,16 @@ void Bench::runCrc() {
         {22, 0x40, 0x40160000, 0xB0, 0},
     };
     static const char *const name[5] = {"crc16usb", "xmodem", "crc5usb", "parity", "xor"};
-    dut.crcEn = 0x1F;
+    for (int g = 0; g < 5; g++) dut.enable[CRC0 + g] = 1;
     clocks(3);
     for (size_t w = 0; w < 12; w++) {
-        uint32_t wr = 0;
         for (int g = 0; g < 5; g++) {
-            if (w < tx[g].size()) {
-                wr |= 1u << g;
-                dut.crcTxData[g] = tx[g][w];
-            }
+            dut.txWrEn[CRC0 + g] = w < tx[g].size();
+            if (w < tx[g].size()) dut.txWrData[CRC0 + g] = tx[g][w];
         }
-        dut.crcTxWr = wr;
         clocks(1);
     }
-    dut.crcTxWr = 0;
+    for (int g = 0; g < 5; g++) dut.txWrEn[CRC0 + g] = 0;
     clocks(800);
     for (int g = 0; g < 5; g++) {
         check((std::string(name[g]) + " count").c_str(), crcDrain[g].words.size(), expect[g].size());
@@ -406,10 +486,10 @@ void Bench::runCrc() {
 // Relative jumps (TestRel.pio, assembled with `; PioToHex: relative`, 57 words): every region a jump has to skip is filled with `set x, 31`, so a wrong target
 // changes a later push. The engine reads one TX word, 46, for `out pc, 6`: a jump to an address above 31, which silicon's 5 bits cannot reach.
 void Bench::runRel() {
-    dut.relEn = 1;
+    dut.enable[REL] = 1;
     clocks(3);
-    dut.relWrEn = 1;  dut.relWrData = 46;
-    clocks(1);        dut.relWrEn = 0;
+    dut.txWrEn[REL] = 1;  dut.txWrData[REL] = 46;
+    clocks(1);            dut.txWrEn[REL] = 0;
     clocks(300);
 
     static const uint32_t expect[10] = {7, 2, 1, 0, 0, 9, 3, 2, 1, 0};
@@ -423,6 +503,8 @@ int main(int argc, char **argv) {
     Bench t(argc, argv);
 
     t.clocks(5);
+    t.loadPrograms();
+    t.check("PioBlockDut built with the slots of this testbench (SM_IDS)", static_cast<uint32_t>(t.dut.smIds != SM_IDS), 0);
     t.dut.rstN = 1;
     t.runIsa();
     t.runAuto();

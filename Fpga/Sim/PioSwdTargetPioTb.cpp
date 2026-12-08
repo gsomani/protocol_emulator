@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "HostLink.h"
+#include "PioBlockBench.h"
 #include "SwdTargetModel.h"
 #include "VPioSwdTargetPioDut.h"
 
@@ -136,18 +137,19 @@ int main(int argc, char **argv) {
     t.dut.rstN = 1;
     t.clocks(10);
 
-    // the target: write SwdTargetRom into the block's program RAM, then enable it (SWCLK idles high: the pads are released)
-    for (int a = 0; a < 32; a++) {
-        t.dut.romAddr = a;
+    // the target: write SwdTarget.pio into the block's program RAM, then enable it (the bus idles high by then: the pads are released)
+    PioProgram program = PioProgram::load("SwdTarget");
+    t.check("SwdTarget fits in 32 words", program.words.size() <= 32, 1);
+    for (int a = 0; a < 32; a++) {          // the program is shorter than 32 words
         t.delay(1);
         t.dut.progAddr = a;
-        t.dut.progData = t.dut.instr;
+        t.dut.progData = program.word(a);
         t.dut.progWrEn = 1;
         t.clocks(1);
     }
     t.dut.progWrEn   = 0;
-    t.dut.wrapBottom = t.dut.wrapBottomRom;
-    t.dut.wrapTop    = t.dut.wrapTopRom;
+    t.dut.wrapBottom = program.wrapBottom;
+    t.dut.wrapTop    = program.wrapTop;
     t.check("SwdTarget wraps 0 to 5", (t.dut.wrapBottom << 8) | t.dut.wrapTop, (0 << 8) | 5);
     t.dut.enable = 1;
     t.clocks(20);
