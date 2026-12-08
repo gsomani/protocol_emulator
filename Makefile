@@ -238,9 +238,10 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 #                  successful gds workflow run into $(buildDir)/Gds/<commit> and points $(buildDir)/Gds/latest at it.
 # The netlist is only as current as the GDS run: after a change to src/, run the gds workflow again before make formalNetlist.
 #   asicSynth      the gds workflow's flow up to and including synthesis, locally (~1 minute; Tools/AsicSynth.sh: the same
-#                  tt-support-tools and LibreLane version as CI, yosys 0.66 from PyPI instead of LibreLane's container image,
+#                  tt-support-tools and LibreLane version as CI, yosys 0.71 from PyPI instead of LibreLane's container image,
 #                  the PDK in PDK_ROOT), from a fresh make asicSrc, into $(buildDir)/Gds/local in the artifact's layout. The synth
-#                  workflow runs the same script with the container on every push and uploads the netlist (synth_netlist)
+#                  workflow runs the same script with the container on every push, on through detailed placement
+#                  (LIBRELANE_TO=OpenROAD.DetailedPlacement), and uploads the netlist (synth_netlist)
 #   formalSynth    formalNetlist on that netlist: the current src/ against what synthesis makes of it, without a GDS run
 .PHONY: formalSrc formalNetlist gdsNetlist asicSynth formalSynth
 eqyJobs  ?= $(shell nproc)

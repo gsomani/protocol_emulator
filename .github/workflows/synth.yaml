@@ -1,9 +1,11 @@
 name: synth
 
-# The gds workflow's flow up to and including yosys synthesis, on every push: minutes instead of the GDS run's hours. Tools/AsicSynth.sh
-# runs the same steps as tt-gds-action (tt-support-tools main, tt_tool.py --create-user-config, LibreLane 3.1.0.dev8 --dockerized with
-# LibreLane's container image and the PDK version it pins), then stops after Yosys.Synthesis. The netlist and the sources it came from
-# are uploaded in the layout of the gds run's tt_submission artifact (make formalNetlist GDS_DIR=<unpacked artifact> checks them).
+# The gds workflow's flow up to and including detailed placement, on every push: minutes instead of the GDS run's hours. Tools/AsicSynth.sh
+# runs the same steps as tt-gds-action (tt-support-tools main, tt_tool.py --create-user-config, LibreLane 3.1.0rc1 --dockerized with
+# LibreLane's container image and the PDK version it pins), through synthesis, floorplan, PDN, global placement, the resizer's repair and
+# OpenROAD.DetailedPlacement, then stops (CTS, routing, signoff and the GDS stay with the gds workflow). The synthesised netlist and the
+# sources it came from are uploaded in the layout of the gds run's tt_submission artifact (make formalNetlist GDS_DIR=<unpacked artifact>
+# checks them), with the placement's metrics in tt_submission/stats/metrics.json.
 on: [push, workflow_dispatch]
 
 jobs:
@@ -18,20 +20,30 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Synthesis (LibreLane up to Yosys.Synthesis)
+      - name: Synthesis and placement (LibreLane up to OpenROAD.DetailedPlacement)
         env:
           LIBRELANE_DOCKERIZED: 1
+          LIBRELANE_TO: OpenROAD.DetailedPlacement
         run: Tools/AsicSynth.sh Build/AsicSynth Build/Gds/local
 
-      - name: Synthesis summary
+      - name: Synthesis and placement summary
         if: always()
         run: |
           dir=$(ls -d Build/AsicSynth/work/runs/wokwi/*-yosys-synthesis 2> /dev/null | tail -1)
+          last=$(ls -d Build/AsicSynth/work/runs/wokwi/[0-9]*-* 2> /dev/null | sort -V | tail -1)
           {
             echo "## Synthesis"
             echo '```'
             grep -h -m1 "Chip area for" "$dir"/reports/*.rpt 2> /dev/null || true
             echo "cells: $(grep -cE '^\s*sg13cmos5l_' Build/Gds/local/tt_submission/tt_um_pioEmulator.v 2> /dev/null || echo none)"
+            echo '```'
+            echo "## Placement"
+            echo "last step: \`$(basename "${last:-none}")\` (setup slack from the STA after global placement, before repair and CTS)"
+            echo '```'
+            python3 -I -c 'import json, sys
+          m = json.load(open(sys.argv[1]))
+          for k in ("design__instance__count", "design__instance__utilization", "timing__setup__ws", "timing__setup_vio__count", "design__power_grid_violation__count"):
+              print(f"{k:<40}{m.get(k)}")' Build/Gds/local/tt_submission/stats/metrics.json 2> /dev/null || echo "no placement metrics"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 

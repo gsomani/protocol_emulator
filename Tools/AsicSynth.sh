@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # ASIC synthesis the way the gds workflow (TinyTapeout/tt-gds-action@ttihp27a) runs it, up to and including Yosys.Synthesis: the same
-# steps and LibreLane version, then LibreLane stops (minutes instead of a GDS run's hours).
+# steps and LibreLane version, then LibreLane stops (minutes instead of a GDS run's hours). LIBRELANE_TO=<step id> runs on to a later
+# step of LibreLane's Classic flow instead, e.g. OpenROAD.DetailedPlacement (.github/workflows/synth.yaml: floorplan, PDN, placement
+# and the resizer's repair, a few minutes more); any step after synthesis needs OpenROAD, so the container (LIBRELANE_DOCKERIZED=1).
 #
 #   CI gds (tt-gds-action)                         here
 #   Python 3.11                                    Python 3.11 in <out>/venv (uv fetches the interpreter into <out>/python)
 #   tt-support-tools main, its requirements.txt    the same, cloned into <out>/work/tt (its commit is printed)
 #   tt_tool.py --create-user-config --pdk ...      the same
-#   pip install librelane==3.1.0.dev8              the same (the action's default for ihp-sg13cmos5l)
-#   tt_tool.py --harden: python -m librelane       the same command, with --to Yosys.Synthesis, and the tools from:
+#   pip install librelane==3.1.0rc1                the same (the action's default for ihp-sg13cmos5l)
+#   tt_tool.py --harden: python -m librelane       the same command, with --to Yosys.Synthesis (or LIBRELANE_TO), and the tools from:
 #     --dockerized ... src/config_merged.json        LIBRELANE_DOCKERIZED=1 (.github/workflows/synth.yaml): LibreLane's container
 #                                                      image, as the gds workflow, and the PDK version LibreLane pins (ciel, into
 #                                                      <out>/pdk): the same netlist as a GDS run's synthesis
@@ -16,7 +18,7 @@
 #                                                      PDK_ROOT (~/.ciel) as is (--manual-pdk): no container, no PDK download
 #
 # The netlist and the sources it was synthesised from are copied to <gds dir> in the layout of a GDS run's tt_submission artifact, for
-# make formalNetlist.
+# make formalNetlist. Past synthesis, the metrics of the last step LibreLane ran go to <gds dir>/tt_submission/stats/metrics.json too.
 #
 # Usage (from the repository root): Tools/AsicSynth.sh <out dir> <gds dir>
 set -euo pipefail
@@ -24,11 +26,16 @@ set -euo pipefail
 out=$1
 gdsDir=$2
 PDK_NAME=ihp-sg13cmos5l
-LIBRELANE_VERSION=${LIBRELANE_VERSION:-3.1.0.dev8}    # tt-gds-action's default for ihp-sg13cmos5l
-PYOSYS_VERSION=0.66            # the yosys in LibreLane 3.1.0.dev8's image (the gds run's synthesis log: Yosys 0.66)
+LIBRELANE_VERSION=${LIBRELANE_VERSION:-3.1.0rc1}    # tt-gds-action@ttihp27a's default for ihp-sg13cmos5l
+PYOSYS_VERSION=0.71            # the yosys in LibreLane 3.1.0rc1's image (its nix-eda 8.0.0 pins yosys 0.71)
 TOOLS_REPO=https://github.com/TinyTapeout/tt-support-tools.git
 DESIGN=tt_um_pioEmulator
 dockerized=${LIBRELANE_DOCKERIZED:-0}
+stopAt=${LIBRELANE_TO:-Yosys.Synthesis}
+if [ "$stopAt" != Yosys.Synthesis ] && [ "$dockerized" != 1 ] && ! command -v openroad > /dev/null; then
+    echo "LIBRELANE_TO=$stopAt needs OpenROAD: set LIBRELANE_DOCKERIZED=1 or put openroad on the PATH" >&2
+    exit 1
+fi
 
 root=$(pwd)
 mkdir -p "$out"
@@ -64,7 +71,7 @@ cp -r docs/. "$work/docs/"
 cd "$work"
 "$out/venv/bin/python" tt/tt_tool.py --create-user-config --pdk "$PDK_NAME"
 
-# ---- LibreLane, as tt_tool.py --harden runs it, up to synthesis
+# ---- LibreLane, as tt_tool.py --harden runs it, up to synthesis (or $stopAt)
 if [ "$dockerized" = 1 ]; then
     export PDK_ROOT=$out/pdk
     mkdir -p "$PDK_ROOT"
@@ -77,11 +84,12 @@ else
 fi
 mkdir -p runs/wokwi
 find runs/wokwi -mindepth 1 -delete      # as tt_tool.py --harden: a fresh run (LibreLane would number on after an old one)
-echo "tt-support-tools $(git -C tt log -1 --format='%h %cs'), LibreLane $LIBRELANE_VERSION, $tools"
+echo "tt-support-tools $(git -C tt log -1 --format='%h %cs'), LibreLane $LIBRELANE_VERSION, $tools, up to $stopAt"
 "$out/venv/bin/python" -m librelane "${toolArgs[@]}" --pdk "$PDK_NAME" \
-    --run-tag wokwi --force-run-dir runs/wokwi --to Yosys.Synthesis src/config_merged.json
+    --run-tag wokwi --force-run-dir runs/wokwi --to "$stopAt" src/config_merged.json
 
 synthDir=$(ls -d runs/wokwi/*-yosys-synthesis)
+lastDir=$(ls -d runs/wokwi/[0-9]*-* | sort -V | tail -1)
 cd "$root"
 
 # ---- the artifact layout make formalNetlist reads
@@ -94,3 +102,22 @@ printf '{"commit": "%s", "dirty": %s}\n' "$(git rev-parse HEAD)" "$(git diff --q
     > "$gdsDir/tt_submission/commit_id.json"
 echo "netlist: $gdsDir/tt_submission/$DESIGN.v"
 grep -h -m1 "Chip area for" "$work/$synthDir"/reports/*.rpt "$work/$synthDir"/*.log 2> /dev/null | head -1 || true
+if [ "$lastDir" != "$synthDir" ]; then
+    mkdir -p "$gdsDir/tt_submission/stats"
+    python3 -I -c 'import json, sys; json.dump(json.load(open(sys.argv[1]))["metrics"], open(sys.argv[2], "w"), indent=1)' \
+        "$work/$lastDir/state_out.json" "$gdsDir/tt_submission/stats/metrics.json"
+    python3 -I - "$gdsDir/tt_submission/stats/metrics.json" "$(basename "$lastDir")" <<'PY'
+import json, sys
+metrics = json.load(open(sys.argv[1]))
+def show(key, label):
+    if key in metrics:
+        print(f"{label:<32}{metrics[key]}")
+print(f"after {sys.argv[2]}:")
+show("design__instance__count", "instances")
+show("design__instance__utilization", "utilization")
+show("timing__setup__ws", "setup worst slack (ns)")
+show("timing__setup_vio__count", "setup violations")
+show("design__power_grid_violation__count", "power grid violations")
+# the STA in this state is OpenROAD.STAMidPNR's after global placement, before the resizer's repair and CTS: no hold, slew or cap
+PY
+fi

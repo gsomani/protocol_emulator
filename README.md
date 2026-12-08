@@ -81,12 +81,16 @@ Both match every flip-flop by name, so a pass is unbounded. Synthesis re-encodes
 and on the RTL side the codes those machines never take are don't-care (`Formal/FsmStateSanitize.v`).
 The netlist is only as recent as the last GDS run: after a change under `src/`, run the `gds` workflow, then
 `make gdsNetlist formalNetlist`. For a quicker check, `make asicSynth formalSynth` synthesises the current `src/` locally
-the way the workflow does (`Tools/AsicSynth.sh`: Python 3.11, tt-support-tools `main`, LibreLane `3.1.0.dev8`) and checks
+the way the workflow does (`Tools/AsicSynth.sh`: Python 3.11, tt-support-tools `main`, LibreLane `3.1.0rc1`) and checks
 that netlist; it covers synthesis only, not the buffers and resizing of place and route. Locally the script takes yosys
-0.66 from PyPI (`pyosys`, the version in LibreLane's container image) and the PDK installed in `~/.ciel`, so nothing big
+0.71 from PyPI (`pyosys`, the version in LibreLane's container image) and the PDK installed in `~/.ciel`, so nothing big
 is downloaded; the netlist is close to CI's but not identical. The `synth` workflow runs the same script on every push
 with LibreLane's container image and the PDK version it pins (`LIBRELANE_DOCKERIZED=1`), as the `gds` workflow does, and
-uploads the netlist as the `synth_netlist` artifact.
+carries on through floorplan, PDN, global placement, the resizer's repair and detailed placement
+(`LIBRELANE_TO=OpenROAD.DetailedPlacement`, a few minutes more), so a design that no longer fits the tile fails on push
+rather than hours into a GDS run. It uploads the synthesised netlist as the `synth_netlist` artifact, with the placement's
+metrics (utilisation, setup slack after global placement) in `tt_submission/stats/metrics.json` and the run's summary.
+CTS, routing, signoff and the GDS itself stay with the manual `gds` workflow.
 
 Found by these proofs and fixed: the clock divider's long period wrapped to one clock at `clkDivInt` 65535 with a
 fraction (`divPeriod` is now 17 bits); an `out exec` / `mov exec` applied its own delay before the executed instruction

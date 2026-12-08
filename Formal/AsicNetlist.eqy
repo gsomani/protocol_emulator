@@ -162,31 +162,37 @@ opt_clean
 # the flow ties every flip-flop's asynchronous reset high (the design resets synchronously): the constant removes the reset
 opt -purge
 simplemap t:$*dff*
-# frameType[7:2] as on the RTL side (the netlist has no [4]): a routed netlist keeps the flip-flops and reads them, each proved here to
-# stay 0 once 0 on the netlist's own logic, then tied; a netlist whose synthesis tied their inputs has none left after opt -purge, and
-# gets the wire, tied to 0 (setundef -undriven only touches a wire nothing drives)
+# frameType[7:2] and payloadTotal[8] as on the RTL side (the netlist has no frameType[4]): a routed netlist keeps the flip-flops and
+# reads them, each proved here to stay 0 once 0 on the netlist's own logic, then tied; a netlist whose synthesis tied their inputs has
+# none left after opt -purge, and gets the wire, tied to 0 (setundef -undriven only touches a wire nothing drives). Left as a flip-flop,
+# payloadTotal[8] would start at 1 in an induction step while the RTL's is tied: yosys 0.71's netlist reads it in parser.state's logic
 cd tt_um_pioEmulator
 add -wire \core.frame.frameType[2] 1
 add -wire \core.frame.frameType[3] 1
 add -wire \core.frame.frameType[5] 1
 add -wire \core.frame.frameType[6] 1
 add -wire \core.frame.frameType[7] 1
+add -wire \core.parser.payloadTotal[8] 1
 setundef -undriven -zero w:core.frame.frameType?2? w:core.frame.frameType?3? w:core.frame.frameType?5? w:core.frame.frameType?6? w:core.frame.frameType?7?
+setundef -undriven -zero w:core.parser.payloadTotal?8?
 sat -seq 2 -set-at 1 \core.frame.frameType[2] 0 -prove \core.frame.frameType[2] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[3] 0 -prove \core.frame.frameType[3] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[5] 0 -prove \core.frame.frameType[5] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[6] 0 -prove \core.frame.frameType[6] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[7] 0 -prove \core.frame.frameType[7] 0 -verify
+sat -seq 2 -set-at 1 \core.parser.payloadTotal[8] 0 -prove \core.parser.payloadTotal[8] 0 -verify
 delete w:core.frame.frameType?2? %x:+[Q] w:core.frame.frameType?2? %d
 delete w:core.frame.frameType?3? %x:+[Q] w:core.frame.frameType?3? %d
 delete w:core.frame.frameType?5? %x:+[Q] w:core.frame.frameType?5? %d
 delete w:core.frame.frameType?6? %x:+[Q] w:core.frame.frameType?6? %d
 delete w:core.frame.frameType?7? %x:+[Q] w:core.frame.frameType?7? %d
+delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
 connect -set \core.frame.frameType[2] 1'0
 connect -set \core.frame.frameType[3] 1'0
 connect -set \core.frame.frameType[5] 1'0
 connect -set \core.frame.frameType[6] 1'0
 connect -set \core.frame.frameType[7] 1'0
+connect -set \core.parser.payloadTotal[8] 1'0
 cd ..
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d
