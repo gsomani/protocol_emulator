@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import DEFAULT_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS, parseDataFrame
 from PioLink import LinkError
 from PioSwd import (
     ACK_FAULT,
@@ -120,7 +120,7 @@ class FakeLink:
         self.lastStatus = self.statuses.pop(0) if self.statuses else 0
         if self.lastStatus:
             return
-        words = [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+        words = parseDataFrame(frame)
         i = 0
         while i < len(words):
             command = words[i]

@@ -21,7 +21,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
 
 # PioLoad.py arguments for Swd.pio: SWCLK is pad 0 (side-set), SWDIO pad 1; 1.5 MHz SWCLK
@@ -251,8 +251,7 @@ def writeScript(prefix, targetselValue):
         for group in groups(phase):
             frames.append(buildDataFrame([w for p in group for w in primWords(p)]))
             rx.append(rxCount(group))
-    for i, frame in enumerate(frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
+    writeFrames(prefix, frames)
     Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in rx))
     return len(frames)
 

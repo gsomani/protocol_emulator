@@ -22,7 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
 
 # PioLoad.py arguments for Jtag.pio: TCK is pad 0 (side-set), TDI and TMS pads 1 and 2 (OUT pins), TDO
@@ -200,8 +200,7 @@ def writeScript(prefix):
             rx.append(rxCount(group))
         scanLines += [f"{offset + first} {length} {expected:x}\n" for first, length, expected in scans]
         offset += len(clocks)
-    for i, frame in enumerate(frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
+    writeFrames(prefix, frames)
     Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in rx))
     Path(f"{prefix}prims.txt").write_text("".join(f"{n}\n" for n in primClocks))
     Path(f"{prefix}scan.txt").write_text("".join(scanLines))

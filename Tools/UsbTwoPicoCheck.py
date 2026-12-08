@@ -13,58 +13,22 @@ through flag 0), enumerates the device the way an operating system does and poll
 Wiring and the resistor: docs/HardwareTests.md 10.14.
 """
 
-import argparse
 import sys
 
-from PicoSupport import ReportLog
-from PioLink import Link, LinkError
-from PioUsb import UsbError
 from PioUsbNrzi import TwoEngineUsbHost, loadPair
-from UsbPicoCheck import NEW_ADDRESS, POLLS, checkDescriptors, checkPico, checkReports, parsePicoLine
+from UsbPicoCheck import NEW_ADDRESS, POLLS, checkMain, runEnumeration
 
 
 def runCheck(link, log, picoLog, realTime=True):
     """Enumerates through `link` (the host on the two engines); returns the list of problems. `picoLog` gives the Pico's counters."""
-    before = picoLog.latest(1.0)
-    if before is None:
-        return ["no report line from the Pico: is UsbDevicePio running and the port right?"]
     host = TwoEngineUsbHost(link, log)
     host.realTime = realTime
-    try:
-        found = host.enumerate(newAddress=NEW_ADDRESS, polls=POLLS)
-    except UsbError as error:
-        return [f"enumeration failed: {error}"]
-    problems = checkDescriptors(found) + checkReports(found["reports"])
-    after = picoLog.latest(1.0)
-    if after is None:
-        return problems + ["no report line from the Pico after the run"]
-    if host.retries:
-        log(f"note: {host.retries} transaction(s) needed a retry (the device answered late or not at all the first time)")
-    return problems + checkPico(before, after, POLLS, host.retryPackets, host.retrySetups)
+    return runEnumeration(host, log, picoLog)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="USB low-speed test: the FPGA as host on two engines, the Pico as device")
-    parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
-    args = parser.parse_args()
-
-    picoLog = ReportLog(args.pico, parsePicoLine)
-    try:
-        loadPair(args.port)
-        try:
-            with Link.open(args.port, args.baud) as link:
-                problems = runCheck(link, print, picoLog)
-        except LinkError as error:
-            sys.exit(f"error: {error}")
-    finally:
-        picoLog.close()
-    if problems:
-        print("FAIL: " + "; ".join(problems))
-        return 1
-    print(f"PASS: enumerated the Pico on two engines (address {NEW_ADDRESS}, configuration 1), {POLLS} reports polled, and its counters moved as the host's did")
-    return 0
+    return checkMain("USB low-speed test: the FPGA as host on two engines, the Pico as device", lambda args: loadPair(args.port), TwoEngineUsbHost,
+                     f"PASS: enumerated the Pico on two engines (address {NEW_ADDRESS}, configuration 1), {POLLS} reports polled, and its counters moved as the host's did")
 
 
 if __name__ == "__main__":

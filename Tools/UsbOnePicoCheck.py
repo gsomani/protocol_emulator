@@ -9,71 +9,24 @@ the descriptors, the interrupt reports counting up, and the Pico's own counters 
 This is the test of the 64-word program memory and the relative jumps (config byte 2, bit 5) on the board. Wiring and the resistor: docs/HardwareTests.md 10.14.
 """
 
-import argparse
 import sys
 import time
 
-from PicoSupport import ReportLog, loadProgram
-from PioLink import Link, LinkError
-from PioUsb import UsbError
-from PioUsbNrzi import NrziUsbHost, TwoEngineUsbHost, loadPair
-from UsbPicoCheck import NEW_ADDRESS, POLLS, checkDescriptors, checkPico, checkReports, parsePicoLine
-
-# the load frame of UsbHostNrziRx.pio (the same as the Makefile's usbNrziRxLoadArgs)
-ONE_ENGINE_LOAD_ARGS = ("--clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
-                        "--inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0")
+from PicoSupport import loadProgram
+from PioUsbNrzi import ONE_ENGINE_LOAD_ARGS, NrziUsbHost, resetBus
+from UsbPicoCheck import NEW_ADDRESS, POLLS, checkMain
 
 
-def resetBus(port, baud, log):
-    """A bus reset from the two-engine transmitter, so that the device is at address 0 whatever the earlier run left."""
-    loadPair(port)
-    with Link.open(port, baud) as link:
-        TwoEngineUsbHost(link, log).reset()
-
-
-def runCheck(link, log, picoLog, before):
-    """Enumerates through `link` (the host in one engine); returns the list of problems. `before` is the Pico's counters from before the bus reset."""
-    host = NrziUsbHost(link, log)
-    try:
-        found = host.enumerate(newAddress=NEW_ADDRESS, polls=POLLS)
-    except UsbError as error:
-        return [f"enumeration failed: {error}"]
-    problems = checkDescriptors(found) + checkReports(found["reports"])
-    after = picoLog.latest(1.0)
-    if after is None:
-        return problems + ["no report line from the Pico after the run"]
-    if host.retries:
-        log(f"note: {host.retries} transaction(s) needed a retry")
-    return problems + checkPico(before, after, POLLS, host.retryPackets, host.retrySetups)
+def load(args):
+    """Resets the bus with the two-engine transmitter, then loads UsbHostNrziRx.pio on engine 0."""
+    resetBus(args.port, args.baud, print)
+    time.sleep(0.05)
+    loadProgram("UsbHostNrziRx.pio", args.port, ONE_ENGINE_LOAD_ARGS)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="USB low-speed test: the FPGA as host in one engine (64-word memory, relative jumps), the Pico as device")
-    parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
-    args = parser.parse_args()
-
-    picoLog = ReportLog(args.pico, parsePicoLine)
-    try:
-        before = picoLog.latest(1.0)
-        if before is None:
-            sys.exit("error: no report line from the Pico: is UsbDevicePio running and the port right?")
-        try:
-            resetBus(args.port, args.baud, print)
-            time.sleep(0.05)
-            loadProgram("UsbHostNrziRx.pio", args.port, ONE_ENGINE_LOAD_ARGS)
-            with Link.open(args.port, args.baud) as link:
-                problems = runCheck(link, print, picoLog, before)
-        except LinkError as error:
-            sys.exit(f"error: {error}")
-    finally:
-        picoLog.close()
-    if problems:
-        print("FAIL: " + "; ".join(problems))
-        return 1
-    print(f"PASS: enumerated the Pico with the host in one engine (42 words, relative jumps): address {NEW_ADDRESS}, configuration 1, {POLLS} reports polled, and its counters moved as the host's did")
-    return 0
+    return checkMain("USB low-speed test: the FPGA as host in one engine (64-word memory, relative jumps), the Pico as device", load, NrziUsbHost,
+                     f"PASS: enumerated the Pico with the host in one engine (42 words, relative jumps): address {NEW_ADDRESS}, configuration 1, {POLLS} reports polled, and its counters moved as the host's did", resetsBus=True)
 
 
 if __name__ == "__main__":

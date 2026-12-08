@@ -43,7 +43,7 @@ class WordsTest(unittest.TestCase):
 
     def testTheExpectedWaveformIsTheCodecs(self):
         packet = tokenPacket(PID_IN, 0, 0)
-        self.assertEqual(nrzi.expectedSymbols(packet), encode(packet))
+        self.assertEqual(nrzi.symbolText(packet), "".join(str(s) for s in encode(packet)))
 
 
 class TwoEngineTest(unittest.TestCase):

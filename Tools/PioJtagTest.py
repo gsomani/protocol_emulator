@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import DEFAULT_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS, parseDataFrame
 from PioJtag import (
     JtagError,
     LinkError,
@@ -101,7 +101,7 @@ class FakeLink:
         self.lastStatus = self.statuses.pop(0) if self.statuses else 0
         if self.lastStatus:
             return
-        words = [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+        words = parseDataFrame(frame)
         for command, pairs in zip(words[0::2], words[1::2]):
             bits = (command & 31) + 1
             samples = [self.tap.clock((pairs >> (2 * k)) & 1, (pairs >> (2 * k + 1)) & 1) for k in range(bits)]

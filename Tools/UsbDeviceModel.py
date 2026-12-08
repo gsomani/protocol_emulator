@@ -141,6 +141,15 @@ class UsbDevice:
             self.counter += 1
 
 
+def answerWords(answer, rxWords):
+    """The RX words a receiver pushes for the device's answer: its symbols in rxWords words, idle J after the packet, or the one
+    all-ones word of the time-out when the device stayed silent (answer None)."""
+    if answer is None:
+        return [TIMEOUT_WORD]
+    received = symbolsToWords(encode(answer))[:rxWords]
+    return received + [0xAAAAAAAA] * (rxWords - len(received))
+
+
 class BusModel:
     """The FPGA's UsbHost program and the wire to a UsbDevice, as far as the words go: it takes the TX words the host sends
     (command words and their data words) and returns the RX words the program would push."""
@@ -183,7 +192,4 @@ class BusModel:
                     position = end
         if not nRx:
             return []
-        if answer is None:
-            return [TIMEOUT_WORD]
-        received = symbolsToWords(encode(answer))[:nRx]
-        return received + [0xAAAAAAAA] * (nRx - len(received))               # idle J after the packet
+        return answerWords(answer, nRx)

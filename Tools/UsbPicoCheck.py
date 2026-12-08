@@ -14,14 +14,13 @@ endpoint, and checks:
 """
 
 import argparse
+import re
 import sys
 
 from PicoSupport import ReportLog, loadProgram
 from PioLink import Link, LinkError
 from PioUsb import LOAD_ARGS, RecordingLink, UsbError, UsbHost
 from UsbDeviceModel import CONFIG_DESCRIPTOR, DEVICE_DESCRIPTOR, UsbDevice
-
-import re
 
 LINE = re.compile(r"UsbDevicePio: packets=(\d+) bad=(\d+) resets=(\d+) setups=(\d+) reports=(\d+) address=(\d+) config=(\d+)")
 FIELDS = ("packets", "bad", "resets", "setups", "reports", "address", "config")
@@ -99,12 +98,16 @@ def checkPico(before, after, polls, extraPackets=0, extraSetups=0):
     return problems
 
 
-def runCheck(link, log, picoLog):
-    """Enumerates through `link`; returns the list of problems. `picoLog` gives the Pico's counters."""
-    before = picoLog.latest(1.0)
+NO_PICO = "no report line from the Pico: is UsbDevicePio running and the port right?"
+
+
+def runEnumeration(host, log, picoLog, before=None):
+    """Enumerates the Pico with `host` (any of the USB hosts); returns the list of problems. `picoLog` gives the Pico's counters;
+    `before` is what they were before the run (read here when not given; a check that resets the bus first reads them before that)."""
     if before is None:
-        return ["no report line from the Pico: is UsbDevicePio running and the port right?"]
-    host = UsbHost(link, log)
+        before = picoLog.latest(1.0)
+        if before is None:
+            return [NO_PICO]
     try:
         found = host.enumerate(newAddress=NEW_ADDRESS, polls=POLLS)
     except UsbError as error:
@@ -118,8 +121,15 @@ def runCheck(link, log, picoLog):
     return problems + checkPico(before, after, POLLS, host.retryPackets, host.retrySetups)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="USB low-speed test: the FPGA as host, the Pico as device")
+def runCheck(link, log, picoLog):
+    """Enumerates through `link` with UsbHost.pio's host; returns the list of problems."""
+    return runEnumeration(UsbHost(link, log), log, picoLog)
+
+
+def checkMain(description, load, makeHost, passText, resetsBus=False):
+    """The command line of the USB board checks (--port, --pico, --baud): load(args) loads the FPGA's programs, then
+    makeHost(link, log) enumerates the Pico. With resetsBus the Pico's counters are read before load, which resets the bus."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200)
@@ -127,10 +137,15 @@ def main():
 
     picoLog = ReportLog(args.pico, parsePicoLine)
     try:
-        loadProgram("UsbHost.pio", args.port, LOAD_ARGS)
+        before = None
+        if resetsBus:
+            before = picoLog.latest(1.0)
+            if before is None:
+                sys.exit(f"error: {NO_PICO}")
         try:
+            load(args)
             with Link.open(args.port, args.baud) as link:
-                problems = runCheck(link, print, picoLog)
+                problems = runEnumeration(makeHost(link, print), print, picoLog, before)
         except LinkError as error:
             sys.exit(f"error: {error}")
     finally:
@@ -138,8 +153,14 @@ def main():
     if problems:
         print("FAIL: " + "; ".join(problems))
         return 1
-    print(f"PASS: enumerated the Pico (address {NEW_ADDRESS}, configuration 1), {POLLS} reports polled, and its counters moved as the host's did")
+    print(passText)
     return 0
+
+
+def main():
+    return checkMain("USB low-speed test: the FPGA as host, the Pico as device",
+                     lambda args: loadProgram("UsbHost.pio", args.port, LOAD_ARGS), UsbHost,
+                     f"PASS: enumerated the Pico (address {NEW_ADDRESS}, configuration 1), {POLLS} reports polled, and its counters moved as the host's did")
 
 
 if __name__ == "__main__":

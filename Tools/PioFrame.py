@@ -15,6 +15,7 @@ Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
 
 import json
 from dataclasses import dataclass
+from pathlib import Path
 
 from PioCrcModel import CrcConfig, engineWords
 
@@ -190,6 +191,19 @@ def buildDataFrame(words, engine=0):
     for word in words:
         body += checkRange("data word", word, 0, 0xFFFFFFFF).to_bytes(4, "little")
     return MAGIC + body + bytes([(-sum(body)) & 0xFF])
+
+
+def parseDataFrame(frame):
+    """The words of a data frame: the inverse of buildDataFrame."""
+    return [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+
+
+def writeFrames(prefix, frames):
+    """Writes each frame to <prefix><n>.hex (the files the simulation testbenches read), making the directory; returns how many."""
+    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
+    for i, frame in enumerate(frames):
+        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
+    return len(frames)
 
 
 def parseResponses(data):

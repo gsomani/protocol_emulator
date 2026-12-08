@@ -16,7 +16,6 @@ the program raise IRQ 0 and stop; the host then sees no echo word for the byte a
 
 import argparse
 import sys
-from pathlib import Path
 
 from I2cTransaction import (
     I2cError,
@@ -30,7 +29,7 @@ from I2cTransaction import (
     writeTransaction,
 )
 from PicoSupport import loadProgram
-from PioFrame import buildDataFrame, frameToHex
+from PioFrame import buildDataFrame, writeFrames
 from PioLink import Link, LinkError
 
 
@@ -56,9 +55,8 @@ def buildTransaction(args):
 
 
 def writeDryRun(transaction, prefix):
-    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    for i, chunk in enumerate(chunks(transaction.words)):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(buildDataFrame(chunk)))
+    count = writeFrames(prefix, [buildDataFrame(chunk) for chunk in chunks(transaction.words)])
+    for i in range(count):
         print(f"wrote {prefix}{i}.hex")
 
 

@@ -36,10 +36,10 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, buildDataFrame, frameToHex
-from PioUsb import (CLOCK_HZ, PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, TIMEOUT_WORD, Packet, RecordingLink,
-                    UsbError, UsbHost, bitsOf, bytesOf, dataPacket, decode, encode, handshake, pidByte, sendWords, symbolsToWords,
-                    tokenPacket, wordsToSymbols)
+from PioFrame import MAX_DATA_WORDS, buildDataFrame, writeFrames
+from PioUsb import (CLOCK_HZ, PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, Packet, RecordingLink, UsbError, UsbHost,
+                    bitsOf, bytesOf, dataPacket, encode, handshake, pidByte, receiveFields, sendWords, tokenPacket, writeRecording)
+from UsbDeviceModel import answerWords
 
 # the settings of the load frame (UsbHostNrzi.pio): D+ is pad 1, D- pad 2; idle J on the output register, pins released
 LOAD_ARGS = ("--clkDiv 1 --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
@@ -75,15 +75,15 @@ def commandWord(answer=False):
     return ANSWER_EXPECTED if answer else 0
 
 
+def byteWords(packet):
+    """One TX word per byte of a packet, the last one flagged."""
+    data = packetBytes(packet)
+    return [b | (LAST_BYTE if i == len(data) - 1 else 0) for i, b in enumerate(data)]
+
+
 def packetWords(packet, answer=False):
     """The command word and one TX word per byte, for one packet."""
-    data = packetBytes(packet)
-    return [commandWord(answer)] + [b | (LAST_BYTE if i == len(data) - 1 else 0) for i, b in enumerate(data)]
-
-
-def expectedSymbols(packet):
-    """What the bus must show from the first K of SYNC to the end of the EOP."""
-    return encode(packet)
+    return [commandWord(answer)] + byteWords(packet)
 
 
 def trailingStuff(packet):
@@ -123,11 +123,11 @@ def scriptItems():
     return [("reset", SCRIPT_RESET_US)] + [("packet", p) for p in packetsForScript()] + [("reset", SCRIPT_RESET_US)]
 
 
-def framesForScript(items, maxWords=MAX_DATA_WORDS):
-    """The words of the items in as few data frames as the frame size allows, a packet never split."""
+def framesForScript(items, maxWords=MAX_DATA_WORDS, wordsOf=packetWords):
+    """The words of the items in as few data frames as the frame size allows, a packet (wordsOf: its TX words) never split."""
     frames, current = [], []
     for kind, value in items:
-        words = [resetWord(value)] if kind == "reset" else packetWords(value)
+        words = [resetWord(value)] if kind == "reset" else wordsOf(value)
         if len(current) + len(words) > maxWords:
             frames.append(current)
             current = []
@@ -136,15 +136,18 @@ def framesForScript(items, maxWords=MAX_DATA_WORDS):
     return frames
 
 
+def symbolText(packet):
+    """What the bus must show for a packet, from the first K of SYNC to the end of the EOP, as the digits 2 (J), 1 (K) and 0 (SE0)."""
+    return "".join(str(s) for s in encode(packet))
+
+
 def writeScript(prefix):
     """<prefix><n>.hex: the data frames; <prefix>exp.txt: one line per command: `R <cycles>` for a reset (the SE0 the bus must show) and
     `P <symbols>` for a packet, the symbols it must put on the bus as the digits 2 (J), 1 (K) and 0 (SE0)."""
     items = scriptItems()
-    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
     frames = framesForScript(items)
-    for i, words in enumerate(frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(buildDataFrame(words)))
-    lines = [f"R {resetCycles(value)}\n" if kind == "reset" else f"P {''.join(str(s) for s in expectedSymbols(value))}\n" for kind, value in items]
+    writeFrames(prefix, [buildDataFrame(words) for words in frames])
+    lines = [f"R {resetCycles(value)}\n" if kind == "reset" else f"P {symbolText(value)}\n" for kind, value in items]
     Path(f"{prefix}exp.txt").write_text("".join(lines))
     Path(f"{prefix}frames.txt").write_text(f"{len(frames)}\n")
     return len(frames), len(items)
@@ -184,20 +187,13 @@ class TwoEngineBusModel:
             answer = self.device.handle(Packet(data[1] & 15, bytes(data[2:])))
         except UsbError:                                             # a packet the device cannot use: it stays silent
             answer = None
-        if not command & ANSWER_EXPECTED:
-            return []
-        if answer is None:
-            return [TIMEOUT_WORD]
-        received = symbolsToWords(encode(answer))[:RX_WORDS]
-        return received + [0xAAAAAAAA] * (RX_WORDS - len(received))          # idle J after the packet
+        return answerWords(answer, RX_WORDS) if command & ANSWER_EXPECTED else []
 
 
 class TwoEngineRecordingLink(RecordingLink):
     """PioUsb.RecordingLink for the pair: the RX words are those of engine 1, the receiver."""
 
-    def __init__(self, device):
-        super().__init__(device)
-        self.bus = TwoEngineBusModel(device)
+    busModel = TwoEngineBusModel
 
     def readWords(self, count, timeout=1.0, engine=0):
         assert engine == 1, "the words come from the receiver, engine 1"
@@ -209,20 +205,16 @@ class TwoEngineUsbHost(UsbHost):
     is wanted the transmitter wakes the receiver, which always captures RX_WORDS words of raw symbols (or one word of all ones after its time-out)."""
 
     wordsOf = staticmethod(packetWords)          # a packet to its TX words (CrcUsbHost: the CRC16 of a data packet is computed by the engine)
+    readArgs = {"engine": 1}                     # the answer comes from the receiver
 
     def primitive(self, packet, rxWords=0):
-        packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
+        packets = self.packetList(packet)
         words = []
         for i, one in enumerate(packets):
             words += self.wordsOf(one, answer=i == len(packets) - 1 and rxWords > 0)
         if words:
             sendWords(self.link, words)
-        if not rxWords:
-            return None
-        first = self.link.readWords(1, 5.0, engine=1)
-        if first[0] == TIMEOUT_WORD:
-            return None
-        return decode(wordsToSymbols(first + self.link.readWords(RX_WORDS - 1, 5.0, engine=1)))
+        return self.receive(RX_WORDS) if rxWords else None
 
     RESET_RECOVERY_US = 10000            # the device may need up to 10 ms after the end of a reset before it answers (USB 2.0, 7.1.7.5)
     realTime = True                      # wait for the reset on the bus; a script for the simulation does not
@@ -242,6 +234,15 @@ def loadPair(port):
     loadProgram("UsbHostNrzi.pio", port, LOAD_ARGS)
 
 
+def resetBus(port, baud, log):
+    """A bus reset from the two-engine transmitter, so that the device is at address 0 whatever the earlier run left (for the
+    programs without a reset: UsbHostNrziRx.pio and UsbHostNrziCrc.pio). The receiver stays loaded on engine 1."""
+    from PioLink import Link
+    loadPair(port)
+    with Link.open(port, baud) as link:
+        TwoEngineUsbHost(link, log).reset()
+
+
 def writeEnumerationScript(prefix):
     """Runs the host against the device model and writes <prefix><n>.hex (the data frames for the transmitter), <prefix>rx.txt (the RX words after each
     frame) and <prefix>exp.txt (every RX word the receiver must return, in order), for the simulation testbench."""
@@ -250,35 +251,22 @@ def writeEnumerationScript(prefix):
     host = TwoEngineUsbHost(link)
     host.realTime = False                # the testbench's serial link and the simulated bus take the time
     host.enumerate(polls=3)
-    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    for i, frame in enumerate(link.frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
-    Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in link.rxPerFrame))
-    Path(f"{prefix}exp.txt").write_text("".join(f"{w:08x}\n" for w in link.expected))
-    return len(link.frames)
+    return writeRecording(prefix, link)
 
 
 # ---------------------------------------------------------------------------- UsbHostNrziRx.pio: transmit and receive in one engine
+# its load frame (the same as the Makefile's usbNrziRxLoadArgs): the transmitter's settings, with the receiver's autopush and JMP pin
+ONE_ENGINE_LOAD_ARGS = ("--clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
+                        "--inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0")
 MIN_GAP_BITS = 1                         # the program drives at least one idle J bit time before a packet
 MAX_GAP_BITS = 16
-MAX_RX_WORDS = 15
 
 
 def oneEngineCommandWord(gapBits, rxWords, timeoutUs):
-    """The command word of UsbHostNrziRx.pio."""
+    """The command word of UsbHostNrziRx.pio: the idle bit times before the packet, then the fields of UsbHost.pio's."""
     if not MIN_GAP_BITS <= gapBits <= MAX_GAP_BITS:
         raise UsbError(f"{MIN_GAP_BITS} to {MAX_GAP_BITS} idle bit times before a packet, not {gapBits}")
-    if not 0 <= rxWords <= MAX_RX_WORDS:
-        raise UsbError(f"a command receives at most {MAX_RX_WORDS} words")
-    steps = round(timeoutUs * 1e-6 * CLOCK_HZ / 2)
-    if not 0 <= steps < 1 << 24:
-        raise UsbError("time-out out of range")
-    return (gapBits - 1) | (rxWords << 4) | (steps << 8)
-
-
-def byteWords(packet):
-    data = packetBytes(packet)
-    return [b | (LAST_BYTE if i == len(data) - 1 else 0) for i, b in enumerate(data)]
+    return (gapBits - 1) | receiveFields(rxWords, timeoutUs)
 
 
 class NrziBusModel:
@@ -310,40 +298,27 @@ class NrziBusModel:
             answer = self.device.handle(Packet(data[1] & 15, bytes(data[2:])))
         except UsbError:
             answer = None
-        if not nRx:
-            return []
-        if answer is None:
-            return [TIMEOUT_WORD]
-        received = symbolsToWords(encode(answer))[:nRx]
-        return received + [0xAAAAAAAA] * (nRx - len(received))       # idle J after the packet
+        return answerWords(answer, nRx) if nRx else []
 
 
 class NrziRecordingLink(RecordingLink):
     """PioUsb.RecordingLink for UsbHostNrziRx.pio."""
 
-    def __init__(self, device):
-        super().__init__(device)
-        self.bus = NrziBusModel(device)
+    busModel = NrziBusModel
 
 
 class NrziUsbHost(UsbHost):
     """PioUsb.UsbHost for UsbHostNrziRx.pio: every packet is a command word and its byte words; the answer comes back as raw symbols."""
 
     def primitive(self, packet, rxWords=0):
-        packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
+        packets = self.packetList(packet)
         words = []
         for i, one in enumerate(packets):
             last = i == len(packets) - 1
             words += [oneEngineCommandWord(PACKET_GAP if i else MIN_GAP_BITS, rxWords if last else 0, self.ANSWER_TIMEOUT_US)] + byteWords(one)
         if words:
             sendWords(self.link, words)
-        if not rxWords:
-            return None
-        first = self.link.readWords(1, 5.0)
-        if first[0] == TIMEOUT_WORD:
-            return None
-        received = first + (self.link.readWords(rxWords - 1, 5.0) if rxWords > 1 else [])
-        return decode(wordsToSymbols(received))
+        return self.receive(rxWords) if rxWords else None
 
     def reset(self):
         """UsbHostNrziRx.pio has no bus reset (12 ms of SE0): the device must be in its reset state already."""
@@ -355,12 +330,7 @@ def writeOneEngineScript(prefix):
     from UsbDeviceModel import UsbDevice
     link = NrziRecordingLink(UsbDevice())
     NrziUsbHost(link).enumerate(polls=3)
-    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    for i, frame in enumerate(link.frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
-    Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in link.rxPerFrame))
-    Path(f"{prefix}exp.txt").write_text("".join(f"{w:08x}\n" for w in link.expected))
-    return len(link.frames)
+    return writeRecording(prefix, link)
 
 
 # ---------------------------------------------------------------------------- UsbHostNrziCrc.pio: the CRC16 of a data packet computed by the engine
@@ -398,7 +368,7 @@ def crc16Bytes(data):
 
 class CrcUsbHost(TwoEngineUsbHost):
     """TwoEngineUsbHost with the CRC16 of every data packet computed in the engine (UsbHostNrziCrc.pio on engine 0, UsbHostRx.pio on engine 1). The program has no bus
-    reset, so `reset` does nothing: reset the bus first (resetBus in UsbOnePicoCheck.py)."""
+    reset, so `reset` does nothing: reset the bus first (resetBus)."""
 
     wordsOf = staticmethod(crcPacketWords)
 
@@ -410,18 +380,9 @@ def writeCrcScript(prefix):
     """<prefix><n>.hex: the data frames of the same packets as `script`, as UsbHostNrziCrc.pio takes them; <prefix>exp.txt: the symbols each must put on the bus
     (`P <symbols>`: the packet with its CRC16, as PioUsb.encode makes it); <prefix>frames.txt: the number of frames. There is no reset in this program."""
     packets = packetsForScript()
-    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    frames, current = [], []
-    for packet in packets:
-        words = crcPacketWords(packet)
-        if len(current) + len(words) > MAX_DATA_WORDS:
-            frames.append(current)
-            current = []
-        current += words
-    frames.append(current)
-    for i, words in enumerate(frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(buildDataFrame(words)))
-    Path(f"{prefix}exp.txt").write_text("".join(f"P {''.join(str(sym) for sym in expectedSymbols(p))}\n" for p in packets))
+    frames = framesForScript([("packet", p) for p in packets], wordsOf=crcPacketWords)
+    writeFrames(prefix, [buildDataFrame(words) for words in frames])
+    Path(f"{prefix}exp.txt").write_text("".join(f"P {symbolText(p)}\n" for p in packets))
     Path(f"{prefix}frames.txt").write_text(f"{len(frames)}\n")
     return len(frames), len(packets)
 

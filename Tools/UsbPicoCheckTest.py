@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PioUsb import RecordingLink
-from UsbDeviceModel import CONFIG_DESCRIPTOR, DEVICE_DESCRIPTOR, UsbDevice, report
-from UsbPicoCheck import FIELDS, POLLS, checkDescriptors, checkPico, checkReports, expectedPackets, parsePicoLine, runCheck
+from UsbDeviceModel import CONFIG_DESCRIPTOR, DEVICE_DESCRIPTOR, report
+from UsbPicoCheck import FIELDS, POLLS, CountingDevice, checkDescriptors, checkPico, checkReports, expectedPackets, parsePicoLine, runCheck
 
 LINE = "UsbDevicePio: packets=100 bad=0 resets=2 setups=12 reports=8 address=5 config=1"
 ZERO = {name: 0 for name in FIELDS}
@@ -26,14 +26,6 @@ class FakePicoLog:
             return dict(ZERO)
         d = self.device
         return {"packets": d.handled, "bad": 0, "resets": 1, "setups": 6, "reports": d.counter, "address": d.address, "config": d.config}
-
-
-class CountingDevice(UsbDevice):
-    handled = 0
-
-    def handle(self, packet):
-        self.handled += 1
-        return super().handle(packet)
 
 
 class UsbPicoCheckTest(unittest.TestCase):

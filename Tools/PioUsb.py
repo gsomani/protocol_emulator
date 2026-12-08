@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PioFrame import buildDataFrame, frameToHex
+from PioFrame import buildDataFrame, parseDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
 
 # line symbols: bit 0 is D+, bit 1 is D-
@@ -224,16 +224,21 @@ def wordsToSymbols(words):
     return [(word >> (2 * i)) & 3 for word in words for i in range(SYMBOLS_PER_WORD)]
 
 
-def commandWord(txWords, rxWords, timeoutUs):
-    """The command word of UsbHost.pio: n data words to send, m words to receive, the time-out in 2-cycle steps."""
-    if not 0 <= txWords <= MAX_TX_WORDS:
-        raise UsbError(f"a primitive sends at most {MAX_TX_WORDS} words ({16 * MAX_TX_WORDS} symbols), not {txWords}")
+def receiveFields(rxWords, timeoutUs):
+    """Bits 7:4 (the words to receive) and 31:8 (the time-out in 2-cycle steps) of a command word, the same in UsbHost.pio and UsbHostNrziRx.pio."""
     if not 0 <= rxWords <= MAX_RX_WORDS:
         raise UsbError(f"a primitive receives at most {MAX_RX_WORDS} words")
     steps = round(timeoutUs * 1e-6 * CLOCK_HZ / 2)
     if not 0 <= steps < 1 << 24:
         raise UsbError("time-out out of range")
-    return txWords | (rxWords << 4) | (steps << 8)
+    return (rxWords << 4) | (steps << 8)
+
+
+def commandWord(txWords, rxWords, timeoutUs):
+    """The command word of UsbHost.pio: n data words to send, m words to receive, the time-out in 2-cycle steps."""
+    if not 0 <= txWords <= MAX_TX_WORDS:
+        raise UsbError(f"a primitive sends at most {MAX_TX_WORDS} words ({16 * MAX_TX_WORDS} symbols), not {txWords}")
+    return txWords | receiveFields(rxWords, timeoutUs)
 
 
 def sendWords(link, words):
@@ -255,23 +260,31 @@ class UsbHost:
     def __init__(self, link, log=None):
         self.link, self.log = link, log or (lambda text: None)
 
+    readArgs = {}                        # what readWords is given besides the count (TwoEngineUsbHost: the receiver's engine)
+
+    @staticmethod
+    def packetList(packet):
+        """What primitive() was given as a list: none, one packet, or a list of packets."""
+        return [] if packet is None else packet if isinstance(packet, list) else [packet]
+
+    def receive(self, rxWords):
+        """Reads the rxWords words of an answer; returns it as a Packet, or None when the first word says the device was silent."""
+        first = self.link.readWords(1, 5.0, **self.readArgs)
+        if first[0] == TIMEOUT_WORD:
+            return None
+        received = first + (self.link.readWords(rxWords - 1, 5.0, **self.readArgs) if rxWords > 1 else [])
+        return decode(wordsToSymbols(received))
+
     def primitive(self, packet, rxWords=0):
         """Sends one packet (a list of packets goes out back to back with PACKET_GAP idle symbols between them, a token
         and its data packet for one) or nothing, and receives the answer in the same primitive: returns the answer as a
         Packet, or None when the device did not answer in time (or when no answer was asked for)."""
-        packets = [] if packet is None else packet if isinstance(packet, list) else [packet]
         symbols = []
-        for one in packets:
+        for one in self.packetList(packet):
             symbols += ([J] * PACKET_GAP if symbols else []) + encode(one)
         words = symbolsToWords(symbols, front=True) if symbols else []
         sendWords(self.link, [commandWord(len(words), rxWords, self.ANSWER_TIMEOUT_US)] + words)
-        if not rxWords:
-            return None
-        first = self.link.readWords(1, 5.0)
-        if first[0] == TIMEOUT_WORD:
-            return None
-        received = first + (self.link.readWords(rxWords - 1, 5.0) if rxWords > 1 else [])
-        return decode(wordsToSymbols(received))
+        return self.receive(rxWords) if rxWords else None
 
     def reset(self):
         """SE0 for 12 ms. The line is held by starving the sender: it is told to send 7 words, gets 1 (SE0) and holds that
@@ -391,14 +404,16 @@ class RecordingLink:
     """A link that stands in for the FPGA and the device (UsbDeviceModel): it records every data frame the host sends
     and every word the engine would return, so the script of a simulation can be written from a real run of the host."""
 
+    busModel = None                      # the model of the program(s) and the wire: UsbDeviceModel.BusModel (UsbHost.pio) unless set
+
     def __init__(self, device):
         from UsbDeviceModel import BusModel
-        self.bus = BusModel(device)
+        self.bus = (self.busModel or BusModel)(device)
         self.frames, self.rxPerFrame, self.expected, self.queue = [], [], [], []
         self.status = 0
 
     def send(self, frame):
-        words = [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+        words = parseDataFrame(frame)
         self.frames.append(frame)
         before = len(self.expected)
         self.expected += self.bus.feed(words)
@@ -417,15 +432,19 @@ class RecordingLink:
 def writeScript(prefix):
     """Runs the host against the model and writes <prefix><n>.hex (the data frames), <prefix>rx.txt (the RX words after each
     frame) and <prefix>exp.txt (every RX word the engine must return, in order), for the simulation testbench."""
-    from pathlib import Path
     from UsbDeviceModel import UsbDevice
     link = RecordingLink(UsbDevice())
     host = UsbHost(link)
     host.RESET_US = 0                    # the testbench waits in simulated time; no wall-clock wait here
     host.enumerate(polls=3)
-    Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    for i, frame in enumerate(link.frames):
-        Path(f"{prefix}{i}.hex").write_text(frameToHex(frame))
+    return writeRecording(prefix, link)
+
+
+def writeRecording(prefix, link):
+    """Writes what a RecordingLink saw: <prefix><n>.hex (the data frames), <prefix>rx.txt (the RX words after each frame) and
+    <prefix>exp.txt (every RX word the engine must return, in order); returns the number of frames."""
+    from pathlib import Path
+    writeFrames(prefix, link.frames)
     Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in link.rxPerFrame))
     Path(f"{prefix}exp.txt").write_text("".join(f"{w:08x}\n" for w in link.expected))
     return len(link.frames)

@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import PioUsb as usb
+from PioFrame import parseDataFrame
 from PioUsb import (
     J, K, SE0, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_NAK, PID_OUT, PID_SETUP, PID_STALL, TIMEOUT_WORD, Packet, RecordingLink,
     UsbError, UsbHost, commandWord, crc16, dataBytes, dataPacket, decode, encode, handshake, nrzi, stuff, symbolsToWords,
@@ -120,7 +121,7 @@ class CodecTest(unittest.TestCase):
         h, link = host()
         h.enumerate(polls=1)
         for frame in link.frames:
-            words = [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+            words = parseDataFrame(frame)
             if words[0] & 15 in range(1, 16) and words[1] != 0 and words[-1] != 0xAAAAAAAA:    # a packet frame, not the reset
                 self.assertEqual(wordsToSymbols(words[-1:])[-3:], [SE0, SE0, J])
 

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import DEFAULT_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS, parseDataFrame
 from PioLink import LinkError
 from PioUart import (
     SIM_TX_BYTES,
@@ -127,7 +127,7 @@ class PioUartTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             writeScript(f"{tmp}/Uart_")
             frame = bytes(int(x, 16) for x in Path(f"{tmp}/Uart_tx.hex").read_text().split())
-            words = [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+            words = parseDataFrame(frame)
             self.assertEqual(bytes(words), SIM_TX_BYTES)
 
 
