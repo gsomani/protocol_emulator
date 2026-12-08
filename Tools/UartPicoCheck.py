@@ -19,7 +19,7 @@ import argparse
 import re
 import sys
 
-from PicoSupport import ReportLog, loadProgram
+from PicoSupport import ReportLog, loadProgram, parseCounters
 from PioLink import Link, LinkError
 from PioUart import checkStream, loadArgsRx, loadArgsTx, receiveBytes, sendBytes, testBytes, uartClkDiv
 
@@ -31,10 +31,7 @@ TX_ROUNDS = 100         # 400 bytes to the Pico
 
 def parsePicoLine(text):
     """The counters of a report line as a dict, or None."""
-    found = LINE.search(text)
-    if not found:
-        return None
-    return dict(zip(FIELDS, (int(g) for g in found.groups()), strict=True))
+    return parseCounters(LINE, FIELDS, text)
 
 
 def checkPicoToFpga(data, wanted):

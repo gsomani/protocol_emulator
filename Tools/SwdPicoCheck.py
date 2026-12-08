@@ -18,15 +18,19 @@ It also reads TARGETID (DP bank 2) and prints it when the target allows.
 import argparse
 import sys
 
-from PicoSupport import loadProgram
+from PicoSupport import loadProgram, withClkDiv
 from PioLink import Link, LinkError
 from PioSwd import (
     DP_ABORT,
+    ABORT_CLEAR_ERRORS,
+    ARM_DESIGNER,
+    CTRLSTAT_POWERUP,
     DP_CTRLSTAT,
     DP_DPIDR,
     DP_SELECT,
     LOAD_ARGS,
     SwdError,
+    checkPowerUp,
     connect,
     readRegister,
     writeRegister,
@@ -39,10 +43,6 @@ from PioSwd import (
 # -instance-id 0, so 0x00040927), then the RP2040's TARGETSEL for core 0 (datasheet 2.3.4: 0x01002927).
 # None means no TARGETSEL.
 CANDIDATES = [None, 0x00040927, 0x01002927]
-CTRLSTAT_POWERUP = 0x50000000           # CSYSPWRUPREQ | CDBGPWRUPREQ
-ABORT_CLEAR_ERRORS = 0x0000001E         # STKCMPCLR | STKERRCLR | WDERRCLR | ORUNERRCLR
-CDBGPWRUPACK, CSYSPWRUPACK = 1 << 29, 1 << 31
-ARM_DESIGNER = 0x23B
 RASPBERRY_PI_DESIGNER = 0x493          # the designer in the RP2350's TARGETID 0x00040927 (its DPIDR names ARM)
 
 
@@ -69,19 +69,8 @@ def checkDpidr(value):
     return problems
 
 
-def checkPowerUp(ctrlStat):
-    """Problems with the CTRL/STAT read after the power-up request."""
-    problems = []
-    if not ctrlStat & CDBGPWRUPACK:
-        problems.append("CDBGPWRUPACK did not come up")
-    if not ctrlStat & CSYSPWRUPACK:
-        problems.append("CSYSPWRUPACK did not come up")
-    return problems
-
-
 def loadSwdProgram(port, clkDiv=None):
-    loadArgs = LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {clkDiv}") if clkDiv else LOAD_ARGS
-    loadProgram("Swd.pio", port, loadArgs)
+    loadProgram("Swd.pio", port, withClkDiv(LOAD_ARGS, clkDiv or None))
 
 
 def tryConnect(link, targetsel, dormant):

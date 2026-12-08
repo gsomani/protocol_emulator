@@ -1,6 +1,7 @@
-"""What the Pico check scripts (SpiPicoCheck, Ps2PicoCheck, SwdPicoCheck, SwdCapture) have in common:
-reading the Pico's USB serial port and loading a PIO program into the FPGA."""
+"""What the Pico check scripts have in common: reading the Pico's USB serial port and its report lines, comparing its
+counters, and loading a PIO program into the FPGA."""
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -30,12 +31,45 @@ class PicoSerial:
         self.port.close()
 
 
-def loadProgram(programFile, port, loadArgs):
-    """Loads Pico/src/PioPrograms/<programFile> into the FPGA with PioLoad.py; exits with its message on failure."""
-    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / programFile), "--port", port] + loadArgs.split()
+def loadProgram(programFile, port, loadArgs, dryRun=None):
+    """Loads Pico/src/PioPrograms/<programFile> into the FPGA with PioLoad.py (with dryRun: writes the load frame to that
+    file instead); exits with its message on failure."""
+    target = ["--dry-run", dryRun] if dryRun else ["--port", port]
+    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / programFile)] + target + loadArgs.split()
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         sys.exit(f"loading {programFile} failed: {result.stderr.strip() or result.stdout.strip()}")
+
+
+def withClkDiv(loadArgs, clkDiv):
+    """PioLoad.py arguments with the clock divider replaced (unchanged when clkDiv is None)."""
+    if clkDiv is None:
+        return loadArgs
+    replaced, count = re.subn(r"--clkDiv \S+", f"--clkDiv {clkDiv}", loadArgs)
+    if count != 1:
+        raise ValueError(f"no single --clkDiv in {loadArgs!r}")
+    return replaced
+
+
+def parseCounters(pattern, fields, text, hexFields=()):
+    """The counters of a report line (the groups of `pattern`, named by `fields`; those in hexFields are hex) as a dict, or None."""
+    found = pattern.search(text)
+    if not found:
+        return None
+    return {name: int(g, 16 if name in hexFields else 10) for name, g in zip(fields, found.groups(), strict=True)}
+
+
+def compareCounters(expected, before, after, absolute=(), hexFields=()):
+    """Problems found by comparing the Pico's counters with `expected`: a counter moved by the wanted amount (after - before), or,
+    for those in `absolute` (register values), ended at it. A wanted value may be a set of the values allowed."""
+    problems = []
+    fmt = lambda name, v: f"{v:x}" if name in hexFields else str(v)
+    for name, want in expected.items():
+        got = after[name] if name in absolute else after[name] - before[name]
+        if not (got in want if isinstance(want, set) else got == want):
+            shown = " or ".join(fmt(name, w) for w in sorted(want)) if isinstance(want, set) else fmt(name, want)
+            problems.append(f"the Pico's {name}: {fmt(name, got)}, expected {shown}")
+    return problems
 
 
 class ReportLog(PicoSerial):

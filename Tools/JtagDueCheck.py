@@ -19,18 +19,15 @@ pad 2 and TDO pad 3, wired to the Due's debug header. The test:
 import argparse
 import sys
 
-from PicoSupport import loadProgram
+from PicoSupport import loadProgram, withClkDiv
 from PioJtag import LOAD_ARGS, JtagError, readIdcode, scan, swdToJtag
 from PioLink import Link, LinkError
+from PioSwd import (ABORT_CLEAR_ERRORS, ARM_DESIGNER, CTRLSTAT_POWERUP, DP_CTRLSTAT, DP_RDBUFF, DP_SELECT,   # the debug port behind JTAG is SWD's
+                    checkPowerUp)
 
-IR_ABORT, IR_DPACC, IR_APACC, IR_IDCODE, IR_BYPASS = 0x8, 0xA, 0xB, 0xE, 0xF
+IR_ABORT, IR_DPACC, IR_IDCODE, IR_BYPASS = 0x8, 0xA, 0xE, 0xF
 IR_CAPTURE = 0b0001
-ARM_DESIGNER = 0x23B
 ACK_OK, ACK_WAIT = 0b010, 0b001            # the JTAG-DP's OK/FAULT and WAIT codes
-DP_CTRLSTAT, DP_SELECT, DP_RDBUFF = 0x4, 0x8, 0xC
-CTRLSTAT_POWERUP = 0x50000000             # CSYSPWRUPREQ | CDBGPWRUPREQ
-CDBGPWRUPACK, CSYSPWRUPACK = 1 << 29, 1 << 31
-ABORT_CLEAR_ERRORS = 0x0000001E           # STKCMPCLR | STKERRCLR | WDERRCLR | ORUNERRCLR
 DEFAULT_CLK_DIV = 8                       # TCK about 0.375 MHz: IDCODE read correctly from 128 down to 8 on jumper wires, not at 4
 
 
@@ -94,15 +91,6 @@ def abortClearErrors(link):
     scan(link, ABORT_CLEAR_ERRORS << 3, 35, False)
 
 
-def checkPowerUp(ctrlStat):
-    problems = []
-    if not ctrlStat & CDBGPWRUPACK:
-        problems.append("CDBGPWRUPACK did not come up")
-    if not ctrlStat & CSYSPWRUPACK:
-        problems.append("CSYSPWRUPACK did not come up")
-    return problems
-
-
 def runChecks(link, log=print):
     """Runs the whole test on a connected link; returns (problems, IDCODE)."""
     problems = []
@@ -157,7 +145,7 @@ def main():
                         help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 64 gives about 47 kHz, for poor wiring)")
     args = parser.parse_args()
     if args.load:
-        loadProgram("Jtag.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {args.clkDiv}"))
+        loadProgram("Jtag.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv))
     try:
         with Link.open(args.port, args.baud) as link:
             problems, idcode = runChecks(link)

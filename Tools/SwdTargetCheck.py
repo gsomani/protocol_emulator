@@ -15,7 +15,7 @@ import argparse
 import re
 import sys
 
-from PicoSupport import ReportLog, loadProgram
+from PicoSupport import ReportLog, compareCounters, loadProgram, parseCounters, withClkDiv
 from PioLink import Link, LinkError
 from PioSwd import LOAD_ARGS, SwdError, exchange, scriptPhases
 
@@ -55,11 +55,7 @@ IGNORE_TURNAROUND = {6: TURNAROUND_BIT, 11: TURNAROUND_BIT}      # indexes into 
 
 def parsePicoLine(text):
     """The counters of a report line as a dict, or None."""
-    found = LINE.search(text)
-    if not found:
-        return None
-    values = [int(g, 16) if name in HEX_FIELDS else int(g) for name, g in zip(FIELDS, found.groups(), strict=True)]
-    return dict(zip(FIELDS, values, strict=True))
+    return parseCounters(LINE, FIELDS, text, HEX_FIELDS)
 
 
 def expectedCounts(phases):
@@ -73,16 +69,7 @@ def expectedCounts(phases):
 
 def checkPico(expected, before, after):
     """Problems found by comparing the Pico's counters before and after the run."""
-    problems = []
-    for name, want in expected.items():
-        absolute = name in ("selected", "ctrlStat", "select", "lastWriteData")
-        got = after[name] if absolute else after[name] - before[name]
-        ok = got in want if isinstance(want, set) else got == want
-        if not ok:
-            fmt = (lambda v: f"{v:x}") if name in HEX_FIELDS else str
-            shown = " or ".join(fmt(w) for w in sorted(want)) if isinstance(want, set) else fmt(want)
-            problems.append(f"the Pico's {name}: {fmt(got)}, expected {shown}")
-    return problems
+    return compareCounters(expected, before, after, ("selected", "ctrlStat", "select", "lastWriteData"), HEX_FIELDS)
 
 
 def runScript(link, phases):
@@ -115,7 +102,7 @@ def main():
     log = ReportLog(args.pico, parsePicoLine)
     try:
         if args.load:
-            loadProgram("Swd.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {args.clkDiv}"))
+            loadProgram("Swd.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv))
         before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
         if before is None:
             sys.exit("no report line from the Pico: is SwdTargetPio running and the port right?")

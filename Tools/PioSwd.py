@@ -35,6 +35,11 @@ ACK_NAMES = {ACK_OK: "OK", ACK_WAIT: "WAIT", ACK_FAULT: "FAULT"}
 # DP register addresses (bits A[3:2] of the request are address >> 2)
 DP_DPIDR, DP_ABORT = 0x0, 0x0           # read / write
 DP_CTRLSTAT, DP_SELECT, DP_RDBUFF, DP_TARGETSEL = 0x4, 0x8, 0xC, 0xC
+# the ADIv5 debug port, the same behind SWD and JTAG (SwdPicoCheck, JtagDueCheck)
+CTRLSTAT_POWERUP = 0x50000000            # CSYSPWRUPREQ | CDBGPWRUPREQ
+CDBGPWRUPACK, CSYSPWRUPACK = 1 << 29, 1 << 31
+ABORT_CLEAR_ERRORS = 0x0000001E          # STKCMPCLR | STKERRCLR | WDERRCLR | ORUNERRCLR
+ARM_DESIGNER = 0x23B                     # the JEDEC code of ARM in an IDCODE or DPIDR
 
 JTAG_TO_SWD = 0xE79E                     # 16 bits, sent LSB first
 ALERT_BYTES = bytes([0x92, 0xF3, 0x09, 0x62, 0x95, 0x2D, 0x85, 0x86,
@@ -44,6 +49,16 @@ SWD_ACTIVATION = 0x1A                    # after 4 idle cycles: wakes SWD from t
 
 class SwdError(Exception):
     pass
+
+
+def checkPowerUp(ctrlStat):
+    """Problems with the CTRL/STAT read after the power-up request."""
+    problems = []
+    if not ctrlStat & CDBGPWRUPACK:
+        problems.append("CDBGPWRUPACK did not come up")
+    if not ctrlStat & CSYSPWRUPACK:
+        problems.append("CSYSPWRUPACK did not come up")
+    return problems
 
 
 @dataclass(frozen=True)

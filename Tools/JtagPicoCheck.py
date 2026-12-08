@@ -15,7 +15,7 @@ import argparse
 import re
 import sys
 
-from PicoSupport import ReportLog, loadProgram
+from PicoSupport import ReportLog, compareCounters, loadProgram, parseCounters, withClkDiv
 from PioJtag import LOAD_ARGS, JtagError, bitsToInt, exchange, scriptPhases, toPrims
 from PioLink import Link, LinkError
 
@@ -25,13 +25,12 @@ FIELDS = ("clocks", "resets", "irScans", "drScans", "irBits", "drBits", "lastIr"
 DEFAULT_CLK_DIV = 8                     # TCK about 0.375 MHz; the emulator passed down to 2 (1.5 MHz), see docs/HardwareTests.md 10.11
 
 
+REGISTERS = ("lastIr", "user", "lastUserWrite")        # register values (hex), compared as they are; the rest are counts
+
+
 def parsePicoLine(text):
     """The counters of a report line as a dict, or None."""
-    found = LINE.search(text)
-    if not found:
-        return None
-    values = [int(g) for g in found.groups()[:6]] + [int(g, 16) for g in found.groups()[6:]]
-    return dict(zip(FIELDS, values, strict=True))
+    return parseCounters(LINE, FIELDS, text, REGISTERS)
 
 
 def expectedCounts(phases):
@@ -44,14 +43,7 @@ def expectedCounts(phases):
 
 def checkPico(expected, before, after):
     """Problems found by comparing the Pico's counters before and after the run."""
-    problems = []
-    for name, want in expected.items():
-        got = after[name] if name in ("lastIr", "user", "lastUserWrite") else after[name] - before[name]
-        ok = got in want if isinstance(want, set) else got == want
-        if not ok:
-            shown = " or ".join(str(w) for w in sorted(want)) if isinstance(want, set) else (f"{want:x}" if name in ("lastIr", "user", "lastUserWrite") else str(want))
-            problems.append(f"the Pico's {name}: {got if name not in ('lastIr', 'user', 'lastUserWrite') else format(got, 'x')}, expected {shown}")
-    return problems
+    return compareCounters(expected, before, after, REGISTERS, REGISTERS)
 
 
 def runScript(link, phases, userBefore=0):
@@ -85,7 +77,7 @@ def main():
     log = ReportLog(args.pico, parsePicoLine)
     try:
         if args.load:
-            loadProgram("Jtag.pio", args.port, LOAD_ARGS.replace("--clkDiv 2", f"--clkDiv {args.clkDiv}"))
+            loadProgram("Jtag.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv))
         before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
         if before is None:
             sys.exit("no report line from the Pico: is JtagTapPio running and the port right?")

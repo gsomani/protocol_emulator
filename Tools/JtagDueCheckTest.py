@@ -9,8 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from JtagDueCheck import (
     ACK_OK,
     ACK_WAIT,
-    CDBGPWRUPACK,
-    CSYSPWRUPACK,
     DP_CTRLSTAT,
     DP_RDBUFF,
     DP_SELECT,
@@ -24,6 +22,7 @@ from JtagDueCheck import (
     runChecks,
 )
 from PioJtag import reset
+from PioSwd import CDBGPWRUPACK, CSYSPWRUPACK
 from PioJtagTest import FakeLink, FakeTap
 
 DUE_IDCODE = 0x4BA00477

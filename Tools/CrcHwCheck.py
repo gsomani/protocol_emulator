@@ -14,16 +14,14 @@ XorProbe.pio does the same for the XOR instruction with random 32-bit pairs.
 
 import argparse
 import random
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import PioCrcModel as m
+from PicoSupport import loadProgram
 from PioFrame import buildDataFrame, frameToHex
 
-TOOLS = Path(__file__).resolve().parent
-PROGRAMS = TOOLS.parent / "Pico" / "src" / "PioPrograms"
 MESSAGES = 24                      # random messages per CRC, each also run with its CRC appended where that is a whole number of bytes
 
 
@@ -95,7 +93,6 @@ def commands(scenario, seed=1):
 
 
 def runOnBoard(port, baud):
-    from PicoSupport import loadProgram
     from PioLink import Link
     failures, total = 0, 0
     for scenario in SCENARIOS:
@@ -124,10 +121,7 @@ def writeScript(prefix):
     manifest, expected = [], []
     for k, scenario in enumerate(SCENARIOS):
         load = f"{prefix}L{k}.hex"
-        result = subprocess.run([sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAMS / scenario.program), "--dry-run", load] + scenario.loadArgs.split(),
-                                capture_output=True, text=True)
-        if result.returncode:
-            sys.exit(f"loading {scenario.program}: {result.stderr.strip() or result.stdout.strip()}")
+        loadProgram(scenario.program, None, scenario.loadArgs, dryRun=load)
         manifest.append(f"L {load}")
         for n, (words, answer) in enumerate(commands(scenario)):
             path = f"{prefix}D{k}_{n}.hex"

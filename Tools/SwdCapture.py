@@ -24,8 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PicoSupport import openPicoPort
-
-JTAG_TO_SWD = 0xE79E
+from PioSwd import JTAG_TO_SWD
 ACK_NAMES = {(1, 0, 0): "OK", (0, 1, 0): "WAIT", (0, 0, 1): "FAULT",
              (1, 1, 1): "none (SWDIO stayed high: the target did not drive it)",
              (0, 0, 0): "none (SWDIO was held low)"}

@@ -858,7 +858,7 @@ def sendByte(link, byte, badParity=False, timeout=2.0):</code></pre></div></deta
 <pre class="plain">PioSwd.py dpidr --port /dev/ttyUSB1                  # read the IDCODE
 PioSwd.py read dp 4 --port /dev/ttyUSB1              # read DP register at address 4
 PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 80-89 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="80">def packet(ap, read, address):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 95-104 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="95">def packet(ap, read, address):
     &quot;&quot;&quot;The 8 request bits, LSB first: start, APnDP, RnW, A[2], A[3], parity, stop, park.&quot;&quot;&quot;
     a2, a3 = (address &gt;&gt; 2) &amp; 1, (address &gt;&gt; 3) &amp; 1
     bits = [1, int(ap), int(read), a2, a3]
@@ -868,7 +868,7 @@ PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
 
 
 def idle(cycles=8):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 102-125 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="102">def lineReset(idleClocks=True):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 117-140 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="117">def lineReset(idleClocks=True):
     &quot;&quot;&quot;At least 50 clocks with SWDIO high, then (unless idleClocks is False) idle clocks with it low.&quot;&quot;&quot;
     return [writeBits(32, 0xFFFFFFFF), writeBits(32, 0xFFFFFFFF)] + (idle() if idleClocks else [])
 
@@ -892,7 +892,7 @@ def dormantToSwd():
 
 
 def targetSel(value):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 196-211 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="196">def readRegister(link, ap, address, retries=8, timeout=2.0):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 211-226 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="211">def readRegister(link, ap, address, retries=8, timeout=2.0):
     &quot;&quot;&quot;One DP or AP register read; returns the 32-bit value (WAIT is retried).&quot;&quot;&quot;
     for _ in range(retries):
         ack = ackFromWord(exchange(link, requestPhase(ap, True, address), timeout)[0])

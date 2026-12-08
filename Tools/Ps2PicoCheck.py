@@ -12,9 +12,8 @@ the bytes sent, with the one wrong parity bit counted and one clock inhibit per 
 import argparse
 import re
 import sys
-import time
 
-from PicoSupport import PicoSerial, loadProgram
+from PicoSupport import ReportLog, loadProgram
 from PioLink import Link, LinkError
 from PioPs2 import LOAD_ARGS, Ps2Error, receiveBytes, sendByte
 
@@ -81,22 +80,6 @@ def checkPico(sequence, before, after):
     return problems
 
 
-class PicoLog(PicoSerial):
-    """Reads the Pico's report lines from its USB serial port."""
-
-    def latest(self, settleSeconds=0.6):
-        """The newest report line after waiting `settleSeconds` for the Pico to print one."""
-        deadline = time.monotonic() + settleSeconds
-        while time.monotonic() < deadline:
-            self.readMore()
-        best = None
-        for line in self.text.splitlines():
-            parsed = parsePicoLine(line)
-            if parsed:
-                best = parsed
-        return best
-
-
 def main():
     parser = argparse.ArgumentParser(description="PS/2 test against the Pico as a keyboard")
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
@@ -105,7 +88,7 @@ def main():
     parser.add_argument("--load", action="store_true", help="load Ps2.pio into the FPGA first")
     args = parser.parse_args()
 
-    log = PicoLog(args.pico)
+    log = ReportLog(args.pico, parsePicoLine)
     try:
         if args.load:
             loadProgram("Ps2.pio", args.port, LOAD_ARGS)      # first: a program that was driving the lines before this one
