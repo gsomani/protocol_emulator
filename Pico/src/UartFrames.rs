@@ -1,14 +1,39 @@
-//! Checks the test traffic of the FPGA UART test (`Tools/PioUart.py`, `Board::testFrame`): frames of 4 bytes, 'A', 'U', a
-//! printable character c that goes up by one from frame to frame (and wraps from '~' to ' '), and 0x9E - c. A byte that does
-//! not fit counts as bad and the checker looks for the next 'A'; a frame whose c does not follow the one before counts as a
-//! sequence break, which is expected once per run of the test (the laptop starts its numbering again) and not an error by itself.
+//! The test traffic of the UART binaries and of the FPGA UART test (`Tools/PioUart.py`): `testFrame` makes it and
+//! `FrameChecker` checks it. Frames of 4 bytes: 'A', 'U', a printable character c that goes up by one from frame to
+//! frame (and wraps from '~' to ' '), and 0x9E - c. A byte that does not fit counts as bad and the checker looks for
+//! the next 'A'; a frame whose c does not follow the one before counts as a sequence break, which is expected once
+//! per run of the test (the laptop starts its numbering again) and not an error by itself.
 
 #![allow(non_snake_case)] // org convention: camelCase for functions, variables and fields
 
-const FRAME_START: u8 = 0x41; // 'A'
-const FRAME_SECOND: u8 = 0x55; // 'U'
+/// Test payload: 0x41 then 0x55. 0x55 is `01010101`, so it shows up as a clean
+/// alternating waveform on a scope or logic analyser.
+pub const TEST_MESSAGE: &[u8] = b"AU";
+
+/// Bytes per test round: `A`, `U`, then a rotating printable character and its
+/// mirror image in the printable range (0x20 is paired with 0x7E, and so on).
+pub const TEST_FRAME_LEN: usize = 4;
+
+/// First and last printable ASCII characters (space and `~`).
 const PRINTABLE_FIRST: u8 = 0x20;
 const PRINTABLE_LAST: u8 = 0x7E;
+const PRINTABLE_COUNT: u32 = (PRINTABLE_LAST - PRINTABLE_FIRST) as u32 + 1;
+
+/// Builds the test payload for `round`. Every byte is printable ASCII, so the
+/// traffic reads cleanly in a serial terminal; over 95 rounds every
+/// printable character crosses the link as both the rotating and the mirrored byte.
+pub fn testFrame(round: u32) -> [u8; TEST_FRAME_LEN] {
+    let offset = (round % PRINTABLE_COUNT) as u8;
+    [
+        TEST_MESSAGE[0],
+        TEST_MESSAGE[1],
+        PRINTABLE_FIRST + offset,
+        PRINTABLE_LAST - offset,
+    ]
+}
+
+const FRAME_START: u8 = TEST_MESSAGE[0];
+const FRAME_SECOND: u8 = TEST_MESSAGE[1];
 const MIRROR_SUM: u16 = PRINTABLE_FIRST as u16 + PRINTABLE_LAST as u16;
 
 pub struct FrameChecker {
@@ -84,11 +109,6 @@ impl FrameChecker {
 mod tests {
     use super::*;
 
-    fn frame(round: u32) -> [u8; 4] {
-        let offset = (round % 95) as u8;
-        [0x41, 0x55, 0x20 + offset, 0x7E - offset]
-    }
-
     fn feed(checker: &mut FrameChecker, bytes: &[u8]) {
         for &b in bytes {
             checker.push(b);
@@ -99,7 +119,7 @@ mod tests {
     fn aGoodRunIsCountedFrameByFrame() {
         let mut checker = FrameChecker::new();
         for round in 0..300 {
-            feed(&mut checker, &frame(round));
+            feed(&mut checker, &testFrame(round));
         }
         assert_eq!((checker.bytes, checker.frames, checker.bad, checker.seqBreaks), (1200, 300, 0, 0));
     }
@@ -107,8 +127,8 @@ mod tests {
     #[test]
     fn theWrapAtTheEndOfThePrintableRangeIsNotABreak() {
         let mut checker = FrameChecker::new();
-        feed(&mut checker, &frame(94));
-        feed(&mut checker, &frame(95));
+        feed(&mut checker, &testFrame(94));
+        feed(&mut checker, &testFrame(95));
         assert_eq!((checker.frames, checker.seqBreaks), (2, 0));
     }
 
@@ -116,10 +136,10 @@ mod tests {
     fn aNewRunThatStartsAgainIsOneBreakAndNoError() {
         let mut checker = FrameChecker::new();
         for round in 40..50 {
-            feed(&mut checker, &frame(round));
+            feed(&mut checker, &testFrame(round));
         }
         for round in 0..10 {
-            feed(&mut checker, &frame(round));
+            feed(&mut checker, &testFrame(round));
         }
         assert_eq!((checker.frames, checker.bad, checker.seqBreaks), (20, 0, 1));
     }
@@ -128,7 +148,7 @@ mod tests {
     fn aLostFrameIsABreak() {
         let mut checker = FrameChecker::new();
         for round in [0, 1, 2, 4, 5] {
-            feed(&mut checker, &frame(round));
+            feed(&mut checker, &testFrame(round));
         }
         assert_eq!((checker.frames, checker.bad, checker.seqBreaks), (5, 0, 1));
     }
@@ -136,22 +156,22 @@ mod tests {
     #[test]
     fn aDamagedMirrorByteIsBadAndTheNextFrameIsStillFound() {
         let mut checker = FrameChecker::new();
-        feed(&mut checker, &frame(0));
-        let mut broken = frame(1);
+        feed(&mut checker, &testFrame(0));
+        let mut broken = testFrame(1);
         broken[3] ^= 1;
         feed(&mut checker, &broken);
-        feed(&mut checker, &frame(2));
-        feed(&mut checker, &frame(3));
+        feed(&mut checker, &testFrame(2));
+        feed(&mut checker, &testFrame(3));
         assert_eq!((checker.frames, checker.bad), (3, 1));
     }
 
     #[test]
     fn aLostByteIsResyncedOnTheNextStart() {
         let mut checker = FrameChecker::new();
-        feed(&mut checker, &frame(0));
-        feed(&mut checker, &frame(1)[..3]); // the mirror byte is missing
-        feed(&mut checker, &frame(2)); // its 'A' arrives as the mirror byte: bad, and it starts the next frame
-        feed(&mut checker, &frame(3));
+        feed(&mut checker, &testFrame(0));
+        feed(&mut checker, &testFrame(1)[..3]); // the mirror byte is missing
+        feed(&mut checker, &testFrame(2)); // its 'A' arrives as the mirror byte: bad, and it starts the next frame
+        feed(&mut checker, &testFrame(3));
         assert!(checker.bad >= 1);
         assert_eq!(checker.frames, 3);
     }
@@ -160,7 +180,7 @@ mod tests {
     fn garbageBeforeTheFirstFrameIsBadBytes() {
         let mut checker = FrameChecker::new();
         feed(&mut checker, &[0x00, 0xFF, 0x12]);
-        feed(&mut checker, &frame(5));
+        feed(&mut checker, &testFrame(5));
         assert_eq!((checker.frames, checker.bad), (1, 3));
     }
 }

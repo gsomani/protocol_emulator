@@ -3,7 +3,7 @@
 //!   GP2 (pin 4): CustomPioUartTx  (PIO0 / state machine 0)  --jumper-->  GP1 (pin 2): UART0 RX
 //!   GP0 (pin 1): UART0 TX  --jumper-->  GP3 (pin 5): CustomPioUartRx  (PIO0 / state machine 1)
 //!
-//! Each round the PIO transmitter sends a 4-byte frame (see `Board::testFrame`).
+//! Each round the PIO transmitter sends a 4-byte frame (see `UartFrames::testFrame`).
 //! UART0 receives every byte, checks it, and sends it back; the PIO receiver
 //! checks what comes back. So real UART silicon decodes the PIO transmitter's
 //! frames, and the PIO receiver decodes the real UART's frames, in the same

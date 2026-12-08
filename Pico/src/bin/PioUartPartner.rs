@@ -7,7 +7,7 @@
 //!
 //! The FPGA runs the ordinary loadable-engine bitstream (`make loadTopProg`), so this test needs no bitstream of its own:
 //! `Tools/UartPicoCheck.py` loads the FPGA's UART receiver and checks what this binary sends, then loads the FPGA's UART
-//! transmitter, sends frames, and checks this binary's counters. The frames are those of `Board::testFrame` ('A', 'U', c, the
+//! transmitter, sends frames, and checks this binary's counters. The frames are those of `UartFrames::testFrame` ('A', 'U', c, the
 //! mirror of c), one every 25 ms; what arrives is checked by `UartFrames::FrameChecker`.
 //!
 //! Result: a line five times a second over USB serial (`/dev/ttyACM0`):

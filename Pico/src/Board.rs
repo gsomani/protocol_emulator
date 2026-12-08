@@ -42,31 +42,8 @@ pub const REPORT_INTERVAL_MS: u64 = 200;
 /// Baud rate used by every UART in this project.
 pub const BAUD_RATE: u32 = 115_200;
 
-/// Test payload: 0x41 then 0x55. 0x55 is `01010101`, so it shows up as a clean
-/// alternating waveform on a scope or logic analyser.
-pub const TEST_MESSAGE: &[u8] = b"AU";
-
-/// Bytes per test round: `A`, `U`, then a rotating printable character and its
-/// mirror image in the printable range (0x20 is paired with 0x7E, and so on).
-pub const TEST_FRAME_LEN: usize = 4;
-
-/// First and last printable ASCII characters (space and `~`).
-const PRINTABLE_FIRST: u8 = 0x20;
-const PRINTABLE_LAST: u8 = 0x7E;
-const PRINTABLE_COUNT: u32 = (PRINTABLE_LAST - PRINTABLE_FIRST) as u32 + 1;
-
-/// Builds the test payload for `round`. Every byte is printable ASCII, so the
-/// traffic reads cleanly in a serial terminal; over 95 rounds every
-/// printable character crosses the link as both the rotating and the mirrored byte.
-pub fn testFrame(round: u32) -> [u8; TEST_FRAME_LEN] {
-    let offset = (round % PRINTABLE_COUNT) as u8;
-    [
-        TEST_MESSAGE[0],
-        TEST_MESSAGE[1],
-        PRINTABLE_FIRST + offset,
-        PRINTABLE_LAST - offset,
-    ]
-}
+/// The test payload and frames, kept with their checker in `UartFrames` (which is tested on the host).
+pub use crate::UartFrames::{testFrame, TEST_FRAME_LEN, TEST_MESSAGE};
 
 /// How long a receiver waits for one byte before the round counts as failed.
 /// A byte takes about 87 us at 115200 baud; this leaves a wide margin.
