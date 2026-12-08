@@ -23,7 +23,6 @@ else is combinational or a small helper, one module per file in `Fpga/Pio/`:
 | `PioInputSync` | two-flop input synchroniser |
 | `PioFifo` | TX and RX FIFOs |
 | `PioProgramRam` | `PROG_WORDS` (64) x 16-bit program memory with a host write port (6.13) |
-| `PioRomConfig` | fills the configuration interfaces for an engine whose program comes from a generated ROM (no testbench uses it now) |
 | `PioBlock` | generic block: `PioProgramRam` + `PioEngine`, no protocol built in (see 6.5) |
 | `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioLoadCore` | the UART host link (see 6.6) |
 | `PioPads`, `PulseStretch` | pad cells for the low PIO pins; LED pulse stretcher |
@@ -713,7 +712,7 @@ Silicon has 32 instruction words, and a JMP carries a 5-bit absolute address. Th
 
 * **The program counter, the wrap points and the program memory are `PROG_ADDR_BITS` wide** (`Fpga/Interfaces/PioIsaPkg.sv`, 6 = 64 words). `PioToHex` (`PROG_ADDR_BITS` in `main.rs`) and
   `Tools/PioFrame.py` have the same constant; `PioFrameTest.py` fails if the three differ. Unwritten words are `jmp 0`. The frame parser accepts load frames of up to `PROG_WORDS` words.
-* **`relativeJumps`** (config byte 2, bit 5, `PioProgramCfgIf`; `PioRomConfig` has a parameter `RELATIVE_JUMPS`) changes what a JMP's 5-bit field means. Off (the reset value): the address,
+* **`relativeJumps`** (config byte 2, bit 5, `PioProgramCfgIf`) changes what a JMP's 5-bit field means. Off (the reset value): the address,
   0 to 31, exactly as on silicon. On: a signed offset, -16 to +15, from the address of the JMP itself, modulo the size of the memory; offset 0 is a jump to itself. The conditions, the
   delay and the side-set are unchanged. A jump that is taken still replaces the wrap. An EXEC'd JMP takes its offset from the address of the next instruction to fetch.
 * **`OUT PC` and `MOV PC`** take the low 5 bits when `relativeJumps` is off (as on silicon) and a full `PROG_ADDR_BITS`-wide absolute address when it is on, so a computed jump reaches the whole memory.
@@ -724,7 +723,7 @@ The mode is a property of the loaded program, not of the instruction, because ev
 **`PioToHex`** assembles a program with relative jumps when it is given `--relative` or finds the line `; PioToHex: relative` in the source. `pio-core` resolves a label as 8 bits but encodes it in 5, so a jump to a label above 31
 would corrupt the condition; the sources are therefore rewritten first: every `jmp` target becomes its 5-bit offset and the assembler only sees numbers. It refuses a jump that is out of reach
 (`the label 'top' is -20 words away, a relative jump reaches -16 to +15`), a jump to something that is not a label, and an absolute program of more than 32 words. The `.json` has `relativeJumps`, `PioLoad.py` sends it, and the `.v` ROM
-modules are 6 bits wide (set `RELATIVE_JUMPS` in `PioRomConfig` for a relative program).
+modules are 6 bits wide.
 
 **The reach of ±16 words** is the constraint to design around: a loop or a branch has to be local. A jump from the end of the program back to the start does not fit; let the wrap do it (the
 last word is the wrap source, and a forward jump to it ends a path early, as `UsbHostNrziRx.pio` does).

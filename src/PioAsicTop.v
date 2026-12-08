@@ -32,7 +32,6 @@
 `default_nettype none
 `default_nettype none
 `default_nettype none
-`default_nettype none
 module tt_um_pioEmulator (
 	ui_in,
 	uo_out,

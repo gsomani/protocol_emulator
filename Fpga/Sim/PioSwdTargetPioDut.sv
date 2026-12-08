@@ -54,7 +54,7 @@ module PioSwdTargetPioDut #(
 
     assign prog.wrEn = progWrEn;  assign prog.addr = progAddr;  assign prog.data = progData;
     assign progCfg.wrapBottom = wrapBottom;  assign progCfg.wrapTop = wrapTop;
-    assign progCfg.sideSetCount = 0;  assign progCfg.sideSetOpt = 0;  assign progCfg.sideSetPindirs = 0;
+    assign progCfg.sideSetCount = 0;  assign progCfg.sideSetOpt = 0;  assign progCfg.sideSetPindirs = 0;  assign progCfg.relativeJumps = 0;
     assign clkCfg.clkDivInt = 1;  assign clkCfg.clkDivFrac = 0;
     assign pinCfg.inBase = 18;  assign pinCfg.outBase = 18;  assign pinCfg.outCount = 1;
     assign pinCfg.setBase = 0;  assign pinCfg.setCount = 0;  assign pinCfg.sideBase = 0;  assign pinCfg.jmpPin = 0;

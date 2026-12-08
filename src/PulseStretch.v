@@ -32,7 +32,6 @@
 `default_nettype none
 `default_nettype none
 `default_nettype none
-`default_nettype none
 module PulseStretch (
 	clk,
 	rstN,

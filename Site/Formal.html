@@ -69,7 +69,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>cover</code></td><td>The interesting cases are reachable, so a proof is not vacuous (an assumption that ruled everything out would make any assertion pass).</td></tr>
 </table>
 <p>The checkers read the design with the oss-cad-suite's yosys-slang frontend (<code>read_slang</code>). It takes the <a href="Interfaces.html">interfaces</a> as they are written and lets a checker read the design's internal signals by hierarchical reference (<code>dut.wrPtr</code>), so nothing in <code>Fpga/</code> is there only for the proofs.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The formal rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 258-279 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="258"># Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/&lt;Name&gt;.sby, one run per task, results in
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The formal rule in the Makefile</span><span class="snipMeta">Makefile &middot; lines 255-276 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="255"># Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/&lt;Name&gt;.sby, one run per task, results in
 # Build/Formal/. Each entry is &lt;Name&gt;:&lt;task&gt;. Two slow bounded tasks are left out (run them by hand, see the README):
 # PioProgSram:bmc (about 35 minutes) and HostLink:deep (about 20 minutes); the unbounded proofs of both checkers are in.
 .PHONY: formal

@@ -1237,8 +1237,8 @@ struct FrameBuild {
     assign hostOe         = run ? (pins.pinsDir[N_PADS-1:0] ^ padOeInvert[N_PADS-1:0]) : &#x27;0;     // as PioPads decides
     assign padOeInvertOut = padOeInvert[N_PADS-1:0];
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-149 (149)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
-// top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-163 (163)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
+// top level over the serial line (PioLoadTb, PioLoadTopTb, PioAsicTb and the protocol testbenches).
 //
 // The model (the `Dut` wrapper of the testbench) must have these ports:
 //   uartRx          input,  the line to the FPGA (idle high)
@@ -1254,6 +1254,8 @@ endmodule</code></pre></div></details>
 //   uartErrCount               framing errors counted so far (both directions)
 //   raw                        every byte the FPGA sent, in order
 //   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
+//   checkLinkQuiet()           at the end of a test: nothing stray or unread came back and no framing errors
+// UART_BIT_NS and CLK_27MHZ_HALF_NS are the link&#x27;s bit time and the half period of the board&#x27;s clock.
 // A testbench that overrides settle() calls HostLinkBench::settle() in it.
 #pragma once
 
@@ -1265,6 +1267,9 @@ endmodule</code></pre></div></details>
 
 #include &quot;ClockBench.h&quot;
 #include &quot;UartModel.h&quot;
+
+constexpr double UART_BIT_NS       = 8680.5556;     // 115200 baud
+constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // the board&#x27;s 27 MHz clock
 
 template &lt;class Model&gt;
 class HostLinkBench : public ClockBench&lt;Model&gt; {
@@ -1357,6 +1362,15 @@ public:
     // bytes the FPGA sent that nobody took yet: everything received now must be consumed already
     void markConsumed() { consumedBytes = raw.size(); }
     size_t strayBytes() const { return raw.size() - consumedBytes; }
+
+    // 2000 clocks more, then: no bytes after the last markConsumed(), no RX words or acknowledgements left, no UART errors
+    void checkLinkQuiet() {
+        this-&gt;clocks(2000);
+        this-&gt;check(&quot;no stray words and frames&quot;, strayBytes(), 0);
+        this-&gt;check(&quot;no unread RX words&quot;, pendingWords(), 0);
+        this-&gt;check(&quot;no unread acknowledgements&quot;, pendingAcks(), 0);
+        this-&gt;check(&quot;uart errors&quot;, uartErrCount, 0);
+    }
 
     std::vector&lt;std::vector&lt;uint8_t&gt;&gt; frames;
     std::vector&lt;uint8_t&gt; raw;         // every byte the FPGA sent

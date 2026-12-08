@@ -32,8 +32,8 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
                   +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
                              |
                              v
-                     a ROM-driven engine (PioEngine + <Name>Rom + PioRomConfig); the testbenches and the board top
-                     level (Fpga/PioLoadTop.sv) write .hex into a PioBlock's program RAM instead
+                     nothing instantiates the ROM now: the testbenches and the board top level
+                     (Fpga/PioLoadTop.sv) write .hex into a PioBlock's program RAM
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
                      Build/PioLoadTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
@@ -165,7 +165,7 @@ one-way connection.
 | `ByteStreamIf` | `data`, `valid`, `ready` | `HostUartRx` to `FrameParser`; `HostResponder` to `HostUartTx` |
 | `FrameIf` | the pieces of a host frame (start, type, engine, length, payload byte and index, end, status) | `FrameParser` to `ProgramLoader`, `DataPush`, `PioLoadCore` |
 | `WritePortIf` (`ADDR_W`, `DATA_W`) | `wrEn`, `addr`, `data` | configuration byte writes (`ProgramLoader` to `PioConfigRegs`), program memory writes (`ProgramLoader` to `PioProgramRam`) |
-| `PioProgramCfgIf` | wrap bounds and side-set layout (what the assembler reports) | `PioConfigRegs` or `PioRomConfig` to `PioEngine`, `PioExecute` |
+| `PioProgramCfgIf` | wrap bounds and side-set layout (what the assembler reports) | `PioConfigRegs` to `PioEngine`, `PioExecute` |
 | `PioClockCfgIf` | clock divider `clkDivInt`, `clkDivFrac` | to `PioEngine` |
 | `PioPinCfgIf` | pin mapping (in/out/set/side-set bases and counts, JMP pin), initial pin values and directions, pad output-enable inversion | to `PioEngine`, `PioExecute`; `padOeInvert` to `PioPads` |
 | `PioShiftCfgIf` | shift direction, autopush/autopull, thresholds, STATUS source | to `PioEngine`, `PioExecute` |
@@ -186,10 +186,8 @@ in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`,
 `HostUartRx`) uses a `state_t` enum.
 
 `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take the interfaces above, so
-their port lists are short. A generated ROM has plain ports, so `PioRomConfig` fills the
-four configuration interfaces from the ROM's wrap and side-set outputs plus parameters
-(pin mapping, shift control, initial pins). No testbench uses it now: they write the
-program into a `PioBlock` (`PioBlockBench.h`).
+their port lists are short. The testbenches write the program into a `PioBlock`
+(`PioBlockBench.h`) and set the configuration interfaces from C++.
 The registers of one state machine (pc, X, Y, OSR, ISR, their counts, delay, EXEC, IRQ
 wait) are one `pioState_t` struct from `PioStatePkg`: `PioEngine` holds `st`, `PioExecute`
 computes `nst` from it, and the reset value is all zero but `osrCount` = 32. The small combinational
@@ -293,9 +291,8 @@ the word in the RX FIFO (read it and shift right by 24). Sampling happens
 1. Create `Pico/src/PioPrograms/Foo.pio` (at most 32 instructions to run on the Pico too, 64 with relative jumps, labels on
    their own line).
 2. Use it from Rust with `pio_file!` (see `CustomPioUartTx.rs`).
-3. Add `Foo` to `pioNames` and instantiate `FooRom` + a `PioEngine` in the FPGA
-   top level, wiring the engine's configuration ports the way the Rust `Config`
-   does (table in 6.3).
+3. Load it into the FPGA over the UART with `Tools/PioLoad.py`, giving the pin and
+   shift settings the way the Rust `Config` does (table in 6.3).
 
 ## 6. PioEngine (`Fpga/Pio/PioEngine.sv`)
 

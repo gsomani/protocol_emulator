@@ -246,14 +246,11 @@ $(frameDir)/CrcHw_manifest.txt $(frameDir)/CrcHw_exp.txt &: $(loaderTools) Tools
 crcHwFrameFiles := CrcHw_manifest.txt CrcHw_exp.txt
 loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles) $(usbNrziFrameFiles) $(usbTwoFrameFiles) $(usbNrziRxFrameFiles) $(usbCrcFrameFiles) $(crcHwFrameFiles))
 
-# Lint: Verilator on the hand-written synthesisable sources (not the testbenches). The Gowin
-# primitives come from yosys's cell models and the PIO ROM modules from the assembler output;
-# both are given with -v (library files), so only our own files are reported.
+# Lint: Verilator on the hand-written synthesisable sources (not the testbenches).
 .PHONY: lint
 lintSrc      := $(svIfaces) $(filter-out Fpga/Sim/%,$(svSrc))
-gowinCells   := $(if $(OSS_CAD_SUITE),$(OSS_CAD_SUITE),$(dir $(shell command -v yosys)).. )/share/yosys/gowin/cells_sim.v
-lint: $(pioRoms)
-	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc) $(foreach f,$(pioRoms) $(gowinCells) Fpga/Lint/GowinStubs.v,-v $(f))
+lint:
+	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc)
 
 # Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/<Name>.sby, one run per task, results in
 # Build/Formal/. Each entry is <Name>:<task>. Two slow bounded tasks are left out (run them by hand, see the README):
@@ -456,7 +453,7 @@ timingCheck: $(figureSrc)
 # resulting module is copied to src/<Name>.v (committed, never edit). The conversions that come out empty (modules with interface ports,
 # which sv2v inlines into their parent) are skipped. Tools/AsicSources.py also rewrites `source_files` in info.yaml to match.
 # `make asicSrc` rebuilds them, `make asicTest` runs the cocotb test (test/Makefile reads src/*.v).
-asicParts := $(call svOut,Fpga/PioAsicTop.sv) $(filter-out %/PioPads.v %/PioRomConfig.v,$(pioEngineSrc))   # the pad cells and the ROM config are for the FPGA and the testbenches
+asicParts := $(call svOut,Fpga/PioAsicTop.sv) $(filter-out %/PioPads.v,$(pioEngineSrc))   # the pad cells are for the FPGA
 .PHONY: asicSrc asicTest
 asicSrc: $(asicParts)
 	@python3 -I Tools/AsicSources.py src info.yaml $(asicParts)

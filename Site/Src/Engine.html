@@ -282,10 +282,6 @@
 <snip src="Fpga/Pio/PioPinMerge.sv" from="^module" title="PioPinMerge"></snip>
 <snip src="Fpga/Pio/PioPinUpdate.sv" from="^module" title="PioPinUpdate"></snip>
 
-<h2 id="romConfig">PioRomConfig: settings for a ROM-driven engine</h2>
-<p>A generated ROM (from <code>PioToHex</code>) has plain ports for the wrap and side-set settings. <code>PioRomConfig</code> turns them into the four configuration interfaces and fills the rest from parameters (divider, pin bases and counts, shift control, initial pins), with UART-style defaults, for an engine with a fixed program (no testbench uses it now: they write their programs into a <code>PioBlock</code>). The UART-over-link design fills the same interfaces from <code>PioConfigRegs</code> instead. <code>padOeInvert</code> is tied to 0.</p>
-<snip src="Fpga/Pio/PioRomConfig.sv" from="^module" title="Source"></snip>
-
 <h2 id="differences">Differences from silicon</h2>
 <div class="callout warn"><p>None of these affect the UART, SPI or I2C programs, but they matter if you port other programs.</p>
 <div class="why"><b class="whyTitle">Why these differences are acceptable</b>

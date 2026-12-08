@@ -8,7 +8,6 @@
 <h2 id="plainPorts">Where interfaces are used and where not</h2>
 <ul>
 <li><b>Interface ports:</b> <code>PioEngine</code>, <code>PioExecute</code>, <code>PioBlock</code> and <code>PioConfigRegs</code> take the interfaces above, so their port lists are short.</li>
-<li><b>Generated ROMs have plain ports.</b> <code>PioRomConfig</code> bridges them: it fills the four configuration interfaces from the ROM's wrap and side-set outputs plus parameters (pin mapping, shift control, initial pins), for an engine with a fixed program.</li>
 <li><b>Plain-port helpers:</b> the small combinational modules below <code>PioExecute</code> (<code>PioOperands</code>, <code>PioPinUpdate</code>, <code>PioFifo</code>, ...) keep plain ports.</li>
 <li><b>PioPads</b> keeps plain ports (<code>pad</code>, <code>oeInvert</code>, <code>pinsOut</code>, <code>pinsDir</code>, <code>pinsIn</code>) because it has an <code>inout</code>. <code>sv2v</code> inlines a module with an interface port into its parent and then turns an <code>inout</code> into a one-way connection, which would stop the pad level (and the pull-up) from reaching <code>pinsIn</code>. The parent connects the members of its <code>PioPinsIf</code> to the pads, so the <code>pads</code> modport is unused.</li>
 </ul>
@@ -21,7 +20,7 @@
 <tr><td><a href="#byteStreamIf">ByteStreamIf</a></td><td>One byte with <code>valid</code>/<code>ready</code></td><td><code>source</code>, <code>sink</code></td><td><code>HostUartRx</code> &rarr; <code>FrameParser</code>; <code>HostResponder</code> &rarr; <code>HostUartTx</code></td></tr>
 <tr><td><a href="#frameIf">FrameIf</a></td><td>The pieces of a parsed host frame</td><td><code>parser</code>, <code>sink</code></td><td><code>FrameParser</code> &rarr; <code>ProgramLoader</code>, <code>DataPush</code>, <code>PioLoadCore</code></td></tr>
 <tr><td><a href="#writePortIf">WritePortIf</a></td><td><code>wrEn</code>, <code>addr</code>, <code>data</code> (parameterised widths)</td><td><code>writer</code>, <code>target</code></td><td>Loader &rarr; config registers (5/8 bit), loader &rarr; program RAM (5/16 bit)</td></tr>
-<tr><td><a href="#pioConfigIfs">PioProgramCfgIf</a></td><td>Wrap bounds and side-set layout (what the assembler reports)</td><td><code>regs</code>, <code>user</code></td><td><code>PioConfigRegs</code> or <code>PioRomConfig</code> &rarr; <code>PioEngine</code>, <code>PioExecute</code></td></tr>
+<tr><td><a href="#pioConfigIfs">PioProgramCfgIf</a></td><td>Wrap bounds and side-set layout (what the assembler reports)</td><td><code>regs</code>, <code>user</code></td><td><code>PioConfigRegs</code> &rarr; <code>PioEngine</code>, <code>PioExecute</code></td></tr>
 <tr><td><a href="#pioConfigIfs">PioClockCfgIf</a></td><td>Clock divider <code>clkDivInt</code>, <code>clkDivFrac</code></td><td><code>regs</code>, <code>user</code></td><td>&rarr; <code>PioEngine</code></td></tr>
 <tr><td><a href="#pioConfigIfs">PioPinCfgIf</a></td><td>Pin mapping (in/out/set/side-set bases and counts, JMP pin), initial pin values and directions, pad inversion</td><td><code>regs</code>, <code>user</code></td><td>&rarr; <code>PioEngine</code>, <code>PioExecute</code>; <code>padOeInvert</code> &rarr; <code>PioPads</code></td></tr>
 <tr><td><a href="#pioConfigIfs">PioShiftCfgIf</a></td><td>Shift direction, autopush/autopull, thresholds, STATUS source</td><td><code>regs</code>, <code>user</code></td><td>&rarr; <code>PioEngine</code>, <code>PioExecute</code></td></tr>
@@ -44,7 +43,7 @@
 <snip src="Fpga/Interfaces/WritePortIf.sv" from="^interface" title="Source"></snip>
 
 <h3 id="pioConfigIfs">The four configuration interfaces</h3>
-<p>All the settings the Pico sets in Rust (<code>Config</code>) and the assembler reports (wrap, side-set) are split by purpose into four interfaces. <code>PioConfigRegs</code> drives them from a load frame; <code>PioRomConfig</code> drives them from a generated ROM plus parameters; <code>PioBlock</code> and <code>PioEngine</code> read them. <code>padOeInvert</code> sits in <code>PioPinCfgIf</code> but is used by <code>PioPads</code>, not by the engine.</p>
+<p>All the settings the Pico sets in Rust (<code>Config</code>) and the assembler reports (wrap, side-set) are split by purpose into four interfaces. <code>PioConfigRegs</code> drives them from a load frame (the testbenches drive them from C++); <code>PioBlock</code> and <code>PioEngine</code> read them. <code>padOeInvert</code> sits in <code>PioPinCfgIf</code> but is used by <code>PioPads</code>, not by the engine.</p>
 <snip src="Fpga/Interfaces/PioProgramCfgIf.sv" from="^interface" title="PioProgramCfgIf"></snip>
 <snip src="Fpga/Interfaces/PioClockCfgIf.sv" from="^interface" title="PioClockCfgIf"></snip>
 <snip src="Fpga/Interfaces/PioPinCfgIf.sv" from="^interface" title="PioPinCfgIf"></snip>
