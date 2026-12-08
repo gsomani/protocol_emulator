@@ -43,7 +43,8 @@ svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv F
 # output of their own, so their .v files are empty).
 svIfaceMods  := $(shell grep -lE 'If\.[a-z][A-Za-z]* +[a-z]' $(svSrc))
 
-pioEngineSrc := $(call svOut,$(wildcard Fpga/Pio/*.sv))
+pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
+pioEngineSrc := $(call svOut,$(pioEngineSv))
 src          ?= $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
 include Fpga.mk
 
@@ -80,8 +81,6 @@ define vlRun
 
 endef
 
-pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
-
 .PHONY: sim
 sim: toolsTest loaderSim engineSim
 
@@ -101,27 +100,34 @@ loaderTools  := Tools/PioLoad.py Tools/PioFrame.py Tools/PioSpi.py Tools/PioLink
 # Keep generated files that make would otherwise delete as intermediates.
 .SECONDARY:
 
-$(frameDir)/SpiSlow.hex: $(buildDir)/SpiCpha0.hex $(buildDir)/SpiCpha0.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/SpiCpha0 --dry-run $@ $(subst --clkDiv 4,--clkDiv 3000,$(spiLoadArgs))
+$(frameDir):
+	mkdir -p $@
 
-$(frameDir)/Spi%.hex: $(buildDir)/Spi%.hex $(buildDir)/Spi%.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/Spi$* --dry-run $@ $(spiLoadArgs)
+# Every rule below adds its outputs to loaderFrames (what loaderSim and the timing figures need).
+loaderFrames :=
 
-# the frame that loads a program: <Name>.hex/.json from the assembler, settings as PioLoad.py arguments
-define loadFrame
-$(frameDir)/$(1)Load.hex: $(buildDir)/$(1).hex $(buildDir)/$(1).json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/$(1) --dry-run $$@ $(2)
+# loadFrameAs(out, program, args): the frame that loads a program, $(frameDir)/<out>.hex, from <program>.hex/.json of the
+# assembler, with the settings as PioLoad.py arguments; loadFrame(program, args) writes <program>Load.hex
+define loadFrameAs
+$(frameDir)/$(1).hex: $(buildDir)/$(2).hex $(buildDir)/$(2).json $(loaderTools) | $(frameDir)
+	python3 Tools/PioLoad.py $(buildDir)/$(2) --dry-run $$@ $(3)
+loaderFrames += $(frameDir)/$(1).hex
+endef
+loadFrame = $(call loadFrameAs,$(1)Load,$(1),$(2))
+
+# scriptFrames(outputs, prerequisites, command): one command writes all the outputs (file names in $(frameDir), a grouped
+# target; write $$(frameDir) in the command)
+define scriptFrames
+$(addprefix $(frameDir)/,$(1)) &: $(loaderTools) $(2) | $(frameDir)
+	$(3)
+loaderFrames += $(addprefix $(frameDir)/,$(1))
 endef
 
-# data frames: SPI bytes sent as left-justified words
-define dataFrame
-$(frameDir)/$(1).hex: $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioSpi.py xfer $(2) --dry-run $$@
-endef
+# SPI: the two programs, the first one again with a slow clock, and the data frames (bytes sent as left-justified words)
+$(eval $(call loadFrameAs,SpiCpha0,SpiCpha0,$(spiLoadArgs)))
+$(eval $(call loadFrameAs,SpiCpha1,SpiCpha1,$(spiLoadArgs)))
+$(eval $(call loadFrameAs,SpiSlow,SpiCpha0,$(subst --clkDiv 4,--clkDiv 3000,$(spiLoadArgs))))
+dataFrame = $(call scriptFrames,$(1).hex,,python3 Tools/PioSpi.py xfer $(2) --dry-run $$(frameDir)/$(1).hex)
 $(eval $(call dataFrame,DataA,A53CFF00))
 $(eval $(call dataFrame,DataB,12345678))
 $(eval $(call dataFrame,DataC,DEADBEEF))
@@ -131,124 +137,74 @@ $(eval $(call dataFrame,DataFour,11223344))
 $(eval $(call dataFrame,DataDeep,0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40))
 
 # I2C: the load frame and the data frames of the transactions the testbench runs
-# (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...)
+# (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...; one command per transaction writes all its chunks)
 i2cLoadArgs  := --clkDiv 2 --inBase 0 --outBase 0 --outCount 1 --setBase 0 --setCount 1 --sideBase 1 --jmpPin 0 \
                 --inShift left --outShift left --autoPush 8 --autoPull 16 --pinsDirInit 0x3 --oeInvert 0x3
 $(eval $(call loadFrame,I2c,$(i2cLoadArgs)))
-# one command per transaction writes all its chunks (grouped targets)
-define i2cFrames
-$(foreach c,$(3),$(frameDir)/I2c$(1)_$(c).hex) &: $(loaderTools) Tools/PioI2c.py Tools/I2cTransaction.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioI2c.py $(2) --dry-run $(frameDir)/I2c$(1)_
-endef
+i2cFrames = $(call scriptFrames,$(foreach c,$(3),I2c$(1)_$(c).hex),Tools/PioI2c.py Tools/I2cTransaction.py,python3 Tools/PioI2c.py $(2) --dry-run $$(frameDir)/I2c$(1)_)
 $(eval $(call i2cFrames,W50,write 50 10ABCD,0 1))
 $(eval $(call i2cFrames,R50,writeread 50 10 3,0 1 2))
 $(eval $(call i2cFrames,P52,probe 52,0 1))
 $(eval $(call i2cFrames,W51,write 51 2077,0 1))
 $(eval $(call i2cFrames,R51,writeread 51 20 2,0 1 2))
-i2cFrameFiles := I2cLoad.hex I2cW50_0.hex I2cW50_1.hex I2cR50_0.hex I2cR50_1.hex I2cR50_2.hex I2cP52_0.hex I2cP52_1.hex \
-                 I2cW51_0.hex I2cW51_1.hex I2cR51_0.hex I2cR51_1.hex I2cR51_2.hex
 # PS/2: the load frame (settings in Tools/PioPs2.py) and the bytes the testbench sends
 ps2LoadArgs := --clkDiv 27 --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 --jmpPin 0 \
                --inShift right --outShift right --pinsDirInit 0x3 --oeInvert 3
 $(eval $(call loadFrame,Ps2,$(ps2LoadArgs)))
-$(frameDir)/Ps2Tx_%.hex: $(loaderTools) Tools/PioPs2.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioPs2.py send $* --dry-run $@
-$(frameDir)/Ps2Tx_55Bad.hex: $(loaderTools) Tools/PioPs2.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioPs2.py send 55 --bad-parity --dry-run $@
-ps2FrameFiles := Ps2Load.hex Ps2Tx_FF.hex Ps2Tx_ED.hex Ps2Tx_02.hex Ps2Tx_EE.hex Ps2Tx_F2.hex Ps2Tx_F4.hex Ps2Tx_55Bad.hex
+$(foreach b,FF ED 02 EE F2 F4,$(eval $(call scriptFrames,Ps2Tx_$(b).hex,Tools/PioPs2.py,python3 Tools/PioPs2.py send $(b) --dry-run $$(frameDir)/Ps2Tx_$(b).hex)))
+$(eval $(call scriptFrames,Ps2Tx_55Bad.hex,Tools/PioPs2.py,python3 Tools/PioPs2.py send 55 --bad-parity --dry-run $$(frameDir)/Ps2Tx_55Bad.hex))
 # SWD: the load frame (settings in Tools/PioSwd.py) and the script the testbench replays (Swd_<n>.hex, Swd_rx.txt)
 swdLoadArgs := --clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 \
                --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x1
 $(eval $(call loadFrame,Swd,$(swdLoadArgs)))
-$(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,$(frameDir)/Swd_$(i).hex) $(frameDir)/Swd_rx.txt &: $(loaderTools) Tools/PioSwd.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioSwd.py script --dry-run $(frameDir)/Swd_
-swdFrameFiles := SwdLoad.hex Swd_rx.txt $(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,Swd_$(i).hex)
+$(eval $(call scriptFrames,$(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,Swd_$(i).hex) Swd_rx.txt,Tools/PioSwd.py,python3 Tools/PioSwd.py script --dry-run $$(frameDir)/Swd_))
+# the SWD program with a divider of 4 (SWCLK 0.75 MHz): what the Pico PIO target is tested with in simulation (PioSwdTargetPioTb)
+$(eval $(call loadFrameAs,SwdSlowLoad,Swd,$(subst --clkDiv 2,--clkDiv 4,$(swdLoadArgs))))
 # JTAG: the load frame (settings in Tools/PioJtag.py) and the script the testbench replays (Jtag_<n>.hex, Jtag_rx.txt, Jtag_prims.txt, Jtag_scan.txt)
 jtagLoadArgs := --clkDiv 2 --inBase 3 --outBase 1 --outCount 2 --sideBase 0 \
                 --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x7
 $(eval $(call loadFrame,Jtag,$(jtagLoadArgs)))
-$(foreach i,0 1 2 3 4 5 6 7 8,$(frameDir)/Jtag_$(i).hex) $(frameDir)/Jtag_rx.txt $(frameDir)/Jtag_prims.txt $(frameDir)/Jtag_scan.txt &: $(loaderTools) Tools/PioJtag.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioJtag.py script --dry-run $(frameDir)/Jtag_
+$(eval $(call scriptFrames,$(foreach i,0 1 2 3 4 5 6 7 8,Jtag_$(i).hex) Jtag_rx.txt Jtag_prims.txt Jtag_scan.txt,Tools/PioJtag.py,python3 Tools/PioJtag.py script --dry-run $$(frameDir)/Jtag_))
 # the same program with a divider of 8 (TCK 0.375 MHz): what the Pico PIO emulator is tested with (PioJtagTapPioTb)
-$(frameDir)/JtagSlowLoad.hex: $(buildDir)/Jtag.hex $(buildDir)/Jtag.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/Jtag --dry-run $@ $(subst --clkDiv 2,--clkDiv 8,$(jtagLoadArgs))
-# the SWD program with a divider of 4 (SWCLK 0.75 MHz): what the Pico PIO target is tested with in simulation (PioSwdTargetPioTb)
-$(frameDir)/SwdSlowLoad.hex: $(buildDir)/Swd.hex $(buildDir)/Swd.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/Swd --dry-run $@ $(subst --clkDiv 2,--clkDiv 4,$(swdLoadArgs))
-jtagFrameFiles := SwdSlowLoad.hex JtagSlowLoad.hex JtagLoad.hex Jtag_rx.txt Jtag_prims.txt Jtag_scan.txt $(foreach i,0 1 2 3 4 5 6 7 8,Jtag_$(i).hex)
+$(eval $(call loadFrameAs,JtagSlowLoad,Jtag,$(subst --clkDiv 2,--clkDiv 8,$(jtagLoadArgs))))
 # UART through the loadable engine: the receiver and the transmitter load frames (settings in Tools/PioUart.py) and the bytes the testbench sends
 uartRxLoadArgs := --clkDiv 29.296875 --inBase 0 --jmpPin 0 --inShift right --pinsDirInit 0x0
 uartTxLoadArgs := --clkDiv 29.296875 --setBase 1 --setCount 1 --outBase 1 --outCount 1 --outShift right --pinsOutInit 0x2 --pinsDirInit 0x2
 $(eval $(call loadFrame,UartRx,$(uartRxLoadArgs)))
 $(eval $(call loadFrame,UartTx,$(uartTxLoadArgs)))
-$(frameDir)/Uart_tx.hex $(frameDir)/Uart_tx1.hex: $(loaderTools) Tools/PioUart.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioUart.py script --dry-run $(frameDir)/Uart_
+$(eval $(call scriptFrames,Uart_tx.hex Uart_tx1.hex,Tools/PioUart.py,python3 Tools/PioUart.py script --dry-run $$(frameDir)/Uart_))
 # the same programs for engine 1 (the full-duplex part of PioUartTb: a transmitter on one engine and a receiver on the other)
-$(frameDir)/UartTxLoad1.hex: $(buildDir)/UartTx.hex $(buildDir)/UartTx.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/UartTx --dry-run $@ $(uartTxLoadArgs) --engine 1
-$(frameDir)/UartRxLoad1.hex: $(buildDir)/UartRx.hex $(buildDir)/UartRx.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/UartRx --dry-run $@ $(uartRxLoadArgs) --engine 1
-uartFrameFiles := UartRxLoad.hex UartTxLoad.hex Uart_tx.hex Uart_tx1.hex UartTxLoad1.hex UartRxLoad1.hex
+$(eval $(call loadFrameAs,UartTxLoad1,UartTx,$(uartTxLoadArgs) --engine 1))
+$(eval $(call loadFrameAs,UartRxLoad1,UartRx,$(uartRxLoadArgs) --engine 1))
 # USB low-speed host: the load frame (settings in Tools/PioUsb.py) and the script the testbench replays (Usb_<n>.hex, Usb_rx.txt, Usb_exp.txt)
 usbLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                --inShift right --outShift right --autoPush 32 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHost,$(usbLoadArgs)))
-$(frameDir)/Usb_rx.txt $(frameDir)/Usb_exp.txt &: $(loaderTools) Tools/PioUsb.py Tools/UsbDeviceModel.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioUsb.py script --dry-run $(frameDir)/Usb_
-usbFrameFiles := UsbHostLoad.hex Usb_rx.txt Usb_exp.txt
+$(eval $(call scriptFrames,Usb_rx.txt Usb_exp.txt,Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsb.py script --dry-run $$(frameDir)/Usb_))
 # USB low-speed transmitter with NRZI and bit stuffing in the PIO program (UsbHostNrzi.pio; settings in Tools/PioUsbNrzi.py): the load frame, the data frames of the packets and the symbols they must make
 usbNrziLoadArgs := --clkDiv 1 --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                    --inShift right --outShift right --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostNrzi,$(usbNrziLoadArgs)))
-$(foreach i,0 1 2 3,$(frameDir)/UsbNrzi_$(i).hex) $(frameDir)/UsbNrzi_exp.txt $(frameDir)/UsbNrzi_frames.txt &: $(loaderTools) Tools/PioUsbNrzi.py Tools/PioUsb.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioUsbNrzi.py script --dry-run $(frameDir)/UsbNrzi_
-usbNrziFrameFiles := UsbHostNrziLoad.hex UsbNrzi_exp.txt UsbNrzi_frames.txt $(foreach i,0 1 2 3,UsbNrzi_$(i).hex)
+$(eval $(call scriptFrames,$(foreach i,0 1 2 3,UsbNrzi_$(i).hex) UsbNrzi_exp.txt UsbNrzi_frames.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py,python3 Tools/PioUsbNrzi.py script --dry-run $$(frameDir)/UsbNrzi_))
 # the same transmitter with the CRC16 of a data packet computed by the engine (UsbHostNrziCrc.pio, 43 words, relative jumps, the CRC unit fed by OUT): its load frame and the script of the packets
 usbCrcLoadArgs := $(usbNrziLoadArgs) --crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out
 $(eval $(call loadFrame,UsbHostNrziCrc,$(usbCrcLoadArgs)))
-$(foreach i,0 1 2 3,$(frameDir)/UsbCrc_$(i).hex) $(frameDir)/UsbCrc_exp.txt $(frameDir)/UsbCrc_frames.txt &: $(loaderTools) Tools/PioUsbNrzi.py Tools/PioUsb.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioUsbNrzi.py script-crc --dry-run $(frameDir)/UsbCrc_
-usbCrcFrameFiles := UsbHostNrziCrcLoad.hex UsbCrc_exp.txt UsbCrc_frames.txt $(foreach i,0 1 2 3,UsbCrc_$(i).hex)
+$(eval $(call scriptFrames,$(foreach i,0 1 2 3,UsbCrc_$(i).hex) UsbCrc_exp.txt UsbCrc_frames.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py,python3 Tools/PioUsbNrzi.py script-crc --dry-run $$(frameDir)/UsbCrc_))
 # both engines: the transmitter above on engine 0 and the receiver UsbHostRx.pio on engine 1 (they share the IRQ flags): the receiver's load frame and the script of a whole enumeration
 usbRxLoadArgs := --engine 1 --clkDiv 1 --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0
-$(frameDir)/UsbHostRxLoad.hex: $(buildDir)/UsbHostRx.hex $(buildDir)/UsbHostRx.json $(loaderTools)
-	@mkdir -p $(frameDir)
-	python3 Tools/PioLoad.py $(buildDir)/UsbHostRx --dry-run $@ $(usbRxLoadArgs)
-$(frameDir)/UsbTwo_rx.txt $(frameDir)/UsbTwo_exp.txt &: $(loaderTools) Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioUsbNrzi.py enumerate --dry-run $(frameDir)/UsbTwo_
-usbTwoFrameFiles := UsbHostRxLoad.hex UsbTwo_rx.txt UsbTwo_exp.txt
+$(eval $(call loadFrame,UsbHostRx,$(usbRxLoadArgs)))
+$(eval $(call scriptFrames,UsbTwo_rx.txt UsbTwo_exp.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsbNrzi.py enumerate --dry-run $$(frameDir)/UsbTwo_))
 # the same transmitter with the receiver in one engine (UsbHostNrziRx.pio, 42 words, relative jumps): the load frame and the script of a whole enumeration
 usbNrziRxLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                      --inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostNrziRx,$(usbNrziRxLoadArgs)))
-$(frameDir)/UsbNrziRx_rx.txt $(frameDir)/UsbNrziRx_exp.txt &: $(loaderTools) Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py
-	@mkdir -p $(frameDir)
-	python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $(frameDir)/UsbNrziRx_
-usbNrziRxFrameFiles := UsbHostNrziRxLoad.hex UsbNrziRx_rx.txt UsbNrziRx_exp.txt
+$(eval $(call scriptFrames,UsbNrziRx_rx.txt UsbNrziRx_exp.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $$(frameDir)/UsbNrziRx_))
 # the CRC unit and XOR over the UART link: the script of Tools/CrcHwCheck.py (the same run as on the board) and the words the reference model predicts
-$(frameDir)/CrcHw_manifest.txt $(frameDir)/CrcHw_exp.txt &: $(loaderTools) Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio
-	@mkdir -p $(frameDir)
-	python3 Tools/CrcHwCheck.py script --dry-run $(frameDir)/CrcHw_
-crcHwFrameFiles := CrcHw_manifest.txt CrcHw_exp.txt
-loaderFrames := $(addprefix $(frameDir)/,SpiCpha0.hex SpiCpha1.hex SpiSlow.hex DataA.hex DataB.hex DataC.hex DataEight.hex DataFour.hex DataDeep.hex $(i2cFrameFiles) $(ps2FrameFiles) $(swdFrameFiles) $(jtagFrameFiles) $(uartFrameFiles) $(usbFrameFiles) $(usbNrziFrameFiles) $(usbTwoFrameFiles) $(usbNrziRxFrameFiles) $(usbCrcFrameFiles) $(crcHwFrameFiles))
+$(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches).
 .PHONY: lint
-lintSrc      := $(svIfaces) $(filter-out Fpga/Sim/%,$(svSrc))
+lintSrc      := $(svIfaces) $(svSrc)
 lint:
 	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc)
 
@@ -317,49 +273,39 @@ gdsNetlist:
 	    git diff --quiet $$sha HEAD -- src || echo "note: src/ has changed since that run (the check is of the run's own src/ and netlist)"
 
 .PHONY: toolsTest loaderSim
+# the unit tests of the host tools (Tools/*Test.py) and of the Pico's protocol cores (Rust, built on their own with rustc --test)
+pyTests   := PioFrame PioCrcModel PioToHexExtension PioToHex PioLink PioI2c PioPs2 Ps2PicoCheck PioSwd PioJtag PioUart PioUsb \
+             PioUsbNrzi UsbTwoPicoCheck CrcHwCheck UsbPicoCheck UartPicoCheck JtagPicoCheck JtagDueCheck SwdTargetCheck \
+             SwdCapture SwdPicoCheck SpiPicoCheck
+rustTests := UsbDeviceCore UartFrames JtagTapCore SwdTargetCore
+define pyTest
+	python3 Tools/$(1)Test.py
+
+endef
+define rustTest
+	rustc --edition 2021 --test Pico/src/$(1).rs -o $(buildDir)/$(1)Test && $(buildDir)/$(1)Test
+
+endef
 toolsTest: $(frameDir)/Usb_rx.txt
-	python3 Tools/PioFrameTest.py
-	python3 Tools/PioCrcModelTest.py
-	python3 Tools/PioToHexExtensionTest.py
-	python3 Tools/PioToHexTest.py
-	python3 Tools/PioLinkTest.py
-	python3 Tools/PioI2cTest.py
-	python3 Tools/PioPs2Test.py
-	python3 Tools/Ps2PicoCheckTest.py
-	python3 Tools/PioSwdTest.py
-	python3 Tools/PioJtagTest.py
-	python3 Tools/PioUartTest.py
-	python3 Tools/PioUsbTest.py
-	python3 Tools/PioUsbNrziTest.py
-	python3 Tools/UsbTwoPicoCheckTest.py
-	python3 Tools/CrcHwCheckTest.py
-	python3 Tools/UsbPicoCheckTest.py
-	rustc --edition 2021 --test Pico/src/UsbDeviceCore.rs -o $(buildDir)/UsbDeviceCoreTest && $(buildDir)/UsbDeviceCoreTest
-	python3 Tools/UartPicoCheckTest.py
-	rustc --edition 2021 --test Pico/src/UartFrames.rs -o $(buildDir)/UartFramesTest && $(buildDir)/UartFramesTest
-	python3 Tools/JtagPicoCheckTest.py
-	python3 Tools/JtagDueCheckTest.py
-	rustc --edition 2021 --test Pico/src/JtagTapCore.rs -o $(buildDir)/JtagTapCoreTest && $(buildDir)/JtagTapCoreTest
-	rustc --edition 2021 --test Pico/src/SwdTargetCore.rs -o $(buildDir)/SwdTargetCoreTest && $(buildDir)/SwdTargetCoreTest
-	python3 Tools/SwdTargetCheckTest.py
-	python3 Tools/SwdCaptureTest.py
-	python3 Tools/SwdPicoCheckTest.py
-	python3 Tools/SpiPicoCheckTest.py
+	$(foreach t,$(pyTests),$(call pyTest,$(t)))
+	$(foreach t,$(rustTests),$(call rustTest,$(t)))
 
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
 # build: the .cpp, the Dut wrapper and the design (the C++ headers of Fpga/Sim are dependencies of every build).
-tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioUsbCrcTb PioCrcHwTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb PioAsicTb PioAsicSramTb PioLoadSramTb PioI2cSramTb PioPs2SramTb PioSwdSramTb PioJtagSramTb PioJtagTapPioSramTb PioSwdTargetPioSramTb PioUartSramTb PioUsbSramTb PioUsbNrziSramTb PioUsbTwoSramTb PioUsbCrcSramTb PioUsbNrziRxSramTb PioCrcHwSramTb
+unitTbs      := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb
+# the testbenches over the UART link that are built a second time with the program memories in the SRAM macro (<Name>SramTb)
+linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb \
+                PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb
+fifoDepths   := 2 8 64 512
+tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb $(linkTbs:Tb=SramTb)
 cppTbName    := $(tbName) $(engineTbName)
-top_HostUartRxTb     := HostUartRxDut
-src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
-top_HostUartTxTb     := HostUartTxDut
-src_HostUartTxTb     := Fpga/Sim/HostUartTxTb.cpp Fpga/Sim/HostUartTxDut.sv Fpga/Pio/HostUartTx.sv
-top_ProgramLoaderTb  := ProgramLoaderDut
-src_ProgramLoaderTb  := Fpga/Sim/ProgramLoaderTb.cpp Fpga/Sim/ProgramLoaderDut.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv
-top_DataPushTb       := DataPushDut
-src_DataPushTb       := Fpga/Sim/DataPushTb.cpp Fpga/Sim/DataPushDut.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/DataPush.sv
-top_HostResponderTb  := HostResponderDut
-src_HostResponderTb  := Fpga/Sim/HostResponderTb.cpp Fpga/Sim/HostResponderDut.sv Fpga/Pio/HostResponder.sv
+# the units of the host link: <Name>Dut.sv around the modules given
+unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix Fpga/Pio/,$(2)))
+$(call unitTb,HostUartRxTb,HostUartRx.sv)
+$(call unitTb,HostUartTxTb,HostUartTx.sv)
+$(call unitTb,ProgramLoaderTb,FrameParser.sv ProgramLoader.sv PioConfigRegs.sv PioProgramRam.sv)
+$(call unitTb,DataPushTb,FrameParser.sv ProgramLoader.sv DataPush.sv)
+$(call unitTb,HostResponderTb,HostResponder.sv)
 # the protocol testbenches: PioLoadCoreDut with the pads of the protocol (N_PADS, PULL_DOWN), the device in C++
 define loadCoreTb
 top_$(1) := PioLoadCoreDut
@@ -390,13 +336,13 @@ top_PioFifoD$(1)Tb := PioFifo
 src_PioFifoD$(1)Tb := Fpga/Sim/PioFifoTb.cpp Fpga/Pio/PioFifo.sv
 vlx_PioFifoD$(1)Tb := -GDEPTH=$(1) -CFLAGS -DFIFO_DEPTH=$(1)
 endef
-$(foreach d,2 8 64 512,$(eval $(call fifoTb,$(d))))
+$(foreach d,$(fifoDepths),$(eval $(call fifoTb,$(d))))
+sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
 top_PioAsicTb        := PioAsicDut
-src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv $(pioEngineSv) $(wildcard Fpga/Sim/IhpSram/*.v)
+src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv $(pioEngineSv) $(sramTbSrc)
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
-sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
-$(foreach t,PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
+$(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv)
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,

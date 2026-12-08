@@ -11,7 +11,7 @@ buildDir ?= Build
 picoDir  ?= Pico
 pioDir   ?= Pico/src/PioPrograms
 pioNames ?= UartTx UartRx
-# Test programs for the Verilog engine (simulation only, not run on the Pico).
+# Test programs for the Verilog engine (simulation only, not run on the Pico): Fpga/Sim/Programs, and SpiCpha0/1 from $(pioDir).
 simPioDir   ?= Fpga/Sim/Programs
 simPioNames ?= TestIsaA TestIsaB TestAuto TestShareA TestShareB TestCrcA TestCrcB TestCrcC TestCrcD TestXor TestRel SpiCpha0 SpiCpha1
 pioTool  := Tools/PioToHex/target/release/PioToHex
@@ -26,12 +26,9 @@ pioHex: $(pioHexes)
 $(pioTool): $(wildcard Tools/PioToHex/src/*.rs) Tools/PioToHex/Cargo.toml
 	cargo build --release --manifest-path Tools/PioToHex/Cargo.toml
 
-# One assembler run writes both files of a program.
-$(buildDir)/%.hex $(buildDir)/%.json &: $(pioDir)/%.pio $(pioTool) | $(buildDir)
-	$(pioTool) $< $(buildDir)/$*
-	@touch $(buildDir)/$*.hex $(buildDir)/$*.json
-
-$(buildDir)/%.hex $(buildDir)/%.json &: $(simPioDir)/%.pio $(pioTool) | $(buildDir)
+# One assembler run writes both files of a program, from $(pioDir) or $(simPioDir).
+vpath %.pio $(pioDir) $(simPioDir)
+$(buildDir)/%.hex $(buildDir)/%.json &: %.pio $(pioTool) | $(buildDir)
 	$(pioTool) $< $(buildDir)/$*
 	@touch $(buildDir)/$*.hex $(buildDir)/$*.json
 
