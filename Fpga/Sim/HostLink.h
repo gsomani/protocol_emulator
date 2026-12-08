@@ -1,5 +1,5 @@
 // The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
-// top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).
+// top level over the serial line (PioLoadTb, PioLoadTopTb, PioAsicTb and the protocol testbenches).
 //
 // The model (the `Dut` wrapper of the testbench) must have these ports:
 //   uartRx          input,  the line to the FPGA (idle high)
@@ -15,6 +15,8 @@
 //   uartErrCount               framing errors counted so far (both directions)
 //   raw                        every byte the FPGA sent, in order
 //   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
+//   checkLinkQuiet()           at the end of a test: nothing stray or unread came back and no framing errors
+// UART_BIT_NS and CLK_27MHZ_HALF_NS are the link's bit time and the half period of the board's clock.
 // A testbench that overrides settle() calls HostLinkBench::settle() in it.
 #pragma once
 
@@ -26,6 +28,9 @@
 
 #include "ClockBench.h"
 #include "UartModel.h"
+
+constexpr double UART_BIT_NS       = 8680.5556;     // 115200 baud
+constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // the board's 27 MHz clock
 
 template <class Model>
 class HostLinkBench : public ClockBench<Model> {
@@ -118,6 +123,15 @@ public:
     // bytes the FPGA sent that nobody took yet: everything received now must be consumed already
     void markConsumed() { consumedBytes = raw.size(); }
     size_t strayBytes() const { return raw.size() - consumedBytes; }
+
+    // 2000 clocks more, then: no bytes after the last markConsumed(), no RX words or acknowledgements left, no UART errors
+    void checkLinkQuiet() {
+        this->clocks(2000);
+        this->check("no stray words and frames", strayBytes(), 0);
+        this->check("no unread RX words", pendingWords(), 0);
+        this->check("no unread acknowledgements", pendingAcks(), 0);
+        this->check("uart errors", uartErrCount, 0);
+    }
 
     std::vector<std::vector<uint8_t>> frames;
     std::vector<uint8_t> raw;         // every byte the FPGA sent

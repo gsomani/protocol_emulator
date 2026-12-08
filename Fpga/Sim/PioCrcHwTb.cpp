@@ -19,14 +19,12 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 20000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 
 class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : UsbBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : UsbBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
         dut.rstN  = 0;
     }
 };

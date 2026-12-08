@@ -22,14 +22,12 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 4000000;
 
 class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
+    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
     // the next RX word, low byte
     uint32_t nextByte(const std::string &name) {
@@ -135,11 +133,7 @@ int main(int argc, char **argv) {
     t.check("start hold B >= 500 ns", t.slaveB.minStartHold >= 500.0, 1);
     t.check("stop setup B >= 500 ns", t.slaveB.minStopSetup >= 500.0, 1);
 
-    t.clocks(1000);
-    t.check("no stray RX words and frames", t.strayBytes(), 0);
-    t.check("no unread RX words", t.pendingWords(), 0);
-    t.check("no unread acknowledgements", t.pendingAcks(), 0);
-    t.check("uart errors", t.uartErrCount, 0);
+    t.checkLinkQuiet();
 
     return t.finish("PASS: PioI2c testbench");
 }

@@ -28,8 +28,6 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 4000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
@@ -44,7 +42,7 @@ constexpr const char *PASS_MESSAGE = "PASS: PioUsbNrzi testbench";
 
 class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : UsbBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : UsbBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
         dut.rstN  = 0;
     }
 

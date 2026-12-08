@@ -115,11 +115,7 @@ void runJtagScript(Bench &t, const std::string &loadFrame, const jtagmodel::Jtag
     t.check("TCK idles high at the end", t.dut.busValue & 1, 1);
     t.check("TDO released at the end", (t.dut.busValue >> 3) & 1, 1);
 
-    t.clocks(2000);
-    t.check("no stray words and frames", t.strayBytes(), 0);
-    t.check("no unread RX words", t.pendingWords(), 0);
-    t.check("no unread acknowledgements", t.pendingAcks(), 0);
-    t.check("uart errors", t.uartErrCount, 0);
+    t.checkLinkQuiet();
 }
 
 }  // namespace jtagscript

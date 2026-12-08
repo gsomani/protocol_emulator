@@ -98,11 +98,7 @@ void runSwdScript(Bench &t, const std::string &loadFrame, const swdmodel::SwdTar
     t.check("SWCLK idles high at the end", t.dut.busValue & 1, 1);
     t.check("SWDIO idles low (driven by the host after a write phase)", (t.dut.busValue >> 1) & 1, 0);
 
-    t.clocks(2000);
-    t.check("no stray words and frames", t.strayBytes(), 0);
-    t.check("no unread RX words", t.pendingWords(), 0);
-    t.check("no unread acknowledgements", t.pendingAcks(), 0);
-    t.check("uart errors", t.uartErrCount, 0);
+    t.checkLinkQuiet();
 }
 
 }  // namespace swdscript

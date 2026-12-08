@@ -25,14 +25,12 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 4000000;
 
 class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
+    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
     // the marker that ends a send
     void expectDone(const std::string &name) { check((name + " send done").c_str(), nextWord(), 0xFFFFFFFF); }
@@ -127,13 +125,9 @@ int main(int argc, char **argv) {
     // timing the keyboard measured
     t.check("clock inhibit >= 100 us", t.keyboard.minInhibitNs >= 100000.0, 1);
 
-    t.clocks(2000);
-    t.check("no stray words and frames", t.strayBytes(), 0);
-    t.check("no unread RX words", t.pendingWords(), 0);
-    t.check("no unread acknowledgements", t.pendingAcks(), 0);
+    t.checkLinkQuiet();
     t.check("keyboard received 7 bytes", t.keyboard.rxCount, 7);
     t.check("no clock glitch: one inhibit per byte sent", t.keyboard.inhibitCount, 7);     // none while loading
-    t.check("uart errors", t.uartErrCount, 0);
 
     return t.finish("PASS: PioPs2 testbench");
 }

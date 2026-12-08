@@ -16,8 +16,6 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    CPU_LATENCY = 6;           // clocks between the RX word and the step of the TAP
@@ -76,7 +74,7 @@ using Bench = Core1Bench<VPioJtagTapPioDut, Core1>;
 }  // namespace
 
 int main(int argc, char **argv) {
-    Bench t(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS);
+    Bench t(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS);
     // the target: JtagTap.pio, enabled once the bus idles high (the master's pads are released)
     jtagscript::runJtagScript(t, "Build/Frames/JtagSlowLoad.hex", t.core1.tap, [&t] { startTarget(t, "JtagTap", 1, 6); });
     return t.finish("PASS: PioJtagTapPio testbench");

@@ -23,8 +23,6 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 
@@ -34,7 +32,7 @@ const uint8_t TX_BYTES[8]    = {0x41, 0x55, 0x20, 0x7E, 0x00, 0xFF, 0x55, 0xAA};
 
 class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
         dut.rstN = 0;
     }
 
@@ -59,8 +57,8 @@ protected:
     }
 
 private:
-    uartmodel::UartTxModel peer{BIT_NS, waker()};       // the UART on the FPGA's RX pin
-    uartmodel::UartMonitor txMonitor{BIT_NS};          // decodes the FPGA's TX pin
+    uartmodel::UartTxModel peer{UART_BIT_NS, waker()};       // the UART on the FPGA's RX pin
+    uartmodel::UartMonitor txMonitor{UART_BIT_NS};          // decodes the FPGA's TX pin
 };
 
 }  // namespace
@@ -144,11 +142,7 @@ int main(int argc, char **argv) {
     t.check("TX pin idles high at the very end", (t.dut.busValue >> 1) & 1, 1);
 
     t.markConsumed();                                       // everything the FPGA sent has been read; nothing more may come
-    t.clocks(2000);
-    t.check("no stray words and frames", t.strayBytes(), 0);
-    t.check("no unread RX words", t.pendingWords(), 0);
-    t.check("no unread acknowledgements", t.pendingAcks(), 0);
-    t.check("uart errors", t.uartErrCount, 0);
+    t.checkLinkQuiet();
 
     return t.finish("PASS: PioUart testbench");
 }
