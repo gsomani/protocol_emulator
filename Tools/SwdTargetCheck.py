@@ -29,7 +29,7 @@ DEFAULT_CLK_DIV = 4                     # SWCLK about 0.75 MHz; the simulation r
 TARGET_ID = 0x01002927
 DPIDR = 0x0BC12477
 
-# the words the script gets back, in order (the same list as PioSwdTb.cpp; see PioSwd.py scriptPhases)
+# the words the script gets back, in order (the same list as Fpga/Sim/SwdScript.h; see PioSwd.py scriptPhases)
 EXPECTED_WORDS = [
     0xF0000000, 0x80000000,     # TARGETSEL: ack phase and one more turnaround read a floating (high) line
     0x50000000,                 # DPIDR request: turnaround 1, ACK = WAIT (010)

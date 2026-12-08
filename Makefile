@@ -376,6 +376,8 @@ $(eval $(call loadCoreTb,PioSwdTb,-GN_PADS=2))                  # SWCLK 0, SWDIO
 $(eval $(call loadCoreTb,PioJtagTb,-GN_PADS=4))                 # TCK 0, TDI 1, TMS 2, TDO 3
 $(eval $(call loadCoreTb,PioUartTb,-GN_PADS=2))                 # the FPGA's RX 0 and TX 1
 $(foreach t,PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval $(call loadCoreTb,$(t),-GN_PADS=3 -GPULL_DOWN=3)))     # USB, see UsbBench.h
+src_PioUsbCrcTb := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)     # PioUsbNrziTb's checks on the CRC program
+vlx_PioUsbCrcTb += -CFLAGS -DUSB_CRC
 # the Pico's PIO emulators against the master: a PioBlock with the Pico's program beside PioLoadCoreDut
 top_PioJtagTapPioTb  := PioJtagTapPioDut
 src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)

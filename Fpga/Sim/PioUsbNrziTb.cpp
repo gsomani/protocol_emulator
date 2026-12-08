@@ -3,6 +3,8 @@
 // (Build/Frames/UsbHostNrziLoad.hex, UsbNrzi_<n>.hex, UsbNrzi_exp.txt): the host sends the bits of every packet as they are, one
 // byte to a TX word, and the program has to put the NRZI-coded, bit-stuffed packet and its EOP on D+ and D-; a bus reset is a command word
 // of its own (SE0 for the number of cycles in it).
+// Built with USB_CRC defined (the Makefile's PioUsbCrcTb), the same checks run on the program that leaves the CRC16 to the engine's CRC
+// unit (Build/Frames/UsbHostNrziCrcLoad.hex, UsbCrc_<n>.hex, UsbCrc_exp.txt).
 //
 // The bus is the one of UsbBench.h with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
 // and cuts the recording into one episode per command (the program releases the bus after every EOP and every reset). For every packet it checks:
@@ -32,6 +34,13 @@ constexpr double TIMEOUT_NS  = 4000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
 constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
+#ifdef USB_CRC
+const std::string FRAMES = "Build/Frames/UsbCrc", LOAD_FRAME = "Build/Frames/UsbHostNrziCrcLoad.hex";
+constexpr const char *PASS_MESSAGE = "PASS: PioUsbCrc testbench";
+#else
+const std::string FRAMES = "Build/Frames/UsbNrzi", LOAD_FRAME = "Build/Frames/UsbHostNrziLoad.hex";
+constexpr const char *PASS_MESSAGE = "PASS: PioUsbNrzi testbench";
+#endif
 
 class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
@@ -83,7 +92,7 @@ int main(int argc, char **argv) {
     Bench t(argc, argv);
 
     std::vector<Expected> expected;
-    if (std::FILE *f = std::fopen("Build/Frames/UsbNrzi_exp.txt", "r")) {
+    if (std::FILE *f = std::fopen((FRAMES + "_exp.txt").c_str(), "r")) {
         char kind;
         char text[1024];
         while (std::fscanf(f, " %c %1023s", &kind, text) == 2) {
@@ -93,12 +102,12 @@ int main(int argc, char **argv) {
         std::fclose(f);
     }
     int frameCount = 0;
-    if (std::FILE *f = std::fopen("Build/Frames/UsbNrzi_frames.txt", "r")) {
+    if (std::FILE *f = std::fopen((FRAMES + "_frames.txt").c_str(), "r")) {
         if (std::fscanf(f, "%d", &frameCount) != 1) frameCount = 0;
         std::fclose(f);
     }
-    t.readFrameFile(0, "Build/Frames/UsbHostNrziLoad.hex");
-    for (int i = 0; i < frameCount; i++) t.readFrameFile(i + 1, "Build/Frames/UsbNrzi_" + std::to_string(i) + ".hex");
+    t.readFrameFile(0, LOAD_FRAME);
+    for (int i = 0; i < frameCount; i++) t.readFrameFile(i + 1, FRAMES + "_" + std::to_string(i) + ".hex");
     t.clocks(5);
     t.delay(1);
     t.dut.rstN = 1;
@@ -184,5 +193,5 @@ int main(int argc, char **argv) {
     t.check("uart errors", t.uartErrCount, 0);
     t.check("no unread acknowledgements", static_cast<int>(t.pendingAcks()), 0);
 
-    return t.finish("PASS: PioUsbNrzi testbench");
+    return t.finish(PASS_MESSAGE);
 }

@@ -25,6 +25,7 @@ module PioJtagTapPioDut #(
     output logic        run,
     output logic [3:0]  busValue,
     output logic        uartFrameError,
+    output logic [3:0]  padOeInvertOut,
     // the target block's FIFOs, served by the testbench
     input  logic        txWrEn,
     input  logic [31:0] txWrData,
@@ -37,7 +38,7 @@ module PioJtagTapPioDut #(
     logic [3:0] bus, targetOe, targetOut;
     PioLoadCoreDut #(.PROG_SRAM(PROG_SRAM), .N_PADS(4)) master (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .devOe(targetOe), .devOut(targetOut),
-        .uartTx(uartTx), .run(run), .uartFrameError(uartFrameError), .busValue(bus), .hostOe(), .padOeInvertOut());
+        .uartTx(uartTx), .run(run), .uartFrameError(uartFrameError), .busValue(bus), .hostOe(), .padOeInvertOut(padOeInvertOut));
     assign busValue = bus;
 
     // ---------------------------------------------------------------- the target: JtagTap.pio in a PioBlock
