@@ -20,6 +20,7 @@
 #include <string>
 
 #include "HostLink.h"
+#include "Ps2DeviceModel.h"
 #include "VPioPs2Dut.h"
 
 namespace {
@@ -53,19 +54,15 @@ public:
         check((name + " DATA released").c_str(), (dut.busValue >> 1) & 1, 1);
     }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
+
+    ps2model::Ps2DeviceModel keyboard{waker()};       // the keyboard on the bus
 
 protected:
-    void beforeRisingEdge() override {
-        if (dut.respValid) bytesSeen++;
-        HostLinkBench::beforeRisingEdge();
+    bool settle() override {
+        HostLinkBench::settle();
+        keyboard.update(nowNs(), dut.busValue & 1, (dut.busValue >> 1) & 1);
+        return drive(dut.devLow, keyboard.clkLow | keyboard.dataLow << 1);
     }
-
-private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
 };
 
 }  // namespace
@@ -91,8 +88,8 @@ int main(int argc, char **argv) {
     t.sendSlot(1, "ff");
     t.expectDone("ff");
     t.expectKey(0xFA, "ff ack");  t.expectKey(0xAA, "ff self-test");
-    t.check("keyboard got FF", t.dut.kbRx0, 0xFF);
-    t.check("keyboard parity errors", t.dut.kbParityErrCount, 0);
+    t.check("keyboard got FF", t.keyboard.rxBytes[0], 0xFF);
+    t.check("keyboard parity errors", t.keyboard.parityErrCount, 0);
     t.busIdle("after ff");
 
     // set LEDs: ED -> FA, 02 -> FA
@@ -100,8 +97,8 @@ int main(int argc, char **argv) {
     t.expectDone("ed");  t.expectKey(0xFA, "ed ack");
     t.sendSlot(3, "led byte");
     t.expectDone("led byte");  t.expectKey(0xFA, "led ack");
-    t.check("keyboard got ED", t.dut.kbRx1, 0xED);
-    t.check("keyboard got 02", t.dut.kbRx2, 0x02);
+    t.check("keyboard got ED", t.keyboard.rxBytes[1], 0xED);
+    t.check("keyboard got 02", t.keyboard.rxBytes[2], 0x02);
 
     // echo
     t.sendSlot(4, "ee");
@@ -122,20 +119,20 @@ int main(int argc, char **argv) {
     // wrong parity: the keyboard asks for a resend
     t.sendSlot(7, "bad parity");
     t.expectDone("bad parity");  t.expectKey(0xFE, "resend request");
-    t.check("keyboard counted the parity error", t.dut.kbParityErrCount, 1);
-    t.check("keyboard got 55", t.dut.kbRx6, 0x55);
+    t.check("keyboard counted the parity error", t.keyboard.parityErrCount, 1);
+    t.check("keyboard got 55", t.keyboard.rxBytes[6], 0x55);
     t.busIdle("after bad parity");
     t.markConsumed();
 
     // timing the keyboard measured
-    t.check("clock inhibit >= 100 us", t.dut.kbInhibitOk, 1);
+    t.check("clock inhibit >= 100 us", t.keyboard.minInhibitNs >= 100000.0, 1);
 
     t.clocks(2000);
     t.check("no stray words and frames", t.strayBytes(), 0);
     t.check("no unread RX words", t.pendingWords(), 0);
     t.check("no unread acknowledgements", t.pendingAcks(), 0);
-    t.check("keyboard received 7 bytes", t.dut.kbRxCount, 7);
-    t.check("no clock glitch: one inhibit per byte sent", t.dut.kbInhibitCount, 7);     // none while loading
+    t.check("keyboard received 7 bytes", t.keyboard.rxCount, 7);
+    t.check("no clock glitch: one inhibit per byte sent", t.keyboard.inhibitCount, 7);     // none while loading
     t.check("uart errors", t.uartErrCount, 0);
 
     return t.finish("PASS: PioPs2 testbench");

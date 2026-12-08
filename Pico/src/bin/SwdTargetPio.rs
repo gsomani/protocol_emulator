@@ -9,7 +9,7 @@
 //! How the work is split (the same as `JtagTapPio`):
 //!   * `PioPrograms/SwdTarget.pio` (one state machine at the system clock) samples SWDIO at every rising edge of
 //!     SWCLK, pushes the sample, waits for the CPU's answer and drives or releases SWDIO with it.
-//!   * Core 1 runs the target (`SwdTargetCore.rs`, a port of `Fpga/Sim/SwdTargetModel.sv`) in a tight loop from RAM:
+//!   * Core 1 runs the target (`SwdTargetCore.rs`, a port of `Fpga/Sim/SwdTargetModel.h`) in a tight loop from RAM:
 //!     take a sample from the RX FIFO, step the target, push what to drive after that edge. The acknowledge and the
 //!     data are chosen there, so they can depend on the request. Core 0 only prints the report.
 //!

@@ -1,9 +1,9 @@
 // The design under test of the SPI test (PioEngineTb.cpp, function runSpi), with plain ports:
-// a generic PioBlock with its program RAM, run against two behavioural SPI slaves (SpiSlaveModel,
+// a generic PioBlock with its program RAM, run against two SPI slaves of the testbench (SpiSlaveModel.h,
 // CPHA 0 and 1). The assembled SpiCpha0 / SpiCpha1 programs come from their generated ROM
 // modules; the testbench reads them (romAddr in, instr0/1 and the wrap and side-set settings out)
 // and writes them into the block's program RAM. Pins: MOSI = 0 (OUT), SCK = 1 (side-set),
-// MISO = 2 (IN). The chip selects (csN, one per slave) come from the testbench.
+// MISO = 2 (IN). The chip selects (csN, one per slave) and MISO (from the selected slave) come from the testbench.
 `timescale 1ns/1ps
 `default_nettype none
 
@@ -44,9 +44,7 @@ module PioEngineSpiDut (
     input  logic [1:0]  csN,
     output logic        sck,
     output logic        mosi,
-    output logic        miso,
-    output logic [31:0] slaveRx0,
-    output logic [31:0] slaveRx1
+    input  logic        miso
 );
     // ---------------------------------------------------------------- program sources
     SpiCpha0Rom rom0 (.addr(romAddr), .instr(instr0), .wrapBottom(wrapB0), .wrapTop(wrapT0),
@@ -88,19 +86,10 @@ module PioEngineSpiDut (
 
     assign mosi = pins.pinsDir[0] & pins.pinsOut[0];
     assign sck  = pins.pinsDir[1] & pins.pinsOut[1];
-    logic [1:0] misoW;
-    assign miso = csN[0] ? misoW[1] : misoW[0];
     assign pins.pinsIn = {29'(0), miso, sck, mosi};
 
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
         .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(0), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
-
-    // ---------------------------------------------------------------- slaves
-    logic [31:0] slaveTx = 32'h5AC30F81;
-    SpiSlaveModel #(.CPHA(0)) slave0 (.csN(csN[0]), .sck(sck), .mosi(mosi), .miso(misoW[0]),
-                                      .txBytes(slaveTx), .rxBytes(slaveRx0));
-    SpiSlaveModel #(.CPHA(1)) slave1 (.csN(csN[1]), .sck(sck), .mosi(mosi), .miso(misoW[1]),
-                                      .txBytes(slaveTx), .rxBytes(slaveRx1));
 endmodule

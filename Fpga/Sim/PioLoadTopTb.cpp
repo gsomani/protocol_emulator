@@ -37,14 +37,6 @@ public:
     }
 
     uint32_t led(int n) const { return (dut.ledN >> n) & 1; }
-
-    std::vector<uint8_t> raw;     // every byte the FPGA sent
-
-protected:
-    void beforeRisingEdge() override {
-        HostLinkBench::beforeRisingEdge();
-        if (dut.respValid) raw.push_back(dut.respData);
-    }
 };
 
 }  // namespace

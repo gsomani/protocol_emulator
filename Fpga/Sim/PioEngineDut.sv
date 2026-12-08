@@ -74,9 +74,7 @@ module PioEngineDut (
     input  logic [1:0]    spiCsN,
     output logic          spiSck,
     output logic          spiMosi,
-    output logic          spiMiso,
-    output logic [31:0]   spiSlaveRx0,
-    output logic [31:0]   spiSlaveRx1,
+    input  logic          spiMiso,
     input  logic          stallEn,
     input  logic          stallRdEn,
     output logic          stallRxEmpty,
@@ -214,9 +212,7 @@ module PioEngineDut (
         .csN(spiCsN),
         .sck(spiSck),
         .mosi(spiMosi),
-        .miso(spiMiso),
-        .slaveRx0(spiSlaveRx0),
-        .slaveRx1(spiSlaveRx1));
+        .miso(spiMiso));
     PioEngineAutopushStallDut stall (
         .clk(clk),
         .rstN(rstN),

@@ -3,7 +3,7 @@
 // frames of Tools/PioLoad.py and Tools/PioUart.py (Build/Frames/UartRxLoad.hex, UartTxLoad.hex, Uart_tx.hex). The settings are
 // those of the board test: the state machine clocked at 27 MHz / 29.296875 (8 cycles per bit), the FPGA's RX on pad 0 and its
 // TX on pad 1.
-//   1. UartRx.pio loaded: a peer UART (PioUartDut) sends 12 bytes, among them 00, FF, 55 and AA, and every byte comes back to
+//   1. UartRx.pio loaded: a peer UART (UartTxModel, UartModel.h) sends 12 bytes, among them 00, FF, 55 and AA, and every byte comes back to
 //      the host as an RX word with the byte in bits 31:24, in order.
 //   2. UartTx.pio loaded: the host sends 8 bytes in one data frame and an independent UART receiver on pad 1 decodes exactly
 //      those bytes, in order, with no framing error; the pin idles high before, between and after.
@@ -35,39 +35,33 @@ const uint8_t TX_BYTES[8]    = {0x41, 0x55, 0x20, 0x7E, 0x00, 0xFF, 0x55, 0xAA};
 class Bench : public HostLinkBench<VPioUartDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
-        dut.rstN      = 0;
-        dut.peerData  = 0;
-        dut.peerValid = 0;
+        dut.rstN     = 0;
+        dut.peerLine = 1;
     }
 
-    // hold valid until a clock edge at which ready was high (the byte is taken then)
+    // wait until the peer has sent what it had, then start this byte
     void peerSend(uint8_t b) {
-        dut.peerData  = b;
-        dut.peerValid = 1;
-        do clocks(1); while (!readyAtEdge);
-        dut.peerValid = 0;
+        while (peer.busy()) clocks(1);
+        peer.send(b);
     }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
 
     std::vector<uint8_t> monitored;   // every byte decoded on the FPGA's TX pin
     int                  monErrors = 0;
 
 protected:
-    void beforeRisingEdge() override {
-        readyAtEdge = dut.peerReady;
-        if (dut.monValid) monitored.push_back(dut.monData);
-        if (dut.monErr) monErrors++;
-        if (dut.respValid) bytesSeen++;
-        HostLinkBench::beforeRisingEdge();
+    bool settle() override {
+        HostLinkBench::settle();
+        if (txMonitor.sample(nowNs(), (dut.busValue >> 1) & 1)) {
+            monitored.push_back(txMonitor.data);
+            if (txMonitor.frameError) monErrors++;
+        }
+        return drive(dut.peerLine, peer.line(nowNs()));
     }
 
 private:
-    bool     readyAtEdge   = false;
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
+    uartmodel::UartTxModel peer{BIT_NS, waker()};       // the UART on the FPGA's RX pin
+    uartmodel::UartMonitor txMonitor{BIT_NS};          // decodes the FPGA's TX pin
 };
 
 }  // namespace

@@ -2,9 +2,9 @@
 // top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).
 //
 // The model (the `Dut` wrapper of the testbench) must have these ports:
-//   uartRx                    input,  the line to the FPGA (idle high)
-//   respValid, respData[7:0]  output, a byte the FPGA sent back, from a HostUartRxDut monitor on uartTx
-//   respErr, uartFrameError   output, framing errors seen by that monitor / by the FPGA's own receiver
+//   uartRx          input,  the line to the FPGA (idle high)
+//   uartTx          output, the line from the FPGA, decoded here (a UartMonitor, UartModel.h)
+//   uartFrameError  output, framing errors seen by the FPGA's own receiver
 // What this gives a testbench:
 //   sendUartByte(b)            8N1, least significant bit first, bitNs per bit
 //   readFrameFile(slot, path)  fill frames[slot] from a file of hex bytes (Build/Frames/*.hex)
@@ -12,7 +12,10 @@
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
 // Frames of engine 1 have 10h added to their type (91, 92); the two engines share the queues here.
-//   uartErrCount               framing errors counted so far
+//   uartErrCount               framing errors counted so far (both directions)
+//   raw                        every byte the FPGA sent, in order
+//   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
+// A testbench that overrides settle() calls HostLinkBench::settle() in it.
 #pragma once
 
 #include <cstdint>
@@ -22,6 +25,7 @@
 #include <vector>
 
 #include "ClockBench.h"
+#include "UartModel.h"
 
 template <class Model>
 class HostLinkBench : public ClockBench<Model> {
@@ -30,33 +34,33 @@ public:
 
     // bitNs: UART bit time; waitClocks: how long to wait for one frame before giving up
     HostLinkBench(int argc, char **argv, double halfClkNs, double timeoutNs, double bitNs, int waitClocks)
-        : Base(argc, argv, halfClkNs, timeoutNs), bitNs(bitNs), waitClocks(waitClocks) {
+        : Base(argc, argv, halfClkNs, timeoutNs), bitNs(bitNs), waitClocks(waitClocks), monitor(bitNs) {
         this->dut.uartRx = 1;
     }
 
     // ------------------------------------------------------------ what the FPGA sends back
     // wait until n more bytes have arrived (or give up after waitClocks)
     void waitBytes(size_t n) {
-        for (int t = 0; resp.size() < rp + n && t < waitClocks; t++) this->clocks(1);
+        for (int t = 0; raw.size() < rp + n && t < waitClocks; t++) this->clocks(1);
     }
 
     // take the next complete frame from the FPGA (blocks, with a timeout)
     void getFrame() {
         waitBytes(4);
-        if (resp.size() < rp + 4) {
+        if (raw.size() < rp + 4) {
             this->errors++;
             std::puts("FAIL: no frame from the FPGA");
             gaveUp = true;
-        } else if ((resp[rp + 2] & ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
+        } else if ((raw[rp + 2] & ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
             waitBytes(6);
-            ackQ.push_back(resp[rp + 4] & 7);
+            ackQ.push_back(raw[rp + 4] & 7);
             rp += 6;
         } else {                                                // RX data: n little-endian words
-            size_t n = resp[rp + 3];
+            size_t n = raw[rp + 3];
             waitBytes(5 + 4 * n);
-            for (size_t k = 0; k < n && rp + 7 + 4 * k < resp.size(); k++) {
-                wordQ.push_back(static_cast<uint32_t>(resp[rp + 4 + 4 * k]) | static_cast<uint32_t>(resp[rp + 5 + 4 * k]) << 8 |
-                                static_cast<uint32_t>(resp[rp + 6 + 4 * k]) << 16 | static_cast<uint32_t>(resp[rp + 7 + 4 * k]) << 24);
+            for (size_t k = 0; k < n && rp + 7 + 4 * k < raw.size(); k++) {
+                wordQ.push_back(static_cast<uint32_t>(raw[rp + 4 + 4 * k]) | static_cast<uint32_t>(raw[rp + 5 + 4 * k]) << 8 |
+                                static_cast<uint32_t>(raw[rp + 6 + 4 * k]) << 16 | static_cast<uint32_t>(raw[rp + 7 + 4 * k]) << 24);
             }
             rp += 5 + 4 * n;
         }
@@ -111,22 +115,35 @@ public:
         expectAck(0, name);
     }
 
+    // bytes the FPGA sent that nobody took yet: everything received now must be consumed already
+    void markConsumed() { consumedBytes = raw.size(); }
+    size_t strayBytes() const { return raw.size() - consumedBytes; }
+
     std::vector<std::vector<uint8_t>> frames;
+    std::vector<uint8_t> raw;         // every byte the FPGA sent
     int  uartErrCount = 0;
     bool gaveUp       = false;        // a frame never arrived: stop waiting for the rest
 
 protected:
     void beforeRisingEdge() override {
-        if (this->dut.respValid) resp.push_back(this->dut.respData);
-        if (this->dut.respErr || this->dut.uartFrameError) uartErrCount++;
+        if (this->dut.uartFrameError) uartErrCount++;
+    }
+
+    bool settle() override {
+        if (monitor.sample(this->nowNs(), this->dut.uartTx)) {
+            raw.push_back(monitor.data);
+            if (monitor.frameError) uartErrCount++;
+        }
+        return false;
     }
 
     double bitNs;
     int    waitClocks;
 
 private:
-    std::vector<uint8_t>  resp;
-    size_t                rp = 0;
+    uartmodel::UartMonitor monitor;
+    size_t                rp            = 0;
+    size_t                consumedBytes = 0;
     std::deque<uint32_t>  ackQ;
     std::deque<uint32_t>  wordQ;
 };

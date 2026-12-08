@@ -40,9 +40,6 @@ public:
         dut.devDm = 0;
     }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
 
     usbmodel::Wire wire;
     int            contentionClocks = 0;
@@ -56,13 +53,8 @@ protected:
         dut.devDm = out.dm;
         if (dut.contention) contentionClocks++;
         if (dut.hostDriving) hostDriveClocks++;
-        if (dut.respValid) bytesSeen++;
         HostLinkBench::beforeRisingEdge();
     }
-
-private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
 };
 
 }  // namespace

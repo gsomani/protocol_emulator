@@ -36,16 +36,17 @@
 <snip src="Fpga/Sim/PioEngineAutoDut.sv" from="^module" title="PioEngineAutoDut"></snip>
 
 <h3 id="models">Slave models</h3>
+<p>The devices on the pins are C++ classes (<code>Fpga/Sim/*Model.h</code>), part of the testbench. <code>ClockBench.h</code> calls the testbench's <code>settle()</code> after every evaluation of the design; the models read the bus there and set the inputs they drive, and the design is evaluated again at the same time, so a model reacts as fast as a continuous assignment would. A model that waits (clock stretching, the keyboard's clock) asks for a step at a later time.</p>
 <div class="cards">
   <div class="card"><h4>SpiSlaveModel</h4><p>Behavioural SPI slave with a 32-bit message and selectable CPHA.</p></div>
-  <div class="card"><h4>I2cSlaveModel</h4><p>A 256-byte register file behind a 7-bit address on an open-drain bus. Optional clock stretching (<code>STRETCH_NS</code>) and counters for starts, stops and the timing minima (start hold, stop setup).</p></div>
+  <div class="card"><h4>I2cSlaveModel</h4><p>A 256-byte register file behind a 7-bit address on an open-drain bus. Optional clock stretching (<code>stretchNs</code>) and counters for starts, stops and the timing minima (start hold, stop setup).</p></div>
 </div>
-<snip src="Fpga/Sim/SpiSlaveModel.sv" from="^module" title="SpiSlaveModel"></snip>
+<snip src="Fpga/Sim/SpiSlaveModel.h" from="^class" title="SpiSlaveModel"></snip>
 <div class="card"><h4>Ps2DeviceModel</h4><p>A keyboard on an open-drain bus: it clocks at 12.5 kHz, answers reset, LED, echo, identify and enable-reporting commands, asks for a resend after a bad parity bit, and measures the clock inhibit it saw.</p></div>
   <div class="card"><h4>SwdTargetModel</h4><p>A multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT, CTRL/STAT, SELECT and RDBUFF, WAIT injection and the protocol's turnaround timing.</p></div>
-<snip src="Fpga/Sim/I2cSlaveModel.sv" from="^module" title="I2cSlaveModel"></snip>
-<snip src="Fpga/Sim/Ps2DeviceModel.sv" from="^module" title="Ps2DeviceModel"></snip>
-<snip src="Fpga/Sim/SwdTargetModel.sv" from="^module" title="SwdTargetModel"></snip>
+<snip src="Fpga/Sim/I2cSlaveModel.h" from="^class" title="I2cSlaveModel"></snip>
+<snip src="Fpga/Sim/Ps2DeviceModel.h" from="^class" title="Ps2DeviceModel"></snip>
+<snip src="Fpga/Sim/SwdTargetModel.h" from="^class" title="SwdTargetModel"></snip>
 
 <h2 id="linkTests">UART host link tests</h2>
 <p>These build up from one module to the board top level (<code>make loaderSim</code>).</p>

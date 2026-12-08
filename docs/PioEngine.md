@@ -476,7 +476,7 @@ directions starting at 1 = released). Pad 0 is CLK and pad 1 is DATA. One PIO cy
   to 5 V.
 
 `Tools/PioPs2.py` sends and receives (`send FF --expect 2`, `recv 8`, `--bad-parity`) and
-decodes frames; `Fpga/Sim/Ps2DeviceModel.sv` and the Pico's `Ps2Device.rs` are keyboard
+decodes frames; `Fpga/Sim/Ps2DeviceModel.h` and the Pico's `Ps2Device.rs` are keyboard
 emulators with the same behaviour (reset, LED command, echo, identify, enable reporting
 with scan codes, a resend request for bad parity).
 
@@ -526,13 +526,13 @@ the next READ releases it.
   round trips on the 115200-baud link (about 7 ms each) per register access.
 * `PioSwd.py dpidr`, `read dp|ap <address>` and `write dp|ap <address> <hex>` run it from a laptop.
 
-`Fpga/Sim/SwdTargetModel.sv` is a multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT,
+`Fpga/Sim/SwdTargetModel.h` is a multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT,
 CTRL/STAT (the power-up requests are echoed as acknowledge bits), SELECT and RDBUFF, WAIT injection
 and the protocol's turnaround timing.
 
 The Pico can be the other end of this program too (`SwdTargetPio`): `Pico/src/PioPrograms/SwdTarget.pio` samples SWDIO at every
 rising edge of SWCLK and drives or releases it with the word the CPU answers, and the debug port (`Pico/src/SwdTargetCore.rs`, a
-port of `SwdTargetModel.sv`) runs on core 1. `PioSwdTargetPioTb` runs that program on the FPGA's engine against this master
+port of `SwdTargetModel.h`) runs on core 1. `PioSwdTargetPioTb` runs that program on the FPGA's engine against this master
 (section 6 of `docs/FpgaPioDesign.md`).
 
 ### 6.11 JTAG master
@@ -563,7 +563,7 @@ first clock in Shift, so a scan of n bits returns the n samples after the three 
 into primitives of 16 clocks and frames of four primitives, and each frame's RX words are read before the
 next is sent.
 
-`Fpga/Sim/JtagTapModel.sv` is a TAP with the full state machine, a 4-bit instruction register that
+`Fpga/Sim/JtagTapModel.h` is a TAP with the full state machine, a 4-bit instruction register that
 captures `0001`, an IDCODE register (IR 1, selected by reset), a 32-bit scratch register (IR 2) and a
 1-bit BYPASS register (any other IR), with TDO changing on the falling edge and released outside the
 shift states.

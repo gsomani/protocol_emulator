@@ -10,7 +10,7 @@
 //   write SELECT 00000010
 // and the testbench checks every word that comes back, the bit timing the target saw (parity,
 // acknowledge codes) and that the DP ended up with the written values. The samples of the
-// logic analyzer in PioSwdDut go to Build/SwdCapture.txt (checked by Tools/SwdCapture.py).
+// logic analyzer of the testbench go to Build/SwdCapture.txt (checked by Tools/SwdCapture.py).
 //
 // C++ testbench for Verilator (top level PioSwdDut).
 #include <cstdint>
@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "HostLink.h"
+#include "SwdTargetModel.h"
 #include "VPioSwdDut.h"
 
 namespace {
@@ -33,37 +34,47 @@ class Bench : public HostLinkBench<VPioSwdDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
-    // the captured samples as the SwdCapture firmware prints them
+    // the captured samples as the SwdCapture firmware prints them, 32 to a word, the first in bit 31
     void writeCapture() {
-        uint32_t count = dut.captureCount;
-        uint32_t words = (count + 31) / 32;
+        size_t words = (samples.size() + 31) / 32;
         std::FILE *f = std::fopen("Build/SwdCapture.txt", "w");
         if (!f) return;
-        std::fprintf(f, "SwdCapture: begin words=%u\n", words);
-        for (uint32_t w = 0; w < words; w++) {
-            dut.captureIdx = w;
-            dut.eval();
+        std::fprintf(f, "SwdCapture: begin words=%zu\n", words);
+        for (size_t w = 0; w < words; w++) {
+            uint32_t word = 0;
+            for (size_t sb = 0; sb < 32 && 32 * w + sb < samples.size(); sb++) word |= static_cast<uint32_t>(samples[32 * w + sb]) << (31 - sb);
             if (w % 8 == 0) std::fprintf(f, "SwdCapture: data ");
-            std::fprintf(f, "%08x", dut.captureWord);
+            std::fprintf(f, "%08x", word);
             std::fputs(w % 8 == 7 || w == words - 1 ? "\n" : " ", f);
         }
         std::fputs("SwdCapture: end\n", f);
         std::fclose(f);
     }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
+
+    swdmodel::SwdTargetModel target{1};       // the debug port on the bus, WAIT for its first request
+    std::vector<bool>        samples;         // the logic analyzer: SWDIO 90 ns after every falling SWCLK edge, like the Pico's SwdCapture firmware
 
 protected:
-    void beforeRisingEdge() override {
-        if (dut.respValid) bytesSeen++;
-        HostLinkBench::beforeRisingEdge();
+    bool settle() override {
+        HostLinkBench::settle();
+        bool swclk = dut.busValue & 1, swdio = (dut.busValue >> 1) & 1;
+        target.update(swclk, swdio);
+        if (sampleAtNs >= 0 && nowNs() + 0.001 >= sampleAtNs) {
+            samples.push_back(swdio);
+            sampleAtNs = -1;
+        }
+        if (prevSwclk && !swclk) {
+            sampleAtNs = nowNs() + 90;
+            wakeAtNs(sampleAtNs);
+        }
+        prevSwclk = swclk;
+        return drive(dut.devOe, target.driveEn) | drive(dut.devOut, target.driveVal);
     }
 
 private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
+    bool   prevSwclk  = true;
+    double sampleAtNs = -1;         // a sample is due then
 };
 
 }  // namespace
@@ -126,17 +137,17 @@ int main(int argc, char **argv) {
 
     t.clocks(100);
     // what the debug port saw
-    t.check("line resets seen", t.dut.resetCount, 2);
-    t.check("select sequence read as one bad request", t.dut.badRequestCount, 1);
-    t.check("TARGETSEL writes", t.dut.tselCount, 1);
-    t.check("target selected", t.dut.selected, 1);
-    t.check("requests", t.dut.requestCount, 6);                     // TARGETSEL, DPIDR x2, CTRL/STAT x2, SELECT
-    t.check("WAIT answers", t.dut.waitCount, 1);
-    t.check("OK answers", t.dut.okCount, 4);
-    t.check("data parity errors", t.dut.dataParityErrors, 0);
-    t.check("CTRL/STAT", t.dut.ctrlStat, 0x50000000);
-    t.check("SELECT", t.dut.select, 0x00000010);
-    t.check("last write data", t.dut.lastWriteData, 0x00000010);
+    t.check("line resets seen", t.target.resetCount, 2);
+    t.check("select sequence read as one bad request", t.target.badRequestCount, 1);
+    t.check("TARGETSEL writes", t.target.tselCount, 1);
+    t.check("target selected", t.target.selected, 1);
+    t.check("requests", t.target.requestCount, 6);                     // TARGETSEL, DPIDR x2, CTRL/STAT x2, SELECT
+    t.check("WAIT answers", t.target.waitCount, 1);
+    t.check("OK answers", t.target.okCount, 4);
+    t.check("data parity errors", t.target.dataParityErrors, 0);
+    t.check("CTRL/STAT", t.target.ctrlStat, 0x50000000);
+    t.check("SELECT", t.target.select, 0x00000010);
+    t.check("last write data", t.target.lastWriteData, 0x00000010);
     t.check("SWCLK idles high at the end", t.dut.busValue & 1, 1);
     t.check("SWDIO idles low (driven by the host after a write phase)", (t.dut.busValue >> 1) & 1, 0);
 
@@ -147,7 +158,7 @@ int main(int argc, char **argv) {
     t.check("uart errors", t.uartErrCount, 0);
 
     t.writeCapture();
-    t.check("samples captured", t.dut.captureCount > 400, 1);
+    t.check("samples captured", t.samples.size() > 400, 1);
 
     return t.finish("PASS: PioSwd testbench");
 }

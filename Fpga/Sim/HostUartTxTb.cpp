@@ -1,6 +1,6 @@
 // HostUartTx at 27 MHz / 115200: every bit lasts 234 clocks with the right start, data
 // (LSB first) and stop levels, ready is low while a byte is on the wire, and back-to-back
-// bytes are accepted as soon as ready returns. An independent HostUartRx decodes the line.
+// bytes are accepted as soon as ready returns. An independent receiver (UartMonitor, UartModel.h) decodes the line.
 //
 // C++ testbench for Verilator (top level HostUartTxDut).
 #include <cstdint>
@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "ClockBench.h"
+#include "UartModel.h"
 #include "VHostUartTxDut.h"
 
 namespace {
@@ -53,14 +54,19 @@ public:
     int errCount = 0;             // frame errors it reported
 
 protected:
-    void beforeRisingEdge() override {
-        readyAtEdge = dut.ready;
-        if (dut.monValid) got.push_back(dut.monData);
-        if (dut.monErr) errCount++;
+    void beforeRisingEdge() override { readyAtEdge = dut.ready; }
+
+    bool settle() override {
+        if (monitor.sample(nowNs(), dut.tx)) {
+            got.push_back(monitor.data);
+            if (monitor.frameError) errCount++;
+        }
+        return false;
     }
 
 private:
     bool readyAtEdge = false;
+    uartmodel::UartMonitor monitor{2 * HALF_CLK_NS * BIT_CLKS};
 };
 
 }  // namespace

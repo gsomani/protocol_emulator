@@ -6,7 +6,14 @@
 // --timing): the model's own events and the clock edges are run in time order.
 //
 //   * The outputs a flip-flop would sample are read in beforeRisingEdge(), which runs just
-//     before every rising edge, so it sees what the design had before that edge.
+//     before every rising edge, so it sees what the design had before that edge. Inputs set in
+//     afterRisingEdge() change just after the edge, as if a flip-flop on the same clock drove them.
+//   * The C++ models of the devices on the pins run in settle(), which is called after every
+//     evaluation of the design (clock edges, wake-up times, inputs set by the testbench). It reads
+//     the outputs and sets inputs; when it changed one it returns true and the design is evaluated
+//     again at the same time, so a model reacts with no delay, and sees its own changes, like the
+//     continuous assignments of a SystemVerilog model. A model that waits asks for a step at a
+//     later time with wakeAtNs() (it needs no clock edge then).
 //   * check() counts mismatches and prints them as `FAIL <name>: got <x> want <y>`;
 //     finish() prints the PASS/FAILED line and gives the exit code (0 only without errors).
 //   * Built with --trace, the run writes a waveform when started with +trace=<file.vcd>
@@ -19,8 +26,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <queue>
 #include <string>
+#include <vector>
 
 #include "verilated.h"
 #if VM_TRACE
@@ -75,6 +85,17 @@ public:
     // simulated time now, in nanoseconds
     double nowNs() const { return static_cast<double>(nowPs) / 1000.0; }
 
+    // run a step (evaluation and settle()) at time ns, which must not be in the past
+    void wakeAtNs(double ns) {
+        int64_t ps = toPs(ns);
+        if (ps > nowPs) wakes.push(ps);
+    }
+
+    // a function that does wakeAtNs, for the models
+    std::function<void(double)> waker() {
+        return [this](double ns) { wakeAtNs(ns); };
+    }
+
     void check(const char *name, uint32_t got, uint32_t want) {
         if (got != want) {
             errors++;
@@ -97,6 +118,18 @@ public:
 protected:
     // called just before every rising clock edge
     virtual void beforeRisingEdge() {}
+    // called just after every rising clock edge, before settle()
+    virtual void afterRisingEdge() {}
+    // the models of the devices (see above); returns true when it changed an input
+    virtual bool settle() { return false; }
+
+    // set an input of the design from a model; true when that changed it (for settle(): combine with |, not ||)
+    template <class Port, class Value>
+    static bool drive(Port &port, Value value) {
+        if (port == static_cast<Port>(value)) return false;
+        port = static_cast<Port>(value);
+        return true;
+    }
 
 private:
     static Model *makeModel(int argc, char **argv) {
@@ -104,34 +137,51 @@ private:
         return new Model;
     }
 
-    // evaluate the model after the inputs were changed, and record it in the waveform
+    // evaluate the model after the inputs were changed, let the device models react until nothing
+    // changes any more, and record it in the waveform
     void sync() {
         dut.eval();
+        settleAll();
         dump();
+    }
+
+    void settleAll() {
+        for (int k = 0; settle(); k++) {
+            if (k == 100) {
+                std::puts("FAIL: the device models do not settle");
+                std::exit(1);
+            }
+            dut.eval();
+        }
     }
 
     static int64_t toPs(double ns) { return static_cast<int64_t>(ns * 1000.0 + 0.5); }
 
     // time of the next thing that happens: a clock edge, or an event inside the model
     int64_t nextEventPs() {
+        int64_t next = nextEdgePs;
+        if (!wakes.empty() && wakes.top() < next) next = wakes.top();
 #if VM_TIMING
         if (dut.eventsPending()) {
             int64_t slot = static_cast<int64_t>(dut.nextTimeSlot());
-            if (slot < nextEdgePs) return slot;
+            if (slot < next) next = slot;
         }
 #endif
-        return nextEdgePs;
+        return next;
     }
 
     // run everything that happens at time ps
     void step(int64_t ps) {
         nowPs = ps;
         dut.contextp()->time(static_cast<uint64_t>(ps));
+        while (!wakes.empty() && wakes.top() <= ps) wakes.pop();
         if (ps == nextEdgePs) {
             nextEdgePs += halfClkPs;
             if (!dut.clk) {
                 beforeRisingEdge();
                 dut.clk = 1;
+                dut.eval();
+                afterRisingEdge();
             } else {
                 dut.clk = 0;
             }
@@ -176,6 +226,7 @@ private:
     int64_t timeoutPs;
     int64_t nowPs      = 0;
     int64_t nextEdgePs = halfClkPs;
+    std::priority_queue<int64_t, std::vector<int64_t>, std::greater<int64_t>> wakes;     // times asked for by wakeAtNs
 #if VM_TRACE
     std::unique_ptr<VerilatedVcdC> trace;
     bool    dumped = false;

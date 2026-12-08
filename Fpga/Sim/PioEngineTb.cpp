@@ -16,12 +16,14 @@
 #include <vector>
 
 #include "ClockBench.h"
+#include "SpiSlaveModel.h"
 #include "VPioEngineDut.h"
 
 namespace {
 
 constexpr double HALF_CLK_NS = 5.0;            // 100 MHz
 constexpr double TIMEOUT_NS  = 20000000.0;
+constexpr uint32_t SPI_SLAVE_TX = 0x5AC30F81;  // what the SPI slaves send
 
 // Empties an RX FIFO one word every other clock, like the monitor processes of the SystemVerilog
 // testbench: the read enable is a register, set from what the FIFO showed before the clock edge.
@@ -71,6 +73,7 @@ public:
     int   shareMismatch = 0;       // clocks in which the two copies of the shared IRQ flags differed
     Drain uartDrain[2];
     Drain spiDrain;
+    spimodel::SpiSlaveModel spiSlave[2] = {{0, SPI_SLAVE_TX}, {1, SPI_SLAVE_TX}};     // CPHA 0 on csN[0], CPHA 1 on csN[1]
     Feeder uartFeed[2];
     const uint8_t uartMsg[6] = {'H', 'e', 'l', 'l', 'o', 0x55};
 
@@ -83,6 +86,16 @@ public:
     bool    wfPrev  = true;
 
 protected:
+    // the SPI slaves on the bus of the SPI test; MISO comes from the selected one
+    bool settle() override {
+        bool m0   = spiSlave[0].update(dut.spiCsN & 1, dut.spiSck, dut.spiMosi);
+        bool m1   = spiSlave[1].update((dut.spiCsN >> 1) & 1, dut.spiSck, dut.spiMosi);
+        bool miso = (dut.spiCsN & 1) ? m1 : m0;
+        if (dut.spiMiso == miso) return false;
+        dut.spiMiso = miso;
+        return true;
+    }
+
     void beforeRisingEdge() override {
         // ISA: both RX FIFOs
         dut.isaRxRd = (isaDrain[0].onEdge(dut.isaRxEmpty & 1, dut.isaRxData0) ? 1 : 0)
@@ -231,11 +244,10 @@ void Bench::runFrameErr() {
 }
 
 // SPI master on the generic PioBlock. The assembled SpiCpha0 / SpiCpha1 programs are written
-// into the block's program RAM through the write port, then run against a behavioural slave.
+// into the block's program RAM through the write port, then run against a slave model (SpiSlaveModel.h).
 // The same block is reloaded and reconfigured for each run, so this also checks that no protocol
 // is built into PioBlock. Frames are 8 bits, MSB first, four bytes per run.
 void Bench::runSpi() {
-    constexpr uint32_t SLAVE_TX = 0x5AC30F81;
     uint32_t masterTx = 0;
 
     // load program `mode` (0 = SpiCpha0, 1 = SpiCpha1) while the block is disabled
@@ -281,8 +293,8 @@ void Bench::runSpi() {
     auto checkRun = [&](const std::string &name, int mode) {
         check((name + " rx count").c_str(), spiDrain.words.size(), 4);
         for (int k = 0; k < 4; k++)
-            check((name + " miso byte").c_str(), spiDrain.at(k), (SLAVE_TX >> (24 - 8 * k)) & 0xFF);
-        check((name + " mosi bytes").c_str(), mode ? dut.spiSlaveRx1 : dut.spiSlaveRx0, masterTx);
+            check((name + " miso byte").c_str(), spiDrain.at(k), (SPI_SLAVE_TX >> (24 - 8 * k)) & 0xFF);
+        check((name + " mosi bytes").c_str(), spiSlave[mode].rx, masterTx);
         check((name + " sck idle").c_str(), dut.spiSck, 0);
     };
 

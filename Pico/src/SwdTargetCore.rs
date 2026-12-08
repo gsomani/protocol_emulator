@@ -1,5 +1,5 @@
 //! The SWD target of the Pico emulator (`bin/SwdTargetPio.rs`): a multidrop debug port (SW-DP v2 behaviour, like the
-//! RP2040 and RP2350) that is a port of `Fpga/Sim/SwdTargetModel.sv`:
+//! RP2040 and RP2350) that is a port of `Fpga/Sim/SwdTargetModel.h`:
 //!  * it listens after a line reset (at least 50 clocks of SWDIO high, then a low idle clock) and ignores everything,
 //!    without driving SWDIO, until a TARGETSEL write names it (`TARGET_ID`);
 //!  * a request is 8 bits (start, APnDP, RnW, A2, A3, parity, stop, park); a bad one makes it deaf until the next

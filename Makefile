@@ -62,12 +62,13 @@ sv2v: $(call svOut,$(svSrc))
 # ---- Simulation (Verilator) ----
 # Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving the design itself when it has
 # plain ports (PioFifo) or else a thin SystemVerilog top level with plain ports
-# (Fpga/Sim/<Name>Dut.sv: the interfaces of the design, and where a test needs them the
-# device models and the open-drain buses). Verilator compiles both into its own executable,
-# Build/Verilator/<Name>Tb/V<Name>Tb, which is run from the repository root (the testbenches read
-# Build/Frames/*.hex). `make -j sim` builds them in parallel. The models of the devices have `#`
-# delays, hence --timing; modules without a `timescale get 1ns/1ps. The warnings left out are
-# about the style of the models, not about the design.
+# (Fpga/Sim/<Name>Dut.sv: the interfaces of the design, and where a test needs them the pads
+# and the open-drain buses). The models of the devices on the pins (Fpga/Sim/*Model.h) and the
+# UART on the host side (UartModel.h) are C++, part of the testbench. Verilator compiles both into
+# its own executable, Build/Verilator/<Name>Tb/V<Name>Tb, which is run from the repository root (the
+# testbenches read Build/Frames/*.hex). `make -j sim` builds them in parallel. The model of the SRAM
+# macro (Fpga/Sim/IhpSram) has a `#0`, hence --timing; modules without a `timescale get 1ns/1ps.
+# The warnings left out are about the style of the wrappers and of that model, not about the design.
 simDir       := $(buildDir)/Verilator
 vlFlags      := --timing --timescale 1ns/1ps -j 0 -fno-gate \
                 -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-ZERODLY
@@ -349,14 +350,13 @@ toolsTest: $(frameDir)/Usb_rx.txt
 	python3 Tools/SpiPicoCheckTest.py
 
 # One entry per testbench: top_<Tb> is its SystemVerilog top level and src_<Tb> the sources of the
-# build: the .cpp, the Dut wrapper, models, and the design. HostUartRxDut is also the UART monitor
-# of the testbenches that talk to the board over the serial line (see HostLink.h).
+# build: the .cpp, the Dut wrapper and the design (the C++ headers of Fpga/Sim are dependencies of every build).
 tbName       := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostResponderTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbNrziRxTb PioUsbCrcTb PioCrcHwTb PioFifoD2Tb PioFifoD8Tb PioFifoD64Tb PioFifoD512Tb PioLoadTopTb PioAsicTb PioAsicSramTb PioLoadSramTb PioI2cSramTb PioPs2SramTb PioSwdSramTb PioJtagSramTb PioJtagTapPioSramTb PioSwdTargetPioSramTb PioUartSramTb PioUsbSramTb PioUsbNrziSramTb PioUsbTwoSramTb PioUsbCrcSramTb PioUsbNrziRxSramTb PioCrcHwSramTb
 cppTbName    := $(tbName) $(engineTbName)
 top_HostUartRxTb     := HostUartRxDut
 src_HostUartRxTb     := Fpga/Sim/HostUartRxTb.cpp Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
 top_HostUartTxTb     := HostUartTxDut
-src_HostUartTxTb     := Fpga/Sim/HostUartTxTb.cpp Fpga/Sim/HostUartTxDut.sv Fpga/Pio/HostUartTx.sv Fpga/Sim/HostUartRxDut.sv Fpga/Pio/HostUartRx.sv
+src_HostUartTxTb     := Fpga/Sim/HostUartTxTb.cpp Fpga/Sim/HostUartTxDut.sv Fpga/Pio/HostUartTx.sv
 top_ProgramLoaderTb  := ProgramLoaderDut
 src_ProgramLoaderTb  := Fpga/Sim/ProgramLoaderTb.cpp Fpga/Sim/ProgramLoaderDut.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/PioConfigRegs.sv Fpga/Pio/PioProgramRam.sv
 top_DataPushTb       := DataPushDut
@@ -364,33 +364,33 @@ src_DataPushTb       := Fpga/Sim/DataPushTb.cpp Fpga/Sim/DataPushDut.sv Fpga/Pio
 top_HostResponderTb  := HostResponderDut
 src_HostResponderTb  := Fpga/Sim/HostResponderTb.cpp Fpga/Sim/HostResponderDut.sv Fpga/Pio/HostResponder.sv
 top_PioLoadTb        := PioLoadDut
-src_PioLoadTb        := Fpga/Sim/PioLoadTb.cpp Fpga/Sim/PioLoadDut.sv Fpga/Sim/SpiSlaveModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioLoadTb        := Fpga/Sim/PioLoadTb.cpp Fpga/Sim/PioLoadDut.sv $(pioEngineSv)
 top_PioI2cTb         := PioI2cDut
-src_PioI2cTb         := Fpga/Sim/PioI2cTb.cpp Fpga/Sim/PioI2cDut.sv Fpga/Sim/I2cSlaveModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioI2cTb         := Fpga/Sim/PioI2cTb.cpp Fpga/Sim/PioI2cDut.sv $(pioEngineSv)
 top_PioPs2Tb         := PioPs2Dut
-src_PioPs2Tb         := Fpga/Sim/PioPs2Tb.cpp Fpga/Sim/PioPs2Dut.sv Fpga/Sim/Ps2DeviceModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioPs2Tb         := Fpga/Sim/PioPs2Tb.cpp Fpga/Sim/PioPs2Dut.sv $(pioEngineSv)
 top_PioSwdTb         := PioSwdDut
-src_PioSwdTb         := Fpga/Sim/PioSwdTb.cpp Fpga/Sim/PioSwdDut.sv Fpga/Sim/SwdTargetModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioSwdTb         := Fpga/Sim/PioSwdTb.cpp Fpga/Sim/PioSwdDut.sv $(pioEngineSv)
 top_PioJtagTb        := PioJtagDut
-src_PioJtagTb        := Fpga/Sim/PioJtagTb.cpp Fpga/Sim/PioJtagDut.sv Fpga/Sim/JtagTapModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioJtagTb        := Fpga/Sim/PioJtagTb.cpp Fpga/Sim/PioJtagDut.sv $(pioEngineSv)
 top_PioJtagTapPioTb  := PioJtagTapPioDut
-src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/JtagTapModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv) $(buildDir)/JtagTap.v
+src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv $(pioEngineSv) $(buildDir)/JtagTap.v
 top_PioSwdTargetPioTb := PioSwdTargetPioDut
-src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv Fpga/Sim/SwdTargetModel.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv) $(buildDir)/SwdTarget.v
+src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv $(pioEngineSv) $(buildDir)/SwdTarget.v
 top_PioUartTb        := PioUartDut
-src_PioUartTb        := Fpga/Sim/PioUartTb.cpp Fpga/Sim/PioUartDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioUartTb        := Fpga/Sim/PioUartTb.cpp Fpga/Sim/PioUartDut.sv $(pioEngineSv)
 top_PioUsbTb         := PioUsbDut
-src_PioUsbTb         := Fpga/Sim/PioUsbTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioUsbTb         := Fpga/Sim/PioUsbTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
 top_PioUsbNrziTb     := PioUsbDut
-src_PioUsbNrziTb     := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioUsbNrziTb     := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
 top_PioUsbTwoTb      := PioUsbDut
-src_PioUsbTwoTb      := Fpga/Sim/PioUsbTwoTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioUsbTwoTb      := Fpga/Sim/PioUsbTwoTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
 top_PioUsbCrcTb      := PioUsbDut
-src_PioUsbCrcTb      := Fpga/Sim/PioUsbCrcTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioUsbCrcTb      := Fpga/Sim/PioUsbCrcTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
 top_PioUsbNrziRxTb   := PioUsbDut
-src_PioUsbNrziRxTb   := Fpga/Sim/PioUsbNrziRxTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioUsbNrziRxTb   := Fpga/Sim/PioUsbNrziRxTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
 top_PioCrcHwTb       := PioUsbDut
-src_PioCrcHwTb       := Fpga/Sim/PioCrcHwTb.cpp Fpga/Sim/PioUsbDut.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioCrcHwTb       := Fpga/Sim/PioCrcHwTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
 define fifoTb
 top_PioFifoD$(1)Tb := PioFifo
@@ -399,16 +399,16 @@ vlx_PioFifoD$(1)Tb := -GDEPTH=$(1) -CFLAGS -DFIFO_DEPTH=$(1)
 endef
 $(foreach d,2 8 64 512,$(eval $(call fifoTb,$(d))))
 top_PioAsicTb        := PioAsicDut
-src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv) $(wildcard Fpga/Sim/IhpSram/*.v)
+src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv $(pioEngineSv) $(wildcard Fpga/Sim/IhpSram/*.v)
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
 $(foreach t,PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL))
 top_PioLoadTopTb     := PioLoadTopDut
-src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv Fpga/Sim/HostUartRxDut.sv $(pioEngineSv)
+src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv)
 # the engine tests: one wrapper per test (Fpga/Sim/PioEngine<Test>Dut.sv) inside the top level PioEngineDut
 top_PioEngineTb      := PioEngineDut
-src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp $(wildcard Fpga/Sim/PioEngine*Dut.sv) Fpga/Sim/SpiSlaveModel.sv $(pioEngineSv) $(simRoms) $(pioRoms)
+src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp $(wildcard Fpga/Sim/PioEngine*Dut.sv) $(pioEngineSv) $(simRoms) $(pioRoms)
 
 $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicData4.hex $(frameDir)/AsicData5.hex &: Tools/AsicFrames.py Tools/PioFrame.py
 	python3 Tools/AsicFrames.py $(frameDir)

@@ -22,9 +22,6 @@ module PioUsbDut #(
     output logic       hostDriving,
     output logic       uartTx,
     output logic       run,
-    output logic       respValid,
-    output logic [7:0] respData,
-    output logic       respErr,
     output logic       uartFrameError
 );
     logic        frameOk, frameError, byteValid;
@@ -36,8 +33,6 @@ module PioUsbDut #(
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
-
-    HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
 
     // the host drives a pin while the engine runs and its direction bit is set (the program releases the pins between packets)
     logic hostDpOe, hostDmOe;

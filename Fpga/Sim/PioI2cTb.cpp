@@ -17,6 +17,7 @@
 #include <string>
 
 #include "HostLink.h"
+#include "I2cSlaveModel.h"
 #include "VPioI2cDut.h"
 
 namespace {
@@ -46,19 +47,19 @@ public:
         check((name + " SCL released").c_str(), (dut.busValue >> 1) & 1, 1);
     }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
+
+    // the two slaves on the bus: 0x50 plain, 0x51 stretching the clock
+    i2cmodel::I2cSlaveModel slaveA{0x50, 0, waker()};
+    i2cmodel::I2cSlaveModel slaveB{0x51, 4000, waker()};
 
 protected:
-    void beforeRisingEdge() override {
-        if (dut.respValid) bytesSeen++;
-        HostLinkBench::beforeRisingEdge();
+    bool settle() override {
+        HostLinkBench::settle();
+        bool sda = dut.busValue & 1, scl = (dut.busValue >> 1) & 1;
+        slaveA.update(nowNs(), sda, scl);
+        slaveB.update(nowNs(), sda, scl);
+        return drive(dut.devLow, (slaveA.sdaLow || slaveB.sdaLow) | (slaveA.sclLow || slaveB.sclLow) << 1);
     }
-
-private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
 };
 
 }  // namespace
@@ -86,9 +87,9 @@ int main(int argc, char **argv) {
     t.expectByte(0xA0, "w50 addr echo");  t.expectByte(0x10, "w50 reg echo");
     t.expectByte(0xAB, "w50 data1 echo");  t.expectByte(0xCD, "w50 data2 echo");  t.expectByte(0x00, "w50 end marker");
     t.busIdle("after w50");
-    t.check("reg 10", t.dut.aReg16, 0xAB);  t.check("reg 11", t.dut.aReg17, 0xCD);
-    t.check("reg 12 untouched", t.dut.aReg18, 0x81);
-    t.check("slave A starts", t.dut.aStartCount, 1);  t.check("slave A stops", t.dut.aStopCount, 1);
+    t.check("reg 10", t.slaveA.mem[16], 0xAB);  t.check("reg 11", t.slaveA.mem[17], 0xCD);
+    t.check("reg 12 untouched", t.slaveA.mem[18], 0x81);
+    t.check("slave A starts", t.slaveA.startCount, 1);  t.check("slave A stops", t.slaveA.stopCount, 1);
 
     // write the pointer, repeated start, read 3
     t.sendSlot(3, "r50 a");  t.sendSlot(4, "r50 b");  t.sendSlot(5, "r50 c");
@@ -97,9 +98,9 @@ int main(int argc, char **argv) {
     t.expectByte(0xAB, "r50 byte 0");  t.expectByte(0xCD, "r50 byte 1");  t.expectByte(0x81, "r50 byte 2");
     t.expectByte(0x00, "r50 end marker");
     t.busIdle("after r50");
-    t.check("slave A repeated start", t.dut.aRepStartCount, 1);
-    t.check("slave A stops 2", t.dut.aStopCount, 2);
-    t.check("slave A master NAK ends the read", t.dut.aNakCount, 1);
+    t.check("slave A repeated start", t.slaveA.repStartCount, 1);
+    t.check("slave A stops 2", t.slaveA.stopCount, 2);
+    t.check("slave A master NAK ends the read", t.slaveA.nakCount, 1);
 
     // nobody at 0x52: the address byte echoes, the program halts on the NAK and the end marker never comes
     t.sendSlot(6, "p52 a");  t.sendSlot(7, "p52 b");
@@ -107,7 +108,7 @@ int main(int argc, char **argv) {
     t.markConsumed();
     t.clocks(400000);
     t.check("p52 no more words", t.strayBytes(), 0);
-    t.check("p52 engine halted, no stop sent", t.dut.aStopCount, 2);
+    t.check("p52 engine halted, no stop sent", t.slaveA.stopCount, 2);
     t.check("p52 still running", t.dut.run, 1);
     t.check("p52 SCL held low", (t.dut.busValue >> 1) & 1, 0);
 
@@ -119,7 +120,7 @@ int main(int argc, char **argv) {
     t.sendSlot(8, "w51 a");  t.sendSlot(9, "w51 b");
     t.expectByte(0xA2, "w51 addr echo");  t.expectByte(0x20, "w51 reg echo");  t.expectByte(0x77, "w51 data echo");  t.expectByte(0x00, "w51 end marker");
     t.busIdle("after w51");
-    t.check("slave B reg 20", t.dut.bReg32, 0x77);
+    t.check("slave B reg 20", t.slaveB.mem[32], 0x77);
 
     t.sendSlot(10, "r51 a");  t.sendSlot(11, "r51 b");  t.sendSlot(12, "r51 c");
     t.expectByte(0xA2, "r51 addr echo");  t.expectByte(0x20, "r51 reg echo");
@@ -129,10 +130,10 @@ int main(int argc, char **argv) {
     t.markConsumed();
 
     // bus timing: the delay of 7 on start / stop instructions holds each state 8 PIO cycles (0.59 us here)
-    t.check("start hold A >= 500 ns", t.dut.aStartHoldOk, 1);
-    t.check("stop setup A >= 500 ns", t.dut.aStopSetupOk, 1);
-    t.check("start hold B >= 500 ns", t.dut.bStartHoldOk, 1);
-    t.check("stop setup B >= 500 ns", t.dut.bStopSetupOk, 1);
+    t.check("start hold A >= 500 ns", t.slaveA.minStartHold >= 500.0, 1);
+    t.check("stop setup A >= 500 ns", t.slaveA.minStopSetup >= 500.0, 1);
+    t.check("start hold B >= 500 ns", t.slaveB.minStartHold >= 500.0, 1);
+    t.check("stop setup B >= 500 ns", t.slaveB.minStopSetup >= 500.0, 1);
 
     t.clocks(1000);
     t.check("no stray RX words and frames", t.strayBytes(), 0);

@@ -59,7 +59,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <div class="node sw"><b>PioEngineTb</b><small>five engine test modules</small></div>
 </div>
 <p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-186 (186)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-237 (237)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
 //
 // A testbench derives from ClockBench&lt;VTopModel&gt;, drives `dut` inputs, and advances
 // simulated time with delay() (nanoseconds) or clocks() (rising edges). The clock input
@@ -67,7 +67,14 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 // --timing): the model&#x27;s own events and the clock edges are run in time order.
 //
 //   * The outputs a flip-flop would sample are read in beforeRisingEdge(), which runs just
-//     before every rising edge, so it sees what the design had before that edge.
+//     before every rising edge, so it sees what the design had before that edge. Inputs set in
+//     afterRisingEdge() change just after the edge, as if a flip-flop on the same clock drove them.
+//   * The C++ models of the devices on the pins run in settle(), which is called after every
+//     evaluation of the design (clock edges, wake-up times, inputs set by the testbench). It reads
+//     the outputs and sets inputs; when it changed one it returns true and the design is evaluated
+//     again at the same time, so a model reacts with no delay, and sees its own changes, like the
+//     continuous assignments of a SystemVerilog model. A model that waits asks for a step at a
+//     later time with wakeAtNs() (it needs no clock edge then).
 //   * check() counts mismatches and prints them as `FAIL &lt;name&gt;: got &lt;x&gt; want &lt;y&gt;`;
 //     finish() prints the PASS/FAILED line and gives the exit code (0 only without errors).
 //   * Built with --trace, the run writes a waveform when started with +trace=&lt;file.vcd&gt;
@@ -80,8 +87,11 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 #include &lt;cstdio&gt;
 #include &lt;cstdlib&gt;
 #include &lt;cstring&gt;
+#include &lt;functional&gt;
 #include &lt;memory&gt;
+#include &lt;queue&gt;
 #include &lt;string&gt;
+#include &lt;vector&gt;
 
 #include &quot;verilated.h&quot;
 #if VM_TRACE
@@ -136,6 +146,17 @@ public:
     // simulated time now, in nanoseconds
     double nowNs() const { return static_cast&lt;double&gt;(nowPs) / 1000.0; }
 
+    // run a step (evaluation and settle()) at time ns, which must not be in the past
+    void wakeAtNs(double ns) {
+        int64_t ps = toPs(ns);
+        if (ps &gt; nowPs) wakes.push(ps);
+    }
+
+    // a function that does wakeAtNs, for the models
+    std::function&lt;void(double)&gt; waker() {
+        return [this](double ns) { wakeAtNs(ns); };
+    }
+
     void check(const char *name, uint32_t got, uint32_t want) {
         if (got != want) {
             errors++;
@@ -158,6 +179,18 @@ public:
 protected:
     // called just before every rising clock edge
     virtual void beforeRisingEdge() {}
+    // called just after every rising clock edge, before settle()
+    virtual void afterRisingEdge() {}
+    // the models of the devices (see above); returns true when it changed an input
+    virtual bool settle() { return false; }
+
+    // set an input of the design from a model; true when that changed it (for settle(): combine with |, not ||)
+    template &lt;class Port, class Value&gt;
+    static bool drive(Port &amp;port, Value value) {
+        if (port == static_cast&lt;Port&gt;(value)) return false;
+        port = static_cast&lt;Port&gt;(value);
+        return true;
+    }
 
 private:
     static Model *makeModel(int argc, char **argv) {
@@ -165,34 +198,51 @@ private:
         return new Model;
     }
 
-    // evaluate the model after the inputs were changed, and record it in the waveform
+    // evaluate the model after the inputs were changed, let the device models react until nothing
+    // changes any more, and record it in the waveform
     void sync() {
         dut.eval();
+        settleAll();
         dump();
+    }
+
+    void settleAll() {
+        for (int k = 0; settle(); k++) {
+            if (k == 100) {
+                std::puts(&quot;FAIL: the device models do not settle&quot;);
+                std::exit(1);
+            }
+            dut.eval();
+        }
     }
 
     static int64_t toPs(double ns) { return static_cast&lt;int64_t&gt;(ns * 1000.0 + 0.5); }
 
     // time of the next thing that happens: a clock edge, or an event inside the model
     int64_t nextEventPs() {
+        int64_t next = nextEdgePs;
+        if (!wakes.empty() &amp;&amp; wakes.top() &lt; next) next = wakes.top();
 #if VM_TIMING
         if (dut.eventsPending()) {
             int64_t slot = static_cast&lt;int64_t&gt;(dut.nextTimeSlot());
-            if (slot &lt; nextEdgePs) return slot;
+            if (slot &lt; next) next = slot;
         }
 #endif
-        return nextEdgePs;
+        return next;
     }
 
     // run everything that happens at time ps
     void step(int64_t ps) {
         nowPs = ps;
         dut.contextp()-&gt;time(static_cast&lt;uint64_t&gt;(ps));
+        while (!wakes.empty() &amp;&amp; wakes.top() &lt;= ps) wakes.pop();
         if (ps == nextEdgePs) {
             nextEdgePs += halfClkPs;
             if (!dut.clk) {
                 beforeRisingEdge();
                 dut.clk = 1;
+                dut.eval();
+                afterRisingEdge();
             } else {
                 dut.clk = 0;
             }
@@ -237,6 +287,7 @@ private:
     int64_t timeoutPs;
     int64_t nowPs      = 0;
     int64_t nextEdgePs = halfClkPs;
+    std::priority_queue&lt;int64_t, std::vector&lt;int64_t&gt;, std::greater&lt;int64_t&gt;&gt; wakes;     // times asked for by wakeAtNs
 #if VM_TRACE
     std::unique_ptr&lt;VerilatedVcdC&gt; trace;
     bool    dumped = false;
@@ -251,7 +302,7 @@ private:
 
 <h2 id="engineTests">PioEngineTb: the engine</h2>
 <p><code>PioEngineTb</code> releases reset and runs five independent test modules in parallel, each with its own engines, generated ROMs and result checks. It prints one PASS line only if all finish without errors.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineDut: the six test wrappers side by side</span><span class="snipMeta">Fpga/Sim/PioEngineDut.sv &middot; lines 7-228 (222)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineDut (
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineDut: the six test wrappers side by side</span><span class="snipMeta">Fpga/Sim/PioEngineDut.sv &middot; lines 7-224 (218)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioEngineDut (
     input  logic clk,
     input  logic rstN,
     input  logic [1:0]    isaEn,
@@ -321,9 +372,7 @@ private:
     input  logic [1:0]    spiCsN,
     output logic          spiSck,
     output logic          spiMosi,
-    output logic          spiMiso,
-    output logic [31:0]   spiSlaveRx0,
-    output logic [31:0]   spiSlaveRx1,
+    input  logic          spiMiso,
     input  logic          stallEn,
     input  logic          stallRdEn,
     output logic          stallRxEmpty,
@@ -461,9 +510,7 @@ private:
         .csN(spiCsN),
         .sck(spiSck),
         .mosi(spiMosi),
-        .miso(spiMiso),
-        .slaveRx0(spiSlaveRx0),
-        .slaveRx1(spiSlaveRx1));
+        .miso(spiMiso));
     PioEngineAutopushStallDut stall (
         .clk(clk),
         .rstN(rstN),
@@ -473,7 +520,7 @@ private:
         .rxLevel(stallRxLevel),
         .rxData(stallRxData));
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb.cpp: the six tests, one after the other</span><span class="snipMeta">Fpga/Sim/PioEngineTb.cpp &middot; lines 410-426 (17)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="410">int main(int argc, char **argv) {
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioEngineTb.cpp: the six tests, one after the other</span><span class="snipMeta">Fpga/Sim/PioEngineTb.cpp &middot; lines 422-438 (17)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="422">int main(int argc, char **argv) {
     Bench t(argc, argv);
 
     t.clocks(5);
@@ -661,394 +708,465 @@ endmodule</code></pre></div></details>
 endmodule</code></pre></div></details>
 
 <h3 id="models">Slave models</h3>
+<p>The devices on the pins are C++ classes (<code>Fpga/Sim/*Model.h</code>), part of the testbench. <code>ClockBench.h</code> calls the testbench's <code>settle()</code> after every evaluation of the design; the models read the bus there and set the inputs they drive, and the design is evaluated again at the same time, so a model reacts as fast as a continuous assignment would. A model that waits (clock stretching, the keyboard's clock) asks for a step at a later time.</p>
 <div class="cards">
   <div class="card"><h4>SpiSlaveModel</h4><p>Behavioural SPI slave with a 32-bit message and selectable CPHA.</p></div>
-  <div class="card"><h4>I2cSlaveModel</h4><p>A 256-byte register file behind a 7-bit address on an open-drain bus. Optional clock stretching (<code>STRETCH_NS</code>) and counters for starts, stops and the timing minima (start hold, stop setup).</p></div>
+  <div class="card"><h4>I2cSlaveModel</h4><p>A 256-byte register file behind a 7-bit address on an open-drain bus. Optional clock stretching (<code>stretchNs</code>) and counters for starts, stops and the timing minima (start hold, stop setup).</p></div>
 </div>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">SpiSlaveModel</span><span class="snipMeta">Fpga/Sim/SpiSlaveModel.sv &middot; lines 10-43 (34)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="10">module SpiSlaveModel #(
-    parameter CPHA = 0
-) (
-    input  logic        csN,
-    input  logic        sck,
-    input  logic        mosi,
-    output logic        miso,
-    input  logic [31:0] txBytes,
-    output logic [31:0] rxBytes
-);
-    logic [5:0] nRise = 0, nFall = 0;   // edges seen since chip select fell
+<details class="snippet" data-level="2"><summary><span class="snipTitle">SpiSlaveModel</span><span class="snipMeta">Fpga/Sim/SpiSlaveModel.h &middot; lines 12-48 (37)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="12">class SpiSlaveModel {
+public:
+    SpiSlaveModel(int cpha, uint32_t tx) : cpha(cpha), tx(tx) {}
 
-    always @(posedge sck or posedge csN) begin
-        if (csN) nRise &lt;= 0;
-        else begin
-            if (CPHA == 0) rxBytes[31 - nRise[4:0]] &lt;= mosi;
-            nRise &lt;= nRise + 1;
-        end
-    end
+    bool update(bool csN, bool sck, bool mosi) {
+        if (csN) {
+            nRise = 0;
+            nFall = 0;
+        } else if (sck &amp;&amp; !prevSck) {
+            if (cpha == 0) setRx(nRise, mosi);
+            nRise = (nRise + 1) &amp; 63;
+        } else if (!sck &amp;&amp; prevSck) {
+            if (cpha == 1) setRx(nFall, mosi);
+            nFall = (nFall + 1) &amp; 63;
+        }
+        prevSck = sck;
+        int txIdx = cpha == 0 ? nFall : (nRise - 1) &amp; 63;       // the bit on MISO now
+        if (csN || txIdx &gt; 31 || (cpha == 1 &amp;&amp; nRise == 0)) return false;
+        return (tx &gt;&gt; (31 - txIdx)) &amp; 1;
+    }
 
-    always @(negedge sck or posedge csN) begin
-        if (csN) nFall &lt;= 0;
-        else begin
-            if (CPHA == 1) rxBytes[31 - nFall[4:0]] &lt;= mosi;
-            nFall &lt;= nFall + 1;
-        end
-    end
+    uint32_t rx = 0;      // what came in on MOSI
 
-    // index of the bit currently on MISO
-    logic [5:0] txIdx;
-    assign txIdx = (CPHA == 0) ? nFall : (nRise - 1);
-    assign miso = (csN || txIdx &gt; 31 || (CPHA == 1 &amp;&amp; nRise == 0)) ? 1&#x27;b0
-                                                                      : txBytes[31 - txIdx[4:0]];
-endmodule</code></pre></div></details>
+private:
+    void setRx(int n, bool v) {
+        uint32_t m = 1u &lt;&lt; (31 - (n &amp; 31));
+        rx = v ? rx | m : rx &amp; ~m;
+    }
+
+    int      cpha;
+    uint32_t tx;
+    int      nRise   = 0;      // edges since chip select fell (6 bits, like the SystemVerilog model&#x27;s counters)
+    int      nFall   = 0;
+    bool     prevSck = false;
+};
+
+}  // namespace spimodel</code></pre></div></details>
 <div class="card"><h4>Ps2DeviceModel</h4><p>A keyboard on an open-drain bus: it clocks at 12.5 kHz, answers reset, LED, echo, identify and enable-reporting commands, asks for a resend after a bad parity bit, and measures the clock inhibit it saw.</p></div>
   <div class="card"><h4>SwdTargetModel</h4><p>A multidrop debug port (SW-DP v2 behaviour) with DPIDR, ABORT, CTRL/STAT, SELECT and RDBUFF, WAIT injection and the protocol's turnaround timing.</p></div>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">I2cSlaveModel</span><span class="snipMeta">Fpga/Sim/I2cSlaveModel.sv &middot; lines 13-111 (99)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="13">module I2cSlaveModel #(
-    parameter logic [6:0] ADDR       = 7&#x27;h50,
-    parameter integer     STRETCH_NS = 0
-) (
-    inout wire sda,
-    inout wire scl
-);
-    logic [7:0] mem [0:255];
-    logic       sdaLow = 1&#x27;b0, sclLow = 1&#x27;b0;
-    assign sda = sdaLow ? 1&#x27;b0 : 1&#x27;bz;
-    assign scl = sclLow ? 1&#x27;b0 : 1&#x27;bz;
+<details class="snippet" data-level="2"><summary><span class="snipTitle">I2cSlaveModel</span><span class="snipMeta">Fpga/Sim/I2cSlaveModel.h &middot; lines 17-137 (121)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="17">class I2cSlaveModel {
+public:
+    // wakeAt asks the testbench for a step at a time (ClockBench::waker())
+    I2cSlaveModel(uint8_t addr, double stretchNs, std::function&lt;void(double)&gt; wakeAt)
+        : addr(addr), stretchNs(stretchNs), wakeAt(std::move(wakeAt)) {
+        for (int i = 0; i &lt; 256; i++) mem[i] = static_cast&lt;uint8_t&gt;(i * 7 + 3);
+    }
 
-    initial begin : init
-        integer i;
-        for (i = 0; i &lt; 256; i = i + 1) mem[i] = 8&#x27;(i * 7 + 3);
-    end
+    void update(double nowNs, bool sda, bool scl) {
+        if (stretching &amp;&amp; nowNs + 0.001 &gt;= stretchEndNs) {
+            stretching = false;
+            sclLow     = false;
+        }
+        bool sdaFall = prevSda &amp;&amp; !sda, sdaRise = !prevSda &amp;&amp; sda;
+        bool sclFall = prevScl &amp;&amp; !scl, sclRise = !prevScl &amp;&amp; scl;
+        prevSda = sda;
+        prevScl = scl;
 
-    real        minStartHold = 1.0e9, minStopSetup = 1.0e9;      // ns
-    real        tStart = 0.0, tSclRise = 0.0;
-    logic       startPending = 1&#x27;b0;
-    integer     startCount = 0, repStartCount = 0, stopCount = 0, nakCount = 0, byteCount = 0;
-    logic       active = 1&#x27;b0;      // addressed and taking part in the transaction
-    logic       inFrame = 1&#x27;b0;     // between a start and a stop
-    logic       readPhase = 1&#x27;b0;   // slave is sending
-    logic       gotPointer = 1&#x27;b0;
-    logic       masterNak = 1&#x27;b0;
-    logic [3:0] bitCnt = 0;      // rising SCL edges seen in this byte (9 = the ACK clock)
-    logic [7:0] shift = 0;
-    logic [7:0] pointer = 0;
-    logic       firstByte = 1&#x27;b1;
+        if (sdaFall &amp;&amp; scl) {                      // start / repeated start: SDA falls while SCL is high
+            if (inFrame) repStartCount++; else startCount++;
+            inFrame = true;  active = false;  firstByte = true;  readPhase = false;
+            tStart = nowNs;  startPending = true;
+            gotPointer = false;  bitCnt = 0;  sdaLow = false;  masterNak = false;
+        }
+        if (sdaRise &amp;&amp; scl) {                      // stop: SDA rises while SCL is high
+            if (inFrame) {
+                stopCount++;
+                if (nowNs - tSclRise &lt; minStopSetup) minStopSetup = nowNs - tSclRise;
+            }
+            inFrame = false;  active = false;  sdaLow = false;
+        }
+        if (sclRise) {
+            tSclRise = nowNs;
+            if (inFrame &amp;&amp; (firstByte || active)) {
+                if (bitCnt &lt; 8) {
+                    if (!readPhase) shift = static_cast&lt;uint8_t&gt;(shift &lt;&lt; 1 | sda);
+                    bitCnt++;
+                } else {                           // the ACK clock
+                    if (readPhase) {
+                        masterNak = sda;
+                        if (sda) nakCount++;
+                    }
+                    bitCnt = 9;
+                }
+            }
+        }
+        if (sclFall) {
+            if (startPending) {
+                if (nowNs - tStart &lt; minStartHold) minStartHold = nowNs - tStart;
+                startPending = false;
+            }
+            if (!stretching &amp;&amp; inFrame &amp;&amp; (firstByte || active)) clockFall(nowNs);
+        }
+    }
 
-    // start / repeated start: SDA falls while SCL is high
-    always @(negedge sda) if (scl === 1&#x27;b1) begin
-        if (inFrame) repStartCount = repStartCount + 1; else startCount = startCount + 1;
-        inFrame = 1&#x27;b1;  active = 1&#x27;b0;  firstByte = 1&#x27;b1;  readPhase = 1&#x27;b0;
-        tStart = $realtime;  startPending = 1&#x27;b1;
-        gotPointer = 1&#x27;b0;  bitCnt = 0;  sdaLow = 1&#x27;b0;  masterNak = 1&#x27;b0;
-    end
-
-    // stop: SDA rises while SCL is high
-    always @(posedge sda) if (scl === 1&#x27;b1) begin
-        if (inFrame) begin
-            stopCount = stopCount + 1;
-            if ($realtime - tSclRise &lt; minStopSetup) minStopSetup = $realtime - tSclRise;
-        end
-        inFrame = 1&#x27;b0;  active = 1&#x27;b0;  sdaLow = 1&#x27;b0;
-    end
-
-    always @(posedge scl) tSclRise = $realtime;
-
-    always @(negedge scl) if (startPending) begin
-        if ($realtime - tStart &lt; minStartHold) minStartHold = $realtime - tStart;
-        startPending = 1&#x27;b0;
-    end
-
-    always @(posedge scl) if (inFrame &amp;&amp; (firstByte || active)) begin
-        if (bitCnt &lt; 8) begin
-            if (!readPhase) shift = {shift[6:0], sda};
-            bitCnt = bitCnt + 1;
-        end else begin                           // the ACK clock
-            if (readPhase) begin
-                masterNak = sda;
-                if (sda) nakCount = nakCount + 1;
-            end
-            bitCnt = 9;
-        end
-    end
-
-    always @(negedge scl) if (inFrame &amp;&amp; (firstByte || active)) begin
-        if (bitCnt == 8 &amp;&amp; !readPhase) begin  // a byte from the master is complete
-            byteCount = byteCount + 1;
-            if (firstByte) begin
-                firstByte = 1&#x27;b0;
-                if (shift[7:1] == ADDR) begin
-                    active = 1&#x27;b1;  readPhase = shift[0];  sdaLow = 1&#x27;b1;       // ACK
-                end else begin
-                    active = 1&#x27;b0;                                              // not for us: stay silent
-                end
-            end else if (!gotPointer) begin
-                gotPointer = 1&#x27;b1;  pointer = shift;  sdaLow = 1&#x27;b1;
-            end else begin
-                mem[pointer] = shift;  pointer = pointer + 1;  sdaLow = 1&#x27;b1;
-            end
-            if (active &amp;&amp; STRETCH_NS &gt; 0) begin
-                sclLow = 1&#x27;b1;  #(STRETCH_NS);  sclLow = 1&#x27;b0;
-            end
-        end else if (bitCnt == 8 &amp;&amp; readPhase) begin  // last data bit sent: release SDA for the master&#x27;s ACK
-            sdaLow = 1&#x27;b0;
-        end else if (bitCnt == 9) begin               // ACK clock finished
-            sdaLow = 1&#x27;b0;  bitCnt = 0;
-            if (readPhase) begin
-                if (masterNak) active = 1&#x27;b0;
-                else begin shift = mem[pointer];  pointer = pointer + 1;  sdaLow = !shift[7]; end
-            end
-        end else if (readPhase &amp;&amp; bitCnt != 0) begin  // next data bit
-            sdaLow = !shift[7 - bitCnt];
-        end
-    end
-endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Ps2DeviceModel</span><span class="snipMeta">Fpga/Sim/Ps2DeviceModel.sv &middot; lines 17-143 (127)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="17">module Ps2DeviceModel #(
-    parameter real HALF_NS  = 40000.0,       // clock low time and high time
-    parameter real REPLY_NS = 1000000.0,     // pause before the first reply byte
-    parameter real GAP_NS   = 300000.0       // pause between reply bytes
-) (
-    inout wire clk,
-    inout wire data
-);
-    reg clkLow = 0, dataLow = 0;
-    assign clk  = clkLow  ? 1&#x27;b0 : 1&#x27;bz;
-    assign data = dataLow ? 1&#x27;b0 : 1&#x27;bz;
+    uint8_t mem[256];
+    bool    sdaLow = false, sclLow = false;      // what the model drives
 
     // what the testbench checks
-    integer rxCount = 0, parityErrCount = 0, sentCount = 0, inhibitCount = 0;
-    reg [7:0] rxBytes [0:31];
-    real minInhibitNs = 1.0e9;
+    int    startCount = 0, repStartCount = 0, stopCount = 0, nakCount = 0, byteCount = 0;
+    double minStartHold = 1.0e9, minStopSetup = 1.0e9;          // ns
 
-    reg [7:0] queue [0:31];
-    integer qHead = 0, qTail = 0;
-    reg ledNext = 0;
-    reg firstOfReply = 0;                       // the next byte starts a reply (longer pause)
+private:
+    void clockFall(double nowNs) {
+        if (bitCnt == 8 &amp;&amp; !readPhase) {           // a byte from the master is complete
+            byteCount++;
+            if (firstByte) {
+                firstByte = false;
+                if ((shift &gt;&gt; 1) == addr) {
+                    active = true;  readPhase = shift &amp; 1;  sdaLow = true;       // ACK
+                } else {
+                    active = false;                                             // not for us: stay silent
+                }
+            } else if (!gotPointer) {
+                gotPointer = true;  pointer = shift;  sdaLow = true;
+            } else {
+                mem[pointer++] = shift;  sdaLow = true;
+            }
+            if (active &amp;&amp; stretchNs &gt; 0) {
+                sclLow       = true;
+                stretching   = true;
+                stretchEndNs = nowNs + stretchNs;
+                wakeAt(stretchEndNs);
+            }
+        } else if (bitCnt == 8 &amp;&amp; readPhase) {     // last data bit sent: release SDA for the master&#x27;s ACK
+            sdaLow = false;
+        } else if (bitCnt == 9) {                  // ACK clock finished
+            sdaLow = false;  bitCnt = 0;
+            if (readPhase) {
+                if (masterNak) {
+                    active = false;
+                } else {
+                    shift = mem[pointer++];  sdaLow = !(shift &amp; 0x80);
+                }
+            }
+        } else if (readPhase &amp;&amp; bitCnt != 0) {     // next data bit
+            sdaLow = !((shift &gt;&gt; (7 - bitCnt)) &amp; 1);
+        }
+    }
 
-    task push(input [7:0] b);
-        begin queue[qTail % 32] = b; qTail = qTail + 1; end
-    endtask
+    uint8_t addr;
+    double  stretchNs;
+    std::function&lt;void(double)&gt; wakeAt;
 
-    // one frame from the device: start, 8 data bits LSB first, odd parity, stop
-    task sendFrame(input [7:0] b);
-        reg [10:0] bits;
-        integer i;
-        begin
-            bits = {1&#x27;b1, ~(^b), b, 1&#x27;b0};
-            for (i = 0; i &lt; 11; i = i + 1) begin
-                dataLow = !bits[i];
-                #(HALF_NS / 2.0);
-                clkLow = 1;
-                #(HALF_NS);
-                clkLow = 0;
-                #(HALF_NS / 2.0);
-            end
-            dataLow = 0;
-            sentCount = sentCount + 1;
-        end
-    endtask
+    bool    prevSda = true, prevScl = true;
+    double  tStart = 0, tSclRise = 0;
+    bool    startPending = false;
+    bool    active     = false;      // addressed and taking part in the transaction
+    bool    inFrame    = false;      // between a start and a stop
+    bool    readPhase  = false;      // slave is sending
+    bool    gotPointer = false;
+    bool    masterNak  = false;
+    int     bitCnt     = 0;          // rising SCL edges seen in this byte (9 = the ACK clock)
+    uint8_t shift      = 0;
+    uint8_t pointer    = 0;
+    bool    firstByte  = true;
+    bool    stretching = false;      // holding SCL low until stretchEndNs
+    double  stretchEndNs = 0;
+};
 
-    // a byte from the host: the host has released CLK with DATA low
-    reg [7:0] hostByte;
-    reg hostParity, hostStop;
-    task receiveFromHost;
-        integer i;
-        reg bitVal;
-        begin
-            for (i = 0; i &lt; 10; i = i + 1) begin
-                clkLow = 1;
-                #(HALF_NS);
-                bitVal = (data !== 1&#x27;b0);                 // sampled at the rising edge
-                if (i &lt; 8) hostByte[i] = bitVal;
-                else if (i == 8) hostParity = bitVal;
-                else hostStop = bitVal;
-                clkLow = 0;
-                #(HALF_NS);
-            end
-            dataLow = 1;                                  // acknowledge
-            #5000;
-            clkLow = 1;
-            #(HALF_NS);
-            clkLow = 0;
-            dataLow = 0;
-            rxBytes[rxCount % 32] = hostByte;
-            rxCount = rxCount + 1;
-            reply;
-        end
-    endtask
+}  // namespace i2cmodel</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Ps2DeviceModel</span><span class="snipMeta">Fpga/Sim/Ps2DeviceModel.h &middot; lines 22-185 (164)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="22">class Ps2DeviceModel {
+public:
+    // wakeAt asks the testbench for a step at a time (ClockBench::waker())
+    explicit Ps2DeviceModel(std::function&lt;void(double)&gt; wakeAt, double halfNs = 40000.0, double replyNs = 1000000.0,
+                            double gapNs = 300000.0)
+        : wakeAt(std::move(wakeAt)), halfNs(halfNs), replyNs(replyNs), gapNs(gapNs) {}
 
-    task reply;
-        begin
-            firstOfReply = 1;
-            if ((^hostByte) == hostParity || !hostStop) begin       // odd parity: ones in data + parity must be odd
-                parityErrCount = parityErrCount + 1;
-                push(8&#x27;hFE);
-            end else if (ledNext) begin
-                ledNext = 0;
-                push(8&#x27;hFA);
-            end else begin
-                case (hostByte)
-                    8&#x27;hFF: begin push(8&#x27;hFA); push(8&#x27;hAA); end
-                    8&#x27;hED: begin push(8&#x27;hFA); ledNext = 1; end
-                    8&#x27;hEE: push(8&#x27;hEE);
-                    8&#x27;hF2: begin push(8&#x27;hFA); push(8&#x27;hAB); push(8&#x27;h83); end
-                    8&#x27;hF4: begin
-                        push(8&#x27;hFA);
-                        push(8&#x27;h1C); push(8&#x27;hF0); push(8&#x27;h1C);
-                        push(8&#x27;hE0); push(8&#x27;h75); push(8&#x27;hE0); push(8&#x27;hF0); push(8&#x27;h75);
-                    end
-                    default: push(8&#x27;hFA);
-                endcase
-            end
-        end
-    endtask
+    // runs the steps that are due; it stops after a step that changed what the model drives (the testbench then
+    // evaluates the design and calls again at the same time, so the next step sees the bus with the new drive)
+    void update(double nowNs, bool clk, bool data) {
+        while (nowNs + EPS_NS &gt;= resumeNs) {
+            bool clkWas = clkLow, dataWas = dataLow;
+            step(nowNs, clk, data);
+            if (resumeNs &gt; nowNs + EPS_NS) wakeAt(resumeNs);
+            if (clkLow != clkWas || dataLow != dataWas) break;
+        }
+    }
 
-    real t0;
-    initial begin
-        forever begin
-            if (clk === 1&#x27;b0 &amp;&amp; !clkLow) begin
-                // the host holds the clock low: a send request if DATA is then pulled low
-                // (checked again after a moment: the net lags a release of the model&#x27;s own drive)
-                #100;
-                if (clk === 1&#x27;b0 &amp;&amp; !clkLow) begin
-                    inhibitCount = inhibitCount + 1;
-                    t0 = $realtime - 100;
-                    while (clk === 1&#x27;b0) #1000;
-                    if ($realtime - t0 &lt; minInhibitNs) minInhibitNs = $realtime - t0;
-                    if (data === 1&#x27;b0) receiveFromHost;
-                end
-            end else if (qHead != qTail) begin
-                #(firstOfReply ? REPLY_NS : GAP_NS);
-                if (clk !== 1&#x27;b0 &amp;&amp; data !== 1&#x27;b0) begin
-                    firstOfReply = 0;
-                    sendFrame(queue[qHead % 32]);
-                    qHead = qHead + 1;
-                end
-            end else begin
-                #1000;
-            end
-        end
-    end
-endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">SwdTargetModel</span><span class="snipMeta">Fpga/Sim/SwdTargetModel.sv &middot; lines 18-139 (122)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="18">module SwdTargetModel #(
-    parameter [31:0] TARGET_ID  = 32&#x27;h01002927,
-    parameter [31:0] DPIDR      = 32&#x27;h0BC12477,
-    parameter integer WAIT_FIRST = 0
-) (
-    input wire swclk,
-    inout wire swdio
-);
-    reg driveEn = 0, driveVal = 1;
-    assign swdio = driveEn ? driveVal : 1&#x27;bz;
+    bool clkLow = false, dataLow = false;        // what the model drives
 
     // what the testbench checks
-    integer requestCount = 0, okCount = 0, waitCount = 0, badRequestCount = 0, tselCount = 0;
-    integer resetCount = 0, dataParityErrors = 0;
-    reg selected = 0;
-    reg [31:0] select = 0, ctrlStat = 0, rdBuff = 0, lastWriteData = 0;
-    reg [3:0]  lastWriteAddr = 0;
-    reg        lastWriteAp = 0;
+    int     rxCount = 0, parityErrCount = 0, sentCount = 0, inhibitCount = 0;
+    uint8_t rxBytes[32] = {};
+    double  minInhibitNs = 1.0e9;
 
-    localparam S_IDLE = 0, S_REQ = 1, S_XFER = 2, S_ERR = 3;
-    integer state = S_ERR, n = 0, ones = 0, waitsLeft = WAIT_FIRST;
-    reg ready = 0, prevBit = 0;
-    reg [7:0] req = 0;
-    reg ap, rnw, isTsel;
-    reg [1:0] addr;
-    reg [2:0] ack;
-    reg [31:0] wdata, rdata;
-    reg wparity;
+private:
+    static constexpr double EPS_NS = 0.001;      // times are whole picoseconds: a wake-up may come a little early
 
-    function [31:0] readValue(input apSel, input [1:0] a);
-        begin
-            if (apSel) readValue = 32&#x27;h0;
-            else case (a)
-                0: readValue = DPIDR;
-                1: readValue = ctrlStat | (ctrlStat[28] ? 32&#x27;h2000_0000 : 32&#x27;h0)       // CDBGPWRUPREQ -&gt; ACK
-                                          | (ctrlStat[30] ? 32&#x27;h8000_0000 : 32&#x27;h0);      // CSYSPWRUPREQ -&gt; ACK
-                2: readValue = select;
-                default: readValue = rdBuff;
-            endcase
-        end
-    endfunction
+    enum { LOOP, INHIBIT_CHECK, INHIBIT_HOLD, SEND_WAIT, SEND, RECEIVE };
 
-    always @(posedge swclk) begin
-        reg s;
-        s = swdio;
-        case (state)
+    void after(double nowNs, double ns) { resumeNs = nowNs + ns; }
+    void push(uint8_t b) { queue[qTail++ % 32] = b; }
+
+    void step(double now, bool clk, bool data) {
+        switch (state) {
+            case LOOP:
+                if (!clk &amp;&amp; !clkLow) {
+                    // the host holds the clock low: a send request if DATA is then pulled low (checked again after a
+                    // moment, as the SystemVerilog model did)
+                    state = INHIBIT_CHECK;
+                    after(now, 100);
+                } else if (qHead != qTail) {
+                    state = SEND_WAIT;
+                    after(now, firstOfReply ? replyNs : gapNs);
+                } else {
+                    after(now, 1000);
+                }
+                break;
+            case INHIBIT_CHECK:
+                if (!clk &amp;&amp; !clkLow) {
+                    inhibitCount++;
+                    t0    = now - 100;
+                    state = INHIBIT_HOLD;
+                } else {
+                    state = LOOP;
+                }
+                after(now, 0);
+                break;
+            case INHIBIT_HOLD:
+                if (!clk) {
+                    after(now, 1000);
+                } else {
+                    if (now - t0 &lt; minInhibitNs) minInhibitNs = now - t0;
+                    state = data ? LOOP : RECEIVE;
+                    bit   = 0;
+                    phase = 0;
+                    after(now, 0);
+                }
+                break;
+            case SEND_WAIT:
+                if (clk &amp;&amp; data) {
+                    firstOfReply = false;
+                    uint8_t b    = queue[qHead % 32];
+                    frame        = static_cast&lt;uint16_t&gt;(1 &lt;&lt; 10 | !__builtin_parity(b) &lt;&lt; 9 | b &lt;&lt; 1);   // stop, odd parity, data, start
+                    state        = SEND;
+                    bit          = 0;
+                    phase        = 0;
+                } else {
+                    state = LOOP;
+                }
+                after(now, 0);
+                break;
+            case SEND:                                   // one frame: start, 8 data bits LSB first, odd parity, stop
+                switch (phase++) {
+                    case 0: dataLow = !(frame &gt;&gt; bit &amp; 1);  after(now, halfNs / 2.0); break;
+                    case 1: clkLow = true;                  after(now, halfNs); break;
+                    case 2: clkLow = false;                 after(now, halfNs / 2.0); break;
+                    default:
+                        phase = 0;
+                        if (++bit == 11) {
+                            dataLow = false;
+                            sentCount++;
+                            qHead++;
+                            state = LOOP;
+                        }
+                        after(now, 0);
+                }
+                break;
+            case RECEIVE:                                // a byte from the host: it has released CLK with DATA low
+                switch (phase++) {
+                    case 0: clkLow = true;  after(now, halfNs); break;
+                    case 1:
+                        if (bit &lt; 8) hostByte = static_cast&lt;uint8_t&gt;((hostByte &amp; ~(1 &lt;&lt; bit)) | data &lt;&lt; bit);   // sampled at the rising edge
+                        else if (bit == 8) hostParity = data;
+                        else hostStop = data;
+                        clkLow = false;
+                        after(now, halfNs);
+                        break;
+                    case 2:
+                        if (++bit &lt; 10) phase = 0;
+                        else dataLow = true;             // acknowledge
+                        after(now, phase == 0 ? 0 : 5000);
+                        break;
+                    case 3: clkLow = true;  after(now, halfNs); break;
+                    default:
+                        clkLow  = false;
+                        dataLow = false;
+                        rxBytes[rxCount++ % 32] = hostByte;
+                        reply();
+                        state = LOOP;
+                        after(now, 0);
+                }
+                break;
+        }
+    }
+
+    void reply() {
+        firstOfReply = true;
+        if (__builtin_parity(hostByte) == hostParity || !hostStop) {    // odd parity: ones in data + parity must be odd
+            parityErrCount++;
+            push(0xFE);
+        } else if (ledNext) {
+            ledNext = false;
+            push(0xFA);
+        } else {
+            switch (hostByte) {
+                case 0xFF: push(0xFA); push(0xAA); break;
+                case 0xED: push(0xFA); ledNext = true; break;
+                case 0xEE: push(0xEE); break;
+                case 0xF2: push(0xFA); push(0xAB); push(0x83); break;
+                case 0xF4:
+                    for (uint8_t b : {0xFA, 0x1C, 0xF0, 0x1C, 0xE0, 0x75, 0xE0, 0xF0, 0x75}) push(b);
+                    break;
+                default: push(0xFA);
+            }
+        }
+    }
+
+    std::function&lt;void(double)&gt; wakeAt;
+    double   halfNs, replyNs, gapNs;
+    int      state    = LOOP;
+    double   resumeNs = 0;           // the next step is due then
+    int      bit = 0, phase = 0;
+    uint16_t frame = 0;
+    double   t0 = 0;
+    uint8_t  hostByte = 0;
+    bool     hostParity = false, hostStop = false;
+    uint8_t  queue[32] = {};
+    int      qHead = 0, qTail = 0;
+    bool     ledNext = false;
+    bool     firstOfReply = false;   // the next byte starts a reply (longer pause)
+};
+
+}  // namespace ps2model</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">SwdTargetModel</span><span class="snipMeta">Fpga/Sim/SwdTargetModel.h &middot; lines 22-151 (130)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="22">class SwdTargetModel {
+public:
+    explicit SwdTargetModel(int waitFirst = 0, uint32_t targetId = 0x01002927, uint32_t dpidr = 0x0BC12477)
+        : targetId(targetId), dpidr(dpidr), waitsLeft(waitFirst) {}
+
+    void update(bool swclk, bool swdio) {
+        if (first) prevClk = swclk;                  // the level the bus starts with is not an edge
+        first = false;
+        if (swclk &amp;&amp; !prevClk) rise(swdio);
+        prevClk = swclk;
+    }
+
+    bool driveEn = false, driveVal = true;           // what the model drives on SWDIO
+
+    // what the testbench checks
+    uint32_t requestCount = 0, okCount = 0, waitCount = 0, badRequestCount = 0, tselCount = 0;
+    uint32_t resetCount = 0, dataParityErrors = 0;
+    bool     selected = false;
+    uint32_t select = 0, ctrlStat = 0, rdBuff = 0, lastWriteData = 0, lastWriteAddr = 0;
+    bool     lastWriteAp = false;
+
+private:
+    enum { S_IDLE, S_REQ, S_XFER, S_ERR };
+
+    static bool parity(uint32_t v) { return __builtin_parity(v); }
+
+    uint32_t readValue(bool apSel, unsigned a) const {
+        if (apSel) return 0;
+        switch (a) {
+            case 0:  return dpidr;
+            case 1:  return ctrlStat | ((ctrlStat &gt;&gt; 28 &amp; 1) ? 0x20000000u : 0)        // CDBGPWRUPREQ -&gt; ACK
+                                     | ((ctrlStat &gt;&gt; 30 &amp; 1) ? 0x80000000u : 0);       // CSYSPWRUPREQ -&gt; ACK
+            case 2:  return select;
+            default: return rdBuff;
+        }
+    }
+
+    void rise(bool s) {
+        switch (state) {
             // waiting for a request: ones are counted for the line reset, a 1 after a 0 starts a request
-            S_IDLE, S_ERR: begin
-                if (s) begin
-                    if (state == S_IDLE &amp;&amp; ready &amp;&amp; !prevBit) begin
-                        state = S_REQ;  n = 1;  req = {s, 7&#x27;b0};
-                    end else ones = ones + 1;
-                end else begin
-                    if (ones &gt;= 50) begin
-                        ready = 1;  selected = 0;  state = S_IDLE;  resetCount = resetCount + 1;
-                    end
+            case S_IDLE:
+            case S_ERR:
+                if (s) {
+                    if (state == S_IDLE &amp;&amp; ready &amp;&amp; !prevBit) {
+                        state = S_REQ;  n = 1;  req = 0x80;
+                    } else {
+                        ones++;
+                    }
+                } else {
+                    if (ones &gt;= 50) {
+                        ready = true;  selected = false;  state = S_IDLE;  resetCount++;
+                    }
                     ones = 0;
-                end
+                }
                 prevBit = s;
-            end
-            S_REQ: begin
-                n = n + 1;
-                req = {s, req[7:1]};                                   // bits arrive LSB first
-                if (n == 8) begin
-                    ap = req[1];  rnw = req[2];  addr = req[4:3];
-                    if (!req[0] || req[6] || !req[7] || (req[5] != (ap ^ rnw ^ req[3] ^ req[4]))) begin
-                        badRequestCount = badRequestCount + 1;  state = S_ERR;  ones = 0;
-                    end else begin
-                        isTsel = !ap &amp;&amp; !rnw &amp;&amp; addr == 2&#x27;b11;
-                        if (!isTsel &amp;&amp; !selected) begin state = S_ERR;  ones = 0; end   // not addressed: stay silent
-                        else begin
-                            requestCount = requestCount + 1;
-                            if (!isTsel) begin
-                                if (waitsLeft &gt; 0) begin waitsLeft = waitsLeft - 1;  ack = 3&#x27;b010;  waitCount = waitCount + 1; end
-                                else begin ack = 3&#x27;b001;  okCount = okCount + 1; end
-                            end
+                break;
+            case S_REQ:
+                n++;
+                req = static_cast&lt;uint8_t&gt;(s &lt;&lt; 7 | req &gt;&gt; 1);             // bits arrive LSB first
+                if (n == 8) {
+                    ap = req &gt;&gt; 1 &amp; 1;  rnw = req &gt;&gt; 2 &amp; 1;  addr = req &gt;&gt; 3 &amp; 3;
+                    bool par = (req &gt;&gt; 5 &amp; 1) != (ap ^ rnw ^ (req &gt;&gt; 3 &amp; 1) ^ (req &gt;&gt; 4 &amp; 1));
+                    if (!(req &amp; 1) || (req &gt;&gt; 6 &amp; 1) || !(req &gt;&gt; 7 &amp; 1) || par) {
+                        badRequestCount++;  state = S_ERR;  ones = 0;
+                    } else {
+                        isTsel = !ap &amp;&amp; !rnw &amp;&amp; addr == 3;
+                        if (!isTsel &amp;&amp; !selected) {                         // not addressed: stay silent
+                            state = S_ERR;  ones = 0;
+                        } else {
+                            requestCount++;
+                            if (!isTsel) {
+                                if (waitsLeft &gt; 0) { waitsLeft--;  ack = 2;  waitCount++; }
+                                else { ack = 1;  okCount++; }
+                            }
                             state = S_XFER;
-                        end
-                    end
-                end
-            end
-            S_XFER: begin
-                n = n + 1;
-                if (!isTsel &amp;&amp; n &gt;= 9 &amp;&amp; n &lt;= 11) begin               // acknowledge, LSB first
-                    #1 driveEn = 1;  driveVal = ack[n - 9];
-                end
-                if (n == 12) begin
-                    if (!isTsel &amp;&amp; ack == 3&#x27;b001 &amp;&amp; rnw) begin        // read: data bit 0 follows the acknowledge
+                        }
+                    }
+                }
+                break;
+            case S_XFER: {
+                n++;
+                bool okRead = !isTsel &amp;&amp; ack == 1 &amp;&amp; rnw;
+                if (!isTsel &amp;&amp; n &gt;= 9 &amp;&amp; n &lt;= 11) {                         // acknowledge, LSB first
+                    driveEn = true;  driveVal = ack &gt;&gt; (n - 9) &amp; 1;
+                }
+                if (n == 12) {
+                    if (okRead) {                                           // read: data bit 0 follows the acknowledge
                         rdata = readValue(ap, addr);  rdBuff = rdata;
-                        #1 driveEn = 1;  driveVal = rdata[0];
-                    end else begin
-                        #1 driveEn = 0;                               // write or WAIT: the line is released for the turnaround
-                    end
-                end
-                if (!isTsel &amp;&amp; ack == 3&#x27;b001 &amp;&amp; rnw) begin
-                    if (n &gt;= 13 &amp;&amp; n &lt;= 43) begin #1 driveVal = rdata[n - 12]; end
-                    else if (n == 44) begin #1 driveVal = ^rdata; end   // even parity
-                    else if (n == 45) begin #1 driveEn = 0; end
-                    if (n == 46) begin state = S_IDLE;  prevBit = 0; end
-                end else if (n &gt;= 14 &amp;&amp; n &lt;= 45 &amp;&amp; (isTsel || ack == 3&#x27;b001)) begin
-                    wdata[n - 14] = s;                                // write data, LSB first
-                end else if (n == 46 &amp;&amp; (isTsel || ack == 3&#x27;b001)) begin
-                    wparity = s;
-                    if (wparity != ^wdata) dataParityErrors = dataParityErrors + 1;
-                    if (isTsel) begin
-                        tselCount = tselCount + 1;
-                        selected = (wdata == TARGET_ID);
-                    end else begin
-                        lastWriteAp = ap;  lastWriteAddr = {addr, 2&#x27;b00};  lastWriteData = wdata;
-                        if (!ap) case (addr)
-                            1: ctrlStat = wdata;
-                            2: select = wdata;
-                            default: ;
-                        endcase
-                    end
-                    state = S_IDLE;  prevBit = 0;
-                end
-                if (n == 13 &amp;&amp; !isTsel &amp;&amp; ack != 3&#x27;b001) begin state = S_IDLE;  prevBit = 0; end
-            end
-        endcase
-    end
-endmodule</code></pre></div></details>
+                        driveEn = true;  driveVal = rdata &amp; 1;
+                    } else {
+                        driveEn = false;                                    // write or WAIT: the line is released for the turnaround
+                    }
+                }
+                if (okRead) {
+                    if (n &gt;= 13 &amp;&amp; n &lt;= 43) driveVal = rdata &gt;&gt; (n - 12) &amp; 1;
+                    else if (n == 44) driveVal = parity(rdata);             // even parity
+                    else if (n == 45) driveEn = false;
+                    if (n == 46) { state = S_IDLE;  prevBit = false; }
+                } else if (n &gt;= 14 &amp;&amp; n &lt;= 45 &amp;&amp; (isTsel || ack == 1)) {
+                    uint32_t m = 1u &lt;&lt; (n - 14);                            // write data, LSB first
+                    wdata = s ? wdata | m : wdata &amp; ~m;
+                } else if (n == 46 &amp;&amp; (isTsel || ack == 1)) {
+                    if (s != parity(wdata)) dataParityErrors++;
+                    if (isTsel) {
+                        tselCount++;
+                        selected = wdata == targetId;
+                    } else {
+                        lastWriteAp = ap;  lastWriteAddr = addr &lt;&lt; 2;  lastWriteData = wdata;
+                        if (!ap &amp;&amp; addr == 1) ctrlStat = wdata;
+                        if (!ap &amp;&amp; addr == 2) select = wdata;
+                    }
+                    state = S_IDLE;  prevBit = false;
+                }
+                if (n == 13 &amp;&amp; !isTsel &amp;&amp; ack != 1) { state = S_IDLE;  prevBit = false; }
+                break;
+            }
+        }
+    }
+
+    uint32_t targetId, dpidr;
+    int      waitsLeft;
+    int      state = S_ERR, n = 0, ones = 0;
+    bool     ready = false, prevBit = false, prevClk = false, first = true;
+    uint8_t  req = 0;
+    bool     ap = false, rnw = false, isTsel = false;
+    unsigned addr = 0, ack = 0;
+    uint32_t wdata = 0, rdata = 0;
+};
+
+}  // namespace swdmodel</code></pre></div></details>
 
 <h2 id="linkTests">UART host link tests</h2>
 <p>These build up from one module to the board top level (<code>make loaderSim</code>).</p>
@@ -1145,31 +1263,24 @@ struct FrameBuild {
         sealFrame();
     }
 };</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadDut</span><span class="snipMeta">Fpga/Sim/PioLoadDut.sv &middot; lines 6-46 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioLoadDut #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadDut</span><span class="snipMeta">Fpga/Sim/PioLoadDut.sv &middot; lines 6-31 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioLoadDut #(
     parameter bit PROG_SRAM = 1&#x27;b0       // program memories in SRAM macros (the *SramTb builds set it)
 ) (
     input  logic        clk,
     input  logic        rstN,
     input  logic        uartRx,
-    input  logic [1:0]  csN,               // chip select per slave, driven by the testbench
+    input  logic        miso,              // from the slave that is selected
     output logic        uartTx,
     output logic        run,
     output logic        sck,
-    output logic [31:0] slaveRx0,
-    output logic [31:0] slaveRx1,
-    output logic        respValid,
-    output logic [7:0]  respData,
-    output logic        respErr,
+    output logic        mosi,
     output logic        uartFrameError
 );
     logic        frameOk, frameError, byteValid;
-    logic        mosi, miso;
-    logic [1:0]  misoW;
     PioPinsIf    pins ();
 
     assign mosi = pins.pinsDir[0] &amp; pins.pinsOut[0];
     assign sck  = pins.pinsDir[1] &amp; pins.pinsOut[1];
-    assign miso = csN[0] ? misoW[1] : misoW[0];
 
     assign pins.pinsIn = {29&#x27;(0), miso, sck, mosi};
     PioLoadCore #(.FIFO_DEPTH(8), .MAX_FRAME_WORDS(8), .PROG_SRAM(PROG_SRAM)) core (            // the old sizes: this testbench checks the &quot;TX FIFO full&quot; status at 8 words
@@ -1177,41 +1288,19 @@ struct FrameBuild {
         .pins(pins), .padOeInvert(),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
-
-    logic [31:0] slaveTx = 32&#x27;h5AC30F81;
-    SpiSlaveModel #(.CPHA(0)) slave0 (.csN(csN[0]), .sck(sck), .mosi(mosi), .miso(misoW[0]),
-                                      .txBytes(slaveTx), .rxBytes(slaveRx0));
-    SpiSlaveModel #(.CPHA(1)) slave1 (.csN(csN[1]), .sck(sck), .mosi(mosi), .miso(misoW[1]),
-                                      .txBytes(slaveTx), .rxBytes(slaveRx1));
-
-    HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cDut</span><span class="snipMeta">Fpga/Sim/PioI2cDut.sv &middot; lines 8-68 (61)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="8">module PioI2cDut #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cDut</span><span class="snipMeta">Fpga/Sim/PioI2cDut.sv &middot; lines 7-39 (33)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioI2cDut #(
     parameter bit PROG_SRAM = 1&#x27;b0       // program memories in SRAM macros (the *SramTb builds set it)
 ) (
     input  logic       clk,
     input  logic       rstN,
     input  logic       uartRx,
+    input  logic [1:0] devLow,
     output logic       uartTx,
     output logic       run,
     output logic [1:0] padOeInvertOut,
     output logic [1:0] busValue,
-    output logic       respValid,
-    output logic [7:0] respData,
-    output logic       respErr,
-    output logic       uartFrameError,
-    output logic [7:0] aReg16,
-    output logic [7:0] aReg17,
-    output logic [7:0] aReg18,
-    output logic [7:0] bReg32,
-    output logic [31:0] aStartCount,
-    output logic [31:0] aStopCount,
-    output logic [31:0] aRepStartCount,
-    output logic [31:0] aNakCount,
-    output logic       aStartHoldOk,
-    output logic       aStopSetupOk,
-    output logic       bStartHoldOk,
-    output logic       bStopSetupOk
+    output logic       uartFrameError
 );
     logic        frameOk, frameError, byteValid;
     PioPinsIf    pins ();
@@ -1227,33 +1316,19 @@ endmodule</code></pre></div></details>
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
-    I2cSlaveModel #(.ADDR(7&#x27;h50), .STRETCH_NS(0))    slaveA (.sda(bus[0]), .scl(bus[1]));
-    I2cSlaveModel #(.ADDR(7&#x27;h51), .STRETCH_NS(4000)) slaveB (.sda(bus[0]), .scl(bus[1]));
-
-    HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
+    assign bus[0] = devLow[0] ? 1&#x27;b0 : 1&#x27;bz;
+    assign bus[1] = devLow[1] ? 1&#x27;b0 : 1&#x27;bz;
 
     assign padOeInvertOut = padOeInvert[1:0];
     assign busValue       = bus;
-    assign aReg16         = slaveA.mem[16];
-    assign aReg17         = slaveA.mem[17];
-    assign aReg18         = slaveA.mem[18];
-    assign bReg32         = slaveB.mem[32];
-    assign aStartCount    = 32&#x27;(slaveA.startCount);
-    assign aStopCount     = 32&#x27;(slaveA.stopCount);
-    assign aRepStartCount = 32&#x27;(slaveA.repStartCount);
-    assign aNakCount      = 32&#x27;(slaveA.nakCount);
-    assign aStartHoldOk   = slaveA.minStartHold &gt;= 500.0;
-    assign aStopSetupOk   = slaveA.minStopSetup &gt;= 500.0;
-    assign bStartHoldOk   = slaveB.minStartHold &gt;= 500.0;
-    assign bStopSetupOk   = slaveB.minStopSetup &gt;= 500.0;
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-132 (132)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-149 (149)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
 // top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).
 //
 // The model (the `Dut` wrapper of the testbench) must have these ports:
-//   uartRx                    input,  the line to the FPGA (idle high)
-//   respValid, respData[7:0]  output, a byte the FPGA sent back, from a HostUartRxDut monitor on uartTx
-//   respErr, uartFrameError   output, framing errors seen by that monitor / by the FPGA&#x27;s own receiver
+//   uartRx          input,  the line to the FPGA (idle high)
+//   uartTx          output, the line from the FPGA, decoded here (a UartMonitor, UartModel.h)
+//   uartFrameError  output, framing errors seen by the FPGA&#x27;s own receiver
 // What this gives a testbench:
 //   sendUartByte(b)            8N1, least significant bit first, bitNs per bit
 //   readFrameFile(slot, path)  fill frames[slot] from a file of hex bytes (Build/Frames/*.hex)
@@ -1261,7 +1336,10 @@ endmodule</code></pre></div></details>
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
 // Frames of engine 1 have 10h added to their type (91, 92); the two engines share the queues here.
-//   uartErrCount               framing errors counted so far
+//   uartErrCount               framing errors counted so far (both directions)
+//   raw                        every byte the FPGA sent, in order
+//   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
+// A testbench that overrides settle() calls HostLinkBench::settle() in it.
 #pragma once
 
 #include &lt;cstdint&gt;
@@ -1271,6 +1349,7 @@ endmodule</code></pre></div></details>
 #include &lt;vector&gt;
 
 #include &quot;ClockBench.h&quot;
+#include &quot;UartModel.h&quot;
 
 template &lt;class Model&gt;
 class HostLinkBench : public ClockBench&lt;Model&gt; {
@@ -1279,33 +1358,33 @@ public:
 
     // bitNs: UART bit time; waitClocks: how long to wait for one frame before giving up
     HostLinkBench(int argc, char **argv, double halfClkNs, double timeoutNs, double bitNs, int waitClocks)
-        : Base(argc, argv, halfClkNs, timeoutNs), bitNs(bitNs), waitClocks(waitClocks) {
+        : Base(argc, argv, halfClkNs, timeoutNs), bitNs(bitNs), waitClocks(waitClocks), monitor(bitNs) {
         this-&gt;dut.uartRx = 1;
     }
 
     // ------------------------------------------------------------ what the FPGA sends back
     // wait until n more bytes have arrived (or give up after waitClocks)
     void waitBytes(size_t n) {
-        for (int t = 0; resp.size() &lt; rp + n &amp;&amp; t &lt; waitClocks; t++) this-&gt;clocks(1);
+        for (int t = 0; raw.size() &lt; rp + n &amp;&amp; t &lt; waitClocks; t++) this-&gt;clocks(1);
     }
 
     // take the next complete frame from the FPGA (blocks, with a timeout)
     void getFrame() {
         waitBytes(4);
-        if (resp.size() &lt; rp + 4) {
+        if (raw.size() &lt; rp + 4) {
             this-&gt;errors++;
             std::puts(&quot;FAIL: no frame from the FPGA&quot;);
             gaveUp = true;
-        } else if ((resp[rp + 2] &amp; ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
+        } else if ((raw[rp + 2] &amp; ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
             waitBytes(6);
-            ackQ.push_back(resp[rp + 4] &amp; 7);
+            ackQ.push_back(raw[rp + 4] &amp; 7);
             rp += 6;
         } else {                                                // RX data: n little-endian words
-            size_t n = resp[rp + 3];
+            size_t n = raw[rp + 3];
             waitBytes(5 + 4 * n);
-            for (size_t k = 0; k &lt; n &amp;&amp; rp + 7 + 4 * k &lt; resp.size(); k++) {
-                wordQ.push_back(static_cast&lt;uint32_t&gt;(resp[rp + 4 + 4 * k]) | static_cast&lt;uint32_t&gt;(resp[rp + 5 + 4 * k]) &lt;&lt; 8 |
-                                static_cast&lt;uint32_t&gt;(resp[rp + 6 + 4 * k]) &lt;&lt; 16 | static_cast&lt;uint32_t&gt;(resp[rp + 7 + 4 * k]) &lt;&lt; 24);
+            for (size_t k = 0; k &lt; n &amp;&amp; rp + 7 + 4 * k &lt; raw.size(); k++) {
+                wordQ.push_back(static_cast&lt;uint32_t&gt;(raw[rp + 4 + 4 * k]) | static_cast&lt;uint32_t&gt;(raw[rp + 5 + 4 * k]) &lt;&lt; 8 |
+                                static_cast&lt;uint32_t&gt;(raw[rp + 6 + 4 * k]) &lt;&lt; 16 | static_cast&lt;uint32_t&gt;(raw[rp + 7 + 4 * k]) &lt;&lt; 24);
             }
             rp += 5 + 4 * n;
         }
@@ -1360,22 +1439,35 @@ public:
         expectAck(0, name);
     }
 
+    // bytes the FPGA sent that nobody took yet: everything received now must be consumed already
+    void markConsumed() { consumedBytes = raw.size(); }
+    size_t strayBytes() const { return raw.size() - consumedBytes; }
+
     std::vector&lt;std::vector&lt;uint8_t&gt;&gt; frames;
+    std::vector&lt;uint8_t&gt; raw;         // every byte the FPGA sent
     int  uartErrCount = 0;
     bool gaveUp       = false;        // a frame never arrived: stop waiting for the rest
 
 protected:
     void beforeRisingEdge() override {
-        if (this-&gt;dut.respValid) resp.push_back(this-&gt;dut.respData);
-        if (this-&gt;dut.respErr || this-&gt;dut.uartFrameError) uartErrCount++;
+        if (this-&gt;dut.uartFrameError) uartErrCount++;
+    }
+
+    bool settle() override {
+        if (monitor.sample(this-&gt;nowNs(), this-&gt;dut.uartTx)) {
+            raw.push_back(monitor.data);
+            if (monitor.frameError) uartErrCount++;
+        }
+        return false;
     }
 
     double bitNs;
     int    waitClocks;
 
 private:
-    std::vector&lt;uint8_t&gt;  resp;
-    size_t                rp = 0;
+    uartmodel::UartMonitor monitor;
+    size_t                rp            = 0;
+    size_t                consumedBytes = 0;
     std::deque&lt;uint32_t&gt;  ackQ;
     std::deque&lt;uint32_t&gt;  wordQ;
 };</code></pre></div></details>

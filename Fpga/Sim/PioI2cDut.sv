@@ -1,7 +1,6 @@
-// PioLoadCore with PioPads (inverted output enables) on an open-drain I2C bus shared by two
-// I2cSlaveModels (0x50 plain, 0x51 stretching the clock), and a HostUartRx monitor on uartTx,
-// plain ports: the top level of the C++ testbench PioI2cTb.cpp. bus[0] is SDA, bus[1] is SCL.
-// The slave's registers, counters and timing minima the testbench checks come out as ports.
+// PioLoadCore with PioPads (inverted output enables) on an open-drain I2C bus, plain ports: the top level of the C++
+// testbench PioI2cTb.cpp, which decodes uartTx and has two I2C slaves (I2cSlaveModel.h) on the bus. bus[0] is SDA,
+// bus[1] is SCL; devLow pulls a line low for the slaves (bit 0 SDA, bit 1 SCL), the tri1 net is the pull-up.
 `timescale 1ns/1ps
 `default_nettype none
 
@@ -11,26 +10,12 @@ module PioI2cDut #(
     input  logic       clk,
     input  logic       rstN,
     input  logic       uartRx,
+    input  logic [1:0] devLow,
     output logic       uartTx,
     output logic       run,
     output logic [1:0] padOeInvertOut,
     output logic [1:0] busValue,
-    output logic       respValid,
-    output logic [7:0] respData,
-    output logic       respErr,
-    output logic       uartFrameError,
-    output logic [7:0] aReg16,
-    output logic [7:0] aReg17,
-    output logic [7:0] aReg18,
-    output logic [7:0] bReg32,
-    output logic [31:0] aStartCount,
-    output logic [31:0] aStopCount,
-    output logic [31:0] aRepStartCount,
-    output logic [31:0] aNakCount,
-    output logic       aStartHoldOk,
-    output logic       aStopSetupOk,
-    output logic       bStartHoldOk,
-    output logic       bStopSetupOk
+    output logic       uartFrameError
 );
     logic        frameOk, frameError, byteValid;
     PioPinsIf    pins ();
@@ -46,23 +31,9 @@ module PioI2cDut #(
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
-    I2cSlaveModel #(.ADDR(7'h50), .STRETCH_NS(0))    slaveA (.sda(bus[0]), .scl(bus[1]));
-    I2cSlaveModel #(.ADDR(7'h51), .STRETCH_NS(4000)) slaveB (.sda(bus[0]), .scl(bus[1]));
-
-    HostUartRxDut monitor (.clk(clk), .rstN(rstN), .rx(uartTx), .data(respData), .valid(respValid), .frameError(respErr));
+    assign bus[0] = devLow[0] ? 1'b0 : 1'bz;
+    assign bus[1] = devLow[1] ? 1'b0 : 1'bz;
 
     assign padOeInvertOut = padOeInvert[1:0];
     assign busValue       = bus;
-    assign aReg16         = slaveA.mem[16];
-    assign aReg17         = slaveA.mem[17];
-    assign aReg18         = slaveA.mem[18];
-    assign bReg32         = slaveB.mem[32];
-    assign aStartCount    = 32'(slaveA.startCount);
-    assign aStopCount     = 32'(slaveA.stopCount);
-    assign aRepStartCount = 32'(slaveA.repStartCount);
-    assign aNakCount      = 32'(slaveA.nakCount);
-    assign aStartHoldOk   = slaveA.minStartHold >= 500.0;
-    assign aStopSetupOk   = slaveA.minStopSetup >= 500.0;
-    assign bStartHoldOk   = slaveB.minStartHold >= 500.0;
-    assign bStopSetupOk   = slaveB.minStopSetup >= 500.0;
 endmodule

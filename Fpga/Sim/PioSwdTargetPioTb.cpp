@@ -3,6 +3,7 @@
 // after every rising edge of SWCLK. The master runs with a divider of 4 (Build/Frames/SwdSlowLoad.hex). Everything the master does and every result checked is the same as in PioSwdTb;
 // what is new is that SWDIO now comes from the PIO program (a wrong pin map, an answer that comes late or a sample taken
 // at the wrong edge shows up as a wrong word), including the hand-over of the line between the two push-pull pads.
+// The stand-in (Core1 below) serves the block's FIFOs, which PioSwdTargetPioDut brings out.
 //
 // SWD master through PioLoadCore at real timing (27 MHz clock, 115200 baud): the Swd program
 // and the primitive frames come from Tools/PioLoad.py and Tools/PioSwd.py (Build/Frames/Swd*.hex,
@@ -16,7 +17,7 @@
 //   write SELECT 00000010
 // and the testbench checks every word that comes back, the bit timing the target saw (parity,
 // acknowledge codes) and that the DP ended up with the written values. The samples of the
-// logic analyzer in PioSwdDut go to Build/SwdCapture.txt (checked by Tools/SwdCapture.py).
+// logic analyzer of PioSwdTb go to Build/SwdCapture.txt (checked by Tools/SwdCapture.py).
 //
 // C++ testbench for Verilator (top level PioSwdTargetPioDut).
 #include <cstdint>
@@ -25,6 +26,7 @@
 #include <vector>
 
 #include "HostLink.h"
+#include "SwdTargetModel.h"
 #include "VPioSwdTargetPioDut.h"
 
 namespace {
@@ -34,24 +36,70 @@ constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    MAX_FRAMES  = 24;
+constexpr int    CPU_LATENCY = 6;           // clocks between the RX word and the step of the target
+
+// A behavioural stand-in for core 1 of the Pico, clocked like a register on the design's clock: for every RX word of the
+// target block (the SWDIO sample of a rising SWCLK edge, in bit 31) it waits CPU_LATENCY clocks, steps the debug port
+// with a pulse on its own SWCLK and that sample on its SWDIO (the sample is only fed while the model does not drive)
+// and pushes what the model drives after the edge, {drive, level}: bit 1 = SWDIO driven, bit 0 = its level. It takes
+// three clocks plus CPU_LATENCY from the RX word to the TX word.
+class Core1 {
+public:
+    // one rising clock edge: what the FIFOs showed before it in, the FIFO controls after it in txWrEn, txWrData, rxRdEn
+    void clock(bool rstN, bool enable, bool rxEmpty, uint32_t rxData) {
+        bool     nWrEn = false, nRdEn = false, nClk = modelClk;
+        uint32_t nWrData = txWrData, nWord = word;
+        int      nCount = count, nState = state;
+        if (!rstN) {
+            nState = C_IDLE;
+        } else {
+            switch (state) {
+                case C_IDLE:
+                    if (enable && !rxEmpty && !rxRdEn) { nWord = rxData;  nRdEn = true;  nCount = CPU_LATENCY;  nState = C_WAIT; }
+                    break;
+                case C_WAIT: if (count <= 1) nState = C_RISE; else nCount = count - 1; break;
+                case C_RISE: nClk = true;  nState = C_PUSH; break;          // the rising edge: the model takes the sample
+                default:                                                    // C_PUSH: the model has driven its answer by now
+                    nClk    = false;
+                    nWrData = static_cast<uint32_t>(target.driveEn) << 1 | target.driveVal;
+                    nWrEn   = true;
+                    nState  = C_IDLE;
+            }
+        }
+        txWrEn = nWrEn;  txWrData = nWrData;  rxRdEn = nRdEn;
+        modelClk = nClk;  word = nWord;  count = nCount;  state = nState;
+        target.update(modelClk, target.driveEn ? target.driveVal : (word >> 31) & 1);
+    }
+
+    swdmodel::SwdTargetModel target{1};       // WAIT for its first request
+    bool     txWrEn = false, rxRdEn = false;
+    uint32_t txWrData = 0;
+
+private:
+    enum { C_IDLE, C_WAIT, C_RISE, C_PUSH };
+    int      state = C_IDLE, count = 0;
+    uint32_t word = 0;
+    bool     modelClk = false;
+};
 
 class Bench : public HostLinkBench<VPioSwdTargetPioDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
+
+    Core1 core1;
 
 protected:
     void beforeRisingEdge() override {
-        if (dut.respValid) bytesSeen++;
         HostLinkBench::beforeRisingEdge();
+        core1.clock(dut.rstN, dut.enable, dut.rxEmpty, dut.rxData);
     }
 
-private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
+    void afterRisingEdge() override {
+        dut.txWrEn   = core1.txWrEn;
+        dut.txWrData = core1.txWrData;
+        dut.rxRdEn   = core1.rxRdEn;
+    }
 };
 
 }  // namespace
@@ -129,17 +177,17 @@ int main(int argc, char **argv) {
 
     t.clocks(100);
     // what the debug port saw
-    t.check("line resets seen", t.dut.resetCount, 2);
-    t.check("select sequence read as one bad request", t.dut.badRequestCount, 1);
-    t.check("TARGETSEL writes", t.dut.tselCount, 1);
-    t.check("target selected", t.dut.selected, 1);
-    t.check("requests", t.dut.requestCount, 6);                     // TARGETSEL, DPIDR x2, CTRL/STAT x2, SELECT
-    t.check("WAIT answers", t.dut.waitCount, 1);
-    t.check("OK answers", t.dut.okCount, 4);
-    t.check("data parity errors", t.dut.dataParityErrors, 0);
-    t.check("CTRL/STAT", t.dut.ctrlStat, 0x50000000);
-    t.check("SELECT", t.dut.select, 0x00000010);
-    t.check("last write data", t.dut.lastWriteData, 0x00000010);
+    t.check("line resets seen", t.core1.target.resetCount, 2);
+    t.check("select sequence read as one bad request", t.core1.target.badRequestCount, 1);
+    t.check("TARGETSEL writes", t.core1.target.tselCount, 1);
+    t.check("target selected", t.core1.target.selected, 1);
+    t.check("requests", t.core1.target.requestCount, 6);                     // TARGETSEL, DPIDR x2, CTRL/STAT x2, SELECT
+    t.check("WAIT answers", t.core1.target.waitCount, 1);
+    t.check("OK answers", t.core1.target.okCount, 4);
+    t.check("data parity errors", t.core1.target.dataParityErrors, 0);
+    t.check("CTRL/STAT", t.core1.target.ctrlStat, 0x50000000);
+    t.check("SELECT", t.core1.target.select, 0x00000010);
+    t.check("last write data", t.core1.target.lastWriteData, 0x00000010);
     t.check("SWCLK idles high at the end", t.dut.busValue & 1, 1);
     t.check("SWDIO idles low (driven by the host after a write phase)", (t.dut.busValue >> 1) & 1, 0);
 

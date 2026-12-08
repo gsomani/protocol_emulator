@@ -4,6 +4,7 @@
 // (the master runs with a divider of 8, the one the Pico check uses, Build/Frames/JtagSlowLoad.hex); what is new is
 // that TDO now comes from the PIO program, so a wrong pin map, a TDO that is late or early, or a TDI and TMS
 // sample taken at the wrong edge shows up as a wrong scan. The TAP counts are those of the model the stand-in steps.
+// The stand-in (Core1 below) serves the block's FIFOs, which PioJtagTapPioDut brings out.
 //
 // JTAG master through PioLoadCore at real timing (27 MHz clock, 115200 baud): the Jtag program
 // and the primitive frames come from Tools/PioLoad.py and Tools/PioJtag.py (Build/Frames/Jtag*.hex,
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "HostLink.h"
+#include "JtagTapModel.h"
 #include "VPioJtagTapPioDut.h"
 
 namespace {
@@ -38,24 +40,75 @@ constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    MAX_FRAMES  = 24;
 constexpr int    MAX_SCANS   = 16;
+constexpr int    CPU_LATENCY = 6;           // clocks between the RX word and the step of the TAP
+
+// A behavioural stand-in for core 1 of the Pico, clocked like a register on the design's clock: for every RX word of the
+// target block (TDI in bit 30 and TMS in bit 31, sampled at a rising TCK edge) it waits CPU_LATENCY clocks, steps the
+// TAP with a pulse on its own TCK (high with TDI and TMS set, then low: the low edge updates its TDO) and pushes the
+// word for the next falling edge, {drive, level}: bit 1 = TDO enabled, bit 0 = its level.
+class Core1 {
+public:
+    // one rising clock edge: what the FIFOs showed before it in, the FIFO controls after it in txWrEn, txWrData, rxRdEn
+    void clock(bool rstN, bool enable, bool rxEmpty, uint32_t rxData) {
+        bool     nWrEn = false, nRdEn = false, nPending = txPending, nTck = tck, nTdi = tdi, nTms = tms;
+        uint32_t nWrData = txWrData, nWord = word;
+        int      nCount = count, nState = state;
+        if (!rstN) {
+            nState = C_INIT;
+        } else {
+            switch (state) {
+                case C_INIT:                                 // the first falling edge needs a word already: TDO released
+                    if (enable) { nWrData = 0;  nWrEn = true;  nState = C_IDLE; }
+                    break;
+                case C_IDLE:
+                    if (!rxEmpty && !rxRdEn) { nWord = rxData;  nRdEn = true;  nCount = CPU_LATENCY;  nState = C_WAIT; }
+                    break;
+                case C_WAIT: if (count <= 1) nState = C_RISE; else nCount = count - 1; break;
+                case C_RISE: nTdi = (word >> 30) & 1;  nTms = (word >> 31) & 1;  nState = C_FALL; break;
+                case C_FALL: nTck = true;  nState = C_PUSH; break;       // rising edge: the TAP takes the clock
+                default:     nTck = false;  nState = C_IDLE;  nPending = true; break;   // C_PUSH, falling edge: its TDO updates
+            }
+        }
+        // the word for the next falling edge, one clock after the TAP's TDO has updated
+        if (txPending && !txWrEn && state == C_IDLE) {
+            nWrData  = static_cast<uint32_t>(tap.tdoEnable) << 1 | tap.tdoValue;
+            nWrEn    = true;
+            nPending = false;
+        }
+        txWrEn = nWrEn;  txWrData = nWrData;  rxRdEn = nRdEn;  txPending = nPending;
+        tck = nTck;  tdi = nTdi;  tms = nTms;  word = nWord;  count = nCount;  state = nState;
+        tap.update(tck, tdi, tms);
+    }
+
+    jtagmodel::JtagTapModel tap;
+    bool     txWrEn = false, rxRdEn = false;
+    uint32_t txWrData = 0;
+
+private:
+    enum { C_INIT, C_IDLE, C_WAIT, C_RISE, C_FALL, C_PUSH };
+    int      state = C_INIT, count = 0;
+    uint32_t word = 0;
+    bool     txPending = false, tck = false, tdi = false, tms = false;
+};
 
 class Bench : public HostLinkBench<VPioJtagTapPioDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
+
+    Core1 core1;
 
 protected:
     void beforeRisingEdge() override {
-        if (dut.respValid) bytesSeen++;
         HostLinkBench::beforeRisingEdge();
+        core1.clock(dut.rstN, dut.enable, dut.rxEmpty, dut.rxData);
     }
 
-private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
+    void afterRisingEdge() override {
+        dut.txWrEn   = core1.txWrEn;
+        dut.txWrData = core1.txWrData;
+        dut.rxRdEn   = core1.rxRdEn;
+    }
 };
 
 struct Scan {
@@ -149,15 +202,15 @@ int main(int argc, char **argv) {
     t.clocks(100);
     // what the TAP saw
     t.check("TCK clocks sent", static_cast<int>(samples.size()), 196);
-    t.check("TCK clocks the TAP took", t.dut.clockCount, 196);
-    t.check("entries into Test-Logic-Reset", t.dut.resetCount, 1);
-    t.check("instruction scans", t.dut.irScans, 2);
-    t.check("instruction bits shifted", t.dut.irBits, 8);
-    t.check("data scans", t.dut.drScans, 5);
-    t.check("data bits shifted", t.dut.drBits, 136);
-    t.check("last instruction", t.dut.lastIr, 0xF);
-    t.check("USER register", t.dut.user, 0x12345678);
-    t.check("last USER write", t.dut.lastUserWrite, 0x12345678);
+    t.check("TCK clocks the TAP took", t.core1.tap.clockCount, 196);
+    t.check("entries into Test-Logic-Reset", t.core1.tap.resetCount, 1);
+    t.check("instruction scans", t.core1.tap.irScans, 2);
+    t.check("instruction bits shifted", t.core1.tap.irBits, 8);
+    t.check("data scans", t.core1.tap.drScans, 5);
+    t.check("data bits shifted", t.core1.tap.drBits, 136);
+    t.check("last instruction", t.core1.tap.lastIr, 0xF);
+    t.check("USER register", t.core1.tap.user, 0x12345678);
+    t.check("last USER write", t.core1.tap.lastUserWrite, 0x12345678);
     t.check("TCK idles high at the end", t.dut.busValue & 1, 1);
     t.check("TDO released at the end", (t.dut.busValue >> 3) & 1, 1);
 

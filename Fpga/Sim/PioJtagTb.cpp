@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "HostLink.h"
+#include "JtagTapModel.h"
 #include "VPioJtagDut.h"
 
 namespace {
@@ -36,19 +37,15 @@ class Bench : public HostLinkBench<VPioJtagDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
-    // bytes the FPGA sent that nobody took yet: everything counted now must be consumed already
-    void markConsumed() { consumedBytes = bytesSeen; }
-    uint32_t strayBytes() const { return bytesSeen - consumedBytes; }
+
+    jtagmodel::JtagTapModel tap;      // the device on the bus
 
 protected:
-    void beforeRisingEdge() override {
-        if (dut.respValid) bytesSeen++;
-        HostLinkBench::beforeRisingEdge();
+    bool settle() override {
+        HostLinkBench::settle();
+        tap.update(dut.busValue & 1, (dut.busValue >> 1) & 1, (dut.busValue >> 2) & 1);
+        return drive(dut.devOe, tap.tdoEnable) | drive(dut.devOut, tap.tdoValue);
     }
-
-private:
-    uint32_t bytesSeen     = 0;
-    uint32_t consumedBytes = 0;
 };
 
 struct Scan {
@@ -127,14 +124,14 @@ int main(int argc, char **argv) {
     t.clocks(100);
     // what the TAP saw
     t.check("TCK clocks sent", static_cast<int>(samples.size()), 196);
-    t.check("entries into Test-Logic-Reset", t.dut.resetCount, 1);
-    t.check("instruction scans", t.dut.irScans, 2);
-    t.check("instruction bits shifted", t.dut.irBits, 8);
-    t.check("data scans", t.dut.drScans, 5);
-    t.check("data bits shifted", t.dut.drBits, 136);
-    t.check("last instruction", t.dut.lastIr, 0xF);
-    t.check("USER register", t.dut.user, 0x12345678);
-    t.check("last USER write", t.dut.lastUserWrite, 0x12345678);
+    t.check("entries into Test-Logic-Reset", t.tap.resetCount, 1);
+    t.check("instruction scans", t.tap.irScans, 2);
+    t.check("instruction bits shifted", t.tap.irBits, 8);
+    t.check("data scans", t.tap.drScans, 5);
+    t.check("data bits shifted", t.tap.drBits, 136);
+    t.check("last instruction", t.tap.lastIr, 0xF);
+    t.check("USER register", t.tap.user, 0x12345678);
+    t.check("last USER write", t.tap.lastUserWrite, 0x12345678);
     t.check("TCK idles high at the end", t.dut.busValue & 1, 1);
     t.check("TDO released at the end", (t.dut.busValue >> 3) & 1, 1);
 

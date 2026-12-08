@@ -512,7 +512,7 @@ core 1 runs the TAP (`Pico/src/JtagTapCore.rs`) in a tight loop; core 0 only pri
 (results below); it also passes host-side unit tests of the TAP core and the PIO program runs against the real master in simulation
 (`PioJtagTapPioTb`).
 
-The TAP is the one of `Fpga/Sim/JtagTapModel.sv`: IR 1 IDCODE `1BA00477` (selected by reset), IR 2 a 32-bit scratch
+The TAP is the one of `Fpga/Sim/JtagTapModel.h`: IR 1 IDCODE `1BA00477` (selected by reset), IR 2 a 32-bit scratch
 register, any other IR a 1-bit BYPASS, Capture-IR loads `0001`. The Pico's report, five times a second on `/dev/ttyACM0`, is two
 lines: `JtagTapPio: step cycles max=<n> avg=<n> over <n> clocks` (core 1's own measurement of its step, from the cycle counter) and
 `JtagTap: clocks=<n> resets=<n> irScans=<n> drScans=<n> irBits=<n> drBits=<n> lastIr=<hex> user=<hex> lastUserWrite=<hex>`.
@@ -579,7 +579,7 @@ tests of the target logic. The Pico runs `SwdTargetPio` (`Pico/src/bin/SwdTarget
 `PioLoadTop` with `Swd.pio` (6.10); it needs the bitstream with the pad release (6.8). Unlike T8 (the Pico's own debug port, which
 nothing can make answer WAIT or fault on demand) the emulator is a known, repeatable target: a PIO state machine
 (`Pico/src/PioPrograms/SwdTarget.pio`) samples SWDIO at every rising edge of SWCLK and drives or releases it with the answer the
-CPU gives it, and core 1 runs the debug port (`Pico/src/SwdTargetCore.rs`, a port of `Fpga/Sim/SwdTargetModel.sv`) in a tight loop
+CPU gives it, and core 1 runs the debug port (`Pico/src/SwdTargetCore.rs`, a port of `Fpga/Sim/SwdTargetModel.h`) in a tight loop
 from RAM, so the acknowledge and the data are decided there and can depend on the request. Core 0 only prints the report.
 
 The debug port: multidrop (a TARGETSEL write with `01002927` selects it, as for the RP2040's core 0), DPIDR `0BC12477`, ABORT,

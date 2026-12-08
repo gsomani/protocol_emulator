@@ -424,7 +424,7 @@ def whole(x):
 
 
 def engineTrace():
-    sources = sorted(sim.glob("PioEngine*Dut.sv")) + [sim / "SpiSlaveModel.sv"] + sorted(pio.glob("*.sv"))
+    sources = sorted(sim.glob("PioEngine*Dut.sv")) + sorted(pio.glob("*.sv"))
     sources += [buildDir / f"{n}.v" for n in ("TestIsaA", "TestIsaB", "TestAuto", "TestShareA", "TestShareB", "TestCrcA", "TestCrcB", "TestCrcC", "TestCrcD", "TestXor", "TestRel", "SpiCpha0", "SpiCpha1", "UartTx", "UartRx")]
     return simulate("EngineTb", "PioEngineDut", sources, [("PioEngineDut.uart", 0), ("PioEngineDut.spi", 0), ("PioEngineDut.stall", 0)],
                     cpp=sim / "PioEngineTb.cpp")
@@ -671,7 +671,7 @@ I2C_WINDOW_NS = 11166000       # where the recording of the I2C test starts, a l
 
 
 def i2cTrace():
-    sources = [sim / "PioI2cDut.sv", sim / "I2cSlaveModel.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / "PioI2cDut.sv"] + sorted(pio.glob("*.sv"))
     # the first transaction of PioI2cTb starts at about 11.187 ms: 9.711 ms, and 1.476 ms more since the load frame has 17 more bytes (the CRC settings)
     return simulate("I2cWin", "PioI2cDut", sources,
                     [("PioI2cDut.core.slice0.block.engine", 1), ("PioI2cDut.core.slice0.block.engine.execute", 1), ("PioI2cDut.bus", 0)],
@@ -971,7 +971,7 @@ def frames(bytesList):
 
 
 def sessionTrace():
-    sources = [sim / "PioI2cDut.sv", sim / "I2cSlaveModel.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / "PioI2cDut.sv"] + sorted(pio.glob("*.sv"))
     return simulate("I2cUart", "PioI2cDut", sources, [("PioI2cDut.uartRx", 0), ("PioI2cDut.uartTx", 0), ("PioI2cDut.bus", 0)],
                     cpp=sim / "PioI2cTb.cpp")
 
@@ -1042,10 +1042,11 @@ def busPair(w, t, ident):
     return int(value[1]), int(value[0])
 
 
-def twoStageTrace(tb, model, name, find, lead, length, extraScopes=()):
+def twoStageTrace(tb, name, find, lead, length, extraScopes=()):
     """Run a loader testbench twice: once with only the bus (to find the event), then dumping the engine around it.
-    `tb` is the name of its Dut wrapper (Fpga/Sim/<tb>.sv, top level of the C++ testbench <tb without Dut>Tb.cpp)."""
-    sources = [sim / f"{tb}.sv", sim / f"{model}.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    `tb` is the name of its Dut wrapper (Fpga/Sim/<tb>.sv, top level of the C++ testbench <tb without Dut>Tb.cpp,
+    which has the model of the device)."""
+    sources = [sim / f"{tb}.sv"] + sorted(pio.glob("*.sv"))
     cpp = sim / f"{tb[:-len('Dut')]}Tb.cpp"
     bus = f"{tb}.bus"
     first = simulate(f"{name}Bus", tb, sources, [(bus, 0)], cpp=cpp)
@@ -1060,7 +1061,7 @@ def ps2Trace():
     def find(w, ident):
         times, values = w.changes[ident]
         return next(t for t, v, prev in zip(times[1:], values[1:], values) if v == "10" and prev == "11")   # CLK pulled low, DATA idle
-    return twoStageTrace("PioPs2Dut", "Ps2DeviceModel", "Ps2", find, lead=30000, length=1040000)
+    return twoStageTrace("PioPs2Dut", "Ps2", find, lead=30000, length=1040000)
 
 
 def ps2Phase(pc, bounds):
@@ -1131,7 +1132,7 @@ def swdTrace():
         bits = [b for _, b in samples]
         i = next(i for i in range(len(bits) - 8) if bits[i:i + 8] == request)
         return samples[i][0]
-    return twoStageTrace("PioSwdDut", "SwdTargetModel", "Swd", find, lead=5000, length=20000,
+    return twoStageTrace("PioSwdDut", "Swd", find, lead=5000, length=20000,
                          extraScopes=[("PioSwdDut.pins", 0)])
 
 
@@ -1212,7 +1213,7 @@ def jtagTrace():
         tms = [r[1] for r in rises]
         i = next(i for i in range(len(tms) - 9) if tms[i:i + 10] == JTAG_WALK and [r[2] for r in rises[i + 4:i + 8]] == [0, 1, 0, 0])
         return rises[i][0]
-    return twoStageTrace("PioJtagDut", "JtagTapModel", "Jtag", find, lead=2000, length=12000)
+    return twoStageTrace("PioJtagDut", "Jtag", find, lead=2000, length=12000)
 
 
 def jtagFigure(w):
@@ -1296,7 +1297,7 @@ def usbBursts(w, dp, dm):
 def usbTrace():
     import PioUsb as U
     tb = "PioUsbDut"
-    sources = [sim / f"{tb}.sv", sim / "HostUartRxDut.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / f"{tb}.sv"] + sorted(pio.glob("*.sv"))
     cpp = sim / "PioUsbTb.cpp"
     first = simulate("UsbBus", tb, sources, [(f"{tb}.dpLine", 0), (f"{tb}.dmLine", 0)], cpp=cpp)
     packets = usbBursts(first, first.names[f"{tb}.dpLine"][0], first.names[f"{tb}.dmLine"][0])

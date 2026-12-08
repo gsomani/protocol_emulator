@@ -2,7 +2,7 @@
 // but the serial lines: frames made by Tools/PioLoad.py and Tools/PioSpi.py
 // (Build/Frames/*.hex) go in bit by bit on uartRx, and the acknowledgements and
 // data frames coming out of uartTx are decoded here. The loaded SPI master
-// programs run against SpiSlaveModel.
+// programs run against two SpiSlaveModels (SpiSlaveModel.h).
 //   data before any program         -> status 5 (engine not running)
 //   load SpiCpha0, 4-byte transfer  -> mode 0, all bytes both ways
 //   load SpiCpha1 over it, transfer -> mode 1
@@ -12,13 +12,14 @@
 //   SpiCpha0 again                  -> works after all that
 //
 // C++ testbench for Verilator (top level PioLoadDut). The frames are decoded from the raw
-// response bytes here (magic, type, checksum), so the bytes are kept besides what HostLink.h does.
+// response bytes here (magic, type, checksum), not with what HostLink.h does with them.
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "HostLink.h"
+#include "SpiSlaveModel.h"
 #include "VPioLoadDut.h"
 
 namespace {
@@ -33,7 +34,6 @@ class Bench : public HostLinkBench<VPioLoadDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
         dut.rstN = 0;
-        dut.csN  = 3;
     }
 
     // response byte i, or a value that is no byte when it never arrived
@@ -87,27 +87,36 @@ public:
 
     // four SPI bytes: send the data frame, expect ack 0, then the four words back
     void transfer(int mode, size_t slot, uint32_t txWord, const std::string &name) {
-        dut.csN = mode ? 1 : 2;
+        csN = mode ? 1 : 2;
         sendFrame(slot, -1);
         expectFrameAck(0, name);
         std::vector<uint32_t> words = collectWords(4, name);
         clocks(40);
-        dut.csN = 3;
+        csN = 3;
         for (size_t k = 0; k < 4; k++) {
             check((name + " miso byte").c_str(), k < words.size() ? words[k] : 0x100, (SLAVE_TX >> (24 - 8 * k)) & 0xFF);
         }
-        check((name + " mosi bytes").c_str(), mode ? dut.slaveRx1 : dut.slaveRx0, txWord);
+        check((name + " mosi bytes").c_str(), slave[mode].rx, txWord);
         check((name + " sck idle").c_str(), dut.sck, 0);
     }
 
-    std::vector<uint8_t> raw;     // every byte the FPGA sent
-    size_t rp = 0;                // how many of them are decoded
+    size_t rp = 0;                // how many of the bytes the FPGA sent (raw) are decoded
 
 protected:
-    void beforeRisingEdge() override {
-        HostLinkBench::beforeRisingEdge();
-        if (dut.respValid) raw.push_back(dut.respData);
+    // the two SPI slaves (CPHA 0 on csN[0], CPHA 1 on csN[1]); MISO comes from the selected one
+    bool settle() override {
+        HostLinkBench::settle();
+        bool m0   = slave[0].update(csN & 1, dut.sck, dut.mosi);
+        bool m1   = slave[1].update((csN >> 1) & 1, dut.sck, dut.mosi);
+        bool miso = (csN & 1) ? m1 : m0;
+        if (dut.miso == miso) return false;
+        dut.miso = miso;
+        return true;
     }
+
+private:
+    unsigned                csN = 3;     // the chip selects, active low
+    spimodel::SpiSlaveModel slave[2] = {{0, SLAVE_TX}, {1, SLAVE_TX}};
 };
 
 }  // namespace
