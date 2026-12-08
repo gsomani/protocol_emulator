@@ -31,25 +31,18 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use cortex_m::peripheral::DWT;
 use embassy_executor::Spawner;
 use embassy_rp::gpio::Pull;
-use embassy_rp::multicore::{spawn_core1, Stack};
-use embassy_rp::pac;
 use embassy_rp::pio::program::pio_file;
 use embassy_rp::pio::{Config, Direction, Pio, ShiftDirection};
 use embassy_time::{Duration, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::Irqs;
+use PicoPio::Board::{Irqs, REPORT_INTERVAL_MS};
+use PicoPio::Core1::{cycles, rxEmpty, rxPop, spawnCore1WithCycleCounter, txPush, IdlePolls, PublishedSteps, StepTimes};
 use PicoPio::JtagTapCore::{Stats, Tap};
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
-
-const REPORT_INTERVAL_MS: u64 = 200;
-const IDLE_POLLS_BEFORE_PUBLISH: u32 = 2000; // empty polls (about 10 us) before core 1 publishes its counters
-
-static mut CORE1_STACK: Stack<4096> = Stack::new();
 
 /// The counters, written by core 1 and read by the report task: separate words, published when the bus has been
 /// idle for a while, so the report can lag a scan that is still running by a few clocks (the check reads it after).
@@ -62,13 +55,10 @@ static DR_BITS: AtomicU32 = AtomicU32::new(0);
 static LAST_IR: AtomicU32 = AtomicU32::new(1);
 static USER: AtomicU32 = AtomicU32::new(0);
 static LAST_USER_WRITE: AtomicU32 = AtomicU32::new(0);
-/// How long core 1 takes from reading a TDI/TMS pair to having the next TDO word in the TX FIFO, in CPU cycles
-/// (the DWT cycle counter): the largest, the sum and the count of all steps, for the average.
-static STEP_MAX: AtomicU32 = AtomicU32::new(0);
-static STEP_SUM: AtomicU32 = AtomicU32::new(0);
-static STEP_COUNT: AtomicU32 = AtomicU32::new(0);
+/// How long core 1 takes from reading a TDI/TMS pair to having the next TDO word in the TX FIFO, in CPU cycles.
+static STEPS: PublishedSteps = PublishedSteps::new();
 
-fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32) {
+fn publish(stats: &Stats, steps: StepTimes) {
     CLOCKS.store(stats.clocks, Ordering::Relaxed);
     RESETS.store(stats.resets, Ordering::Relaxed);
     IR_SCANS.store(stats.irScans, Ordering::Relaxed);
@@ -78,9 +68,7 @@ fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32) {
     LAST_IR.store(stats.lastIr as u32, Ordering::Relaxed);
     USER.store(stats.user, Ordering::Relaxed);
     LAST_USER_WRITE.store(stats.lastUserWrite, Ordering::Relaxed);
-    STEP_MAX.store(stepMax, Ordering::Relaxed);
-    STEP_SUM.store(stepSum, Ordering::Relaxed);
-    STEP_COUNT.store(stepCount, Ordering::Relaxed);
+    STEPS.store(&steps);
 }
 
 /// The TX word for the next falling edge: bit 0 the TDO level, bit 1 drive (1) or release (0).
@@ -93,37 +81,28 @@ fn tdoWord(tap: &Tap) -> u32 {
 }
 
 /// Core 1's loop, run from RAM (`.data` is copied there at start-up) so that no step waits for a flash fetch, and
-/// with the FIFO registers read directly (state machine 0 of PIO0), so that nothing in it calls code in flash.
+/// with the FIFO registers read directly (state machine 0 of PIO0, `Core1`), so that nothing in it calls code in flash.
 /// Everything it uses is `#[inline(always)]`.
 #[inline(never)]
 #[link_section = ".data.jtagTapLoop"]
 fn jtagTapLoop(mut tap: Tap) -> ! {
-    let pio = pac::PIO0;
-    let mut stepMax = 0u32;
-    let mut stepSum = 0u32;
-    let mut stepCount = 0u32;
-    let mut idlePolls = 0u32;
+    let mut steps = StepTimes::default();
+    let mut idlePolls = IdlePolls::new();
     let mut published = true;
     loop {
-        if pio.fstat().read().rxempty() & 1 != 0 {
-            idlePolls = idlePolls.wrapping_add(1);
-            if idlePolls == IDLE_POLLS_BEFORE_PUBLISH && !published {
-                publish(&tap.stats, stepMax, stepSum, stepCount);
+        if rxEmpty() {
+            if idlePolls.idle() && !published {
+                publish(&tap.stats, steps);
                 published = true;
             }
             continue;
         }
-        let pair = pio.rxf(0).read() >> 30; // bit 0 TDI, bit 1 TMS
-        let started = DWT::cycle_count();
+        let pair = rxPop() >> 30; // bit 0 TDI, bit 1 TMS
+        let started = cycles();
         tap.clock(pair & 1 != 0, pair & 2 != 0);
-        pio.txf(0).write_value(tdoWord(&tap));
-        let took = DWT::cycle_count().wrapping_sub(started);
-        if took > stepMax {
-            stepMax = took;
-        }
-        stepSum = stepSum.wrapping_add(took);
-        stepCount = stepCount.wrapping_add(1);
-        idlePolls = 0;
+        txPush(tdoWord(&tap));
+        steps.record(cycles().wrapping_sub(started));
+        idlePolls.busy();
         published = false;
     }
 }
@@ -134,13 +113,8 @@ async fn reportTask() -> ! {
     let mut ticker = Ticker::every(Duration::from_millis(REPORT_INTERVAL_MS));
     loop {
         ticker.next().await;
-        let count = STEP_COUNT.load(Ordering::Relaxed);
-        usbPrintln!(
-            "JtagTapPio: step cycles max={} avg={} over {} clocks",
-            STEP_MAX.load(Ordering::Relaxed),
-            if count > 0 { STEP_SUM.load(Ordering::Relaxed) / count } else { 0 },
-            count
-        );
+        let (max, avg, count) = STEPS.load();
+        usbPrintln!("JtagTapPio: step cycles max={} avg={} over {} clocks", max, avg, count);
         usbPrintln!(
             "JtagTap: clocks={} resets={} irScans={} drScans={} irBits={} drBits={} lastIr={:x} user={:08x} lastUserWrite={:08x}",
             CLOCKS.load(Ordering::Relaxed),
@@ -195,12 +169,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(reportTask().unwrap());
 
     // core 1: the TAP, one step per TCK clock; its own cycle counter measures the steps
-    spawn_core1(peripherals.CORE1, unsafe { &mut *core::ptr::addr_of_mut!(CORE1_STACK) }, move || -> ! {
-        let mut core = unsafe { cortex_m::Peripherals::steal() };
-        core.DCB.enable_trace();
-        core.DWT.enable_cycle_counter();
-        jtagTapLoop(tap)
-    });
+    spawnCore1WithCycleCounter(peripherals.CORE1, move || jtagTapLoop(tap));
 
     let _stateMachine = sm0; // stays configured and running; never dropped
     core::future::pending::<()>().await

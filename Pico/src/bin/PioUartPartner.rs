@@ -25,7 +25,7 @@ use embassy_rp::pio::Pio;
 use embassy_time::{Duration, Ticker, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::{testFrame, Irqs, BAUD_RATE};
+use PicoPio::Board::{testFrame, Irqs, BAUD_RATE, REPORT_INTERVAL_MS};
 use PicoPio::CustomPioUartRx::CustomPioUartRx;
 use PicoPio::CustomPioUartTx::CustomPioUartTx;
 use PicoPio::UartFrames::FrameChecker;
@@ -33,7 +33,6 @@ use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
 const SEND_INTERVAL_MS: u64 = 25;
-const REPORT_INTERVAL_MS: u64 = 200;
 
 static SENT: AtomicU32 = AtomicU32::new(0);
 static RX_BYTES: AtomicU32 = AtomicU32::new(0);

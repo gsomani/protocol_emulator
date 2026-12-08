@@ -42,6 +42,7 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant, Ticker, Timer};
 use {defmt_rtt as _, panic_probe as _};
 
+use PicoPio::Board::REPORT_INTERVAL_MS;
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
@@ -52,7 +53,6 @@ const POLL_US: u64 = 5;
 const INHIBIT_MIN_US: u64 = 80; // the host holds the clock low for 100 us or more; 80 allows for polling
 const REPLY_DELAY_US: u64 = 1000;
 const BYTE_GAP_US: u64 = 300;
-const REPORT_INTERVAL_MS: u64 = 200;
 
 const SCAN_CODES: [u8; 8] = [0x1C, 0xF0, 0x1C, 0xE0, 0x75, 0xE0, 0xF0, 0x75];
 

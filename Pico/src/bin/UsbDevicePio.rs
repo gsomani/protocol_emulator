@@ -40,12 +40,11 @@ use embassy_rp::pio::{Config, Direction, FifoJoin, Pio, ShiftDirection};
 use embassy_time::{Duration, Instant, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::Irqs;
+use PicoPio::Board::{Irqs, REPORT_INTERVAL_MS};
 use PicoPio::UsbDeviceCore::{dataPacket, decode, encode, handshake, symbolsToWordsFront, tokenPacket, Device, MAX_SYMBOLS, PID_ACK, PID_DATA0, PID_IN, PID_SETUP, K, SE0};
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
-const REPORT_INTERVAL_MS: u64 = 200;
 const WINDOW_WORDS: usize = 16; // 16 symbols each: the receiver's window
 const RESET_POLLS: u32 = 400; // consecutive polls with both pins low (SE0): a bus reset (a packet's EOP is 2 bit times)
 const DP_PIN: usize = 18;

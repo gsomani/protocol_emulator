@@ -32,26 +32,20 @@
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use cortex_m::peripheral::DWT;
 use embassy_executor::Spawner;
 use embassy_rp::gpio::Pull;
-use embassy_rp::multicore::{spawn_core1, Stack};
-use embassy_rp::pac;
 use embassy_rp::pio::program::pio_file;
 use embassy_rp::pio::{Config, Direction, Pio, ShiftDirection};
 use embassy_time::{Duration, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
-use PicoPio::Board::Irqs;
+use PicoPio::Board::{Irqs, REPORT_INTERVAL_MS};
+use PicoPio::Core1::{cycles, rxEmpty, rxPop, spawnCore1WithCycleCounter, txPush, IdlePolls, PublishedSteps, StepTimes};
 use PicoPio::SwdTargetCore::{Stats, Target};
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
-const REPORT_INTERVAL_MS: u64 = 200;
-const IDLE_POLLS_BEFORE_PUBLISH: u32 = 2000; // empty polls (about 10 us) before core 1 publishes its counters
 const WAIT_FIRST: u32 = 1; // WAITs after each selection
-
-static mut CORE1_STACK: Stack<4096> = Stack::new();
 
 /// The counters, written by core 1 and read by the report task: separate words, published when the bus has been
 /// idle for a while, so the report can lag a transfer that is still running (the check reads it after).
@@ -67,16 +61,13 @@ static DATA_PARITY_ERRORS: AtomicU32 = AtomicU32::new(0);
 static CTRL_STAT: AtomicU32 = AtomicU32::new(0);
 static SELECT: AtomicU32 = AtomicU32::new(0);
 static LAST_WRITE_DATA: AtomicU32 = AtomicU32::new(0);
-/// How long core 1 takes from reading a sample to having the answer in the TX FIFO, in CPU cycles (the DWT cycle
-/// counter): the largest, the sum and the count of all steps, for the average; and the largest settle (the work
-/// done after the answer is pushed, which has to fit before the next edge).
-static STEP_MAX: AtomicU32 = AtomicU32::new(0);
-static STEP_SUM: AtomicU32 = AtomicU32::new(0);
-static STEP_COUNT: AtomicU32 = AtomicU32::new(0);
+/// How long core 1 takes from reading a sample to having the answer in the TX FIFO, in CPU cycles; and the largest
+/// settle (the work done after the answer is pushed, which has to fit before the next edge).
+static STEPS: PublishedSteps = PublishedSteps::new();
 /// The largest settle of each kind (index: 1 decode, 2 fetch, 3 parity, 4 finish, 5 count).
 static SETTLE_MAX: [AtomicU32; 6] = [AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0), AtomicU32::new(0)];
 
-fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32, settleMax: &[u32; 6]) {
+fn publish(stats: &Stats, steps: StepTimes, settleMax: &[u32; 6]) {
     CLOCKS.store(stats.clocks, Ordering::Relaxed);
     RESETS.store(stats.resets, Ordering::Relaxed);
     BAD_REQUESTS.store(stats.badRequests, Ordering::Relaxed);
@@ -89,9 +80,7 @@ fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32, settleMax:
     CTRL_STAT.store(stats.ctrlStat, Ordering::Relaxed);
     SELECT.store(stats.select, Ordering::Relaxed);
     LAST_WRITE_DATA.store(stats.lastWriteData, Ordering::Relaxed);
-    STEP_MAX.store(stepMax, Ordering::Relaxed);
-    STEP_SUM.store(stepSum, Ordering::Relaxed);
-    STEP_COUNT.store(stepCount, Ordering::Relaxed);
+    STEPS.store(&steps);
     for kind in 1..6 {
         SETTLE_MAX[kind].store(settleMax[kind], Ordering::Relaxed);
     }
@@ -103,7 +92,7 @@ fn publish(stats: &Stats, stepMax: u32, stepSum: u32, stepCount: u32, settleMax:
 const MEASURE: bool = false;
 
 /// Core 1's loop, run from RAM (`.data` is copied there at start-up) so that no step waits for a flash fetch, and
-/// with the FIFO registers read directly (state machine 0 of PIO0), so that nothing in it calls code in flash.
+/// with the FIFO registers read directly (state machine 0 of PIO0, `Core1`), so that nothing in it calls code in flash.
 /// Everything it uses is `#[inline(always)]`.
 ///
 /// The answer to a sample is pushed as soon as `step` has it; the heavier work that step leaves pending (decoding a
@@ -112,44 +101,36 @@ const MEASURE: bool = false;
 #[inline(never)]
 #[link_section = ".data.swdTargetLoop"]
 fn swdTargetLoop(mut target: Target) -> ! {
-    let pio = pac::PIO0;
     let mut clocks = 0u32;
     let mut publishedClocks = 0u32;
-    let mut idlePolls = 0u32;
-    let mut stepMax = 0u32;
-    let mut stepSum = 0u32;
+    let mut idlePolls = IdlePolls::new();
+    let mut steps = StepTimes::default(); // only with MEASURE
     let mut settleMax = [0u32; 6];
     loop {
-        if pio.fstat().read().rxempty() & 1 != 0 {
-            idlePolls = idlePolls.wrapping_add(1);
-            if idlePolls == IDLE_POLLS_BEFORE_PUBLISH && clocks != publishedClocks {
+        if rxEmpty() {
+            if idlePolls.idle() && clocks != publishedClocks {
                 target.stats.clocks = clocks;
-                publish(&target.stats, stepMax, stepSum, clocks, &settleMax);
+                publish(&target.stats, steps, &settleMax);
                 publishedClocks = clocks;
             }
             continue;
         }
-        idlePolls = 0;
-        let sample = pio.rxf(0).read() >> 31 != 0;
+        idlePolls.busy();
+        let sample = rxPop() >> 31 != 0;
         if MEASURE {
-            let started = DWT::cycle_count();
+            let started = cycles();
             let drive = target.step(sample);
-            pio.txf(0).write_value(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
-            let pushed = DWT::cycle_count();
+            txPush(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
+            let pushed = cycles();
             let kind = target.settle() as usize;
-            let settled = DWT::cycle_count();
-            let took = pushed.wrapping_sub(started);
-            let settleTook = settled.wrapping_sub(pushed);
-            if took > stepMax {
-                stepMax = took;
-            }
+            let settleTook = cycles().wrapping_sub(pushed);
+            steps.record(pushed.wrapping_sub(started));
             if settleTook > settleMax[kind] {
                 settleMax[kind] = settleTook;
             }
-            stepSum = stepSum.wrapping_add(took);
         } else {
             let drive = target.step(sample);
-            pio.txf(0).write_value(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
+            txPush(drive.enable as u32 * 2 + drive.level as u32); // bit 1 drive, bit 0 level
             target.settle();
         }
         clocks = clocks.wrapping_add(1);
@@ -162,14 +143,14 @@ async fn reportTask() -> ! {
     let mut ticker = Ticker::every(Duration::from_millis(REPORT_INTERVAL_MS));
     loop {
         ticker.next().await;
-        let count = STEP_COUNT.load(Ordering::Relaxed);
         if !MEASURE {
             usbPrintln!("SwdTargetPio: step times not measured (MEASURE is off)");
         } else {
+            let (max, avg, count) = STEPS.load();
             usbPrintln!(
             "SwdTargetPio: step cycles max={} avg={} over {} clocks, settle max decode={} fetch={} parity={} finish={} count={}",
-            STEP_MAX.load(Ordering::Relaxed),
-            if count > 0 { STEP_SUM.load(Ordering::Relaxed) / count } else { 0 },
+            max,
+            avg,
             count,
             SETTLE_MAX[1].load(Ordering::Relaxed),
             SETTLE_MAX[2].load(Ordering::Relaxed),
@@ -227,12 +208,7 @@ async fn main(spawner: Spawner) {
     spawner.spawn(reportTask().unwrap());
 
     // core 1: the target, one step per SWCLK clock; its own cycle counter measures the steps
-    spawn_core1(peripherals.CORE1, unsafe { &mut *core::ptr::addr_of_mut!(CORE1_STACK) }, move || -> ! {
-        let mut core = unsafe { cortex_m::Peripherals::steal() };
-        core.DCB.enable_trace();
-        core.DWT.enable_cycle_counter();
-        swdTargetLoop(Target::new(WAIT_FIRST))
-    });
+    spawnCore1WithCycleCounter(peripherals.CORE1, move || swdTargetLoop(Target::new(WAIT_FIRST)));
 
     let _stateMachine = sm0; // stays configured and running; never dropped
     core::future::pending::<()>().await

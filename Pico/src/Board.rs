@@ -36,6 +36,9 @@ use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
 use embassy_rp::peripherals::{I2C0, I2C1, PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
 
+/// How often the emulators print their report line over USB serial, in milliseconds (five times a second).
+pub const REPORT_INTERVAL_MS: u64 = 200;
+
 /// Baud rate used by every UART in this project.
 pub const BAUD_RATE: u32 = 115_200;
 

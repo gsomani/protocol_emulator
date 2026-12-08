@@ -42,13 +42,13 @@ use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
+use PicoPio::Board::REPORT_INTERVAL_MS;
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
 const WINDOW_LEN: usize = 16;
 const FIRST_TX_BYTE: u8 = 0x80;
 const CS_PIN: usize = 17;
-const REPORT_INTERVAL_MS: u64 = 200;
 const IDLE_RESYNC_US: u64 = 2000;
 const SCK_BIT: usize = 2; // GP18 within GPIO 16..23
 
