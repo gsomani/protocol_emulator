@@ -145,8 +145,7 @@ None of these affect the UART programs; they matter if you port other programs.
 1. With `enable` low, write the program (up to 64 words) through `progWrEn` /
    `progWrAddr` / `progWrData`.
 2. Set the program-dependent inputs (`wrapBottom`, `wrapTop`, `sideSetCount`,
-   `sideSetOpt`, `sideSetPindirs`), which a generated ROM module would otherwise
-   supply, plus the clock divider, pin mapping, shift and threshold settings, and
+   `sideSetOpt`, `sideSetPindirs`, from the assembler's `.json`), plus the clock divider, pin mapping, shift and threshold settings, and
    the initial pin levels and directions (`pinsOutInit` / `pinsDirInit`).
 3. Raise `enable`, push TX words, read RX words.
 
@@ -722,8 +721,7 @@ The mode is a property of the loaded program, not of the instruction, because ev
 
 **`PioToHex`** assembles a program with relative jumps when it is given `--relative` or finds the line `; PioToHex: relative` in the source. `pio-core` resolves a label as 8 bits but encodes it in 5, so a jump to a label above 31
 would corrupt the condition; the sources are therefore rewritten first: every `jmp` target becomes its 5-bit offset and the assembler only sees numbers. It refuses a jump that is out of reach
-(`the label 'top' is -20 words away, a relative jump reaches -16 to +15`), a jump to something that is not a label, and an absolute program of more than 32 words. The `.json` has `relativeJumps`, `PioLoad.py` sends it, and the `.v` ROM
-modules are 6 bits wide.
+(`the label 'top' is -20 words away, a relative jump reaches -16 to +15`), a jump to something that is not a label, and an absolute program of more than 32 words. The `.json` has `relativeJumps`, and `PioLoad.py` sends it.
 
 **The reach of ±16 words** is the constraint to design around: a loop or a branch has to be local. A jump from the end of the program back to the start does not fit; let the wrap do it (the
 last word is the wrap source, and a forward jump to it ends a path early, as `UsbHostNrziRx.pio` does).

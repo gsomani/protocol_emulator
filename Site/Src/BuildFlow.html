@@ -5,21 +5,19 @@
 <div class="flow col">
   <div class="lane"><div class="node sw"><b>Pico/src/PioPrograms/Name.pio</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>Tools/PioToHex</b><small>pio-parser</small></div>
    <span class="arrow">&rarr;</span><div class="node gen"><b>Build/Name.hex</b><small>one instruction per line</small></div>
-   <div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin</small></div>
-   <div class="node gen"><b>Build/Name.v</b><small>module NameRom</small></div></div>
+   <div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin</small></div></div>
   <div class="lane"><div class="node hw"><b>Fpga/**/*.sv</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>sv2v</b></div><span class="arrow">&rarr;</span><div class="node gen"><b>Build/Sv/**/*.v</b><small>Verilog-2005</small></div>
    <span class="arrow">&rarr;</span><div class="node sw"><b>yosys</b><small>synth_gowin</small></div><span class="arrow">&rarr;</span><div class="node sw"><b>nextpnr-himbaechel</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>gowin_pack</b></div><span class="arrow">&rarr;</span><div class="node gen"><b>Build/Top.fs</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>openFPGALoader</b></div></div>
 </div>
 
 <h2 id="pioToHex">PioToHex: the assembler front end</h2>
-<p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes three files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
+<p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes two files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
 <div class="why"><b class="whyTitle">Why one assembler, and why the program carries its own settings</b>
 <p><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy&rsquo;s <code>pio_file!</code>, so the instruction words on the FPGA are bit-identical to what the Pico loads. Wrap points and side-set settings are read from the <code>.pio</code> file itself (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) and written into the generated module, so the program and its settings cannot disagree. Settings that the Pico sets in Rust (the <code>Config</code>) are ports of the engine instead.</p></div>
 <table>
 <tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
 <tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
 <tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
-<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>nothing instantiates it now; the testbenches read <code>.hex</code> and <code>.json</code> instead</td></tr>
 </table>
 <p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a testbench top level, or the host over UART for <code>PioLoadTop</code>.</p>
 <snip src="Tools/PioToHex/src/main.rs" from="^#!\[allow" to="^use " title="PioToHex header and usage"></snip>

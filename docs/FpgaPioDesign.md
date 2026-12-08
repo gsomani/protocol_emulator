@@ -29,11 +29,11 @@ Contents: [1 Overview](#1-overview) | [2 Quick start](#2-quick-start) |
         +--> Tools/PioToHex (pio-parser, the same assembler embassy uses)
                   |
                   +--> Build/<Name>.hex     instruction words, one per line
-                  +--> Build/<Name>.v       module <Name>Rom: instruction ROM + wrap + side-set
+                  +--> Build/<Name>.json    wrap, side-set, origin, relativeJumps
                              |
                              v
-                     nothing instantiates the ROM now: the testbenches and the board top level
-                     (Fpga/PioLoadTop.sv) write .hex into a PioBlock's program RAM
+                     the testbenches and the board top level (Fpga/PioLoadTop.sv, over the UART
+                     with Tools/PioLoad.py) write them into a PioBlock's program RAM and settings
                              |  yosys -> nextpnr-himbaechel -> gowin_pack
                              v
                      Build/PioLoadTop.fs  --openFPGALoader-->  Tang Primer 20K Dock
@@ -46,8 +46,8 @@ Design decisions:
   bit-identical to what the Pico loads.
 * **Program metadata comes from the program.** Wrap points and side-set
   settings (`.wrap_target`, `.wrap`, `.side_set`) are read from the `.pio` file
-  and emitted into the generated ROM module. Settings that the Pico sets in
-  Rust (`Config`) are ports of the engine, set by the FPGA top level.
+  and written into the `.json`, which a load frame carries to the engine. Settings that the Pico sets in
+  Rust (`Config`) are engine settings too, given to `PioLoad.py` or by the testbench.
 * **No vendor primitives.** The engine simulates in Verilator (straight from the
   SystemVerilog) and synthesises with yosys (through `sv2v`) unchanged.
 
@@ -87,7 +87,7 @@ Useful overrides, all on the command line:
 
 ```
 Makefile                 settings; includes Pio.mk and Fpga.mk; the `sim` target
-Pio.mk                   .pio -> Build/<Name>.{hex,v}; Pico build/flash targets
+Pio.mk                   .pio -> Build/<Name>.{hex,json}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
 Fpga/
@@ -112,7 +112,7 @@ Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml
                          (Pico-only emulator programs: JtagTap.pio, UsbDevice.pio, SwdTarget.pio)
   src/*.rs, src/bin/     drivers and example binaries
   Docs/                  cycle-by-cycle explanations of the UART programs
-Tools/PioToHex/          host-side assembler front end (Rust): .hex, .v ROM, .json settings; Extensions.rs: xor, crc and set crc (6.14 of PioEngine.md); PioToHexExtensionTest.py
+Tools/PioToHex/          host-side assembler front end (Rust): .hex, .json settings; Extensions.rs: xor, crc and set crc (6.14 of PioEngine.md); PioToHexExtensionTest.py
 Tools/PioCrcModel.py     reference model of the engine's CRC unit (6.14); PioCrcModelTest.py checks it against zlib, binascii and PioUsb
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART (6.6)
 Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T9)
@@ -140,8 +140,7 @@ All hand-written hardware, including the test wrappers and the device models, is
 (`Fpga/**/*.sv`). `make sv2v` converts each file with `sv2v` to plain
 Verilog-2005 in `Build/Sv/` (same sub-path, `.v` extension). Only that generated
 Verilog is synthesised with yosys; it is git-ignored
-and must not be edited. The generated ROM modules from `PioToHex` (`Build/*.v`)
-are the other generated Verilog. The testbenches (`make sim`) and the timing
+and must not be edited. The testbenches (`make sim`) and the timing
 diagrams do not use the converted files: Verilator compiles the SystemVerilog
 itself. To lint
 the SystemVerilog itself (stricter than `sv2v`): `slang --ignore-unknown-modules
@@ -205,29 +204,16 @@ PioToHex <file.pio> <outPrefix> [programName]
 `outPrefix = Build/UartTx` it writes:
 
 * `Build/UartTx.hex`: one 16-bit instruction per line, usable with `$readmemh`.
-* `Build/UartTx.v`: module `UartTxRom`:
+* `Build/UartTx.json`: the wrap points, side-set settings, origin and `relativeJumps`, which `Tools/PioLoad.py` puts in the load frame.
 
-```verilog
-module UartTxRom (
-    input  wire [5:0]  addr,         // PROG_ADDR_BITS wide (PioIsaPkg)
-    output reg  [15:0] instr,        // asynchronous read
-    output wire [5:0]  wrapBottom,   // .wrap_target
-    output wire [5:0]  wrapTop,      // .wrap
-    output wire [2:0]  sideSetCount, // includes the enable bit when optional
-    output wire        sideSetOpt,
-    output wire        sideSetPindirs
-);
-```
-
-The ROM is an inline `case` (no file path baked into the Verilog) and returns
-`jmp 0` for unused addresses. A program of up to 32 instructions is assembled as on silicon; up to 64 words need relative jumps
+A program of up to 32 instructions is assembled as on silicon; up to 64 words need relative jumps
 (`--relative` or the line `; PioToHex: relative`, see 6.13 of [PioEngine.md](PioEngine.md)). Errors (parse failures, unknown program name) exit
 non-zero with a message.
 
 ### 4.2 Makefiles
 
 * **`Pio.mk`** builds the tool (`cargo build`, only when its sources change) and
-  assembles each name in `pioNames` with a pattern rule. The `.hex` and `.v` of
+  assembles each name in `pioNames` with a pattern rule. The `.hex` and `.json` of
   a program come from one assembler run (a grouped target, GNU make 4.3+).
   The same rule assembles the test programs in `Fpga/Sim/Programs` into
   `Build/` (`simPioNames`). It also has `picoBuild` and `picoFlash`, which call

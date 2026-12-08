@@ -55,24 +55,22 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <div class="flow col">
   <div class="lane"><div class="node sw"><b>Pico/src/PioPrograms/Name.pio</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>Tools/PioToHex</b><small>pio-parser</small></div>
    <span class="arrow">&rarr;</span><div class="node gen"><b>Build/Name.hex</b><small>one instruction per line</small></div>
-   <div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin</small></div>
-   <div class="node gen"><b>Build/Name.v</b><small>module NameRom</small></div></div>
+   <div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin</small></div></div>
   <div class="lane"><div class="node hw"><b>Fpga/**/*.sv</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>sv2v</b></div><span class="arrow">&rarr;</span><div class="node gen"><b>Build/Sv/**/*.v</b><small>Verilog-2005</small></div>
    <span class="arrow">&rarr;</span><div class="node sw"><b>yosys</b><small>synth_gowin</small></div><span class="arrow">&rarr;</span><div class="node sw"><b>nextpnr-himbaechel</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>gowin_pack</b></div><span class="arrow">&rarr;</span><div class="node gen"><b>Build/Top.fs</b></div><span class="arrow">&rarr;</span><div class="node sw"><b>openFPGALoader</b></div></div>
 </div>
 
 <h2 id="pioToHex">PioToHex: the assembler front end</h2>
-<p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes three files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
+<p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes two files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
 <div class="why"><b class="whyTitle">Why one assembler, and why the program carries its own settings</b>
 <p><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy&rsquo;s <code>pio_file!</code>, so the instruction words on the FPGA are bit-identical to what the Pico loads. Wrap points and side-set settings are read from the <code>.pio</code> file itself (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) and written into the generated module, so the program and its settings cannot disagree. Settings that the Pico sets in Rust (the <code>Config</code>) are ports of the engine instead.</p></div>
 <table>
 <tr><th>Output</th><th>Contents</th><th>Used by</th></tr>
 <tr><td><code>.hex</code></td><td>One 16-bit instruction per line</td><td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td></tr>
 <tr><td><code>.json</code></td><td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td><td><code>PioLoad.py</code></td></tr>
-<tr><td><code>.v</code></td><td>Module <code>&lt;Name&gt;Rom</code>: an instruction ROM plus the wrap and side-set settings as outputs</td><td>nothing instantiates it now; the testbenches read <code>.hex</code> and <code>.json</code> instead</td></tr>
 </table>
 <p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a testbench top level, or the host over UART for <code>PioLoadTop</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-26 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-24 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
 
 //! Usage: PioToHex [--relative] &lt;file.pio&gt; &lt;outPrefix&gt; [programName]
 //!
@@ -83,10 +81,8 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 //! itself to its label, and the engine must be told (`relativeJumps` in the .json, PioLoad.py sends it). Ask for that with `--relative`
 //! or with a line `; PioToHex: relative` in the source. `pio-parser` cannot encode a jump to a label above 31, so the sources are
 //! rewritten first: every `jmp` target becomes the 5-bit offset, and the parser only sees numbers.
-//! Writes, with `&lt;Name&gt;` = file name of `&lt;outPrefix&gt;`:
+//! Writes:
 //!   &lt;outPrefix&gt;.hex  one 16-bit instruction per line (for `$readmemh`)
-//!   &lt;outPrefix&gt;.v    Verilog module `&lt;Name&gt;Rom`: asynchronous instruction ROM
-//!                    plus the program&#x27;s wrap points and side-set settings
 //!   &lt;outPrefix&gt;.json the same settings as data (Tools/PioLoad.py reads it):
 //!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
 //!                    sideSetCount (includes the enable bit when optional),
@@ -152,15 +148,15 @@ $(pnrOut): $(synthOut) $(cst)
 # Step 3: bitstream (gowin_pack): routed JSON -&gt; .fs
 pack: $(bitstream)
 $(bitstream): $(pnrOut)</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Assembling programs (grouped target)</span><span class="snipMeta">Pio.mk &middot; lines 26-34 (9)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="make" data-start="26">pioHex: $(pioHexes) $(pioRoms)
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Assembling programs (grouped target)</span><span class="snipMeta">Pio.mk &middot; lines 24-32 (9)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="make" data-start="24">pioHex: $(pioHexes)
 
 $(pioTool): $(wildcard Tools/PioToHex/src/*.rs) Tools/PioToHex/Cargo.toml
 	cargo build --release --manifest-path Tools/PioToHex/Cargo.toml
 
-# One assembler run writes all three files of a program.
-$(buildDir)/%.hex $(buildDir)/%.v $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pioTool) | $(buildDir)
+# One assembler run writes both files of a program.
+$(buildDir)/%.hex $(buildDir)/%.json &amp;: $(pioDir)/%.pio $(pioTool) | $(buildDir)
 	$(pioTool) $&lt; $(buildDir)/$*
-	@touch $(buildDir)/$*.hex $(buildDir)/$*.v $(buildDir)/$*.json</code></pre></div></details>
+	@touch $(buildDir)/$*.hex $(buildDir)/$*.json</code></pre></div></details>
 
 <h2 id="targets">Make targets</h2>
 <table>

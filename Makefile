@@ -2,7 +2,7 @@
 #
 #   make                  synth + place&route + bitstream  -> Build/PioLoadTop.fs (PIO engines programmed over UART)
 #   make prog             load to SRAM        make flash   write to flash
-#   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,v})
+#   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,json})
 #   make sv2v             convert every Fpga/**/*.sv to Verilog under Build/Sv/
 #   make sim              run every simulation: tool tests, UART loader, PIO engine (Verilator)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end

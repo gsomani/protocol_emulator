@@ -13,7 +13,7 @@ drawing assumes. The measured facts are also written to Facts.json; a page can u
 (BuildSite.py substitutes it). The result is committed, so building the site needs neither the simulator
 nor this script, and --check shows when the committed figures no longer match the RTL.
 
-Needs the generated ROMs (Build/*.v) and Build/Frames; `make timingFigures` builds them.
+Needs the assembled programs (Build/*.hex, *.json) and Build/Frames; `make timingFigures` builds them.
 A page includes a figure with  <include src="Figures/UartTxTiming.html"></include>.
 """
 
