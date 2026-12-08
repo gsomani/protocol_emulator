@@ -39,9 +39,4 @@ impl<'d> StatusLed<'d> {
         };
         self.led.set_level(if on { Level::High } else { Level::Low });
     }
-
-    /// True once any round has failed.
-    pub fn hasFailed(&self) -> bool {
-        self.failed
-    }
 }

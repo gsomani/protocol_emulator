@@ -33,7 +33,7 @@
 
 use embassy_rp::bind_interrupts;
 use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
-use embassy_rp::peripherals::{I2C0, I2C1, PIO0, USB};
+use embassy_rp::peripherals::{I2C1, PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
 
 /// How often the emulators print their report line over USB serial, in milliseconds (five times a second).
@@ -58,10 +58,9 @@ pub const SEND_INTERVAL_MS: u64 = 10;
 pub const ROUND_INTERVAL_MS: u64 = 100;
 
 bind_interrupts!(
-    /// Interrupt bindings required by the PIO0, I2C0, I2C1 and USB drivers.
+    /// Interrupt bindings required by the PIO0, I2C1 and USB drivers.
     pub struct Irqs {
         PIO0_IRQ_0 => InterruptHandler<PIO0>;
-        I2C0_IRQ => I2cInterruptHandler<I2C0>;
         I2C1_IRQ => I2cInterruptHandler<I2C1>;
         USBCTRL_IRQ => embassy_rp::usb::InterruptHandler<USB>;
     }

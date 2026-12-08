@@ -169,7 +169,7 @@ impl Target {
     }
 
     /// What SWDIO shows now: the level the target drives, or the pull-up.
-    #[inline(always)]
+    #[cfg(test)]
     pub fn bus(&self) -> bool {
         !self.drive.enable || self.drive.level
     }
@@ -366,8 +366,8 @@ impl Target {
         }
     }
 
-    /// A step with all its settles, for the tests (and anything that does not care about the time between them).
-    #[inline(always)]
+    /// A step with all its settles, for the tests.
+    #[cfg(test)]
     pub fn stepAndSettle(&mut self, s: bool) -> Drive {
         self.stats.clocks += 1;
         let drive = self.step(s);

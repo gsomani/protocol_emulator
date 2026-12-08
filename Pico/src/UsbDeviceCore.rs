@@ -267,7 +267,6 @@ enum Await {
 #[derive(Clone, Copy)]
 pub struct Stats {
     pub packets: u32,
-    pub bad: u32,
     pub resets: u32,
     pub setups: u32,
     pub reports: u32,
@@ -297,7 +296,7 @@ impl Device {
             address: 0,
             config: 0,
             counter: 0,
-            stats: Stats { packets: 0, bad: 0, resets: 0, setups: 0, reports: 0 },
+            stats: Stats { packets: 0, resets: 0, setups: 0, reports: 0 },
             pendingPid: 0,
             pendingEndpoint: 0,
             stage: Stage::None,

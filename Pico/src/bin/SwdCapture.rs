@@ -105,41 +105,24 @@ async fn main(spawner: Spawner) {
         usbPrintln!("SwdCapture: begin words={}", count);
         for line in buffer[..count].chunks(WORDS_PER_LINE) {
             // one line per 8 words; a short pause lets the USB pipe drain
-            let mut text = heapless_line();
-            for word in line {
-                text.push_word(*word);
-            }
-            usbPrintln!("SwdCapture: data {}", text.as_str());
+            usbPrintln!("SwdCapture: data {}", HexWords(line));
             Timer::after_millis(8).await;
         }
         usbPrintln!("SwdCapture: end");
     }
 }
 
-/// A fixed-size text buffer for one line of hex words.
-struct Line {
-    bytes: [u8; WORDS_PER_LINE * 9],
-    length: usize,
-}
+/// Words as 8-digit hex separated by spaces, for one data line.
+struct HexWords<'a>(&'a [u32]);
 
-fn heapless_line() -> Line {
-    Line { bytes: [0; WORDS_PER_LINE * 9], length: 0 }
-}
-
-impl Line {
-    fn push_word(&mut self, word: u32) {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        if self.length > 0 {
-            self.bytes[self.length] = b' ';
-            self.length += 1;
+impl core::fmt::Display for HexWords<'_> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        for (index, word) in self.0.iter().enumerate() {
+            if index > 0 {
+                formatter.write_str(" ")?;
+            }
+            write!(formatter, "{:08x}", word)?;
         }
-        for shift in (0..8).rev() {
-            self.bytes[self.length] = HEX[((word >> (shift * 4)) & 0xF) as usize];
-            self.length += 1;
-        }
-    }
-
-    fn as_str(&self) -> &str {
-        core::str::from_utf8(&self.bytes[..self.length]).unwrap_or("")
+        Ok(())
     }
 }
