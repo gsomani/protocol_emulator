@@ -1263,64 +1263,56 @@ struct FrameBuild {
         sealFrame();
     }
 };</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadDut</span><span class="snipMeta">Fpga/Sim/PioLoadDut.sv &middot; lines 6-31 (26)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">module PioLoadDut #(
-    parameter bit PROG_SRAM = 1&#x27;b0       // program memories in SRAM macros (the *SramTb builds set it)
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioLoadCoreDut: the top level of the protocol testbenches (pads and pulls set per testbench in the Makefile)</span><span class="snipMeta">Fpga/Sim/PioLoadCoreDut.sv &middot; lines 13-63 (51)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="13">module PioLoadCoreDut #(
+    parameter bit PROG_SRAM       = 1&#x27;b0,          // program memories in SRAM macros (the *SramTb builds set it)
+    parameter int FIFO_DEPTH      = 512,           // PioLoadCore&#x27;s sizes
+    parameter int MAX_FRAME_WORDS = 64,
+    parameter int N_PADS          = 2,             // at most 8 (the pad settings of the load frame have 8 bits)
+    parameter logic [N_PADS-1:0] PULL_DOWN = &#x27;0    // pads pulled down instead of up
 ) (
-    input  logic        clk,
-    input  logic        rstN,
-    input  logic        uartRx,
-    input  logic        miso,              // from the slave that is selected
-    output logic        uartTx,
-    output logic        run,
-    output logic        sck,
-    output logic        mosi,
-    output logic        uartFrameError
-);
-    logic        frameOk, frameError, byteValid;
-    PioPinsIf    pins ();
-
-    assign mosi = pins.pinsDir[0] &amp; pins.pinsOut[0];
-    assign sck  = pins.pinsDir[1] &amp; pins.pinsOut[1];
-
-    assign pins.pinsIn = {29&#x27;(0), miso, sck, mosi};
-    PioLoadCore #(.FIFO_DEPTH(8), .MAX_FRAME_WORDS(8), .PROG_SRAM(PROG_SRAM)) core (            // the old sizes: this testbench checks the &quot;TX FIFO full&quot; status at 8 words
-        .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pins(pins), .padOeInvert(),
-        .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
-        .uartFrameError(uartFrameError));
-endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">PioI2cDut</span><span class="snipMeta">Fpga/Sim/PioI2cDut.sv &middot; lines 7-39 (33)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module PioI2cDut #(
-    parameter bit PROG_SRAM = 1&#x27;b0       // program memories in SRAM macros (the *SramTb builds set it)
-) (
-    input  logic       clk,
-    input  logic       rstN,
-    input  logic       uartRx,
-    input  logic [1:0] devLow,
-    output logic       uartTx,
-    output logic       run,
-    output logic [1:0] padOeInvertOut,
-    output logic [1:0] busValue,
-    output logic       uartFrameError
+    input  logic              clk,
+    input  logic              rstN,
+    input  logic              uartRx,
+    input  logic [N_PADS-1:0] devOe,
+    input  logic [N_PADS-1:0] devOut,
+    output logic              uartTx,
+    output logic              run,
+    output logic              uartFrameError,
+    output logic [N_PADS-1:0] busValue,
+    output logic [N_PADS-1:0] hostOe,
+    output logic [N_PADS-1:0] padOeInvertOut
 );
     logic        frameOk, frameError, byteValid;
     PioPinsIf    pins ();
     logic [7:0]  padOeInvert;
 
-    tri1 [1:0] bus;                       // bus[0] = SDA, bus[1] = SCL
-    PioPads #(.N_PADS(2)) pads (
-        .pad(bus), .enable(run), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
+    wire [N_PADS-1:0] bus;
+    PioPads #(.N_PADS(N_PADS)) pads (
+        .pad(bus), .enable(run), .oeInvert(padOeInvert[N_PADS-1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
-    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
+    PioLoadCore #(.FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
-    assign bus[0] = devLow[0] ? 1&#x27;b0 : 1&#x27;bz;
-    assign bus[1] = devLow[1] ? 1&#x27;b0 : 1&#x27;bz;
+    // a pull-up is a pullup on the net; a pull-down is a driver of 0 while neither the pad cell nor the device drives
+    // (Verilator has no pull-ups and pull-downs on one net)
+    genvar i;
+    generate
+        for (i = 0; i &lt; N_PADS; i = i + 1) begin : pad
+            if (PULL_DOWN[i]) begin : down
+                assign bus[i] = devOe[i] ? devOut[i] : (hostOe[i] ? 1&#x27;bz : 1&#x27;b0);
+            end else begin : up
+                pullup (bus[i]);
+                assign bus[i] = devOe[i] ? devOut[i] : 1&#x27;bz;
+            end
+        end
+    endgenerate
 
-    assign padOeInvertOut = padOeInvert[1:0];
     assign busValue       = bus;
+    assign hostOe         = run ? (pins.pinsDir[N_PADS-1:0] ^ padOeInvert[N_PADS-1:0]) : &#x27;0;     // as PioPads decides
+    assign padOeInvertOut = padOeInvert[N_PADS-1:0];
 endmodule</code></pre></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-149 (149)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
 // top level over the serial line (PioLoadTb, PioLoadTopTb, PioI2cTb, PioPs2Tb, PioSwdTb).

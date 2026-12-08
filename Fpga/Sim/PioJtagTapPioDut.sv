@@ -1,4 +1,4 @@
-// The master side of PioJtagDut (PioLoadCore + PioPads on TCK pad 0, TDI pad 1, TMS pad 2, TDO pad 3) against
+// The master side of PioJtagTb (PioLoadCoreDut: PioLoadCore + PioPads on TCK pad 0, TDI pad 1, TMS pad 2, TDO pad 3) against
 // the Pico's PIO TAP emulator: the target is a PioBlock that runs Pico/src/PioPrograms/JtagTap.pio (the
 // assembled JtagTapRom, written into the block's program RAM by the testbench), with pins mapped as on the
 // Pico (TCK = GPIO 16, TDI and TMS = the IN pins GPIO 18 and 19, TDO = the OUT pin GPIO 20). The block's FIFOs are
@@ -37,19 +37,11 @@ module PioJtagTapPioDut #(
     output logic [31:0] rxData
 );
     // ---------------------------------------------------------------- the master
-    logic        frameOk, frameError, byteValid;
-    PioPinsIf    pins ();
-    logic [7:0]  padOeInvert;
-
-    tri1 [3:0] bus;                       // bus[0] = TCK, bus[1] = TDI, bus[2] = TMS, bus[3] = TDO
-    PioPads #(.N_PADS(4)) pads (
-        .pad(bus), .enable(run), .oeInvert(padOeInvert[3:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
-
-    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
-        .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pins(pins), .padOeInvert(padOeInvert),
-        .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
-        .uartFrameError(uartFrameError));
+    // the bus: pads 0 to 3 of the master, pulled up; the target drives pad 3 as the device
+    logic [3:0] bus, targetOe, targetOut;
+    PioLoadCoreDut #(.PROG_SRAM(PROG_SRAM), .N_PADS(4)) master (
+        .clk(clk), .rstN(rstN), .uartRx(uartRx), .devOe(targetOe), .devOut(targetOut),
+        .uartTx(uartTx), .run(run), .uartFrameError(uartFrameError), .busValue(bus), .hostOe(), .padOeInvertOut());
     assign busValue = bus;
 
     // ---------------------------------------------------------------- the target: JtagTap.pio in a PioBlock
@@ -89,7 +81,8 @@ module PioJtagTapPioDut #(
         targetIn[19] = bus[2];
     end
     assign tpins.pinsIn = targetIn;
-    assign bus[3] = tpins.pinsDir[20] ? tpins.pinsOut[20] : 1'bz;
+    assign targetOe  = 4'(tpins.pinsDir[20]) << 3;
+    assign targetOut = 4'(tpins.pinsOut[20]) << 3;
 
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),

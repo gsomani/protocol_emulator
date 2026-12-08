@@ -363,34 +363,24 @@ top_DataPushTb       := DataPushDut
 src_DataPushTb       := Fpga/Sim/DataPushTb.cpp Fpga/Sim/DataPushDut.sv Fpga/Pio/FrameParser.sv Fpga/Pio/ProgramLoader.sv Fpga/Pio/DataPush.sv
 top_HostResponderTb  := HostResponderDut
 src_HostResponderTb  := Fpga/Sim/HostResponderTb.cpp Fpga/Sim/HostResponderDut.sv Fpga/Pio/HostResponder.sv
-top_PioLoadTb        := PioLoadDut
-src_PioLoadTb        := Fpga/Sim/PioLoadTb.cpp Fpga/Sim/PioLoadDut.sv $(pioEngineSv)
-top_PioI2cTb         := PioI2cDut
-src_PioI2cTb         := Fpga/Sim/PioI2cTb.cpp Fpga/Sim/PioI2cDut.sv $(pioEngineSv)
-top_PioPs2Tb         := PioPs2Dut
-src_PioPs2Tb         := Fpga/Sim/PioPs2Tb.cpp Fpga/Sim/PioPs2Dut.sv $(pioEngineSv)
-top_PioSwdTb         := PioSwdDut
-src_PioSwdTb         := Fpga/Sim/PioSwdTb.cpp Fpga/Sim/PioSwdDut.sv $(pioEngineSv)
-top_PioJtagTb        := PioJtagDut
-src_PioJtagTb        := Fpga/Sim/PioJtagTb.cpp Fpga/Sim/PioJtagDut.sv $(pioEngineSv)
+# the protocol testbenches: PioLoadCoreDut with the pads of the protocol (N_PADS, PULL_DOWN), the device in C++
+define loadCoreTb
+top_$(1) := PioLoadCoreDut
+src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/PioLoadCoreDut.sv $$(pioEngineSv)
+vlx_$(1) := $(2)
+endef
+$(eval $(call loadCoreTb,PioLoadTb,-GN_PADS=3 -GPULL_DOWN=7 -GFIFO_DEPTH=8 -GMAX_FRAME_WORDS=8))     # SPI: MOSI 0, SCK 1, MISO 2; the old sizes: this testbench checks the "TX FIFO full" status at 8 words
+$(eval $(call loadCoreTb,PioI2cTb,-GN_PADS=2))                  # SDA 0, SCL 1
+$(eval $(call loadCoreTb,PioPs2Tb,-GN_PADS=2))                  # CLK 0, DATA 1
+$(eval $(call loadCoreTb,PioSwdTb,-GN_PADS=2))                  # SWCLK 0, SWDIO 1
+$(eval $(call loadCoreTb,PioJtagTb,-GN_PADS=4))                 # TCK 0, TDI 1, TMS 2, TDO 3
+$(eval $(call loadCoreTb,PioUartTb,-GN_PADS=2))                 # the FPGA's RX 0 and TX 1
+$(foreach t,PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb,$(eval $(call loadCoreTb,$(t),-GN_PADS=3 -GPULL_DOWN=3)))     # USB, see UsbBench.h
+# the Pico's PIO emulators against the master: a PioBlock with the Pico's program beside PioLoadCoreDut
 top_PioJtagTapPioTb  := PioJtagTapPioDut
-src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv $(pioEngineSv) $(buildDir)/JtagTap.v
+src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv) $(buildDir)/JtagTap.v
 top_PioSwdTargetPioTb := PioSwdTargetPioDut
-src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv $(pioEngineSv) $(buildDir)/SwdTarget.v
-top_PioUartTb        := PioUartDut
-src_PioUartTb        := Fpga/Sim/PioUartTb.cpp Fpga/Sim/PioUartDut.sv $(pioEngineSv)
-top_PioUsbTb         := PioUsbDut
-src_PioUsbTb         := Fpga/Sim/PioUsbTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
-top_PioUsbNrziTb     := PioUsbDut
-src_PioUsbNrziTb     := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
-top_PioUsbTwoTb      := PioUsbDut
-src_PioUsbTwoTb      := Fpga/Sim/PioUsbTwoTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
-top_PioUsbCrcTb      := PioUsbDut
-src_PioUsbCrcTb      := Fpga/Sim/PioUsbCrcTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
-top_PioUsbNrziRxTb   := PioUsbDut
-src_PioUsbNrziRxTb   := Fpga/Sim/PioUsbNrziRxTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
-top_PioCrcHwTb       := PioUsbDut
-src_PioCrcHwTb       := Fpga/Sim/PioCrcHwTb.cpp Fpga/Sim/PioUsbDut.sv $(pioEngineSv)
+src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv) $(buildDir)/SwdTarget.v
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
 define fifoTb
 top_PioFifoD$(1)Tb := PioFifo

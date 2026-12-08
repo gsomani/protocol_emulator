@@ -2,7 +2,7 @@
 // PioLoadCore, at real timing (27 MHz clock, 115200 baud serial link, 1.5 Mbps bus). The two engines share the IRQ flags: the transmitter sets flag 0 when it has
 // sent a packet that wants an answer and released the bus, and the receiver, waiting for it, listens and captures 8 words of raw symbols, with fixed settings (no
 // command word, a fixed time-out). The programs and the frames come from Tools/PioLoad.py and Tools/PioUsbNrzi.py (Build/Frames/UsbHostRxLoad.hex and
-// UsbHostNrziLoad.hex, the script UsbTwo_<n>.hex, UsbTwo_rx.txt, UsbTwo_exp.txt). D+ is pad 1 and D- pad 2, on a bus (PioUsbDut) with the host's pull-downs, the
+// UsbHostNrziLoad.hex, the script UsbTwo_<n>.hex, UsbTwo_rx.txt, UsbTwo_exp.txt). D+ is pad 1 and D- pad 2, on a bus (PioLoadCoreDut, UsbBench.h) with the host's pull-downs, the
 // device's pull-up and a C++ device (UsbDeviceModel.h) that decodes the host's packets and answers them.
 // The script is a whole enumeration (PioUsbNrzi.py TwoEngineUsbHost.enumerate, the host of PioUsb.py on this pair): the bus reset, GET_DESCRIPTOR for the first 8 bytes of the
 // device descriptor at address 0, SET_ADDRESS 5, the device descriptor and the configuration descriptor at address 5, SET_CONFIGURATION 1 and three polls of the
@@ -15,15 +15,15 @@
 //     never drove the bus at the same time;
 //   * the bus is idle J before the load and after the last transaction, and nothing stray came back.
 //
-// C++ testbench for Verilator (top level PioUsbDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
 
-#include "HostLink.h"
+#include "UsbBench.h"
 #include "UsbDeviceModel.h"
-#include "VPioUsbDut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -33,15 +33,11 @@ constexpr double TIMEOUT_NS  = 4000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    MAX_FRAMES  = 200;
 
-class Bench : public HostLinkBench<VPioUsbDut> {
+class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : UsbBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
         dut.rstN  = 0;
-        dut.devOe = 0;
-        dut.devDp = 0;
-        dut.devDm = 0;
     }
-
 
     usbmodel::Wire wire;
     int            contentionClocks = 0;
@@ -49,13 +45,11 @@ public:
 
 protected:
     void beforeRisingEdge() override {
-        usbmodel::Wire::Out out = wire.step(dut.dpLine, dut.dmLine);      // the device sees the bus as it is now
-        dut.devOe = out.oe;
-        dut.devDp = out.dp;
-        dut.devDm = out.dm;
-        if (dut.contention) contentionClocks++;
-        if (dut.hostDriving) hostDriveClocks++;
-        HostLinkBench::beforeRisingEdge();
+        usbmodel::Wire::Out out = wire.step(dpLine(), dmLine());      // the device sees the bus as it is now
+        deviceDrives(out.oe, out.dp, out.dm);
+        if (contention()) contentionClocks++;
+        if (hostDriving()) hostDriveClocks++;
+        UsbBench::beforeRisingEdge();
     }
 };
 
@@ -88,16 +82,16 @@ int main(int argc, char **argv) {
     t.check("receiver load frame", t.frames[0].size() > 40, 1);
     t.check("transmitter load frame", t.frames[1].size() > 40, 1);
     t.check("expected words read", expected.size() > 100, 1);
-    t.check("bus idles as J before the load: D+ low", t.dut.dpLine, 0);
-    t.check("bus idles as J before the load: D- high", t.dut.dmLine, 1);
+    t.check("bus idles as J before the load: D+ low", t.dpLine(), 0);
+    t.check("bus idles as J before the load: D- high", t.dmLine(), 1);
 
     t.sendSlot(0, "load the receiver (engine 1)");
     t.sendSlot(1, "load the transmitter (engine 0)");
     t.check("run", t.dut.run, 1);
     t.clocks(50);
-    t.check("host not driving after the load", t.dut.hostDriving, 0);
-    t.check("J after the load: D+", t.dut.dpLine, 0);
-    t.check("J after the load: D-", t.dut.dmLine, 1);
+    t.check("host not driving after the load", t.hostDriving(), 0);
+    t.check("J after the load: D+", t.dpLine(), 0);
+    t.check("J after the load: D-", t.dmLine(), 1);
 
     size_t ei = 0;
     int wrong = 0;
@@ -128,9 +122,9 @@ int main(int argc, char **argv) {
     t.check("packets seen", t.wire.packets > 40, 1);
     t.check("host and device never drove together", t.contentionClocks, 0);
     t.check("host drove the bus", t.hostDriveClocks > 10000, 1);
-    t.check("bus idles as J at the end: D+", t.dut.dpLine, 0);
-    t.check("bus idles as J at the end: D-", t.dut.dmLine, 1);
-    t.check("host not driving at the end", t.dut.hostDriving, 0);
+    t.check("bus idles as J at the end: D+", t.dpLine(), 0);
+    t.check("bus idles as J at the end: D-", t.dmLine(), 1);
+    t.check("host not driving at the end", t.hostDriving(), 0);
 
     t.clocks(2000);
     t.check("no stray words and frames", t.strayBytes(), 0);

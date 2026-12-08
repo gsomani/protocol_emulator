@@ -4,9 +4,9 @@
 // bytes of the message, one to a TX word); every message is answered with the CRC value and the status `CRC good` (the XOR probe with the XOR). Every word the engine returns
 // must be the one the Python reference model (Tools/PioCrcModel.py) predicted, which PioCrcModelTest.py checks against zlib, binascii and the USB CRC functions.
 //
-// The bus is the one of PioUsbDut with nothing on it: only the UART link and the engine matter here.
+// The bus is the one of UsbBench.h with nothing on it: only the UART link and the engine matter here.
 //
-// C++ testbench for Verilator (top level PioUsbDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
@@ -14,8 +14,8 @@
 #include <string>
 #include <vector>
 
-#include "HostLink.h"
-#include "VPioUsbDut.h"
+#include "UsbBench.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -24,13 +24,10 @@ constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 20000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 
-class Bench : public HostLinkBench<VPioUsbDut> {
+class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : UsbBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
         dut.rstN  = 0;
-        dut.devOe = 0;
-        dut.devDp = 0;
-        dut.devDm = 0;
     }
 };
 

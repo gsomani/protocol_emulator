@@ -14,14 +14,14 @@
 // Every word from the engine is a device frame (bits 31:21) or the 0xFFFFFFFF marker
 // that closes a send; frames are checked for start, parity and stop bits.
 //
-// C++ testbench for Verilator (top level PioPs2Dut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <string>
 
 #include "HostLink.h"
 #include "Ps2DeviceModel.h"
-#include "VPioPs2Dut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -30,7 +30,7 @@ constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 4000000;
 
-class Bench : public HostLinkBench<VPioPs2Dut> {
+class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
@@ -61,7 +61,7 @@ protected:
     bool settle() override {
         HostLinkBench::settle();
         keyboard.update(nowNs(), dut.busValue & 1, (dut.busValue >> 1) & 1);
-        return drive(dut.devLow, keyboard.clkLow | keyboard.dataLow << 1);
+        return drive(dut.devOe, keyboard.clkLow | keyboard.dataLow << 1);      // open drain: devOut stays 0
     }
 };
 

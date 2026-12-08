@@ -4,7 +4,7 @@
 // byte to a TX word, and the program has to put the NRZI-coded, bit-stuffed packet and its EOP on D+ and D-; a bus reset is a command word
 // of its own (SE0 for the number of cycles in it).
 //
-// The bus is the one of PioUsbDut with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
+// The bus is the one of UsbBench.h with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
 // and cuts the recording into one episode per command (the program releases the bus after every EOP and every reset). For every packet it checks:
 //   * the first run is idle J, for the fixed idle time of the program (about 40 clocks);
 //   * every other run is a whole number of bit times, 18 clocks each: so every pass through the loop took 18 clocks, with a bit
@@ -14,15 +14,15 @@
 // For a bus reset: a short J, then SE0 for the cycles the command asked for (plus a few of the program's own), then one bit time of J (18 clocks).
 // Then the bus must idle as J with the host not driving.
 //
-// C++ testbench for Verilator (top level PioUsbDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-#include "HostLink.h"
-#include "VPioUsbDut.h"
+#include "UsbBench.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -33,13 +33,10 @@ constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
 constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
 
-class Bench : public HostLinkBench<VPioUsbDut> {
+class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : UsbBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
         dut.rstN  = 0;
-        dut.devOe = 0;
-        dut.devDp = 0;
-        dut.devDm = 0;
     }
 
     // one entry per time the host drove the bus: its symbol (D+ in bit 0, D- in bit 1) at every clock
@@ -47,13 +44,13 @@ public:
 
 protected:
     void beforeRisingEdge() override {
-        if (dut.hostDriving) {
-            current.push_back(static_cast<uint8_t>((dut.dpLine & 1) | ((dut.dmLine & 1) << 1)));
+        if (hostDriving()) {
+            current.push_back(static_cast<uint8_t>(dpLine() | (dmLine() << 1)));
         } else if (!current.empty()) {
             episodes.push_back(current);
             current.clear();
         }
-        HostLinkBench::beforeRisingEdge();
+        UsbBench::beforeRisingEdge();
     }
 
 private:
@@ -109,13 +106,13 @@ int main(int argc, char **argv) {
     t.check("frames read", frameCount >= 1, 1);
     t.check("commands read", expected.size() > 20, 1);
     t.check("load frame", t.frames[0].size() > 40, 1);
-    t.check("bus idles as J before the load: D+", t.dut.dpLine, 0);
-    t.check("bus idles as J before the load: D-", t.dut.dmLine, 1);
+    t.check("bus idles as J before the load: D+", t.dpLine(), 0);
+    t.check("bus idles as J before the load: D-", t.dmLine(), 1);
 
     t.sendSlot(0, "load");
     t.check("run", t.dut.run, 1);
     t.clocks(50);
-    t.check("host not driving after the load", t.dut.hostDriving, 0);
+    t.check("host not driving after the load", t.hostDriving(), 0);
     t.check("episodes before the first frame", static_cast<int>(t.episodes.size()), 0);
 
     for (int i = 0; i < frameCount; i++) t.sendSlot(i + 1, "frame");
@@ -180,10 +177,10 @@ int main(int argc, char **argv) {
     t.check("packets whose idle J before them is not the fixed time", firstRunWrong, 0);
     t.check("packets whose symbols are not encode(packet)", wrong, 0);
 
-    t.check("bus idles as J at the end: D+", t.dut.dpLine, 0);
-    t.check("bus idles as J at the end: D-", t.dut.dmLine, 1);
-    t.check("host not driving at the end", t.dut.hostDriving, 0);
-    t.check("host and device never drove together", t.dut.contention, 0);
+    t.check("bus idles as J at the end: D+", t.dpLine(), 0);
+    t.check("bus idles as J at the end: D-", t.dmLine(), 1);
+    t.check("host not driving at the end", t.hostDriving(), 0);
+    t.check("host and device never drove together", t.contention(), 0);
     t.check("uart errors", t.uartErrCount, 0);
     t.check("no unread acknowledgements", static_cast<int>(t.pendingAcks()), 0);
 

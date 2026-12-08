@@ -11,14 +11,14 @@
 //   load the program again      -> the bus is released and works again
 //   write/read 0x51 [20 77], 2  -> the same with clock stretching
 //
-// C++ testbench for Verilator (top level PioI2cDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <string>
 
 #include "HostLink.h"
 #include "I2cSlaveModel.h"
-#include "VPioI2cDut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -27,7 +27,7 @@ constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 4000000;
 
-class Bench : public HostLinkBench<VPioI2cDut> {
+class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
@@ -58,7 +58,7 @@ protected:
         bool sda = dut.busValue & 1, scl = (dut.busValue >> 1) & 1;
         slaveA.update(nowNs(), sda, scl);
         slaveB.update(nowNs(), sda, scl);
-        return drive(dut.devLow, (slaveA.sdaLow || slaveB.sdaLow) | (slaveA.sclLow || slaveB.sclLow) << 1);
+        return drive(dut.devOe, (slaveA.sdaLow || slaveB.sdaLow) | (slaveA.sclLow || slaveB.sclLow) << 1);      // open drain: devOut stays 0
     }
 };
 

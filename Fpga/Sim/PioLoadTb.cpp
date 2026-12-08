@@ -2,7 +2,8 @@
 // but the serial lines: frames made by Tools/PioLoad.py and Tools/PioSpi.py
 // (Build/Frames/*.hex) go in bit by bit on uartRx, and the acknowledgements and
 // data frames coming out of uartTx are decoded here. The loaded SPI master
-// programs run against two SpiSlaveModels (SpiSlaveModel.h).
+// programs run against two SpiSlaveModels (SpiSlaveModel.h) on the pads (PioPads, pulled down:
+// MOSI 0, SCK 1, MISO 2).
 //   data before any program         -> status 5 (engine not running)
 //   load SpiCpha0, 4-byte transfer  -> mode 0, all bytes both ways
 //   load SpiCpha1 over it, transfer -> mode 1
@@ -11,7 +12,7 @@
 //   slow program, 8 words then 4    -> status 6 (TX FIFO full)
 //   SpiCpha0 again                  -> works after all that
 //
-// C++ testbench for Verilator (top level PioLoadDut). The frames are decoded from the raw
+// C++ testbench for Verilator (top level PioLoadCoreDut). The frames are decoded from the raw
 // response bytes here (magic, type, checksum), not with what HostLink.h does with them.
 #include <cstdint>
 #include <cstdio>
@@ -20,7 +21,7 @@
 
 #include "HostLink.h"
 #include "SpiSlaveModel.h"
-#include "VPioLoadDut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -30,7 +31,7 @@ constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 3000000;
 constexpr uint32_t SLAVE_TX  = 0x5AC30F81;  // what the SPI slave models send
 
-class Bench : public HostLinkBench<VPioLoadDut> {
+class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
         dut.rstN = 0;
@@ -97,7 +98,7 @@ public:
             check((name + " miso byte").c_str(), k < words.size() ? words[k] : 0x100, (SLAVE_TX >> (24 - 8 * k)) & 0xFF);
         }
         check((name + " mosi bytes").c_str(), slave[mode].rx, txWord);
-        check((name + " sck idle").c_str(), dut.sck, 0);
+        check((name + " sck idle").c_str(), (dut.busValue >> 1) & 1, 0);
     }
 
     size_t rp = 0;                // how many of the bytes the FPGA sent (raw) are decoded
@@ -106,12 +107,11 @@ protected:
     // the two SPI slaves (CPHA 0 on csN[0], CPHA 1 on csN[1]); MISO comes from the selected one
     bool settle() override {
         HostLinkBench::settle();
-        bool m0   = slave[0].update(csN & 1, dut.sck, dut.mosi);
-        bool m1   = slave[1].update((csN >> 1) & 1, dut.sck, dut.mosi);
+        bool mosi = dut.busValue & 1, sck = (dut.busValue >> 1) & 1;
+        bool m0   = slave[0].update(csN & 1, sck, mosi);
+        bool m1   = slave[1].update((csN >> 1) & 1, sck, mosi);
         bool miso = (csN & 1) ? m1 : m0;
-        if (dut.miso == miso) return false;
-        dut.miso = miso;
-        return true;
+        return drive(dut.devOe, 4) | drive(dut.devOut, miso << 2);        // MISO is pad 2
     }
 
 private:

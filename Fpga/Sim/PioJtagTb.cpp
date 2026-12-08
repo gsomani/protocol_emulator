@@ -14,7 +14,7 @@
 // TAP model saw: the scans, the bits shifted, the entries into Test-Logic-Reset and the register
 // values it ended up with.
 //
-// C++ testbench for Verilator (top level PioJtagDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -22,7 +22,7 @@
 
 #include "HostLink.h"
 #include "JtagTapModel.h"
-#include "VPioJtagDut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -33,7 +33,7 @@ constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    MAX_FRAMES  = 24;
 constexpr int    MAX_SCANS   = 16;
 
-class Bench : public HostLinkBench<VPioJtagDut> {
+class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
@@ -44,7 +44,7 @@ protected:
     bool settle() override {
         HostLinkBench::settle();
         tap.update(dut.busValue & 1, (dut.busValue >> 1) & 1, (dut.busValue >> 2) & 1);
-        return drive(dut.devOe, tap.tdoEnable) | drive(dut.devOut, tap.tdoValue);
+        return drive(dut.devOe, tap.tdoEnable << 3) | drive(dut.devOut, tap.tdoValue << 3);       // TDO is pad 3
     }
 };
 

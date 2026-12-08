@@ -1,4 +1,4 @@
-// The master side of PioSwdDut (PioLoadCore + PioPads, SWCLK pad 0 and SWDIO pad 1, a pulled-up bus) against the
+// The master side of PioSwdTb (PioLoadCoreDut: PioLoadCore + PioPads, SWCLK pad 0 and SWDIO pad 1, a pulled-up bus) against the
 // Pico's PIO SWD target emulator: the target is a PioBlock that runs Pico/src/PioPrograms/SwdTarget.pio (the
 // assembled SwdTargetRom, written into the block's program RAM by the testbench), with pins mapped as on the Pico
 // (SWCLK = GPIO 16, SWDIO = GPIO 18, both the IN and the OUT pin). The block's FIFOs are brought out
@@ -37,19 +37,11 @@ module PioSwdTargetPioDut #(
     output logic [31:0] rxData
 );
     // ---------------------------------------------------------------- the master
-    logic        frameOk, frameError, byteValid;
-    PioPinsIf    pins ();
-    logic [7:0]  padOeInvert;
-
-    tri1 [1:0] bus;                       // bus[0] = SWCLK, bus[1] = SWDIO
-    PioPads #(.N_PADS(2)) pads (
-        .pad(bus), .enable(run), .oeInvert(padOeInvert[1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
-
-    PioLoadCore #(.PROG_SRAM(PROG_SRAM)) core (
-        .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
-        .pins(pins), .padOeInvert(padOeInvert),
-        .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
-        .uartFrameError(uartFrameError));
+    // the bus: pads 0 to 1 of the master, pulled up; the target drives pad 1 as the device
+    logic [1:0] bus, targetOe, targetOut;
+    PioLoadCoreDut #(.PROG_SRAM(PROG_SRAM), .N_PADS(2)) master (
+        .clk(clk), .rstN(rstN), .uartRx(uartRx), .devOe(targetOe), .devOut(targetOut),
+        .uartTx(uartTx), .run(run), .uartFrameError(uartFrameError), .busValue(bus), .hostOe(), .padOeInvertOut());
     assign busValue = bus;
 
     // ---------------------------------------------------------------- the target: SwdTarget.pio in a PioBlock
@@ -88,7 +80,8 @@ module PioSwdTargetPioDut #(
         targetIn[18] = bus[1];
     end
     assign tpins.pinsIn = targetIn;
-    assign bus[1] = tpins.pinsDir[18] ? tpins.pinsOut[18] : 1'bz;
+    assign targetOe  = 2'(tpins.pinsDir[18]) << 1;
+    assign targetOut = 2'(tpins.pinsOut[18]) << 1;
 
     PioBlock block (
         .clk(clk), .rstN(rstN), .enable(enable), .prog(prog),

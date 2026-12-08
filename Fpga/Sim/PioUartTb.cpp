@@ -12,14 +12,14 @@
 //      all of them come out of the TX pin and back as RX words of engine 1 (type 92), none lost or mixed up.
 //   4. The same with the roles swapped: the transmitter on engine 1 (type 12 data frames), the receiver on engine 0.
 //
-// C++ testbench for Verilator (top level PioUartDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "HostLink.h"
-#include "VPioUartDut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -32,11 +32,10 @@ constexpr int    WAIT_CLOCKS = 6000000;
 const uint8_t PEER_BYTES[12] = {0x41, 0x55, 0x20, 0x7E, 0x41, 0x55, 0x21, 0x7D, 0x00, 0xFF, 0x55, 0xAA};
 const uint8_t TX_BYTES[8]    = {0x41, 0x55, 0x20, 0x7E, 0x00, 0xFF, 0x55, 0xAA};
 
-class Bench : public HostLinkBench<VPioUartDut> {
+class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
-        dut.rstN     = 0;
-        dut.peerLine = 1;
+        dut.rstN = 0;
     }
 
     // wait until the peer has sent what it had, then start this byte
@@ -56,7 +55,7 @@ protected:
             monitored.push_back(txMonitor.data);
             if (txMonitor.frameError) monErrors++;
         }
-        return drive(dut.peerLine, peer.line(nowNs()));
+        return drive(dut.devOe, !peer.line(nowNs()));      // the peer pulls pad 0 low for a 0, devOut stays 0
     }
 
 private:

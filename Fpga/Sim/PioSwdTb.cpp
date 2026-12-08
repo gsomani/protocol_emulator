@@ -12,7 +12,7 @@
 // acknowledge codes) and that the DP ended up with the written values. The samples of the
 // logic analyzer of the testbench go to Build/SwdCapture.txt (checked by Tools/SwdCapture.py).
 //
-// C++ testbench for Verilator (top level PioSwdDut).
+// C++ testbench for Verilator (top level PioLoadCoreDut).
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -20,7 +20,7 @@
 
 #include "HostLink.h"
 #include "SwdTargetModel.h"
-#include "VPioSwdDut.h"
+#include "VPioLoadCoreDut.h"
 
 namespace {
 
@@ -30,7 +30,7 @@ constexpr double TIMEOUT_NS  = 2000000000.0;
 constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    MAX_FRAMES  = 24;
 
-class Bench : public HostLinkBench<VPioSwdDut> {
+class Bench : public HostLinkBench<VPioLoadCoreDut> {
 public:
     Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
 
@@ -69,7 +69,7 @@ protected:
             wakeAtNs(sampleAtNs);
         }
         prevSwclk = swclk;
-        return drive(dut.devOe, target.driveEn) | drive(dut.devOut, target.driveVal);
+        return drive(dut.devOe, target.driveEn << 1) | drive(dut.devOut, target.driveVal << 1);     // SWDIO is pad 1
     }
 
 private:

@@ -51,14 +51,15 @@ def run(args):
     return result.stdout
 
 
-def simulate(name, top, sources, scopes, cpp, window=None):
-    """Build the C++ testbench `cpp` with its SystemVerilog top level `top` (Verilator, tracing on), run it
+def simulate(name, top, sources, scopes, cpp, window=None, params=()):
+    """Build the C++ testbench `cpp` with its SystemVerilog top level `top` (Verilator, tracing on, `params` are its
+    -G settings, those of the testbench in the Makefile), run it
     from the repository root (the testbenches read Build/Frames) and read its waveform, keeping only the
     signals in `scopes`. `window` = (start, length) in nanoseconds records just that part of the run
     (the testbench's ClockBench does that, see Fpga/Sim/ClockBench.h)."""
     workDir.mkdir(parents=True, exist_ok=True)
-    mdir = workDir / top
-    flags = ["--cc", "--exe", "--build", "--trace", *vlFlags]
+    mdir = workDir / Path(cpp).stem
+    flags = ["--cc", "--exe", "--build", "--trace", *vlFlags, *params]
     files = [*interfaces, cpp, *sources]
     run(["verilator", *flags, "--top-module", top, "-o", "Vrun", "-Mdir", mdir, *files])
     vcd = workDir / f"{name}.vcd"
@@ -667,15 +668,16 @@ def spiFigure(w, mode):
 # ----------------------------------------------------------------------------- I2C
 
 
+I2C_PARAMS = ["-GN_PADS=2"]   # PioLoadCoreDut as PioI2cTb builds it (Makefile)
 I2C_WINDOW_NS = 11166000       # where the recording of the I2C test starts, a little before its first transaction (in ns)
 
 
 def i2cTrace():
-    sources = [sim / "PioI2cDut.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / "PioLoadCoreDut.sv"] + sorted(pio.glob("*.sv"))
     # the first transaction of PioI2cTb starts at about 11.187 ms: 9.711 ms, and 1.476 ms more since the load frame has 17 more bytes (the CRC settings)
-    return simulate("I2cWin", "PioI2cDut", sources,
-                    [("PioI2cDut.core.slice0.block.engine", 1), ("PioI2cDut.core.slice0.block.engine.execute", 1), ("PioI2cDut.bus", 0)],
-                    window=(I2C_WINDOW_NS, 90000), cpp=sim / "PioI2cTb.cpp")
+    return simulate("I2cWin", "PioLoadCoreDut", sources,
+                    [("PioLoadCoreDut.core.slice0.block.engine", 1), ("PioLoadCoreDut.core.slice0.block.engine.execute", 1), ("PioLoadCoreDut.bus", 0)],
+                    window=(I2C_WINDOW_NS, 90000), cpp=sim / "PioI2cTb.cpp", params=I2C_PARAMS)
 
 
 def i2cBus(w, t, ident):
@@ -684,9 +686,9 @@ def i2cBus(w, t, ident):
 
 
 def i2cData(w):
-    scope = "PioI2cDut.core.slice0.block.engine"
+    scope = "PioLoadCoreDut.core.slice0.block.engine"
     eng = Engine(w, scope, scope)
-    ident = w.names["PioI2cDut.bus"][0]
+    ident = w.names["PioLoadCoreDut.bus"][0]
     cycles = eng.cycles(I2C_WINDOW_NS * 1000, (I2C_WINDOW_NS + 90000) * 1000, ticksOnly=True)
     scl, sda = zip(*[i2cBus(w, c["t"], ident) for c in cycles])
     start = next(k for k in range(1, len(cycles)) if scl[k] == 1 and sda[k - 1] == 1 and sda[k] == 0)
@@ -936,7 +938,7 @@ def hostRxFigure(w):
 
 
 def decodeUart(w, name, window):
-    ident = w.names["PioI2cDut." + name][0]
+    ident = w.names["PioLoadCoreDut." + name][0]
     bit = 1e12 / 115200
     out, last = [], -1
     times, values = w.changes[ident]
@@ -971,9 +973,9 @@ def frames(bytesList):
 
 
 def sessionTrace():
-    sources = [sim / "PioI2cDut.sv"] + sorted(pio.glob("*.sv"))
-    return simulate("I2cUart", "PioI2cDut", sources, [("PioI2cDut.uartRx", 0), ("PioI2cDut.uartTx", 0), ("PioI2cDut.bus", 0)],
-                    cpp=sim / "PioI2cTb.cpp")
+    sources = [sim / "PioLoadCoreDut.sv"] + sorted(pio.glob("*.sv"))
+    return simulate("I2cUart", "PioLoadCoreDut", sources, [("PioLoadCoreDut.uartRx", 0), ("PioLoadCoreDut.uartTx", 0), ("PioLoadCoreDut.bus", 0)],
+                    cpp=sim / "PioI2cTb.cpp", params=I2C_PARAMS)
 
 
 def sessionFigure(w):
@@ -995,7 +997,7 @@ def sessionFigure(w):
 
     def lane(items):
         return [(cell(a), max(1, cell(b) - cell(a)), 0, False, label) for a, b, label in items if lo <= a < hi]
-    bus = w.names["PioI2cDut.bus"][0]
+    bus = w.names["PioLoadCoreDut.bus"][0]
     busy = [0] * n
     busTimes = [t for t in w.changes[bus][0] if lo <= t < hi]
     for t in busTimes:
@@ -1042,17 +1044,19 @@ def busPair(w, t, ident):
     return int(value[1]), int(value[0])
 
 
-def twoStageTrace(tb, name, find, lead, length, extraScopes=()):
+def twoStageTrace(nPads, name, find, lead, length, extraScopes=()):
     """Run a loader testbench twice: once with only the bus (to find the event), then dumping the engine around it.
-    `tb` is the name of its Dut wrapper (Fpga/Sim/<tb>.sv, top level of the C++ testbench <tb without Dut>Tb.cpp,
-    which has the model of the device)."""
+    The testbench is Fpga/Sim/Pio<name>Tb.cpp (which has the model of the device), its top level PioLoadCoreDut with
+    nPads pads."""
+    tb = "PioLoadCoreDut"
     sources = [sim / f"{tb}.sv"] + sorted(pio.glob("*.sv"))
-    cpp = sim / f"{tb[:-len('Dut')]}Tb.cpp"
+    cpp = sim / f"Pio{name}Tb.cpp"
+    params = [f"-GN_PADS={nPads}"]
     bus = f"{tb}.bus"
-    first = simulate(f"{name}Bus", tb, sources, [(bus, 0)], cpp=cpp)
+    first = simulate(f"{name}Bus", tb, sources, [(bus, 0)], cpp=cpp, params=params)
     t0 = find(first, first.names[bus][0])
     scopes = [(f"{tb}.core.slice0.block.engine", 1), (f"{tb}.core.slice0.block.engine.execute", 1), (bus, 0)] + list(extraScopes)
-    w = simulate(f"{name}Win", tb, sources, scopes, window=(t0 // 1000 - lead, length), cpp=cpp)
+    w = simulate(f"{name}Win", tb, sources, scopes, window=(t0 // 1000 - lead, length), cpp=cpp, params=params)
     w.t0, w.lead, w.length = t0, lead, length
     return w
 
@@ -1061,7 +1065,7 @@ def ps2Trace():
     def find(w, ident):
         times, values = w.changes[ident]
         return next(t for t, v, prev in zip(times[1:], values[1:], values) if v == "10" and prev == "11")   # CLK pulled low, DATA idle
-    return twoStageTrace("PioPs2Dut", "Ps2", find, lead=30000, length=1040000)
+    return twoStageTrace(2, "Ps2", find, lead=30000, length=1040000)
 
 
 def ps2Phase(pc, bounds):
@@ -1071,9 +1075,9 @@ def ps2Phase(pc, bounds):
 
 
 def ps2SendFigure(w):
-    scope = "PioPs2Dut.core.slice0.block.engine"
+    scope = "PioLoadCoreDut.core.slice0.block.engine"
     eng = Engine(w, scope, scope)
-    ident = w.names["PioPs2Dut.bus"][0]
+    ident = w.names["PioLoadCoreDut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
     clk, data = zip(*[busPair(w, c["t"], ident) for c in cycles])
     n = len(cycles)
@@ -1132,14 +1136,14 @@ def swdTrace():
         bits = [b for _, b in samples]
         i = next(i for i in range(len(bits) - 8) if bits[i:i + 8] == request)
         return samples[i][0]
-    return twoStageTrace("PioSwdDut", "Swd", find, lead=5000, length=20000,
-                         extraScopes=[("PioSwdDut.pins", 0)])
+    return twoStageTrace(2, "Swd", find, lead=5000, length=20000,
+                         extraScopes=[("PioLoadCoreDut.pins", 0)])
 
 
 def swdFigure(w):
-    scope = "PioSwdDut.core.slice0.block.engine"
-    eng = Engine(w, scope, scope, extra={"dir": ("PioSwdDut.pins", "pinsDir")})
-    ident = w.names["PioSwdDut.bus"][0]
+    scope = "PioLoadCoreDut.core.slice0.block.engine"
+    eng = Engine(w, scope, scope, extra={"dir": ("PioLoadCoreDut.pins", "pinsDir")})
+    ident = w.names["PioLoadCoreDut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
     clk, dio = zip(*[busPair(w, c["t"], ident) for c in cycles])
     driven = [int(c["dir"].replace("x", "0").replace("z", "0"), 2) >> 1 & 1 for c in cycles]
@@ -1213,13 +1217,13 @@ def jtagTrace():
         tms = [r[1] for r in rises]
         i = next(i for i in range(len(tms) - 9) if tms[i:i + 10] == JTAG_WALK and [r[2] for r in rises[i + 4:i + 8]] == [0, 1, 0, 0])
         return rises[i][0]
-    return twoStageTrace("PioJtagDut", "Jtag", find, lead=2000, length=12000)
+    return twoStageTrace(4, "Jtag", find, lead=2000, length=12000)
 
 
 def jtagFigure(w):
-    scope = "PioJtagDut.core.slice0.block.engine"
+    scope = "PioLoadCoreDut.core.slice0.block.engine"
     eng = Engine(w, scope, scope)
-    ident = w.names["PioJtagDut.bus"][0]
+    ident = w.names["PioLoadCoreDut.bus"][0]
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
     tck, tdi, tms, tdo = zip(*[busBits(w, c["t"], ident, 4) for c in cycles])
     text = programLines("Jtag")
@@ -1294,13 +1298,37 @@ def usbBursts(w, dp, dm):
     return out
 
 
+USB_PARAMS = ["-GN_PADS=3", "-GPULL_DOWN=3"]      # PioLoadCoreDut as the USB testbenches build it (Makefile, UsbBench.h)
+
+
+def bitSignal(w, ident, fn):
+    """A one-bit signal made from a vector signal: fn takes its value as an integer and gives 0 or 1. The result is a
+    new key of w.changes, to use like an ident with w.at."""
+    times, values = w.changes[ident]
+    outTimes, outValues = [], []
+    for t, v in zip(times, values):
+        b = "x" if "x" in v.lower() or "z" in v.lower() else str(fn(int(v, 2)))
+        if not outValues or outValues[-1] != b:
+            outTimes.append(t)
+            outValues.append(b)
+    key = (ident, fn)
+    w.changes[key] = (outTimes, outValues)
+    return key
+
+
+def usbLines(w, tb):
+    """D+ (pad 1) and D- (pad 2) of the USB bus of a trace."""
+    bus = w.names[f"{tb}.busValue"][0]
+    return bitSignal(w, bus, lambda v: v >> 1 & 1), bitSignal(w, bus, lambda v: v >> 2 & 1)
+
+
 def usbTrace():
     import PioUsb as U
-    tb = "PioUsbDut"
+    tb = "PioLoadCoreDut"
     sources = [sim / f"{tb}.sv"] + sorted(pio.glob("*.sv"))
     cpp = sim / "PioUsbTb.cpp"
-    first = simulate("UsbBus", tb, sources, [(f"{tb}.dpLine", 0), (f"{tb}.dmLine", 0)], cpp=cpp)
-    packets = usbBursts(first, first.names[f"{tb}.dpLine"][0], first.names[f"{tb}.dmLine"][0])
+    first = simulate("UsbBus", tb, sources, [(f"{tb}.busValue", 0)], cpp=cpp, params=USB_PARAMS)
+    packets = usbBursts(first, *usbLines(first, tb))
     # the status stage of SET_ADDRESS: an IN token, answered at once with a zero-length DATA1 packet
     i = next(i for i in range(len(packets) - 1)
              if packets[i][2] and packets[i][2].pid == U.PID_IN and packets[i + 1][2] and packets[i + 1][2].pid == U.PID_DATA1
@@ -1308,7 +1336,8 @@ def usbTrace():
     t0 = packets[i][0]
     lead, length = 11000, 71000
     engine = f"{tb}.core.slice0.block.engine"
-    w = simulate("UsbWin", tb, sources, [(engine, 1), (engine + ".execute", 1), (tb, 1)], window=(t0 // 1000 - lead, length), cpp=cpp)
+    w = simulate("UsbWin", tb, sources, [(engine, 1), (engine + ".execute", 1), (tb, 1)], window=(t0 // 1000 - lead, length), cpp=cpp,
+                 params=USB_PARAMS)
     w.t0, w.lead, w.length = t0, lead, length
     return w
 
@@ -1318,10 +1347,12 @@ def usbCycles(w):
     if hasattr(w, "usb"):
         return w.usb
     import PioUsb as U
-    tb = "PioUsbDut"
+    tb = "PioLoadCoreDut"
     eng = Engine(w, f"{tb}.core.slice0.block.engine", f"{tb}.core.slice0.block.engine")
     cycles = eng.cycles(w.t0 - w.lead * 1000, w.t0 + (w.length - w.lead) * 1000, ticksOnly=True)
-    ids = {k: w.names[f"{tb}.{k}"][0] for k in ("dpLine", "dmLine", "hostDriving", "devOe")}
+    ids = dict(zip(("dpLine", "dmLine"), usbLines(w, tb)))
+    ids["hostDriving"] = bitSignal(w, w.names[f"{tb}.hostOe"][0], lambda v: int(v & 6 != 0))
+    ids["devOe"] = bitSignal(w, w.names[f"{tb}.devOe"][0], lambda v: int(v & 6 != 0))
     dp = [int(w.at(ids["dpLine"], c["t"])) for c in cycles]
     dm = [int(w.at(ids["dmLine"], c["t"])) for c in cycles]
     host = [int(w.at(ids["hostDriving"], c["t"])) for c in cycles]

@@ -66,8 +66,7 @@
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
 <p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p></div></details>
 <snip src="Fpga/Sim/FrameBuild.h" title="FrameBuild.h"></snip>
-<snip src="Fpga/Sim/PioLoadDut.sv" from="^module" title="PioLoadDut"></snip>
-<snip src="Fpga/Sim/PioI2cDut.sv" from="^module" title="PioI2cDut"></snip>
+<snip src="Fpga/Sim/PioLoadCoreDut.sv" from="^module" title="PioLoadCoreDut: the top level of the protocol testbenches (pads and pulls set per testbench in the Makefile)"></snip>
 <snip src="Fpga/Sim/HostLink.h" title="HostLink.h: the host side of the UART link, shared by the loader testbenches"></snip>
 <snip src="Fpga/Sim/HostUartRxDut.sv" title="HostUartRxDut: the plain-port top level of the C++ testbench"></snip>
 <snip src="Fpga/Sim/HostUartRxTb.cpp" title="HostUartRxTb.cpp"></snip>
