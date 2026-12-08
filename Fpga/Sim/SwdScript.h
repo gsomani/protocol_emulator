@@ -52,10 +52,7 @@ void runSwdScript(Bench &t, const std::string &loadFrame, const swdmodel::SwdTar
     }
     t.readFrameFile(0, loadFrame);
     for (int slot = 1; slot <= frameCount; slot++) t.readFrameFile(slot, "Build/Frames/Swd_" + std::to_string(slot - 1) + ".hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.releaseReset();
     startTarget();
     t.check("frames read", frameCount, 13);
     t.check("load frame", t.frames[0].size() > 50, 1);

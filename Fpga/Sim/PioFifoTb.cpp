@@ -18,7 +18,6 @@
 
 namespace {
 
-constexpr double HALF_CLK_NS = 18.5185;
 constexpr double TIMEOUT_NS  = 2000000000.0;
 #ifndef FIFO_DEPTH
 #error "build with -DFIFO_DEPTH=<the DEPTH of the PioFifo>"
@@ -27,7 +26,7 @@ constexpr int    DEPTH       = FIFO_DEPTH;
 
 class Bench : public ClockBench<VPioFifo> {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS), rng(12345) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS), rng(12345) {
         dut.rstN = 0;
         dut.clear = 0;
         dut.wrEn = 0;

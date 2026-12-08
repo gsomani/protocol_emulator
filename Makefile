@@ -376,12 +376,14 @@ $(foreach t,PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcH
 src_PioUsbCrcTb := Fpga/Sim/PioUsbNrziTb.cpp Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)     # PioUsbNrziTb's checks on the CRC program
 vlx_PioUsbCrcTb += -CFLAGS -DUSB_CRC
 # the Pico's PIO emulators against the master: a PioBlock with the Pico's program beside PioLoadCoreDut
-top_PioJtagTapPioTb  := PioJtagTapPioDut
-src_PioJtagTapPioTb  := Fpga/Sim/PioJtagTapPioTb.cpp Fpga/Sim/PioJtagTapPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)
-dep_PioJtagTapPioTb  := $(buildDir)/JtagTap.hex $(buildDir)/JtagTap.json
-top_PioSwdTargetPioTb := PioSwdTargetPioDut
-src_PioSwdTargetPioTb := Fpga/Sim/PioSwdTargetPioTb.cpp Fpga/Sim/PioSwdTargetPioDut.sv Fpga/Sim/PioLoadCoreDut.sv $(pioEngineSv)
-dep_PioSwdTargetPioTb := $(buildDir)/SwdTarget.hex $(buildDir)/SwdTarget.json
+define picoTargetTb
+top_$(1) := PioPicoTargetDut
+src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/PioPicoTargetDut.sv Fpga/Sim/PioLoadCoreDut.sv $$(pioEngineSv)
+vlx_$(1) := $(3)
+dep_$(1) := $$(buildDir)/$(2).hex $$(buildDir)/$(2).json
+endef
+$(eval $(call picoTargetTb,PioJtagTapPioTb,JtagTap,-GN_PADS=4 -GPUSH_THRESH=2))      # TCK 0, TDI 1, TMS 2, TDO 3
+$(eval $(call picoTargetTb,PioSwdTargetPioTb,SwdTarget,-GN_PADS=2 -GPUSH_THRESH=1))  # SWCLK 0, SWDIO 1
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
 define fifoTb
 top_PioFifoD$(1)Tb := PioFifo

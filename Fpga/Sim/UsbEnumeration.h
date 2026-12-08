@@ -24,11 +24,7 @@
 template <class Model>
 class UsbEnumerationBench : public UsbBench<Model> {
 public:
-    static constexpr double TIMEOUT_NS  = 4000000000.0;
-    static constexpr int    WAIT_CLOCKS = 6000000;
-
-    UsbEnumerationBench(int argc, char **argv)
-        : UsbBench<Model>(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { this->dut.rstN = 0; }
+    UsbEnumerationBench(int argc, char **argv) : UsbBench<Model>(argc, argv, 6000000, 4e9) {}
 
     usbmodel::Wire wire;
     int            contentionClocks = 0;
@@ -72,10 +68,7 @@ void runEnumeration(Bench &t, const std::string &script, const std::vector<UsbLo
     const size_t first      = loads.size();         // the slot of the script's first frame
     for (size_t i = 0; i < loads.size(); i++) t.readFrameFile(i, "Build/Frames/" + loads[i].file + ".hex");
     for (int i = 0; i < frameCount; i++) t.readFrameFile(first + i, frames + "_" + std::to_string(i) + ".hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.releaseReset();
     t.check("frames read", frameCount > 30, 1);
     for (size_t i = 0; i < loads.size(); i++) t.check((loads[i].name + " frame").c_str(), t.frames[i].size() > 40, 1);
     t.check("expected words read", expected.size() > 100, 1);

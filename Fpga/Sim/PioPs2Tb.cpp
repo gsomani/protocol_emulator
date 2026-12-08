@@ -25,12 +25,10 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 4000000;
 
-class Bench : public HostLinkBench<VPioLoadCoreDut> {
+class Bench : public LoadCoreBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
+    Bench(int argc, char **argv) : LoadCoreBench(argc, argv, 4000000) {}
 
     // the marker that ends a send
     void expectDone(const std::string &name) { check((name + " send done").c_str(), nextWord(), 0xFFFFFFFF); }
@@ -57,7 +55,7 @@ public:
 
 protected:
     bool settle() override {
-        HostLinkBench::settle();
+        LoadCoreBench::settle();
         keyboard.update(nowNs(), dut.busValue & 1, (dut.busValue >> 1) & 1);
         return drive(dut.devOe, keyboard.clkLow | keyboard.dataLow << 1);      // open drain: devOut stays 0
     }
@@ -69,11 +67,8 @@ int main(int argc, char **argv) {
     Bench t(argc, argv);
 
     const char *files[8] = {"Ps2Load", "Ps2Tx_FF", "Ps2Tx_ED", "Ps2Tx_02", "Ps2Tx_EE", "Ps2Tx_F2", "Ps2Tx_F4", "Ps2Tx_55Bad"};
-    for (size_t slot = 0; slot < 8; slot++) t.readFrameFile(slot, std::string("Build/Frames/") + files[slot] + ".hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.loadFrames({files, files + 8});
+    t.releaseReset();
     t.check("frames read", t.frames[0].size() > 60 && t.frames[1].size() == 9 && t.frames[7].size() == 9, 1);
     t.check("idle bus", t.dut.busValue, 3);
 

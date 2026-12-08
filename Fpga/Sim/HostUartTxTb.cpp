@@ -13,13 +13,12 @@
 
 namespace {
 
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 50000000.0;
 constexpr int    BIT_CLKS    = 234;
 
 class Bench : public ClockBench<VHostUartTxDut> {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS) {
         dut.rstN  = 0;
         dut.data  = 0;
         dut.valid = 0;
@@ -66,7 +65,7 @@ protected:
 
 private:
     bool readyAtEdge = false;
-    uartmodel::UartMonitor monitor{2 * HALF_CLK_NS * BIT_CLKS};
+    uartmodel::UartMonitor monitor{2 * CLK_27MHZ_HALF_NS * BIT_CLKS};
 };
 
 }  // namespace

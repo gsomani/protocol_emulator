@@ -14,12 +14,10 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 
-class Bench : public HostLinkBench<VPioLoadCoreDut> {
+class Bench : public LoadCoreBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
+    Bench(int argc, char **argv) : LoadCoreBench(argc, argv) {}
 
     // the captured samples as the SwdCapture firmware prints them, 32 to a word, the first in bit 31
     void writeCapture() {
@@ -43,7 +41,7 @@ public:
 
 protected:
     bool settle() override {
-        HostLinkBench::settle();
+        LoadCoreBench::settle();
         bool swclk = dut.busValue & 1, swdio = (dut.busValue >> 1) & 1;
         target.update(swclk, swdio);
         if (sampleAtNs >= 0 && nowNs() + 0.001 >= sampleAtNs) {

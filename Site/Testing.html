@@ -59,7 +59,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <div class="node sw"><b>PioEngineTb</b><small>nine engine tests on 18 PioBlocks</small></div>
 </div>
 <p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-237 (237)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-240 (240)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
 //
 // A testbench derives from ClockBench&lt;VTopModel&gt;, drives `dut` inputs, and advances
 // simulated time with delay() (nanoseconds) or clocks() (rising edges). The clock input
@@ -97,6 +97,9 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 #if VM_TRACE
 #include &quot;verilated_vcd_c.h&quot;
 #endif
+
+constexpr double UART_BIT_NS       = 8680.5556;     // the host link&#x27;s bit time: 115200 baud
+constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // half the period of the board&#x27;s 27 MHz clock
 
 template &lt;class Model&gt;
 class ClockBench {
@@ -1237,7 +1240,7 @@ struct FrameBuild {
     assign hostOe         = run ? (pins.pinsDir[N_PADS-1:0] ^ padOeInvert[N_PADS-1:0]) : &#x27;0;     // as PioPads decides
     assign padOeInvertOut = padOeInvert[N_PADS-1:0];
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-163 (163)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostLink.h: the host side of the UART link, shared by the loader testbenches</span><span class="snipMeta">Fpga/Sim/HostLink.h &middot; lines 1-213 (213)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// The host side of the UART link, for the C++ testbenches that talk to PioLoadCore or a board
 // top level over the serial line (PioLoadTb, PioLoadTopTb, PioAsicTb and the protocol testbenches).
 //
 // The model (the `Dut` wrapper of the testbench) must have these ports:
@@ -1247,16 +1250,22 @@ endmodule</code></pre></div></details>
 // What this gives a testbench:
 //   sendUartByte(b)            8N1, least significant bit first, bitNs per bit
 //   readFrameFile(slot, path)  fill frames[slot] from a file of hex bytes (Build/Frames/*.hex)
+//   loadFrames(names, first)   frames[first + i] = Build/Frames/&lt;names[i]&gt;.hex
+//   sendFrame(slot, bad, flip) send frames[slot]; the byte at index bad (when &gt;= 0) is sent with the bits of flip inverted
 //   sendSlot(slot, name)       send frames[slot], then check the FPGA acknowledges it with status 0
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
+// Every frame from the FPGA is checked on the way: magic, type, length of an acknowledgement and checksum.
 // Frames of engine 1 have 10h added to their type (91, 92); the two engines share the queues here.
 //   uartErrCount               framing errors counted so far (both directions)
 //   raw                        every byte the FPGA sent, in order
 //   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
 //   checkLinkQuiet()           at the end of a test: nothing stray or unread came back and no framing errors
-// UART_BIT_NS and CLK_27MHZ_HALF_NS are the link&#x27;s bit time and the half period of the board&#x27;s clock.
+// UART_BIT_NS and CLK_27MHZ_HALF_NS (ClockBench.h) are the link&#x27;s bit time and the half period of the board&#x27;s clock.
 // A testbench that overrides settle() calls HostLinkBench::settle() in it.
+//
+// LoadCoreBench is a HostLinkBench at those speeds for a design with an active-low reset rstN (PioLoadCoreDut and the
+// wrappers around it): it starts in reset, and releaseReset() lets the design out.
 #pragma once
 
 #include &lt;cstdint&gt;
@@ -1267,9 +1276,6 @@ endmodule</code></pre></div></details>
 
 #include &quot;ClockBench.h&quot;
 #include &quot;UartModel.h&quot;
-
-constexpr double UART_BIT_NS       = 8680.5556;     // 115200 baud
-constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // the board&#x27;s 27 MHz clock
 
 template &lt;class Model&gt;
 class HostLinkBench : public ClockBench&lt;Model&gt; {
@@ -1288,26 +1294,36 @@ public:
         for (int t = 0; raw.size() &lt; rp + n &amp;&amp; t &lt; waitClocks; t++) this-&gt;clocks(1);
     }
 
-    // take the next complete frame from the FPGA (blocks, with a timeout)
+    // take the next complete frame from the FPGA (blocks, with a timeout) and check its magic, type and checksum
     void getFrame() {
         waitBytes(4);
         if (raw.size() &lt; rp + 4) {
-            this-&gt;errors++;
-            std::puts(&quot;FAIL: no frame from the FPGA&quot;);
-            gaveUp = true;
-        } else if ((raw[rp + 2] &amp; ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
-            waitBytes(6);
-            ackQ.push_back(raw[rp + 4] &amp; 7);
-            rp += 6;
-        } else {                                                // RX data: n little-endian words
-            size_t n = raw[rp + 3];
-            waitBytes(5 + 4 * n);
-            for (size_t k = 0; k &lt; n &amp;&amp; rp + 7 + 4 * k &lt; raw.size(); k++) {
-                wordQ.push_back(static_cast&lt;uint32_t&gt;(raw[rp + 4 + 4 * k]) | static_cast&lt;uint32_t&gt;(raw[rp + 5 + 4 * k]) &lt;&lt; 8 |
-                                static_cast&lt;uint32_t&gt;(raw[rp + 6 + 4 * k]) &lt;&lt; 16 | static_cast&lt;uint32_t&gt;(raw[rp + 7 + 4 * k]) &lt;&lt; 24);
-            }
-            rp += 5 + 4 * n;
+            giveUp(&quot;no frame from the FPGA&quot;);
+            return;
         }
+        const bool   ack = (raw[rp + 2] &amp; ~0x10) == 0x81;      // acknowledgement (91 from engine 1): status in the only payload byte
+        const size_t len = ack ? 6 : 5 + 4 * size_t{raw[rp + 3]};   // else RX data: n little-endian words
+        waitBytes(len);
+        if (raw.size() &lt; rp + len) {
+            giveUp(&quot;a frame from the FPGA was cut short&quot;);
+            return;
+        }
+        this-&gt;check(&quot;frame magic&quot;, raw[rp] &lt;&lt; 8 | raw[rp + 1], 0xA55A);
+        this-&gt;check(&quot;frame type&quot;, raw[rp + 2] &amp; ~0x10, ack ? 0x81 : 0x82);
+        if (ack) this-&gt;check(&quot;acknowledgement length&quot;, raw[rp + 3], 1);
+        uint32_t sum = 0;
+        for (size_t i = 2; i &lt; len; i++) sum += raw[rp + i];
+        this-&gt;check(&quot;frame checksum&quot;, sum &amp; 0xFF, 0);
+        if (ack) {
+            ackQ.push_back(raw[rp + 4] &amp; 7);
+        } else {
+            for (size_t k = 0; k &lt; raw[rp + 3]; k++) {
+                const uint8_t *w = &amp;raw[rp + 4 + 4 * k];
+                wordQ.push_back(static_cast&lt;uint32_t&gt;(w[0]) | static_cast&lt;uint32_t&gt;(w[1]) &lt;&lt; 8 |
+                                static_cast&lt;uint32_t&gt;(w[2]) &lt;&lt; 16 | static_cast&lt;uint32_t&gt;(w[3]) &lt;&lt; 24);
+            }
+        }
+        rp += len;
     }
 
     void expectAck(uint32_t status, const std::string &amp;name) {
@@ -1329,6 +1345,8 @@ public:
     // frames and words received but not taken yet (a check that nothing unexpected arrived)
     size_t pendingAcks() const { return ackQ.size(); }
     size_t pendingWords() const { return wordQ.size(); }
+    // the bytes of raw that were decoded into frames
+    size_t decodedBytes() const { return rp; }
 
     // ------------------------------------------------------------ frames to the FPGA
     void sendUartByte(uint8_t b) {
@@ -1353,9 +1371,21 @@ public:
         std::fclose(f);
     }
 
+    // frames[first + i] = Build/Frames/&lt;names[i]&gt;.hex
+    void loadFrames(const std::vector&lt;std::string&gt; &amp;names, size_t first = 0) {
+        for (size_t i = 0; i &lt; names.size(); i++) readFrameFile(first + i, &quot;Build/Frames/&quot; + names[i] + &quot;.hex&quot;);
+    }
+
+    // send frames[slot]; the byte at index bad (when &gt;= 0) gets the bits of flip inverted (a corrupted frame)
+    void sendFrame(size_t slot, int bad = -1, uint8_t flip = 0x40) {
+        for (size_t i = 0; i &lt; frames[slot].size(); i++) {
+            sendUartByte(static_cast&lt;int&gt;(i) == bad ? frames[slot][i] ^ flip : frames[slot][i]);
+        }
+    }
+
     // send a frame and wait for its acknowledgement (stop-and-wait)
     void sendSlot(size_t slot, const std::string &amp;name) {
-        for (uint8_t b : frames[slot]) sendUartByte(b);
+        sendFrame(slot);
         expectAck(0, name);
     }
 
@@ -1394,11 +1424,34 @@ protected:
     int    waitClocks;
 
 private:
+    void giveUp(const char *why) {
+        this-&gt;errors++;
+        std::printf(&quot;FAIL: %s\n&quot;, why);
+        gaveUp = true;
+    }
+
     uartmodel::UartMonitor monitor;
     size_t                rp            = 0;
     size_t                consumedBytes = 0;
     std::deque&lt;uint32_t&gt;  ackQ;
     std::deque&lt;uint32_t&gt;  wordQ;
+};
+
+template &lt;class Model&gt;
+class LoadCoreBench : public HostLinkBench&lt;Model&gt; {
+public:
+    LoadCoreBench(int argc, char **argv, int waitClocks = 6000000, double timeoutNs = 2e9)
+        : HostLinkBench&lt;Model&gt;(argc, argv, CLK_27MHZ_HALF_NS, timeoutNs, UART_BIT_NS, waitClocks) {
+        this-&gt;dut.rstN = 0;
+    }
+
+    // 5 clocks in reset, release it just after an edge, then 10 clocks for the design to come up
+    void releaseReset() {
+        this-&gt;clocks(5);
+        this-&gt;delay(1);
+        this-&gt;dut.rstN = 1;
+        this-&gt;clocks(10);
+    }
 };</code></pre></div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxDut: the plain-port top level of the C++ testbench</span><span class="snipMeta">Fpga/Sim/HostUartRxDut.sv &middot; lines 1-22 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="1">// HostUartRx with plain ports, the top level of the C++ testbench (HostUartRxTb.cpp).
 // A module with an interface port cannot be the top level of a Verilator model, so the
@@ -1422,7 +1475,7 @@ module HostUartRxDut #(
 
     HostUartRx #(.CLK_HZ(CLK_HZ)) dut (.clk(clk), .rstN(rstN), .rx(rx), .bytes(bytes), .frameError(frameError));
 endmodule</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxTb.cpp</span><span class="snipMeta">Fpga/Sim/HostUartRxTb.cpp &middot; lines 1-119 (119)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// HostUartRx at real 27 MHz / 115200 timing: back-to-back bytes, transmitters
+<details class="snippet" data-level="2"><summary><span class="snipTitle">HostUartRxTb.cpp</span><span class="snipMeta">Fpga/Sim/HostUartRxTb.cpp &middot; lines 1-117 (117)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// HostUartRx at real 27 MHz / 115200 timing: back-to-back bytes, transmitters
 // 3 % slow and 3 % fast, a bad stop bit, a break, and a glitch on the idle line.
 //
 // C++ testbench for Verilator (top level HostUartRxDut). The timing diagram of the website
@@ -1436,13 +1489,11 @@ endmodule</code></pre></div></details>
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud
-constexpr double HALF_CLK_NS = 18.5185;     // 27 MHz clock
 constexpr double TIMEOUT_NS  = 50000000.0;
 
 class Bench : public ClockBench&lt;VHostUartRxDut&gt; {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS) {
         dut.rstN = 0;
         dut.rx   = 1;
     }
@@ -1482,12 +1533,12 @@ int main(int argc, char **argv) {
 
     t.clocks(5);
     t.dut.rstN = 1;
-    t.delay(BIT_NS * 2);
+    t.delay(UART_BIT_NS * 2);
 
     // exact baud, no gaps between frames
     size_t base = t.got.size();
-    for (uint8_t b : {0x00, 0xFF, 0x55, 0xAA, 0x3C, 0x81}) t.sendByte(b, BIT_NS);
-    t.delay(BIT_NS * 3);
+    for (uint8_t b : {0x00, 0xFF, 0x55, 0xAA, 0x3C, 0x81}) t.sendByte(b, UART_BIT_NS);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;back-to-back count&quot;, t.got.size() - base, 6);
     t.check(&quot;byte 0&quot;, t.gotAt(base + 0), 0x00);  t.check(&quot;byte 1&quot;, t.gotAt(base + 1), 0xFF);
     t.check(&quot;byte 2&quot;, t.gotAt(base + 2), 0x55);  t.check(&quot;byte 3&quot;, t.gotAt(base + 3), 0xAA);
@@ -1495,9 +1546,9 @@ int main(int argc, char **argv) {
 
     // transmitter 3 % slow, then 3 % fast
     base = t.got.size();
-    t.sendByte(0xA5, BIT_NS * 1.03);  t.sendByte(0x5A, BIT_NS * 1.03);
-    t.sendByte(0x0F, BIT_NS * 0.97);  t.sendByte(0xF0, BIT_NS * 0.97);
-    t.delay(BIT_NS * 3);
+    t.sendByte(0xA5, UART_BIT_NS * 1.03);  t.sendByte(0x5A, UART_BIT_NS * 1.03);
+    t.sendByte(0x0F, UART_BIT_NS * 0.97);  t.sendByte(0xF0, UART_BIT_NS * 0.97);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;tolerance count&quot;, t.got.size() - base, 4);
     t.check(&quot;slow 0&quot;, t.gotAt(base + 0), 0xA5);  t.check(&quot;slow 1&quot;, t.gotAt(base + 1), 0x5A);
     t.check(&quot;fast 0&quot;, t.gotAt(base + 2), 0x0F);  t.check(&quot;fast 1&quot;, t.gotAt(base + 3), 0xF0);
@@ -1505,38 +1556,38 @@ int main(int argc, char **argv) {
     // bad stop bit: one frame error, no byte, then the next byte is fine
     base = t.got.size();
     int n = t.errCount;
-    t.sendFrame(0x77, BIT_NS, 0);
-    t.delay(BIT_NS * 3);
+    t.sendFrame(0x77, UART_BIT_NS, 0);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;stop error count&quot;, t.errCount - n, 1);
     t.check(&quot;stop error no byte&quot;, t.got.size() - base, 0);
-    t.sendByte(0x42, BIT_NS);
-    t.delay(BIT_NS * 3);
+    t.sendByte(0x42, UART_BIT_NS);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;after stop error&quot;, t.gotAt(base), 0x42);
 
     // break: line low for 20 bit times is one error, not a stream of bytes
     base = t.got.size();
     n    = t.errCount;
     t.dut.rx = 0;
-    t.delay(BIT_NS * 20);
+    t.delay(UART_BIT_NS * 20);
     t.dut.rx = 1;
-    t.delay(BIT_NS * 3);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;break error count&quot;, t.errCount - n, 1);
     t.check(&quot;break no bytes&quot;, t.got.size() - base, 0);
-    t.sendByte(0x99, BIT_NS);
-    t.delay(BIT_NS * 3);
+    t.sendByte(0x99, UART_BIT_NS);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;after break&quot;, t.gotAt(base), 0x99);
 
     // a quarter-bit glitch on the idle line is ignored
     base = t.got.size();
     n    = t.errCount;
     t.dut.rx = 0;
-    t.delay(BIT_NS * 0.25);
+    t.delay(UART_BIT_NS * 0.25);
     t.dut.rx = 1;
-    t.delay(BIT_NS * 12);
+    t.delay(UART_BIT_NS * 12);
     t.check(&quot;glitch no byte&quot;, t.got.size() - base, 0);
     t.check(&quot;glitch no error&quot;, t.errCount - n, 0);
-    t.sendByte(0xC3, BIT_NS);
-    t.delay(BIT_NS * 3);
+    t.sendByte(0xC3, UART_BIT_NS);
+    t.delay(UART_BIT_NS * 3);
     t.check(&quot;after glitch&quot;, t.gotAt(base), 0xC3);
 
     return t.finish(&quot;PASS: HostUartRx testbench&quot;);

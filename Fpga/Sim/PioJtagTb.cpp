@@ -9,18 +9,16 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 
-class Bench : public HostLinkBench<VPioLoadCoreDut> {
+class Bench : public LoadCoreBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
+    Bench(int argc, char **argv) : LoadCoreBench(argc, argv) {}
 
     jtagmodel::JtagTapModel tap;      // the device on the bus
 
 protected:
     bool settle() override {
-        HostLinkBench::settle();
+        LoadCoreBench::settle();
         tap.update(dut.busValue & 1, (dut.busValue >> 1) & 1, (dut.busValue >> 2) & 1);
         return drive(dut.devOe, tap.tdoEnable << 3) | drive(dut.devOut, tap.tdoValue << 3);       // TDO is pad 3
     }

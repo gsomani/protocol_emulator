@@ -23,18 +23,14 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 
 // the bytes the peer sends, and the bytes the host has the transmitter send (PioUart.py SIM_TX_BYTES)
 const uint8_t PEER_BYTES[12] = {0x41, 0x55, 0x20, 0x7E, 0x41, 0x55, 0x21, 0x7D, 0x00, 0xFF, 0x55, 0xAA};
 const uint8_t TX_BYTES[8]    = {0x41, 0x55, 0x20, 0x7E, 0x00, 0xFF, 0x55, 0xAA};
 
-class Bench : public HostLinkBench<VPioLoadCoreDut> {
+class Bench : public LoadCoreBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
-        dut.rstN = 0;
-    }
+    Bench(int argc, char **argv) : LoadCoreBench(argc, argv) {}
 
     // wait until the peer has sent what it had, then start this byte
     void peerSend(uint8_t b) {
@@ -48,7 +44,7 @@ public:
 
 protected:
     bool settle() override {
-        HostLinkBench::settle();
+        LoadCoreBench::settle();
         if (txMonitor.sample(nowNs(), (dut.busValue >> 1) & 1)) {
             monitored.push_back(txMonitor.data);
             if (txMonitor.frameError) monErrors++;
@@ -66,16 +62,8 @@ private:
 int main(int argc, char **argv) {
     Bench t(argc, argv);
 
-    t.readFrameFile(0, "Build/Frames/UartRxLoad.hex");
-    t.readFrameFile(1, "Build/Frames/UartTxLoad.hex");
-    t.readFrameFile(2, "Build/Frames/Uart_tx.hex");
-    t.readFrameFile(3, "Build/Frames/UartRxLoad1.hex");
-    t.readFrameFile(4, "Build/Frames/UartTxLoad1.hex");
-    t.readFrameFile(5, "Build/Frames/Uart_tx1.hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.loadFrames({"UartRxLoad", "UartTxLoad", "Uart_tx", "UartRxLoad1", "UartTxLoad1", "Uart_tx1"});
+    t.releaseReset();
     t.check("load frames read", t.frames[0].size() > 40 && t.frames[1].size() > 40, 1);
     t.check("data frame read", t.frames[2].size() > 0, 1);
     t.check("idle: RX and TX pins high", t.dut.busValue, 3);

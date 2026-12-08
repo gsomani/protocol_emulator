@@ -19,14 +19,10 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 20000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 
 class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : UsbBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
-        dut.rstN  = 0;
-    }
+    Bench(int argc, char **argv) : UsbBench(argc, argv, 6000000, 2e10) {}
 };
 
 struct Entry {
@@ -59,10 +55,7 @@ int main(int argc, char **argv) {
         std::fclose(f);
     }
     for (size_t i = 0; i < entries.size(); i++) t.readFrameFile(i, entries[i].path);
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.releaseReset();
     t.check("script read", entries.size() > 200 && expected.size() > 400, 1);
 
     size_t ei = 0;

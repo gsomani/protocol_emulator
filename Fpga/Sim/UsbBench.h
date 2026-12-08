@@ -8,9 +8,9 @@
 #include "HostLink.h"
 
 template <class Model>
-class UsbBench : public HostLinkBench<Model> {
+class UsbBench : public LoadCoreBench<Model> {
 public:
-    using HostLinkBench<Model>::HostLinkBench;
+    using LoadCoreBench<Model>::LoadCoreBench;
 
     bool dpLine() const { return (this->dut.busValue >> 1) & 1; }
     bool dmLine() const { return (this->dut.busValue >> 2) & 1; }

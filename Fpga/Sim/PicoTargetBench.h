@@ -38,10 +38,9 @@ void startTarget(Bench &t, const std::string &name, unsigned wrapBottom, unsigne
 // it sees the FIFOs before every rising edge and its FIFO controls go to the design after it). Core has
 // clock(rstN, enable, rxEmpty, rxData) and the members txWrEn, txWrData and rxRdEn. The design starts in reset (rstN = 0).
 template <class Model, class Core>
-class Core1Bench : public HostLinkBench<Model> {
+class Core1Bench : public LoadCoreBench<Model> {
 public:
-    Core1Bench(int argc, char **argv, double halfClkNs, double timeoutNs, double bitNs, int waitClocks)
-        : HostLinkBench<Model>(argc, argv, halfClkNs, timeoutNs, bitNs, waitClocks) { this->dut.rstN = 0; }
+    using LoadCoreBench<Model>::LoadCoreBench;
 
     Core core1;
 

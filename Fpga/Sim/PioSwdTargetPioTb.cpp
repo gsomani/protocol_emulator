@@ -1,23 +1,21 @@
-// The SWD master of PioSwdTb against the Pico's PIO SWD target emulator (PioSwdTargetPioDut): the target is a PIO
+// The SWD master of PioSwdTb against the Pico's PIO SWD target emulator (PioPicoTargetDut): the target is a PIO
 // block running Pico/src/PioPrograms/SwdTarget.pio with a stand-in for core 1 that steps the debug port a few clocks
 // after every rising edge of SWCLK. The master runs with a divider of 4 (Build/Frames/SwdSlowLoad.hex). The script and
 // every check are those of PioSwdTb (SwdScript.h); what is new is that SWDIO now comes from the PIO program (a wrong pin
 // map, an answer that comes late or a sample taken at the wrong edge shows up as a wrong word), including the hand-over
 // of the line between the two push-pull pads.
-// The stand-in (Core1 below) serves the block's FIFOs, which PioSwdTargetPioDut brings out.
+// The stand-in (Core1 below) serves the block's FIFOs, which PioPicoTargetDut brings out.
 //
-// C++ testbench for Verilator (top level PioSwdTargetPioDut).
+// C++ testbench for Verilator (top level PioPicoTargetDut).
 #include <cstdint>
 
 #include "PicoTargetBench.h"
 #include "SwdScript.h"
 #include "SwdTargetModel.h"
-#include "VPioSwdTargetPioDut.h"
+#include "VPioPicoTargetDut.h"
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    CPU_LATENCY = 6;           // clocks between the RX word and the step of the target
 
 // A behavioural stand-in for core 1 of the Pico, clocked like a register on the design's clock: for every RX word of the
@@ -64,12 +62,12 @@ private:
     bool     modelClk = false;
 };
 
-using Bench = Core1Bench<VPioSwdTargetPioDut, Core1>;
+using Bench = Core1Bench<VPioPicoTargetDut, Core1>;
 
 }  // namespace
 
 int main(int argc, char **argv) {
-    Bench t(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS);
+    Bench t(argc, argv);
     // the target: SwdTarget.pio, enabled once the bus idles high (the master's pads are released)
     swdscript::runSwdScript(t, "Build/Frames/SwdSlowLoad.hex", t.core1.target, [&t] { startTarget(t, "SwdTarget", 0, 5); });
     return t.finish("PASS: PioSwdTargetPio testbench");

@@ -37,6 +37,9 @@
 #include "verilated_vcd_c.h"
 #endif
 
+constexpr double UART_BIT_NS       = 8680.5556;     // the host link's bit time: 115200 baud
+constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // half the period of the board's 27 MHz clock
+
 template <class Model>
 class ClockBench {
 public:

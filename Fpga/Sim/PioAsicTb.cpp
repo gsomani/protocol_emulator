@@ -11,21 +11,16 @@
 
 namespace {
 
-constexpr double BIT_NS      = 8680.5556;   // 115200 baud (the design divides 5 MHz by 43: 0.9 % fast, well inside the receiver's margin)
-constexpr double HALF_CLK_NS = 100.0;       // 5 MHz
+constexpr double HALF_CLK_NS = 100.0;       // 5 MHz; the design divides it by 43 for 115200 baud: 0.9 % fast, well inside the receiver's margin
 constexpr double TIMEOUT_NS  = 4000000000.0;
 constexpr int    WAIT_CLOCKS = 200000;
 constexpr uint32_t RUN_LED = 1u << 1, REJECTED_LED = 1u << 2;      // uoOut bits (bit 0 is the UART output)
 
 class Bench : public HostLinkBench<VPioAsicDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, BIT_NS, WAIT_CLOCKS) {
+    Bench(int argc, char **argv) : HostLinkBench(argc, argv, HALF_CLK_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
         dut.rst_n = 0;
         dut.uioIn = 0;
-    }
-
-    void sendFrame(size_t slot) {
-        for (uint8_t b : frames[slot]) sendUartByte(b);
     }
 
     // levels of uioOut bit 0 seen over `n` clocks: bit 0 = seen low, bit 1 = seen high
@@ -45,8 +40,7 @@ public:
 
 int main(int argc, char **argv) {
     Bench t(argc, argv);
-    const char *names[] = {"Blink", "BlinkBad", "Pin", "Data4", "Data5"};
-    for (size_t i = 0; i < 5; i++) t.readFrameFile(i, std::string("Build/Frames/Asic") + names[i] + ".hex");
+    t.loadFrames({"AsicBlink", "AsicBlinkBad", "AsicPin", "AsicData4", "AsicData5"});
     enum { BLINK, BLINK_BAD, PIN, DATA4, DATA5 };
 
     t.clocks(10);

@@ -1,23 +1,21 @@
-// The JTAG master of PioJtagTb against the Pico's PIO TAP emulator (PioJtagTapPioDut): the target is a PIO
+// The JTAG master of PioJtagTb against the Pico's PIO TAP emulator (PioPicoTargetDut): the target is a PIO
 // block running Pico/src/PioPrograms/JtagTap.pio with a stand-in for core 1 that steps the TAP a few clocks
 // after every rising edge. The script and every check are those of PioJtagTb (JtagScript.h; the master runs with a
 // divider of 8, the one the Pico check uses, Build/Frames/JtagSlowLoad.hex); what is new is
 // that TDO now comes from the PIO program, so a wrong pin map, a TDO that is late or early, or a TDI and TMS
 // sample taken at the wrong edge shows up as a wrong scan. The TAP counts are those of the model the stand-in steps.
-// The stand-in (Core1 below) serves the block's FIFOs, which PioJtagTapPioDut brings out.
+// The stand-in (Core1 below) serves the block's FIFOs, which PioPicoTargetDut brings out.
 //
-// C++ testbench for Verilator (top level PioJtagTapPioDut).
+// C++ testbench for Verilator (top level PioPicoTargetDut).
 #include <cstdint>
 
 #include "JtagScript.h"
 #include "JtagTapModel.h"
 #include "PicoTargetBench.h"
-#include "VPioJtagTapPioDut.h"
+#include "VPioPicoTargetDut.h"
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    CPU_LATENCY = 6;           // clocks between the RX word and the step of the TAP
 
 // A behavioural stand-in for core 1 of the Pico, clocked like a register on the design's clock: for every RX word of the
@@ -69,12 +67,12 @@ private:
     bool     txPending = false, tck = false, tdi = false, tms = false;
 };
 
-using Bench = Core1Bench<VPioJtagTapPioDut, Core1>;
+using Bench = Core1Bench<VPioPicoTargetDut, Core1>;
 
 }  // namespace
 
 int main(int argc, char **argv) {
-    Bench t(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS);
+    Bench t(argc, argv);
     // the target: JtagTap.pio, enabled once the bus idles high (the master's pads are released)
     jtagscript::runJtagScript(t, "Build/Frames/JtagSlowLoad.hex", t.core1.tap, [&t] { startTarget(t, "JtagTap", 1, 6); });
     return t.finish("PASS: PioJtagTapPio testbench");

@@ -28,8 +28,6 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 4000000000.0;
-constexpr int    WAIT_CLOCKS = 6000000;
 constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
 constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
 #ifdef USB_CRC
@@ -42,9 +40,7 @@ constexpr const char *PASS_MESSAGE = "PASS: PioUsbNrzi testbench";
 
 class Bench : public UsbBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : UsbBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) {
-        dut.rstN  = 0;
-    }
+    Bench(int argc, char **argv) : UsbBench(argc, argv, 6000000, 4e9) {}
 
     // one entry per time the host drove the bus: its symbol (D+ in bit 0, D- in bit 1) at every clock
     std::vector<std::vector<uint8_t>> episodes;
@@ -106,10 +102,7 @@ int main(int argc, char **argv) {
     }
     t.readFrameFile(0, LOAD_FRAME);
     for (int i = 0; i < frameCount; i++) t.readFrameFile(i + 1, FRAMES + "_" + std::to_string(i) + ".hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.releaseReset();
     t.check("frames read", frameCount >= 1, 1);
     t.check("commands read", expected.size() > 20, 1);
     t.check("load frame", t.frames[0].size() > 40, 1);

@@ -8,16 +8,22 @@
 // What this gives a testbench:
 //   sendUartByte(b)            8N1, least significant bit first, bitNs per bit
 //   readFrameFile(slot, path)  fill frames[slot] from a file of hex bytes (Build/Frames/*.hex)
+//   loadFrames(names, first)   frames[first + i] = Build/Frames/<names[i]>.hex
+//   sendFrame(slot, bad, flip) send frames[slot]; the byte at index bad (when >= 0) is sent with the bits of flip inverted
 //   sendSlot(slot, name)       send frames[slot], then check the FPGA acknowledges it with status 0
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
+// Every frame from the FPGA is checked on the way: magic, type, length of an acknowledgement and checksum.
 // Frames of engine 1 have 10h added to their type (91, 92); the two engines share the queues here.
 //   uartErrCount               framing errors counted so far (both directions)
 //   raw                        every byte the FPGA sent, in order
 //   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
 //   checkLinkQuiet()           at the end of a test: nothing stray or unread came back and no framing errors
-// UART_BIT_NS and CLK_27MHZ_HALF_NS are the link's bit time and the half period of the board's clock.
+// UART_BIT_NS and CLK_27MHZ_HALF_NS (ClockBench.h) are the link's bit time and the half period of the board's clock.
 // A testbench that overrides settle() calls HostLinkBench::settle() in it.
+//
+// LoadCoreBench is a HostLinkBench at those speeds for a design with an active-low reset rstN (PioLoadCoreDut and the
+// wrappers around it): it starts in reset, and releaseReset() lets the design out.
 #pragma once
 
 #include <cstdint>
@@ -28,9 +34,6 @@
 
 #include "ClockBench.h"
 #include "UartModel.h"
-
-constexpr double UART_BIT_NS       = 8680.5556;     // 115200 baud
-constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // the board's 27 MHz clock
 
 template <class Model>
 class HostLinkBench : public ClockBench<Model> {
@@ -49,26 +52,36 @@ public:
         for (int t = 0; raw.size() < rp + n && t < waitClocks; t++) this->clocks(1);
     }
 
-    // take the next complete frame from the FPGA (blocks, with a timeout)
+    // take the next complete frame from the FPGA (blocks, with a timeout) and check its magic, type and checksum
     void getFrame() {
         waitBytes(4);
         if (raw.size() < rp + 4) {
-            this->errors++;
-            std::puts("FAIL: no frame from the FPGA");
-            gaveUp = true;
-        } else if ((raw[rp + 2] & ~0x10) == 0x81) {            // acknowledgement (91 from engine 1): status in the first payload byte
-            waitBytes(6);
-            ackQ.push_back(raw[rp + 4] & 7);
-            rp += 6;
-        } else {                                                // RX data: n little-endian words
-            size_t n = raw[rp + 3];
-            waitBytes(5 + 4 * n);
-            for (size_t k = 0; k < n && rp + 7 + 4 * k < raw.size(); k++) {
-                wordQ.push_back(static_cast<uint32_t>(raw[rp + 4 + 4 * k]) | static_cast<uint32_t>(raw[rp + 5 + 4 * k]) << 8 |
-                                static_cast<uint32_t>(raw[rp + 6 + 4 * k]) << 16 | static_cast<uint32_t>(raw[rp + 7 + 4 * k]) << 24);
-            }
-            rp += 5 + 4 * n;
+            giveUp("no frame from the FPGA");
+            return;
         }
+        const bool   ack = (raw[rp + 2] & ~0x10) == 0x81;      // acknowledgement (91 from engine 1): status in the only payload byte
+        const size_t len = ack ? 6 : 5 + 4 * size_t{raw[rp + 3]};   // else RX data: n little-endian words
+        waitBytes(len);
+        if (raw.size() < rp + len) {
+            giveUp("a frame from the FPGA was cut short");
+            return;
+        }
+        this->check("frame magic", raw[rp] << 8 | raw[rp + 1], 0xA55A);
+        this->check("frame type", raw[rp + 2] & ~0x10, ack ? 0x81 : 0x82);
+        if (ack) this->check("acknowledgement length", raw[rp + 3], 1);
+        uint32_t sum = 0;
+        for (size_t i = 2; i < len; i++) sum += raw[rp + i];
+        this->check("frame checksum", sum & 0xFF, 0);
+        if (ack) {
+            ackQ.push_back(raw[rp + 4] & 7);
+        } else {
+            for (size_t k = 0; k < raw[rp + 3]; k++) {
+                const uint8_t *w = &raw[rp + 4 + 4 * k];
+                wordQ.push_back(static_cast<uint32_t>(w[0]) | static_cast<uint32_t>(w[1]) << 8 |
+                                static_cast<uint32_t>(w[2]) << 16 | static_cast<uint32_t>(w[3]) << 24);
+            }
+        }
+        rp += len;
     }
 
     void expectAck(uint32_t status, const std::string &name) {
@@ -90,6 +103,8 @@ public:
     // frames and words received but not taken yet (a check that nothing unexpected arrived)
     size_t pendingAcks() const { return ackQ.size(); }
     size_t pendingWords() const { return wordQ.size(); }
+    // the bytes of raw that were decoded into frames
+    size_t decodedBytes() const { return rp; }
 
     // ------------------------------------------------------------ frames to the FPGA
     void sendUartByte(uint8_t b) {
@@ -114,9 +129,21 @@ public:
         std::fclose(f);
     }
 
+    // frames[first + i] = Build/Frames/<names[i]>.hex
+    void loadFrames(const std::vector<std::string> &names, size_t first = 0) {
+        for (size_t i = 0; i < names.size(); i++) readFrameFile(first + i, "Build/Frames/" + names[i] + ".hex");
+    }
+
+    // send frames[slot]; the byte at index bad (when >= 0) gets the bits of flip inverted (a corrupted frame)
+    void sendFrame(size_t slot, int bad = -1, uint8_t flip = 0x40) {
+        for (size_t i = 0; i < frames[slot].size(); i++) {
+            sendUartByte(static_cast<int>(i) == bad ? frames[slot][i] ^ flip : frames[slot][i]);
+        }
+    }
+
     // send a frame and wait for its acknowledgement (stop-and-wait)
     void sendSlot(size_t slot, const std::string &name) {
-        for (uint8_t b : frames[slot]) sendUartByte(b);
+        sendFrame(slot);
         expectAck(0, name);
     }
 
@@ -155,9 +182,32 @@ protected:
     int    waitClocks;
 
 private:
+    void giveUp(const char *why) {
+        this->errors++;
+        std::printf("FAIL: %s\n", why);
+        gaveUp = true;
+    }
+
     uartmodel::UartMonitor monitor;
     size_t                rp            = 0;
     size_t                consumedBytes = 0;
     std::deque<uint32_t>  ackQ;
     std::deque<uint32_t>  wordQ;
+};
+
+template <class Model>
+class LoadCoreBench : public HostLinkBench<Model> {
+public:
+    LoadCoreBench(int argc, char **argv, int waitClocks = 6000000, double timeoutNs = 2e9)
+        : HostLinkBench<Model>(argc, argv, CLK_27MHZ_HALF_NS, timeoutNs, UART_BIT_NS, waitClocks) {
+        this->dut.rstN = 0;
+    }
+
+    // 5 clocks in reset, release it just after an edge, then 10 clocks for the design to come up
+    void releaseReset() {
+        this->clocks(5);
+        this->delay(1);
+        this->dut.rstN = 1;
+        this->clocks(10);
+    }
 };

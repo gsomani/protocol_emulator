@@ -1,6 +1,6 @@
 // PioLoadCore with PioPads on N_PADS pads, plain ports: the top level of the C++ testbenches that talk to the loader
 // over the serial line and run a protocol on the pads (PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioUartTb,
-// the USB testbenches), and the master side of PioJtagTapPioDut and PioSwdTargetPioDut.
+// the USB testbenches), and the master side of PioPicoTargetDut.
 //  * The testbench drives uartRx and decodes uartTx (HostLink.h).
 //  * bus[n] is pad n. Each pad has a pull resistor, up unless its bit of PULL_DOWN is set (a released pad of the SPI
 //    master reads 0, USB's D+ has the host's pull-down and D- the device's pull-up), and two drivers: the FPGA's pad

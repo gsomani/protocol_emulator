@@ -22,12 +22,10 @@
 
 namespace {
 
-constexpr double TIMEOUT_NS  = 2000000000.0;
-constexpr int    WAIT_CLOCKS = 4000000;
 
-class Bench : public HostLinkBench<VPioLoadCoreDut> {
+class Bench : public LoadCoreBench<VPioLoadCoreDut> {
 public:
-    Bench(int argc, char **argv) : HostLinkBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS, UART_BIT_NS, WAIT_CLOCKS) { dut.rstN = 0; }
+    Bench(int argc, char **argv) : LoadCoreBench(argc, argv, 4000000) {}
 
     // the next RX word, low byte
     uint32_t nextByte(const std::string &name) {
@@ -52,7 +50,7 @@ public:
 
 protected:
     bool settle() override {
-        HostLinkBench::settle();
+        LoadCoreBench::settle();
         bool sda = dut.busValue & 1, scl = (dut.busValue >> 1) & 1;
         slaveA.update(nowNs(), sda, scl);
         slaveB.update(nowNs(), sda, scl);
@@ -67,11 +65,8 @@ int main(int argc, char **argv) {
 
     const char *files[13] = {"I2cLoad", "I2cW50_0", "I2cW50_1", "I2cR50_0", "I2cR50_1", "I2cR50_2", "I2cP52_0",
                              "I2cP52_1", "I2cW51_0", "I2cW51_1", "I2cR51_0", "I2cR51_1", "I2cR51_2"};
-    for (size_t slot = 0; slot < 13; slot++) t.readFrameFile(slot, std::string("Build/Frames/") + files[slot] + ".hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.loadFrames({files, files + 13});
+    t.releaseReset();
     t.check("frames read", t.frames[0].size() == 86 && t.frames[1].size() == 37 && t.frames[2].size() == 29, 1);
     t.check("idle bus", t.dut.busValue, 3);
 

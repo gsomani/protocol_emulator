@@ -58,10 +58,7 @@ void runJtagScript(Bench &t, const std::string &loadFrame, const jtagmodel::Jtag
     }
     t.readFrameFile(0, loadFrame);
     for (int slot = 1; slot <= frameCount; slot++) t.readFrameFile(slot, "Build/Frames/Jtag_" + std::to_string(slot - 1) + ".hex");
-    t.clocks(5);
-    t.delay(1);
-    t.dut.rstN = 1;
-    t.clocks(10);
+    t.releaseReset();
     startTarget();
     t.check("frames read", frameCount, 9);
     t.check("scans read", static_cast<int>(scans.size()), 7);
