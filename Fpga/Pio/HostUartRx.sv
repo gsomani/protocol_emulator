@@ -39,6 +39,8 @@ module HostUartRx #(
 
         if (!rstN) begin
             state   <= ST_IDLE;
+            cnt     <= '0;                  // reset so gate-level sim cannot leak X into the
+            bitIdx  <= '0;                  // re-encoded state bits via `cnt == '0`
             rxSync0 <= 1'b1;
             rxSync  <= 1'b1;
         end else begin

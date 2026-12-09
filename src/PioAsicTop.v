@@ -169,6 +169,8 @@ module tt_um_pioEmulator (
 					rxSync <= rxSync0;
 					if (!rstN) begin
 						state <= 3'd0;
+						cnt <= 1'sb0;
+						bitIdx <= 1'sb0;
 						rxSync0 <= 1'b1;
 						rxSync <= 1'b1;
 					end
