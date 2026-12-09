@@ -7,7 +7,8 @@ name: synth
 # sources it came from are uploaded in the layout of the gds run's tt_submission artifact (make formalNetlist GDS_DIR=<unpacked artifact>
 # checks them), with the placement's metrics in tt_submission/stats/metrics.json.
 # The cocotb tests in test/ then run on that netlist (GATES=yes, the PDK cell models ciel fetched), as the gds workflow's gl_test does
-# on the routed one: same Yosys script, so the same gate-level X behaviour, in minutes instead of hours.
+# on the routed one: same Yosys script, so the same gate-level X behaviour, in minutes instead of hours. The netlist upload and the
+# gate-level test run whenever synthesis wrote a netlist, even if a later LibreLane step (e.g. placement) failed.
 on: [push, workflow_dispatch]
 
 jobs:
@@ -50,6 +51,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the synthesised netlist
+        if: always() && hashFiles('Build/Gds/local/tt_submission/tt_um_pioEmulator.v') != ''
         uses: actions/upload-artifact@v7
         with:
           name: synth_netlist
@@ -63,11 +65,13 @@ jobs:
           path: Build/AsicSynth/work/runs/wokwi
 
       - name: Install iverilog and cocotb
+        if: always() && hashFiles('Build/Gds/local/tt_submission/tt_um_pioEmulator.v') != ''
         run: |
           sudo apt-get update && sudo apt-get install -y iverilog
           pip install -r test/requirements.txt
 
       - name: Gate-level test on the synthesised netlist
+        if: always() && hashFiles('Build/Gds/local/tt_submission/tt_um_pioEmulator.v') != ''
         run: |
           cp Build/Gds/local/tt_submission/tt_um_pioEmulator.v test/gate_level_netlist.v
           cd test
@@ -77,13 +81,13 @@ jobs:
           python -m cocotb_tools.check_results results.xml
 
       - name: Gate-level test summary
-        if: always()
+        if: always() && hashFiles('test/results.xml') != ''
         uses: test-summary/action@v2.6
         with:
           paths: "test/results.xml"
 
       - name: Upload the gate-level waveform and results
-        if: success() || failure()
+        if: always() && hashFiles('test/results.xml') != ''
         uses: actions/upload-artifact@v7
         with:
           name: synth_gl_test_results

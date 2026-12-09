@@ -18,7 +18,8 @@
 #                                                      PDK_ROOT (~/.ciel) as is (--manual-pdk): no container, no PDK download
 #
 # The netlist and the sources it was synthesised from are copied to <gds dir> in the layout of a GDS run's tt_submission artifact, for
-# make formalNetlist. Past synthesis, the metrics of the last step LibreLane ran go to <gds dir>/tt_submission/stats/metrics.json too.
+# make formalNetlist. Past synthesis, the metrics of the last step LibreLane completed go to <gds dir>/tt_submission/stats/metrics.json too.
+# If a step after synthesis fails (e.g. placement), the netlist is still copied, then the script exits with LibreLane's status.
 #
 # Usage (from the repository root): Tools/AsicSynth.sh <out dir> <gds dir>
 set -euo pipefail
@@ -85,11 +86,17 @@ fi
 mkdir -p runs/wokwi
 find runs/wokwi -mindepth 1 -delete      # as tt_tool.py --harden: a fresh run (LibreLane would number on after an old one)
 echo "tt-support-tools $(git -C tt log -1 --format='%h %cs'), LibreLane $LIBRELANE_VERSION, $tools, up to $stopAt"
+status=0
 "$out/venv/bin/python" -m librelane "${toolArgs[@]}" --pdk "$PDK_NAME" \
-    --run-tag wokwi --force-run-dir runs/wokwi --to "$stopAt" src/config_merged.json
+    --run-tag wokwi --force-run-dir runs/wokwi --to "$stopAt" src/config_merged.json || status=$?
 
-synthDir=$(ls -d runs/wokwi/*-yosys-synthesis)
-lastDir=$(ls -d runs/wokwi/[0-9]*-* | sort -V | tail -1)
+# a step after synthesis failing (e.g. placement) still leaves the netlist: copy it out, then exit with LibreLane's status
+synthDir=$(ls -d runs/wokwi/*-yosys-synthesis 2> /dev/null || true)
+if [ -z "$synthDir" ] || [ ! -f "$synthDir/$DESIGN.nl.v" ]; then
+    echo "LibreLane failed before Yosys.Synthesis wrote a netlist (exit $status)" >&2
+    exit $((status ? status : 1))
+fi
+lastDir=$(dirname "$(ls -d runs/wokwi/[0-9]*-*/state_out.json | sort -V | tail -1)")     # the last step that completed
 cd "$root"
 
 # ---- the artifact layout make formalNetlist reads
@@ -120,4 +127,8 @@ show("timing__setup_vio__count", "setup violations")
 show("design__power_grid_violation__count", "power grid violations")
 # the STA in this state is OpenROAD.STAMidPNR's after global placement, before the resizer's repair and CTS: no hold, slew or cap
 PY
+fi
+if [ "$status" != 0 ]; then
+    echo "LibreLane failed after synthesis (exit $status), in the step after $(basename "$lastDir"); the netlist above is Yosys.Synthesis's" >&2
+    exit "$status"
 fi
