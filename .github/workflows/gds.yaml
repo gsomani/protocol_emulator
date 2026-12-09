@@ -1,7 +1,14 @@
 name: gds
 
 on:
+  push:
   workflow_dispatch:
+
+# gds takes hours: a new push cancels the in-flight push run on the same branch.
+# Manual runs are in their own group so a push never cancels them.
+concurrency:
+  group: gds-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   gds:
@@ -18,6 +25,8 @@ jobs:
           pdk: ihp-sg13cmos5l # or ihp-sg13g2
 
   precheck:
+    # precheck (DRC) takes ~4-5 hours, so it runs only when started by hand
+    if: github.event_name == 'workflow_dispatch'
     needs: gds
     runs-on: ubuntu-26.04
     steps:
