@@ -2848,6 +2848,8 @@ module tt_um_pioEmulator (
 					if (!rstN) begin
 						tx <= 1'b1;
 						periodsLeft <= 0;
+						cnt <= 1'sb0;
+						shift <= 1'sb1;
 					end
 					else if (tt_um_pioEmulator.core.txBytes.ready) begin
 						if (tt_um_pioEmulator.core.txBytes.valid) begin

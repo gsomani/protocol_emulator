@@ -26,6 +26,8 @@ module HostUartTx #(
         if (!rstN) begin
             tx          <= 1'b1;
             periodsLeft <= 0;
+            cnt         <= '0;                      // reset so gate-level sim cannot leak X into
+            shift       <= '1;                      // periodsLeft/tx through the netlist's muxes
         end else if (bytes.ready) begin
             if (bytes.valid) begin
                 tx          <= 1'b0;                 // start bit
