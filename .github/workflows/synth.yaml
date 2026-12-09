@@ -67,16 +67,21 @@ jobs:
       - name: Install iverilog and cocotb
         if: always() && hashFiles('Build/Gds/local/tt_submission/tt_um_pioEmulator.v') != ''
         run: |
-          sudo apt-get update && sudo apt-get install -y iverilog
+          # the iverilog build tt-gds-action's gl_test installs, so both gate-level runs simulate alike
+          wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
+          sudo apt-get update -y && sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
           pip install -r test/requirements.txt
 
       - name: Gate-level test on the synthesised netlist
         if: always() && hashFiles('Build/Gds/local/tt_submission/tt_um_pioEmulator.v') != ''
         run: |
+          # LibreLane's ciel leaves the PDK in pdk/ciel/<family>/versions/<hash>/ without the pdk/<variant> link `ciel enable` makes
+          pdkVariant=$(ls -d "$GITHUB_WORKSPACE"/Build/AsicSynth/pdk/ciel/*/versions/*/ihp-sg13cmos5l | head -1)
+          test -n "$pdkVariant" || { echo "no ihp-sg13cmos5l under Build/AsicSynth/pdk"; exit 1; }
           cp Build/Gds/local/tt_submission/tt_um_pioEmulator.v test/gate_level_netlist.v
           cd test
           make clean
-          GATES=yes PDK_ROOT=$GITHUB_WORKSPACE/Build/AsicSynth/pdk make
+          GATES=yes PDK_ROOT=$(dirname "$pdkVariant") make
           # make will return success even if the tests fail, so check results.xml for failed tests
           python -m cocotb_tools.check_results results.xml
 
