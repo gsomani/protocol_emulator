@@ -390,6 +390,12 @@ $(docVenv)/.installed:
 docSite: $(docVenv)/.installed
 	$(docVenv)/bin/python Tools/BuildSite.py
 
+# Fails when the committed Site/ is not what docs/Site/ builds (the site workflow runs it on every push).
+.PHONY: docSiteCheck
+docSiteCheck: docSite
+	@if [ -n "$$(git status --porcelain -- Site)" ]; then git status --short -- Site; \
+	    echo "Site/ does not match docs/Site/: run make docSite and commit Site/" >&2; exit 1; fi
+
 # The timing diagrams of the website are made from the simulation: the script builds the
 # testbenches with Verilator (tracing on) and reads their waveforms. It needs the assembled programs
 # and the frame files the testbenches read. The result, Site/Src/Figures/, is committed, so

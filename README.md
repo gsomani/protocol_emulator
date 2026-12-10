@@ -1,4 +1,4 @@
-![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg) ![](../../workflows/formal/badge.svg) ![](../../workflows/synth/badge.svg)
+![](../../workflows/gds/badge.svg) ![](../../workflows/docs/badge.svg) ![](../../workflows/test/badge.svg) ![](../../workflows/fpga/badge.svg) ![](../../workflows/formal/badge.svg) ![](../../workflows/synth/badge.svg) ![](../../workflows/site/badge.svg)
 
 # PIO protocol emulator
 
@@ -128,7 +128,8 @@ describes a local run.
 ## Documentation
 
 * [Site/Index.html](Site/Index.html): the documentation website (open it in a browser; collapsible walkthroughs and source for
-  every module; its pages are written in Markdown in [docs/Site/](docs/Site/Index.md) and `make docSite` builds them into `Site/`;
+  every module; its pages are written in Markdown in [docs/Site/](docs/Site/Index.md) and `make docSite` builds them into `Site/` (the `site` workflow
+  fails on push when the committed `Site/` is stale; `make docSiteCheck` runs the same check locally);
   the timing diagrams come from the simulation, `make timingFigures`)
 * [docs/info.md](docs/info.md): the Tiny Tapeout datasheet text
 * [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation, tests

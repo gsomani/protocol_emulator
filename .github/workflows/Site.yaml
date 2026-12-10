@@ -1,0 +1,34 @@
+name: site
+
+# The documentation website, on every push: builds Site/*.html from the Markdown pages in docs/Site/ (make docSite) and fails
+# when the committed Site/ differs from that build, so a page edited without rebuilding, or a renamed file or pattern that a
+# code snippet points at, is caught. The built site is uploaded either way.
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  site:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Setup python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+
+      - name: Build the site and check it against the committed Site/
+        run: make docSiteCheck
+
+      - name: Show what is out of date
+        if: failure()
+        run: git diff --stat -- Site
+
+      - name: Upload the built site
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: Site
