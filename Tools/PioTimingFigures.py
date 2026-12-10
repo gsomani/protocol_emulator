@@ -156,7 +156,7 @@ def bits(value, high, low):
     return -1 if "x" in field.lower() else int(field, 2)
 
 
-# state vector of one engine: Fpga/Interfaces/PioStatePkg.sv, most significant field first
+# state vector of one engine: src/Interfaces/PioStatePkg.sv, most significant field first
 stateFields = [("pc", PROG_ADDR_BITS), ("x", 32), ("y", 32), ("osr", 32), ("isr", 32), ("osrCount", 6), ("isrCount", 6),
                ("delayCnt", 5), ("execValid", 1), ("execInstr", 16), ("irqWaitActive", 1), ("crc", 32), ("crcOn", 1)]
 

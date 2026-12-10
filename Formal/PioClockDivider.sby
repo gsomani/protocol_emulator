@@ -25,6 +25,6 @@ read_slang PioClockCfgIf.sv PioClockDivider.sv PioClockDividerFormal.sv --top Pi
 prep -top PioClockDividerFormal
 
 [files]
-../Fpga/Interfaces/PioClockCfgIf.sv
-../Fpga/Pio/PioClockDivider.sv
+../src/Interfaces/PioClockCfgIf.sv
+../src/Pio/PioClockDivider.sv
 PioClockDividerFormal.sv

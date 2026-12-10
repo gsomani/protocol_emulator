@@ -23,7 +23,7 @@ jobs:
       - name: Lint
         run: make lint
 
-      - name: src/ (the ASIC's copy of the SystemVerilog) up to date
+      - name: info.yaml's source_files (the ASIC's file list) up to date
         run: make asicSrcCheck
 
   bitstream:

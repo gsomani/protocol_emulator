@@ -5,7 +5,7 @@
 FST ?= -fst # Use more efficient FST format
 TOPLEVEL_LANG ?= verilog
 SRC_DIR = $(PWD)/../src
-# the SystemVerilog that `make asicSrc` copies to src/, in the order of source_files in info.yaml (packages before their users)
+# the SystemVerilog in src/ that source_files in info.yaml lists, in that order (packages before their users)
 PROJECT_SOURCES = $(shell sed -n 's/^    - "\(.*\.sv\)"$$/\1/p' $(PWD)/../info.yaml)
 
 ifneq ($(GATES),yes)

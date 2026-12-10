@@ -3,8 +3,8 @@
 # PIO protocol emulator
 
 One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Raspberry Pi Pico 2, on a Tang Primer 20K Dock FPGA and
-on a Tiny Tapeout ASIC. `Fpga/Pio/PioEngine.sv` implements the PIO state machine in SystemVerilog. The design is
-two engines that are programmed over a UART (`Fpga/Pio/PioLoadCore.sv`), so any `.pio` program can be loaded and run.
+on a Tiny Tapeout ASIC. `src/Pio/PioEngine.sv` implements the PIO state machine in SystemVerilog. The design is
+two engines that are programmed over a UART (`src/Pio/PioLoadCore.sv`), so any `.pio` program can be loaded and run.
 
 Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and, for the Pico, picotool.
 
@@ -43,9 +43,10 @@ What each checker proves, its assumptions, the slow tasks left out of `make form
 
 ## Tiny Tapeout ASIC
 
-`tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`) is the same two-engine loader scaled for the Tiny Tapeout tiles of the IHP
-SG13CMOS5L process. Run `make asicSrc` (copies `Fpga/**/*.sv` -> `src/*.sv`, generated, never edit) after changing anything
-under `Fpga/`: `src/` is what the GDS workflow reads. The pins, clock, LibreLane settings, the `synth` and `gds`
+`tt_um_pioEmulator` (`src/PioAsicTop.sv`) is the same two-engine loader scaled for the Tiny Tapeout tiles of the IHP
+SG13CMOS5L process. The shared design is in `src/` (Tiny Tapeout's folder; the FPGA build reads it too), the
+FPGA-only top level and pads in `Fpga/`. Run `make asicSrc` after adding, removing or renaming a file of the ASIC design:
+it rewrites `source_files` in `info.yaml`, the list the GDS workflow reads. The pins, clock, LibreLane settings, the `synth` and `gds`
 workflows and the local checks (`make asicTest`, `make asicSynth`) are on [the ASIC section](docs/Site/TopLevel.md#asicTop)
 of the documentation; `info.yaml` and `src/config.json` hold the values.
 

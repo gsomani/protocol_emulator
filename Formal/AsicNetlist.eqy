@@ -1,6 +1,6 @@
 # Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run's
-# tt_submission artifact holds both (src/*.sv, copies of Fpga/ that make asicSrcCheck keeps current, and tt_submission/tt_um_pioEmulator.v,
-# the routed gate-level netlist). This closes the chain from the SystemVerilog to the cells on the chip.
+# tt_submission artifact holds both (src/ with info.yaml, whose source_files are the design's SystemVerilog, and
+# tt_submission/tt_um_pioEmulator.v, the routed gate-level netlist). This closes the chain from the SystemVerilog to the cells on the chip.
 # Run: make formalNetlist   (make gdsNetlist first fetches the artifact of the latest successful gds workflow run into Build/Gds/)
 #
 # The cells are read from the PDK's Liberty file as logic (read_liberty without -lib turns each cell's function into gates, the flip-flop
@@ -14,13 +14,13 @@
 # "000 -> -----1" is RTL code 000 on flip-flop 0). Should a later flow encode them differently, those partitions fail: they cannot pass
 # by mistake.
 #
-# Paths: GDS_DIR (the unpacked artifact), LIBERTY and FORMAL_DIR (this directory) are substituted by make formalNetlist into
-# Build/Formal/AsicNetlist.eqy.
+# Paths: GDS_DIR (the unpacked artifact), GDS_SRC (the files its info.yaml's source_files lists), LIBERTY and FORMAL_DIR (this
+# directory) are substituted by make formalNetlist into Build/Formal/AsicNetlist.eqy.
 
 [gold]
 # the SystemVerilog through yosys-slang, the frontend LibreLane synthesised it with (USE_SLANG)
 plugin -i slang
-read_slang @GDS_DIR@/src/*.sv --top tt_um_pioEmulator
+read_slang @GDS_SRC@ --top tt_um_pioEmulator
 prep -top tt_um_pioEmulator
 flatten
 # the two re-encoded state registers: their unreachable codes made X for the readers (Formal/FsmStateSanitize.v explains why and why

@@ -27,8 +27,8 @@ The body is CommonMark with pipe tables, plus:
 and directives, each on a line of its own, that pull content from the repository, so the
 documentation cannot drift from the code:
 
-  <snip src="Fpga/Pio/PioFifo.sv" title="Full source"></snip>
-  <snip src="Fpga/Pio/PioFifo.sv" from="^module" to="^\\);" title="Ports"></snip>
+  <snip src="src/Pio/PioFifo.sv" title="Full source"></snip>
+  <snip src="src/Pio/PioFifo.sv" from="^module" to="^\\);" title="Ports"></snip>
 
   src    file path relative to the repository root
   from   optional regular expression: first line that matches starts the snippet

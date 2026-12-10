@@ -5,7 +5,7 @@
 #   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,json})
 #   make sim              run every simulation: tool tests, UART loader, PIO engine (Verilator)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
-#   make lint             Verilator lint of the synthesisable SystemVerilog (Fpga/**/*.sv except Sim)
+#   make lint             Verilator lint of the synthesisable SystemVerilog (src/**/*.sv and Fpga/*.sv)
 #   make formal           SymbiYosys proofs in Formal/: FIFO, clock divider, instruction set, SRAM program memory, host link
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
@@ -26,17 +26,20 @@ cst          ?= Fpga/$(top).cst
 .DEFAULT_GOAL := all
 include Pio.mk
 
-# All hand-written hardware is SystemVerilog (Fpga/**/*.sv; the interfaces are in
-# Fpga/Interfaces together with the packages). Every tool reads it as it is: yosys
-# through the yosys-slang frontend (the FPGA build, see Fpga.mk, the formal runs, and
-# LibreLane for the ASIC, whose src/ holds copies: make asicSrc) and Verilator (the
-# simulations, the timing diagrams and lint).
-svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
+# All hand-written hardware is SystemVerilog. The design both targets share is in src/ (the
+# folder Tiny Tapeout reads): src/Interfaces (interfaces and packages), src/Pio (the engines,
+# the host link and PioLoadCore) and the ASIC top level (src/PioAsicTop.sv, src/PioAsicPads.sv).
+# Fpga/ holds the FPGA's top level and pad cells (PioLoadTop.sv, PioPads.sv) and the
+# testbenches (Fpga/Sim). Every tool reads the sources as they are: yosys through the
+# yosys-slang frontend (the FPGA build, see Fpga.mk, the formal runs, and LibreLane for the
+# ASIC) and Verilator (the simulations, the timing diagrams and lint).
+svIfaces     := $(wildcard src/Interfaces/*.sv)
 # only the design: the testbench wrappers and models (Fpga/Sim) are not synthesised
-svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
+svSrc        := $(wildcard src/*.sv src/Pio/*.sv Fpga/*.sv)
 
-pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
-asicTopSv    := Fpga/PioAsicTop.sv Fpga/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
+# the engine and the host link, with the FPGA's pad cells (the testbenches of the pins use them; the ASIC leaves them out)
+pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
+asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
 src          ?= $(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv)
 include Fpga.mk
 
@@ -203,7 +206,7 @@ formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_I
 $(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
 	@mkdir -p $(dir $@)
 	@sed '/`celldefine\|`endcelldefine/d' $< > $@
-formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.sv) $(formalSram)
+formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(formalSram)
 	@mkdir -p $(buildDir)/Formal
 	@for entry in $(formalTasks); do \
 	    name=$${entry%:*}; task=$${entry#*:}; echo "== formal $$name $$task"; \
@@ -211,15 +214,14 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 	        && echo "   PASS" || { echo "   FAIL (see $(buildDir)/Formal/$${name}_$$task.log)"; exit 1; }; \
 	done
 
-# Equivalence check (EQY), an unbounded proof over every flip-flop; with make asicSrcCheck (src/ is a copy of Fpga/) it links Fpga/
-# to the cells on the chip:
-#   formalNetlist  a GDS run's src/*.sv (yosys-slang) against the routed gate-level netlist it produced (Formal/AsicNetlist.eqy),
+# Equivalence check (EQY), an unbounded proof over every flip-flop; it links the SystemVerilog in src/ to the cells on the chip:
+#   formalNetlist  a GDS run's src/ (the files in its info.yaml, through yosys-slang) against the routed gate-level netlist it produced (Formal/AsicNetlist.eqy),
 #                  cells from the PDK's Liberty file. GDS_DIR is the unpacked tt_submission artifact: make gdsNetlist fetches the one of the latest
 #                  successful gds workflow run into $(buildDir)/Gds/<commit> and points $(buildDir)/Gds/latest at it.
 # The netlist is only as current as the GDS run: after a change to src/, run the gds workflow again before make formalNetlist.
 #   asicSynth      the gds workflow's flow up to and including synthesis, locally (~1 minute; Tools/AsicSynth.sh: the same
 #                  tt-support-tools and LibreLane version as CI, yosys 0.71 from PyPI instead of LibreLane's container image,
-#                  the PDK in PDK_ROOT), from a fresh make asicSrc, into $(buildDir)/Gds/local in the artifact's layout. The synth
+#                  the PDK in PDK_ROOT), after make asicSrc, into $(buildDir)/Gds/local in the artifact's layout. The synth
 #                  workflow runs the same script with the container on every push, on through detailed placement
 #                  (LIBRELANE_TO=OpenROAD.DetailedPlacement), and uploads the netlist (synth_netlist)
 #   formalSynth    formalNetlist on that netlist: the current src/ against what synthesis makes of it, without a GDS run
@@ -232,7 +234,10 @@ LIBERTY  ?= $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5
 formalNetlist: Formal/AsicNetlist.eqy Formal/FsmStateSanitize.v
 	@test -f $(GDS_DIR)/tt_submission/tt_um_pioEmulator.v || { echo "no netlist in $(GDS_DIR): make gdsNetlist"; exit 1; }
 	@mkdir -p $(buildDir)/Formal
-	@sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@LIBERTY@#$(LIBERTY)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" Formal/AsicNetlist.eqy > $(buildDir)/Formal/$(netlistRun).eqy
+	@gdsSrc=$$(sed -n 's/^    - "\(.*\.sv\)"$$/\1/p' $(GDS_DIR)/info.yaml | sed 's#^#$(abspath $(GDS_DIR))/src/#' | tr '\n' ' '); \
+	    test -n "$$gdsSrc" || { echo "no source_files in $(GDS_DIR)/info.yaml"; exit 1; }; \
+	    sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@GDS_SRC@#$$gdsSrc#g; s#@LIBERTY@#$(LIBERTY)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" \
+	        Formal/AsicNetlist.eqy > $(buildDir)/Formal/$(netlistRun).eqy
 	@echo "netlist of $$(grep -o '"commit": *"[0-9a-f]*"' $(GDS_DIR)/tt_submission/commit_id.json)"
 	cd $(buildDir)/Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d $(netlistRun) $(netlistRun).eqy > $(netlistRun).log 2>&1 \
 	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/$(netlistRun).log)"; exit 1; }
@@ -277,7 +282,7 @@ fifoDepths   := 2 8 64 512
 tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb $(linkTbs:Tb=SramTb)
 cppTbName    := $(tbName) $(engineTbName)
 # the units of the host link: <Name>Dut.sv around the modules given
-unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix Fpga/Pio/,$(2)))
+unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
 $(call unitTb,HostUartRxTb,HostUartRx.sv)
 $(call unitTb,HostUartTxTb,HostUartTx.sv)
 $(call unitTb,ProgramLoaderTb,FrameParser.sv ProgramLoader.sv PioConfigRegs.sv PioProgramRam.sv)
@@ -310,7 +315,7 @@ $(eval $(call picoTargetTb,PioSwdTargetPioTb,SwdTarget,-GN_PADS=2 -GPUSH_THRESH=
 # PioFifo has plain ports, so it is the top level itself, built once per depth (-G sets the parameter, -DFIFO_DEPTH tells the .cpp)
 define fifoTb
 top_PioFifoD$(1)Tb := PioFifo
-src_PioFifoD$(1)Tb := Fpga/Sim/PioFifoTb.cpp Fpga/Pio/PioFifo.sv
+src_PioFifoD$(1)Tb := Fpga/Sim/PioFifoTb.cpp src/Pio/PioFifo.sv
 vlx_PioFifoD$(1)Tb := -GDEPTH=$(1) -CFLAGS -DFIFO_DEPTH=$(1)
 endef
 $(foreach d,$(fifoDepths),$(eval $(call fifoTb,$(d))))
@@ -381,22 +386,20 @@ timingCheck: $(figureSrc)
 	python3 Tools/PioTimingFigures.py --check
 
 # ---------------------------------------------------------------- Tiny Tapeout ASIC
-# The Tiny Tapeout flow only reads files in src/, so make asicSrc copies the ASIC design's SystemVerilog there (src/<Name>.sv, committed,
-# never edit: each starts with a GENERATED line naming its source) and Tools/AsicSources.py rewrites `source_files` in info.yaml to
-# match. LibreLane synthesises them with yosys-slang (USE_SLANG in src/config.json). The top level comes first: tt_tool.py reads the
-# design's ports from the first file alone with read_verilog -sv, which parses PioAsicTop.sv but not the interfaces or the packages.
-# Then the order LibreLane's linter (Verilator) needs: a package before its users (PioIsaPkg before PioStatePkg, which imports it: the
-# names sort that way), then the interfaces and the modules. asicSrcCheck fails when src/ or info.yaml is not what make asicSrc would
-# write (the fpga workflow's sim job runs it after lint).
-# make asicTest runs the cocotb test of the RTL (test/Makefile reads src/*.sv).
+# The Tiny Tapeout flow reads the files that `source_files` in info.yaml lists (paths under src/); LibreLane synthesises them with
+# yosys-slang (USE_SLANG in src/config.json). make asicSrc writes that list (Tools/AsicSources.py) in the order the tools need. The top
+# level comes first: tt_tool.py reads the design's ports from the first file alone with read_verilog -sv, which parses PioAsicTop.sv but
+# not the interfaces or the packages. Then the order LibreLane's linter (Verilator) needs: a package before its users (PioIsaPkg before
+# PioStatePkg, which imports it: the names sort that way), then the interfaces and the modules. Run it after adding, removing or
+# renaming a file of the ASIC design; asicSrcCheck fails when info.yaml is not what make asicSrc would write (the fpga workflow's sim
+# job runs it after lint). make asicTest runs the cocotb test of the RTL (test/Makefile reads the files info.yaml lists).
 asicSv     := $(asicTopSv) $(sort $(filter %Pkg.sv,$(svIfaces))) $(sort $(filter-out %Pkg.sv,$(svIfaces))) \
               $(sort $(filter-out %/PioPads.sv,$(pioEngineSv)))   # the pad cells are for the FPGA
 .PHONY: asicSrc asicSrcCheck asicTest
 asicSrc:
 	@python3 -I Tools/AsicSources.py src info.yaml $(asicSv)
 asicSrcCheck: asicSrc
-	@git diff --exit-code --stat -- src info.yaml && test -z "$$(git ls-files --others --exclude-standard -- src)" \
-	    || { echo "src/ or info.yaml is out of date: run make asicSrc and commit the result"; exit 1; }
+	@git diff --exit-code --stat -- info.yaml || { echo "info.yaml is out of date: run make asicSrc and commit the result"; exit 1; }
 # The test runs as in the test workflow: Python 3.11 (uv fetches it) with test/requirements.txt (cocotb, pytest) in
 # $(buildDir)/AsicTest/venv, which comes first on the PATH, and Verilator from the PATH (the oss-cad-suite's, as the workflow); the
 # result is checked from results.xml, as there.

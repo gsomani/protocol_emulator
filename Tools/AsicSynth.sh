@@ -66,7 +66,7 @@ pip=(env VIRTUAL_ENV="$out/venv" "$out/uvVenv/bin/uv" pip install -q)
 mkdir -p "$work/src" "$work/docs"
 find "$work/src" -mindepth 1 -delete
 cp info.yaml "$work/"
-cp src/*.sv src/config.json "$work/src/"
+cp -r src/. "$work/src/"
 cp -r docs/. "$work/docs/"
 
 cd "$work"
@@ -102,7 +102,7 @@ cd "$root"
 # ---- the artifact layout make formalNetlist reads
 mkdir -p "$gdsDir/src" "$gdsDir/tt_submission"
 find "$gdsDir/src" "$gdsDir/tt_submission" -mindepth 1 -delete
-cp "$work"/src/*.sv "$work"/src/*.json "$gdsDir/src/"
+cp -r "$work"/src/. "$gdsDir/src/"; cp "$work/info.yaml" "$gdsDir/"
 cp "$work/$synthDir/$DESIGN.nl.v" "$gdsDir/tt_submission/$DESIGN.v"
 cp "$work/$synthDir/yosys-synthesis.log" "$gdsDir/tt_submission/" 2> /dev/null || true
 printf '{"commit": "%s", "dirty": %s}\n' "$(git rev-parse HEAD)" "$(git diff --quiet HEAD -- src info.yaml && echo false || echo true)" \

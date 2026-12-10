@@ -88,11 +88,11 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | Path | What it holds | Page |
 |---|---|---|
 | `Pico/src/PioPrograms/` | The shared `.pio` programs | [PIO programs](PioPrograms.md) |
-| `Fpga/Pio/` | The engine, host-link modules and generic block, one module per file | [Engine](Engine.md), [Host link](HostLink.md) |
-| `Fpga/Interfaces/` | SystemVerilog interfaces that carry signals between modules, plus the packages (frame constants, instruction fields, state-machine struct) | [Interfaces](Interfaces.md) |
+| `src/Pio/` | The engine (shared by the FPGA and the ASIC), host-link modules and generic block, one module per file | [Engine](Engine.md), [Host link](HostLink.md) |
+| `src/Interfaces/` | SystemVerilog interfaces that carry signals between modules, plus the packages (frame constants, instruction fields, state-machine struct) | [Interfaces](Interfaces.md) |
 | `Fpga/PioLoadTop.sv` | Board top level | [PioLoadTop](TopLevel.md#pioLoadTop) |
-| `Fpga/PioAsicTop.sv` | Tiny Tapeout ASIC top level `tt_um_pioEmulator` | [PioAsicTop](TopLevel.md#asicTop) |
-| `Fpga/PioAsicPads.sv` | the ASIC's PIO pins on the `uio` pins (`PioAsicPads`) | [PioAsicTop](TopLevel.md#asicTop) |
+| `src/PioAsicTop.sv` | Tiny Tapeout ASIC top level `tt_um_pioEmulator` | [PioAsicTop](TopLevel.md#asicTop) |
+| `src/PioAsicPads.sv` | the ASIC's PIO pins on the `uio` pins (`PioAsicPads`) | [PioAsicTop](TopLevel.md#asicTop) |
 | `Fpga/Sim/` | Testbenches, device models, test programs | [Tests](Testing.md) |
 | `Formal/` | Formal checkers and reference models (SymbiYosys) | [Formal proofs](Formal.md) |
 | `Tools/` | Python host tools and the Rust assembler front end `PioToHex` | [Host tools](HostTools.md), [Build flow](BuildFlow.md) |
@@ -100,7 +100,7 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | `Makefile`, `Pio.mk`, `Fpga.mk` | Build, simulate, program | [Build flow](BuildFlow.md) |
 | `docs/Site/` | The documentation: the pages of this site in Markdown, `Diagrams/` (drawn, SVG), `Figures/` (timing diagrams from the simulation) and `Assets/` (stylesheet and script). `Tools/BuildSite.py` (`make docSite`) builds them into `Site/` | [Make targets](BuildFlow.md#targets) |
 | `Site/` | This website as built HTML (`make docSite`; generated, not committed). Its sources are in `docs/Site/`: the pages, `Diagrams/` (drawn), `Figures/` (timing diagrams made from the simulation) and `Assets/` (stylesheet and script) | — |
-| `src/`, `test/`, `info.yaml` | Tiny Tapeout ASIC: `src/` is a copy of the ASIC design's SystemVerilog in `Fpga/` (`tt_um_pioEmulator`, `make asicSrc`), `test/` its cocotb test | — |
+| `test/`, `info.yaml` | Tiny Tapeout ASIC: the cocotb test and the project description (`source_files`: `make asicSrc`) | [PioAsicTop](TopLevel.md#asicTop) |
 
 <details class="detail" data-level="1"><summary>Every folder and file, one line each</summary><div class="detailBody">
 
@@ -109,13 +109,16 @@ Makefile                 settings; includes Pio.mk and Fpga.mk; the ASIC's src/,
 Pio.mk                   .pio -> Build/<Name>.{hex,json}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
-Fpga/
+src/                     the design both targets share (Tiny Tapeout reads this folder; so does the FPGA build)
   Interfaces/            SystemVerilog interfaces (ByteStreamIf, FrameIf, WritePortIf, PinWriteIf, Pio...CfgIf, PioPinsIf,
                          TxPortIf, RxPortIf) and packages (HostProtocolPkg, PioIsaPkg, PioStatePkg)
   Pio/                   the PIO state machine, the CRC unit and the UART host link, one module per file
-  PioLoadTop.sv/.cst     board top level for the UART-programmed engine
   PioAsicTop.sv          Tiny Tapeout ASIC top level (tt_um_pioEmulator)
   PioAsicPads.sv         its PIO pins on the uio pins (PioPinsIf to uio_out / uio_oe / uio_in)
+  config.json            LibreLane settings
+Fpga/                    the FPGA board only, and the testbenches
+  PioLoadTop.sv/.cst     board top level for the UART-programmed engine
+  PioPads.sv             its pad cells (tri-state, read back)
   Lint/Lint.vlt          Verilator lint waivers (make lint)
   Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
     ClockBench.h         time and clock handling shared by the C++ testbenches (checks, optional waveform)
@@ -170,12 +173,12 @@ Tools/PicoSupport.py     shared by the board checks: the Pico's report lines and
 Tools/*Test.py           unit tests of the tools (make toolsTest);  FakeShifterLink.py: the fake link of PioJtagTest.py and PioSwdTest.py
 Tools/BuildSite.py       builds the documentation website in Site/ from the Markdown pages in docs/Site/ (make docSite)
 Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
-Tools/AsicSources.py     copies the ASIC design's SystemVerilog into src/ and keeps info.yaml's source_files in step (make asicSrc)
+Tools/AsicSources.py     writes info.yaml's source_files, the ASIC design's files in src/ in the order the tools need (make asicSrc)
 Tools/AsicFrames.py      the frames the ASIC testbench sends;  AsicSynth.sh: ASIC synthesis the way the gds workflow runs it
 docs/Site/               the pages of this website (Markdown); Diagrams/ the drawn diagrams (SVG), Figures/ the timing
                          diagrams from the simulation (make timingFigures), Assets/ the stylesheet and script
 Site/                    this website, built by make docSite (not committed)
-src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
+test/, info.yaml         Tiny Tapeout ASIC project: cocotb test and project description
 Build/                   generated, git-ignored
 ```
 
@@ -218,7 +221,7 @@ The engine implements one state machine per `PioEngine`, without FIFO joining an
 - **SPI chip select** is not driven by the SPI programs. The [T4](HardwareTests.md#hwT4) loopback needs none; a real device needs CS from a program variant (for example a second side-set bit) or another PIO pin.
 - **SPI at divider 1** reads MISO one bit late: the always-on two-flop input synchroniser has no bypass ([input synchroniser](Engine.md#inputSync)). Use a divider of 2 or more.
 - **T4** passed on the board with a loopback jumper only; there is no real SPI device and no logic-analyser capture of SCK yet.
-- **The Tiny Tapeout ASIC** top level `{{info.project.top_module}}` ([`Fpga/PioAsicTop.sv`](TopLevel.md#asicTop), {{info.project.tiles}} tiles) has not been fabricated. It is checked in simulation (RTL and gate level) and its GDS builds in CI (the `gds` workflow passes); the DRC precheck runs only by hand. The synthesised area is in the `synth` workflow's summary.
+- **The Tiny Tapeout ASIC** top level `{{info.project.top_module}}` ([`src/PioAsicTop.sv`](TopLevel.md#asicTop), {{info.project.tiles}} tiles) has not been fabricated. It is checked in simulation (RTL and gate level) and its GDS builds in CI (the `gds` workflow passes); the DRC precheck runs only by hand. The synthesised area is in the `synth` workflow's summary.
 - **Program memory in SRAM macros** (`PROG_SRAM`, off by default). Each engine's 64 x 16 program RAM is 83,005 µm² as flops (yosys, `sg13cmos5l` typical corner; 1,024 flops), and the IHP macro `RM_IHPSG13_1P_64x16_c2` is 15,240 µm²: about 135,000 µm² (29 %) less for the two engines. The macro has one port and a registered read, so `PioEngine` asks for the address of the *next* instruction (`nst.pc`; 0 while stopped) and `PioProgramSram` gives the port to the loader's writes (the engine is stopped while it loads). It is simulated: `make loaderSim` runs fourteen protocol testbenches and the ASIC testbench again as `*SramTb` with `PROG_SRAM=1` (macro models in `Fpga/Sim/IhpSram`, from the PDK), and all pass. Not done: the physical flow. The stock Tiny Tapeout `config.json` has no macro placement, and the example project that places these macros (kdp1965/ihp-um-janestreet-prism) needs custom LibreLane steps for the power stripes (pdngen fails with PDN-0233 on the single-layer grid) and runs for about 50 minutes. The FIFOs and the data-frame buffer (4 x 32 bits) stay in flops: the smallest dual-port macro is far bigger.
 - **Closer to silicon, future work:** eager autopull; shift-then-stall on autopush (the engine stalls before shifting, which gives the same pushed word); a saturating 6-bit shift count (32 + 32 wraps to 0); joined FIFOs; several state machines sharing IRQ flags and instruction memory.
 

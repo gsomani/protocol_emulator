@@ -41,5 +41,5 @@ proveBram: read_slang PioFifo.sv PioFifoFormal.sv --top PioFifoFormal -G DEPTH=8
 prep -top PioFifoFormal
 
 [files]
-../Fpga/Pio/PioFifo.sv
+../src/Pio/PioFifo.sv
 PioFifoFormal.sv

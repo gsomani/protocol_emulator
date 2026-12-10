@@ -24,7 +24,7 @@ mod Extensions;
 use pio_parser::Parser;
 use std::{env, fs, process::exit};
 
-// The same as PROG_ADDR_BITS in Fpga/Interfaces/PioIsaPkg.sv (Tools/PioFrameTest.py checks that).
+// The same as PROG_ADDR_BITS in src/Interfaces/PioIsaPkg.sv (Tools/PioFrameTest.py checks that).
 const PROG_ADDR_BITS: usize = 6;
 const MAX_PROGRAM_SIZE: usize = 1 << PROG_ADDR_BITS;
 const SILICON_PROGRAM_SIZE: usize = 32;

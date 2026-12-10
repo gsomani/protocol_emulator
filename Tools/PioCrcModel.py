@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference model of the engine's CRC unit (Fpga/Pio/PioCrc.sv), used by the tests and to compute the words a program must return.
+"""Reference model of the engine's CRC unit (src/Pio/PioCrc.sv), used by the tests and to compute the words a program must return.
 
 The unit is a shift register of `width` bits (1 to 32) that folds in every bit an `in` or `out` shifts, in the order the bits go on the wire
 (least significant bit of the chunk first when that direction shifts right, most significant first when it shifts left):

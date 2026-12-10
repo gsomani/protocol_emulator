@@ -16,7 +16,7 @@ The engine splits into **registers** (in `PioEngine`), **next-state logic** (pur
 
 One engine is one PIO state machine in a single clock domain. Its parameters are `SM_ID` (used by relative IRQ indices), `FIFO_DEPTH` (a power of two, default 4) and `PROG_SRAM` (the program memory has a registered read, see below).
 
-<details class="detail" data-level="1"><summary>The modules, one per file in <code>Fpga/Pio/</code></summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>The modules, one per file in <code>src/Pio/</code></summary><div class="detailBody">
 
 | Module | Role |
 |---|---|
@@ -68,7 +68,7 @@ The engine and `PioExecute` take their settings and pins as interfaces ([interfa
 <figcaption>The modes the engine moves between. Every transition happens on a tick. A completed instruction loads its own delay, so an EXEC'd instruction can lead into DELAY as well. An EXEC'd instruction moves <code>pc</code> only if it is a jump.</figcaption>
 </figure>
 
-## PioEngine <span class="tag">Fpga/Pio/PioEngine.sv</span> {#pioEngine}
+## PioEngine <span class="tag">src/Pio/PioEngine.sv</span> {#pioEngine}
 
 Holds the architectural state and wires everything together.
 
@@ -95,11 +95,11 @@ When `enable` is low the engine is held in its reset state: the state becomes `S
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/PioEngine.sv" title="Ports" to="^\);"></snip>
+<snip from="^module" src="src/Pio/PioEngine.sv" title="Ports" to="^\);"></snip>
 
-<snip from="state update" src="Fpga/Pio/PioEngine.sv" title="The register update" to="^endmodule"></snip>
+<snip from="state update" src="src/Pio/PioEngine.sv" title="The register update" to="^endmodule"></snip>
 
-<snip src="Fpga/Pio/PioEngine.sv" title="Full source"></snip>
+<snip src="src/Pio/PioEngine.sv" title="Full source"></snip>
 
 ## PioClockDivider <span class="tag">16.8 fractional divider</span> {#clockDivider}
 
@@ -126,7 +126,7 @@ Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FP
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/PioClockDivider.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioClockDivider.sv" title="Source"></snip>
 
 ## PioInputSync <span class="tag">two flops</span> {#inputSync}
 
@@ -140,7 +140,7 @@ The pins are asynchronous to the FPGA clock. Two flops give a metastable first s
 
 <include src="docs/Site/Figures/SyncTiming.html"></include>
 
-<snip from="^module" src="Fpga/Pio/PioInputSync.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioInputSync.sv" title="Source"></snip>
 
 ## PioFifo {#fifo}
 
@@ -152,7 +152,7 @@ An instruction such as `OUT` or `PULL` has to consume the oldest word in the sam
 
 </div>
 
-<snip from="^module" src="Fpga/Pio/PioFifo.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioFifo.sv" title="Source"></snip>
 
 ## PioExecute: the instruction core {#execute}
 
@@ -180,9 +180,9 @@ Everything that can change in a tick is decided in one place, from the current s
 
 </div></details>
 
-<snip from="function automatic" src="Fpga/Pio/PioExecute.sv" title="Relative IRQ index" to="^    endfunction"></snip>
+<snip from="function automatic" src="src/Pio/PioExecute.sv" title="Relative IRQ index" to="^    endfunction"></snip>
 
-<snip from="if \(tick\) begin" src="Fpga/Pio/PioExecute.sv" title="Tick, delay and the opcode dispatch" until="---- JMP"></snip>
+<snip from="if \(tick\) begin" src="src/Pio/PioExecute.sv" title="Tick, delay and the opcode dispatch" until="---- JMP"></snip>
 
 ### The instructions, one by one {#opcodes}
 
@@ -192,7 +192,7 @@ Conditions are always, `!x`, `x--`, `!y`, `y--`, `x!=y`, jmp-pin and `!osre` (OS
 
 </div></details>
 
-<snip from="---- JMP" src="Fpga/Pio/PioExecute.sv" title="JMP" until="---- WAIT"></snip>
+<snip from="---- JMP" src="src/Pio/PioExecute.sv" title="JMP" until="---- WAIT"></snip>
 
 <details class="detail" data-level="1"><summary>WAIT: pin, input pin, IRQ, jmp pin</summary><div class="detailBody">
 
@@ -200,7 +200,7 @@ WAIT stalls until its condition holds. Sources: absolute GPIO, an `inBase`-relat
 
 </div></details>
 
-<snip from="---- WAIT" src="Fpga/Pio/PioExecute.sv" title="WAIT" until="---- IN$"></snip>
+<snip from="---- WAIT" src="src/Pio/PioExecute.sv" title="WAIT" until="---- IN$"></snip>
 
 <figure class="diagram">
 <include src="docs/Site/Diagrams/InAutopush.svg"></include>
@@ -217,7 +217,7 @@ WAIT stalls until its condition holds. Sources: absolute GPIO, an `inBase`-relat
 
 </div></details>
 
-<snip from="---- IN$" src="Fpga/Pio/PioExecute.sv" title="IN and OUT" until="---- PUSH"></snip>
+<snip from="---- IN$" src="src/Pio/PioExecute.sv" title="IN and OUT" until="---- PUSH"></snip>
 
 <details class="detail" data-level="1"><summary>PUSH and PULL</summary><div class="detailBody">
 
@@ -225,7 +225,7 @@ Bit 6 is IfFull / IfEmpty and bit 5 is Block. A blocking PUSH on a full FIFO sta
 
 </div></details>
 
-<snip from="---- PUSH" src="Fpga/Pio/PioExecute.sv" title="PUSH / PULL" until="---- MOV"></snip>
+<snip from="---- PUSH" src="src/Pio/PioExecute.sv" title="PUSH / PULL" until="---- MOV"></snip>
 
 <details class="detail" data-level="1"><summary>MOV, IRQ and SET</summary><div class="detailBody">
 
@@ -233,9 +233,9 @@ Bit 6 is IfFull / IfEmpty and bit 5 is Block. A blocking PUSH on a full FIFO sta
 
 </div></details>
 
-<snip from="---- MOV" src="Fpga/Pio/PioExecute.sv" title="MOV, IRQ, SET" until="^                endcase$"></snip>
+<snip from="---- MOV" src="src/Pio/PioExecute.sv" title="MOV, IRQ, SET" until="^                endcase$"></snip>
 
-<snip src="Fpga/Pio/PioExecute.sv" title="Full source"></snip>
+<snip src="src/Pio/PioExecute.sv" title="Full source"></snip>
 
 ### Encoding reference {#opcodeTable}
 
@@ -284,17 +284,17 @@ Everything `PioExecute` needs before it can decide: instruction fields, the sour
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/PioOperands.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioOperands.sv" title="Source"></snip>
 
 ### PioDecode {#decode}
 
 The delay/side-set field `cur[12:8]` is shared: with `sideSetCount` side-set bits, the top bits are the side-set value and the remaining `5 - sideSetCount` bits are the delay. With `opt`, the top bit is an enable flag. Thresholds and bit counts of 0 mean 32.
 
-<snip from="^module" src="Fpga/Pio/PioDecode.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioDecode.sv" title="Source"></snip>
 
 ### PioSourceMux {#sourceMux}
 
-<snip from="^module" src="Fpga/Pio/PioSourceMux.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioSourceMux.sv" title="Source"></snip>
 
 ### PioShiftIn and PioShiftOut {#shifters}
 
@@ -308,9 +308,9 @@ SPI uses left shifts (MSB first), UART uses right shifts (LSB first). This is wh
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/PioShiftIn.sv" title="PioShiftIn"></snip>
+<snip from="^module" src="src/Pio/PioShiftIn.sv" title="PioShiftIn"></snip>
 
-<snip from="^module" src="Fpga/Pio/PioShiftOut.sv" title="PioShiftOut"></snip>
+<snip from="^module" src="src/Pio/PioShiftOut.sv" title="PioShiftOut"></snip>
 
 ## Pin logic: PioPinUpdate and PioPinMerge {#pinLogic}
 
@@ -338,9 +338,9 @@ Writing <i>count</i> bits at pin <i>base</i> with wrap-around could be a per-bit
 <figcaption><code>PioPinMerge</code> on a toy 8-pin vector. Shaded cells are the pins being written.</figcaption>
 </figure>
 
-<snip from="^module" src="Fpga/Pio/PioPinMerge.sv" title="PioPinMerge"></snip>
+<snip from="^module" src="src/Pio/PioPinMerge.sv" title="PioPinMerge"></snip>
 
-<snip from="^module" src="Fpga/Pio/PioPinUpdate.sv" title="PioPinUpdate"></snip>
+<snip from="^module" src="src/Pio/PioPinUpdate.sv" title="PioPinUpdate"></snip>
 
 ## Differences from silicon {#differences}
 
@@ -369,7 +369,7 @@ None of them affects the UART programs, and the SPI and I2C programs run with th
 
 Silicon has 32 instruction words, and a JMP carries a 5-bit absolute address. The engine keeps the instruction format and widens everything around it.
 
-- **The program counter, the wrap points and the program memory are `PROG_ADDR_BITS` wide** (`Fpga/Interfaces/PioIsaPkg.sv`, 6 = 64 words). `PioToHex` (`PROG_ADDR_BITS` in `main.rs`) and `Tools/PioFrame.py` have the same constant; `PioFrameTest.py` fails if the three differ. Unwritten words are `jmp 0`. The frame parser accepts load frames of up to `PROG_WORDS` words.
+- **The program counter, the wrap points and the program memory are `PROG_ADDR_BITS` wide** (`src/Interfaces/PioIsaPkg.sv`, 6 = 64 words). `PioToHex` (`PROG_ADDR_BITS` in `main.rs`) and `Tools/PioFrame.py` have the same constant; `PioFrameTest.py` fails if the three differ. Unwritten words are `jmp 0`. The frame parser accepts load frames of up to `PROG_WORDS` words.
 - **`relativeJumps`** (config byte 2, bit 5, `PioProgramCfgIf`) changes what a JMP's 5-bit field means. Off (the reset value): the address, 0 to 31, exactly as on silicon. On: a signed offset, -16 to +15, from the address of the JMP itself, modulo the size of the memory; offset 0 is a jump to itself. The conditions, the delay and the side-set are unchanged. A jump that is taken still replaces the wrap. An EXEC'd JMP takes its offset from the address of the next instruction to fetch.
 - **`OUT PC` and `MOV PC`** take the low 5 bits when `relativeJumps` is off (as on silicon) and a full `PROG_ADDR_BITS`-wide absolute address when it is on, so a computed jump reaches the whole memory.
 - **The wrap** works at any address: `.wrap_target` and `.wrap` may be above 31. After the last word of the memory the counter goes back to 0.
@@ -380,7 +380,7 @@ Every encoding of JMP is already in use, so the mode is a property of the loaded
 
 </div>
 
-<snip src="Fpga/Interfaces/PioIsaPkg.sv" from="Program memory" to="PROG_WORDS" title="PROG_ADDR_BITS"></snip>
+<snip src="src/Interfaces/PioIsaPkg.sv" from="Program memory" to="PROG_WORDS" title="PROG_ADDR_BITS"></snip>
 
 <details class="detail" data-level="1"><summary>The assembler side</summary><div class="detailBody">
 
@@ -438,9 +438,9 @@ A first version took any width and any shift of up to 32 bits and did not fit: i
 
 The load frame carries `crcPoly`, `crcInit`, `crcXorOut` and `crcResidue` in that domain. **`PioFrame.py` / `PioLoad.py` convert them from the numbers a catalogue gives** (`PioCrcModel.engineWords`), so a user never sees the domain, except in one place: `mov x, crc` reads the register in its domain, which is the natural number **right-aligned for a reflected CRC** (ready to be shifted out to the right, least significant bit first) and **left-aligned for an MSB-first one** (ready to be shifted out to the left). A 16-bit XMODEM CRC reads `31C30000`, not `31C3`; `in crc, 16` takes the top 16 bits of it.
 
-<snip src="Fpga/Pio/PioCrc.sv" from="^module" to="^endmodule" title="PioCrc"></snip>
+<snip src="src/Pio/PioCrc.sv" from="^module" to="^endmodule" title="PioCrc"></snip>
 
-<snip src="Fpga/Pio/PioExecute.sv" from="---- CRC unit" until="assign levelReq.setData" title="Where PioExecute feeds the unit"></snip>
+<snip src="src/Pio/PioExecute.sv" from="---- CRC unit" until="assign levelReq.setData" title="Where PioExecute feeds the unit"></snip>
 
 ### Settings and common CRCs {#crcSettings}
 

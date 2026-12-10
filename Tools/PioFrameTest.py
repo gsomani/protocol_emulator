@@ -144,7 +144,7 @@ class CrcConfigTest(unittest.TestCase):
 
 class ProgramSizeTest(unittest.TestCase):
     def testTheWidthIsTheSameInSystemVerilogRustAndPython(self):
-        sv = int(re.search(r"PROG_ADDR_BITS\s*=\s*(\d+)", (repo / "Fpga/Interfaces/PioIsaPkg.sv").read_text()).group(1))
+        sv = int(re.search(r"PROG_ADDR_BITS\s*=\s*(\d+)", (repo / "src/Interfaces/PioIsaPkg.sv").read_text()).group(1))
         rust = int(re.search(r"const PROG_ADDR_BITS: usize = (\d+)", (repo / "Tools/PioToHex/src/main.rs").read_text()).group(1))
         self.assertEqual((sv, rust), (PROG_ADDR_BITS, PROG_ADDR_BITS))
         self.assertEqual(MAX_WORDS, 1 << PROG_ADDR_BITS)

@@ -46,20 +46,20 @@ output("read_slang PioIsaPkg.sv PioStatePkg.sv PioProgramCfgIf.sv PioPinCfgIf.sv
 prep -top PioExecuteFormal
 
 [files]
-../Fpga/Interfaces/PioIsaPkg.sv
-../Fpga/Interfaces/PioStatePkg.sv
-../Fpga/Interfaces/PioProgramCfgIf.sv
-../Fpga/Interfaces/PioPinCfgIf.sv
-../Fpga/Interfaces/PioShiftCfgIf.sv
-../Fpga/Interfaces/PinWriteIf.sv
-../Fpga/Pio/PioDecode.sv
-../Fpga/Pio/PioSourceMux.sv
-../Fpga/Pio/PioShiftIn.sv
-../Fpga/Pio/PioShiftOut.sv
-../Fpga/Pio/PioCrc.sv
-../Fpga/Pio/PioOperands.sv
-../Fpga/Pio/PioExecute.sv
-../Fpga/Pio/PioPinMerge.sv
-../Fpga/Pio/PioPinUpdate.sv
+../src/Interfaces/PioIsaPkg.sv
+../src/Interfaces/PioStatePkg.sv
+../src/Interfaces/PioProgramCfgIf.sv
+../src/Interfaces/PioPinCfgIf.sv
+../src/Interfaces/PioShiftCfgIf.sv
+../src/Interfaces/PinWriteIf.sv
+../src/Pio/PioDecode.sv
+../src/Pio/PioSourceMux.sv
+../src/Pio/PioShiftIn.sv
+../src/Pio/PioShiftOut.sv
+../src/Pio/PioCrc.sv
+../src/Pio/PioOperands.sv
+../src/Pio/PioExecute.sv
+../src/Pio/PioPinMerge.sv
+../src/Pio/PioPinUpdate.sv
 PioIsaSpec.sv
 PioExecuteFormal.sv

@@ -50,10 +50,10 @@ uart3: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUa
 uartTop: prep -top HostUartTxFormal
 
 [files]
-../Fpga/Interfaces/HostProtocolPkg.sv
-../Fpga/Interfaces/ByteStreamIf.sv
-../Fpga/Interfaces/RxPortIf.sv
-../Fpga/Pio/HostResponder.sv
-../Fpga/Pio/HostUartTx.sv
+../src/Interfaces/HostProtocolPkg.sv
+../src/Interfaces/ByteStreamIf.sv
+../src/Interfaces/RxPortIf.sv
+../src/Pio/HostResponder.sv
+../src/Pio/HostUartTx.sv
 HostTxFormal.sv
 HostUartTxFormal.sv

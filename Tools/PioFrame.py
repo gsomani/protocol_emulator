@@ -10,7 +10,7 @@ The loader has two engines. A frame for engine 1 has 10h added to its type (11, 
 engine 1 do too (91, 92); engine 0 frames are the ones above.
 The checksum makes the sum of every byte from the type through the checksum
 equal 0 modulo 256. The configuration byte order is documented in
-Fpga/Pio/PioConfigRegs.sv and docs/Site/HostLink.md#configRegs.
+src/Pio/PioConfigRegs.sv and docs/Site/HostLink.md#configRegs.
 """
 
 import json
@@ -26,7 +26,7 @@ RESP_ACK = 0x81
 RESP_DATA = 0x82
 ENGINE_BIT = 0x10      # added to a frame type (both ways) for engine 1
 ENGINES = 2
-PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in Fpga/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
+PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in src/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
 MAX_WORDS = 1 << PROG_ADDR_BITS     # instruction words in a load frame: the engine's program memory (silicon has 32; more needs relativeJumps)
 SILICON_WORDS = 32
 CLOCK_HZ = 27_000_000   # the clock of the FPGA board, and of the engines (Fpga/PioLoadTop.sv)
@@ -71,7 +71,7 @@ class LoadConfig:
     pinsOutInit: int = 0
     pinsDirInit: int = 0
     padOeInvert: int = 0        # bit n = 1: pad n drives when its direction bit is 0 (open drain)
-    # the CRC unit (Fpga/Pio/PioCrc.sv, Tools/PioCrcModel.py); it only acts when a program feeds it (crcFeedIn / crcFeedOut) and switches it on (set crc). The numbers are the
+    # the CRC unit (src/Pio/PioCrc.sv, Tools/PioCrcModel.py); it only acts when a program feeds it (crcFeedIn / crcFeedOut) and switches it on (set crc). The numbers are the
     # CRC's own, as a catalogue gives them; configBytes converts them to the engine's domain (PioCrcModel.engineWords). Only shifts of 1, 2, 4 and 8 bits feed it.
     crcWidth: int = 32          # 1..32 bits
     crcPoly: int = 0            # reflected form when crcReflected

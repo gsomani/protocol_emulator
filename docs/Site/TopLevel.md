@@ -88,7 +88,7 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 ### PulseStretch {#pulseStretch}
 
-<snip from="^module" src="Fpga/Pio/PulseStretch.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PulseStretch.sv" title="Source"></snip>
 
 ## PioLoadCore: everything but the pads {#pioLoadCore}
 
@@ -124,9 +124,9 @@ On a Pico the state machines of a PIO block share the eight IRQ flags: `irq set`
 
 `PioEngineTb` `runShare` tests it with `TestShareA` (engine 0) and `TestShareB` (engine 1): one engine signals the other with an absolute flag and gets its answer on a relative one, a stopped engine's copy follows the running one, a set and a clear in the very same clock leave the flag set, and the two copies are compared on every clock. Cutting the sharing, letting clear win, or not following while stopped each make it fail.
 
-<snip from="^module" src="Fpga/Pio/PioLoadCore.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioLoadCore.sv" title="Source"></snip>
 
-<snip from="^module" src="Fpga/Pio/PioSlice.sv" title="PioSlice source"></snip>
+<snip from="^module" src="src/Pio/PioSlice.sv" title="PioSlice source"></snip>
 
 ## PioBlock: the generic engine {#pioBlock}
 
@@ -146,13 +146,13 @@ A ROM that `PioToHex` generates from one `.pio` file fixes the program, so chang
 
 One state machine for now; more could be added behind the same interfaces.
 
-<snip from="^module" src="Fpga/Pio/PioBlock.sv" title="PioBlock"></snip>
+<snip from="^module" src="src/Pio/PioBlock.sv" title="PioBlock"></snip>
 
 ### PioProgramRam {#programRam}
 
 `PROG_WORDS` (64) × 16-bit memory written by the host and read combinationally by the engine, which is what lets one instruction complete per tick. Unwritten words are `jmp 0` (`0x0000`). The array is written by an ordinary `always` block and initialised in an `initial` block; the `initial` block dates from the sv2v flow, where a declaration initializer flattened the array into one wide register that synthesis could not map to RAM.
 
-<snip from="^module" src="Fpga/Pio/PioProgramRam.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioProgramRam.sv" title="Source"></snip>
 
 ## PioPads: tri-state pads {#pioPads}
 
@@ -172,11 +172,11 @@ The `enable` input of `PioPads` is the engine's `run`. While a new program loads
 
 Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPinsIf`, a choice from the sv2v flow, which turned the `inout` of a module with an interface port into a one-way connection ([details](Interfaces.md#plainPorts)), so the parent wires `pins.pinsOut`, `pins.pinsDir` and `pins.pinsIn` to it member by member.
 
-<snip from="^module" src="Fpga/Pio/PioPads.sv" title="Source"></snip>
+<snip from="^module" src="Fpga/PioPads.sv" title="Source"></snip>
 
 ## PioAsicTop: the Tiny Tapeout ASIC {#asicTop}
 
-`{{info.project.top_module}}` (`Fpga/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, FIFOs of 4 words and data frames of at most 4 words. The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
+`{{info.project.top_module}}` (`src/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, FIFOs of 4 words and data frames of at most 4 words. The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
 
 <div class="pinout">
 {{info.pinoutTable}}
@@ -186,7 +186,7 @@ Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPins
 
 <details class="detail" data-level="1"><summary>How the chip is built: <code>src/</code>, synthesis and the GDS</summary><div class="detailBody">
 
-`make asicSrc` copies the ASIC design's SystemVerilog from `Fpga/` into `src/` (generated, never edited) and updates `source_files` in `info.yaml`; `make asicSrcCheck` (in the `fpga` workflow) fails when they are out of date, and [the equivalence check](Formal.md) proves the routed netlist equivalent to `src/`. LibreLane hardens `src/` in GitHub Actions, reading the SystemVerilog with yosys-slang (`USE_SLANG`), with these settings from `src/config.json`:
+The ASIC is built from `src/`, the same SystemVerilog the FPGA build reads: `make asicSrc` writes the list of its files into `source_files` in `info.yaml` (`make asicSrcCheck`, in the `fpga` workflow, fails when it is out of date), and [the equivalence check](Formal.md) proves the routed netlist equivalent to `src/`. LibreLane hardens `src/` in GitHub Actions, reading the SystemVerilog with yosys-slang (`USE_SLANG`), with these settings from `src/config.json`:
 
 | Setting | Value | Why |
 |---|---|---|
@@ -195,7 +195,7 @@ Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPins
 | `PL_RESIZER_HOLD_SLACK_MARGIN`, `GRT_RESIZER_HOLD_SLACK_MARGIN` | {{config.PL_RESIZER_HOLD_SLACK_MARGIN}} ns, {{config.GRT_RESIZER_HOLD_SLACK_MARGIN}} ns | raised after two hold violations at the fast corner; the clock leaves ample setup slack for the extra buffers |
 | `EXTRA_EXCLUDED_CELLS` | `{{config.EXTRA_EXCLUDED_CELLS}}` | LibreLane hands the IO pad library to synthesis too, and ABC used pad cells as buffers, which placement could not place (GRT-0010) |
 
-Run `make asicSrc` after changing anything under `Fpga/`: `src/` is what the GDS flow reads. The checks of the ASIC, from quickest to slowest:
+Run `make asicSrc` after adding, removing or renaming a file of the ASIC design. The checks of the ASIC, from quickest to slowest:
 
 ```sh
 make Build/Verilator/PioAsicTb/VPioAsicTb && Build/Verilator/PioAsicTb/VPioAsicTb   # the local testbench (part of make loaderSim)
@@ -211,4 +211,4 @@ make gdsNetlist formalNetlist   # the same against the routed netlist of the lat
 
 </div></details>
 
-<snip from="^module" to="^\);" src="Fpga/PioAsicTop.sv" title="PioAsicTop: parameters and ports"></snip>
+<snip from="^module" to="^\);" src="src/PioAsicTop.sv" title="PioAsicTop: parameters and ports"></snip>

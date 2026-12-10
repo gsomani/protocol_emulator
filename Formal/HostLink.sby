@@ -31,13 +31,13 @@ gap1: read_slang PioIsaPkg.sv HostProtocolPkg.sv ByteStreamIf.sv FrameIf.sv Writ
 prep -top HostLinkFormal
 
 [files]
-../Fpga/Interfaces/PioIsaPkg.sv
-../Fpga/Interfaces/HostProtocolPkg.sv
-../Fpga/Interfaces/ByteStreamIf.sv
-../Fpga/Interfaces/FrameIf.sv
-../Fpga/Interfaces/WritePortIf.sv
-../Fpga/Interfaces/TxPortIf.sv
-../Fpga/Pio/FrameParser.sv
-../Fpga/Pio/ProgramLoader.sv
-../Fpga/Pio/DataPush.sv
+../src/Interfaces/PioIsaPkg.sv
+../src/Interfaces/HostProtocolPkg.sv
+../src/Interfaces/ByteStreamIf.sv
+../src/Interfaces/FrameIf.sv
+../src/Interfaces/WritePortIf.sv
+../src/Interfaces/TxPortIf.sv
+../src/Pio/FrameParser.sv
+../src/Pio/ProgramLoader.sv
+../src/Pio/DataPush.sv
 HostLinkFormal.sv

@@ -10,7 +10,7 @@ You can also include images in this folder and reference them in the markdown. E
 ## How it works
 
 This project runs PIO (the Raspberry Pi RP2040/RP2350 programmable I/O) programs
-on an FPGA. `Fpga/Pio/PioEngine.sv` is a SystemVerilog implementation of the PIO state
+on an FPGA. `src/Pio/PioEngine.sv` is a SystemVerilog implementation of the PIO state
 machine (all nine instructions, side-set, delay, wrap, fractional clock divider,
 TX/RX FIFOs, autopush/autopull). The programs are ordinary `.pio` files that also
 run unmodified on a Pico; both builds assemble the same source.
@@ -18,9 +18,9 @@ run unmodified on a Pico; both builds assemble the same source.
 The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, PS/2, SWD, JTAG and USB low-speed host programs (loaded over the UART; see `docs/Site/PioPrograms.md` and `docs/Site/HostLink.md`). The FPGA top
 level has two engines that are programmed over the serial line.
 
-The Tiny Tapeout ASIC top level is `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`), the same two-engine loader as the FPGA
-with 4-word FIFOs and a 5 MHz clock. `make asicSrc` copies its SystemVerilog into `src/`
-(generated; do not edit) and updates `source_files` in `info.yaml`.
+The Tiny Tapeout ASIC top level is `tt_um_pioEmulator` (`src/PioAsicTop.sv`), the same two-engine loader as the FPGA
+with 4-word FIFOs and a 5 MHz clock. Its SystemVerilog in `src/` is the same the FPGA build
+reads; `make asicSrc` keeps `source_files` in `info.yaml` in step.
 
 Pins: `ui[0]` UART RX and `uo[0]` UART TX (115200 8N1); `uo[1]` a program is running, `uo[2]` the last frame was
 rejected, `uo[3]` UART framing error seen, `uo[4]` serial activity; `uio[7:0]` are PIO pins 0 to 7. Frames and

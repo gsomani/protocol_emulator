@@ -140,7 +140,7 @@ The sections below follow this chain, in the order a byte travels: receive, pars
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/HostUartRx.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/HostUartRx.sv" title="Source"></snip>
 
 ## HostUartTx <span class="tag">byte transmitter</span> {#hostUartTx}
 
@@ -162,7 +162,7 @@ The transmitter is busy for ten bit times per byte. `ready` lets `HostResponder`
 <figcaption>Sending <code>A5</code>: a start bit, the data LSB first, and a stop bit, ten bit times in all. <code>periodsLeft</code> counts down 10 … 1 and <code>ready</code> stays low until it reaches 0. The next byte can start in the clock after.</figcaption>
 </figure>
 
-<snip from="^module" src="Fpga/Pio/HostUartTx.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/HostUartTx.sv" title="Source"></snip>
 
 ## FrameParser {#frameParser}
 
@@ -191,7 +191,7 @@ A frame that stalls for `TIMEOUT_CLKS` (270 000 clocks = 10 ms at 27 MHz) is aba
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/FrameParser.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/FrameParser.sv" title="Source"></snip>
 
 ## ProgramLoader {#programLoader}
 
@@ -203,7 +203,7 @@ Stopping the engine when the type byte arrives, and restarting it only on a good
 
 </div>
 
-<snip from="^module" src="Fpga/Pio/ProgramLoader.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/ProgramLoader.sv" title="Source"></snip>
 
 ## PioConfigRegs: the 43 settings bytes {#configRegs}
 
@@ -228,7 +228,7 @@ A load that does not set a field then behaves like a freshly configured Pico sta
 
 Bytes 26 to 42 are the settings of the [CRC unit](Engine.md#extensions): byte 26 = [5] reflected, [6] feedIn, [7] feedOut; bytes 27–30 crcPoly, 31–34 crcInit, 35–38 crcXorOut, 39–42 crcResidue, all little endian, in the unit's own domain (`PioLoad.py` converts them from the numbers a CRC catalogue gives).
 
-<snip from="^module" src="Fpga/Pio/PioConfigRegs.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/PioConfigRegs.sv" title="Source"></snip>
 
 ## DataPush {#dataPush}
 
@@ -240,7 +240,7 @@ If part of a frame could be pushed, the host would not know which words arrived 
 
 </div>
 
-<snip from="^module" src="Fpga/Pio/DataPush.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/DataPush.sv" title="Source"></snip>
 
 ## HostResponder {#hostResponder}
 
@@ -270,7 +270,7 @@ The host needs the outcome of the frame it just sent before it sends the next on
 
 </div></details>
 
-<snip from="^module" src="Fpga/Pio/HostResponder.sv" title="Source"></snip>
+<snip from="^module" src="src/Pio/HostResponder.sv" title="Source"></snip>
 
 ## The host tools that drive the link {#hostToolsLink}
 
