@@ -19,7 +19,7 @@ The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, P
 level has two engines that are programmed over the serial line.
 
 The Tiny Tapeout ASIC top level is `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`), the same two-engine loader as the FPGA
-with 4-word FIFOs and a 5 MHz clock. `make asicSrc` converts it with sv2v into the per-module files in `src/`
+with 4-word FIFOs and a 5 MHz clock. `make asicSrc` copies its SystemVerilog into `src/`
 (generated; do not edit) and updates `source_files` in `info.yaml`.
 
 Pins: `ui[0]` UART RX and `uo[0]` UART TX (115200 8N1); `uo[1]` a program is running, `uo[2]` the last frame was

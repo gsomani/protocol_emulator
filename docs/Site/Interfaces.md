@@ -16,7 +16,7 @@ The host-link modules pass frames, byte streams, FIFO ports and 26 configuration
 
 <div class="callout">
 
-yosys (through yosys-slang) and Verilator read the interfaces as they are; `sv2v`, which makes the ASIC's plain Verilog (see [Build flow](BuildFlow.md#makefiles)), inlines each into the modules that use it. They carry no logic.
+yosys (through yosys-slang, for the FPGA and in LibreLane for the ASIC) and Verilator read the interfaces as they are. They carry no logic.
 
 </div>
 
@@ -24,13 +24,8 @@ yosys (through yosys-slang) and Verilator read the interfaces as they are; `sv2v
 
 - **Interface ports:** `PioEngine`, `PioExecute`, `PioBlock`, `PioConfigRegs` and `PioPinUpdate` take the interfaces above, so their port lists are short. `PioPinUpdate` takes the pin mapping as `PioPinCfgIf.user` and the writers' requests as `PinWriteIf.target`.
 - **Plain-port helpers:** the other small combinational modules below `PioExecute` (`PioOperands`, `PioFifo`, ...) keep plain ports.
-- **PioPads** keeps plain ports (`pad`, `oeInvert`, `pinsOut`, `pinsDir`, `pinsIn`) because it has an `inout`. `sv2v` (the ASIC's `src/`) inlines a module with an interface port into its parent and then turns an `inout` into a one-way connection, which would stop the pad level (and the pull-up) from reaching `pinsIn`. The parent connects the members of its `PioPinsIf` to the pads, so the `pads` modport is unused.
-
-<details class="detail" data-level="1"><summary>sv2v and interface ports</summary><div class="detailBody">
-
-`sv2v` cannot convert a module with an interface port on its own. It inlines the module into whatever instantiates it, which then refers to the signals hierarchically. The Makefile passes the interfaces, the packages and every module with an interface port (found with the pattern `If.modport name`) to each conversion. Those modules' own `.v` files are empty and their logic appears inside the generated parent. Because of the inlining, a testbench instance of an interface should not share a name with a testbench variable (for example `frame` or `out`).
-
-</div></details>
+- **PioPads** keeps plain ports (`pad`, `oeInvert`, `pinsOut`, `pinsDir`, `pinsIn`) because it has an `inout`: sv2v, which made the ASIC's `src/` until December 2026, inlined a module with an interface port into its parent and then turned an `inout` into a one-way connection, which would have stopped the pad level (and the pull-up) from reaching `pinsIn`. The parent connects the members of its `PioPinsIf` to the pads.
+- **PioAsicPads**, the ASIC's counterpart (the `uio` pins, no `inout`), takes `PioPinsIf.pads`: it keeps `tt_um_pioEmulator` free of interface member access, which the Tiny Tapeout tools' port check (yosys `read_verilog -sv`) does not parse ([the ASIC's src/](BuildFlow.md#makefiles)).
 
 ## The interfaces and packages {#summary}
 

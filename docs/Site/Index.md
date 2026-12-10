@@ -92,6 +92,7 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | `Fpga/Interfaces/` | SystemVerilog interfaces that carry signals between modules, plus the packages (frame constants, instruction fields, state-machine struct) | [Interfaces](Interfaces.md) |
 | `Fpga/PioLoadTop.sv` | Board top level | [PioLoadTop](TopLevel.md#pioLoadTop) |
 | `Fpga/PioAsicTop.sv` | Tiny Tapeout ASIC top level `tt_um_pioEmulator` | [PioAsicTop](TopLevel.md#asicTop) |
+| `Fpga/PioAsicPads.sv` | the ASIC's PIO pins on the `uio` pins (`PioAsicPads`) | [PioAsicTop](TopLevel.md#asicTop) |
 | `Fpga/Sim/` | Testbenches, device models, test programs | [Tests](Testing.md) |
 | `Formal/` | Formal checkers and reference models (SymbiYosys) | [Formal proofs](Formal.md) |
 | `Tools/` | Python host tools and the Rust assembler front end `PioToHex` | [Host tools](HostTools.md), [Build flow](BuildFlow.md) |
@@ -99,12 +100,12 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | `Makefile`, `Pio.mk`, `Fpga.mk` | Build, simulate, program | [Build flow](BuildFlow.md) |
 | `docs/Site/` | The documentation: the pages of this site in Markdown, `Diagrams/` (drawn, SVG), `Figures/` (timing diagrams from the simulation) and `Assets/` (stylesheet and script). `Tools/BuildSite.py` (`make docSite`) builds them into `Site/` | [Make targets](BuildFlow.md#targets) |
 | `Site/` | This website as built HTML (`make docSite`; generated, not committed). Its sources are in `docs/Site/`: the pages, `Diagrams/` (drawn), `Figures/` (timing diagrams made from the simulation) and `Assets/` (stylesheet and script) | — |
-| `src/`, `test/`, `info.yaml` | Tiny Tapeout ASIC: `src/` is the sv2v output of `Fpga/` (`tt_um_pioEmulator`, `make asicSrc`), `test/` its cocotb test | — |
+| `src/`, `test/`, `info.yaml` | Tiny Tapeout ASIC: `src/` is a copy of the ASIC design's SystemVerilog in `Fpga/` (`tt_um_pioEmulator`, `make asicSrc`), `test/` its cocotb test | — |
 
 <details class="detail" data-level="1"><summary>Every folder and file, one line each</summary><div class="detailBody">
 
 ```
-Makefile                 settings; includes Pio.mk and Fpga.mk; sv2v, the simulations (sim, loaderSim, toolsTest), lint, formal, docSite
+Makefile                 settings; includes Pio.mk and Fpga.mk; the ASIC's src/, the simulations (sim, loaderSim, toolsTest), lint, formal, docSite
 Pio.mk                   .pio -> Build/<Name>.{hex,json}; Pico build/flash targets
 Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
 TangPrimer20KDock.cst    full pin reference for the board (all commented out)
@@ -114,6 +115,7 @@ Fpga/
   Pio/                   the PIO state machine, the CRC unit and the UART host link, one module per file
   PioLoadTop.sv/.cst     board top level for the UART-programmed engine
   PioAsicTop.sv          Tiny Tapeout ASIC top level (tt_um_pioEmulator)
+  PioAsicPads.sv         its PIO pins on the uio pins (PioPinsIf to uio_out / uio_oe / uio_in)
   Lint/Lint.vlt          Verilator lint waivers (make lint)
   Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
     ClockBench.h         time and clock handling shared by the C++ testbenches (checks, optional waveform)
@@ -168,7 +170,7 @@ Tools/PicoSupport.py     shared by the board checks: the Pico's report lines and
 Tools/*Test.py           unit tests of the tools (make toolsTest);  FakeShifterLink.py: the fake link of PioJtagTest.py and PioSwdTest.py
 Tools/BuildSite.py       builds the documentation website in Site/ from the Markdown pages in docs/Site/ (make docSite)
 Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
-Tools/AsicSources.py     copies the sv2v output of the ASIC design into src/ and keeps info.yaml's source_files in step (make asicSrc)
+Tools/AsicSources.py     copies the ASIC design's SystemVerilog into src/ and keeps info.yaml's source_files in step (make asicSrc)
 Tools/AsicFrames.py      the frames the ASIC testbench sends;  AsicSynth.sh: ASIC synthesis the way the gds workflow runs it
 docs/Site/               the pages of this website (Markdown); Diagrams/ the drawn diagrams (SVG), Figures/ the timing
                          diagrams from the simulation (make timingFigures), Assets/ the stylesheet and script
@@ -183,7 +185,7 @@ The USB tools are explained with [the USB programs](PioPrograms.md#usb): [NRZI a
 
 ## Quick start {#quickStart}
 
-Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build) (yosys with the yosys-slang plugin, nextpnr-himbaechel, gowin_pack, openFPGALoader), sv2v for the ASIC sources, Verilator (simulations, timing diagrams and lint), Rust, and for the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset the build uses `~/oss-cad-suite`.
+Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build) (yosys with the yosys-slang plugin, nextpnr-himbaechel, gowin_pack, openFPGALoader), Verilator (simulations, timing diagrams and lint), Rust, and for the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset the build uses `~/oss-cad-suite`.
 
 <pre class="plain">make sim                               # simulate everything, no hardware needed
 make                                   # synth + place&amp;route + bitstream -&gt; Build/PioLoadTop.fs

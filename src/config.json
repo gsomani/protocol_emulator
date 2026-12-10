@@ -27,6 +27,10 @@
   "//": "(placement then fails with GRT-0010 '... is not placed'): keep them out of synthesis and PnR.",
   "EXTRA_EXCLUDED_CELLS": ["sg13cmos5l_IOPad*"],
 
+  "//": "The sources are SystemVerilog (interfaces, packages, structs): synthesise them with the yosys-slang frontend",
+  "//": "(read_slang), as the FPGA build does, instead of yosys's read_verilog -sv.",
+  "USE_SLANG": 1,
+
   "//": "RUN_LINTER, LINTER_INCLUDE_PDK_MODELS - Disabling the linter is not recommended!",
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,

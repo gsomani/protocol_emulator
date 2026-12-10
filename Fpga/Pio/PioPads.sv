@@ -12,10 +12,10 @@
 // at 0, a 1 written to the direction releases the line (it floats high through
 // the pull-up) and a 0 pulls it low.
 //
-// Plain ports on purpose (not a PioPinsIf): sv2v inlines a module with an interface
-// port into its parent and then turns an inout into a one-way connection, which
-// would stop the pad level (and the pull-up) from reaching pinsIn. The parent
-// connects the members of its PioPinsIf here.
+// Plain ports, not a PioPinsIf: sv2v, which made the ASIC's Verilog until December
+// 2026, inlined a module with an interface port into its parent and turned an inout
+// into a one-way connection, which would stop the pad level (and the pull-up) from
+// reaching pinsIn. The parent connects the members of its PioPinsIf here.
 `default_nettype none
 
 module PioPads #(

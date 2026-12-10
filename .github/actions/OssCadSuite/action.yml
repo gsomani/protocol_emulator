@@ -1,8 +1,8 @@
 name: oss-cad-suite
 description: >
   The oss-cad-suite build the workflows use (cached), exported as OSS_CAD_SUITE for the Makefile (Fpga.mk sources its
-  environment before every tool); optionally its bin directory on the PATH (for Verilator, which the Makefile calls
-  directly). sv2v is not installed: only make asicSrc uses it, and src/ is committed.
+  environment before every tool); optionally its bin directory on the PATH (for Verilator, which the Makefile and the
+  cocotb test call directly).
 
 inputs:
   date:

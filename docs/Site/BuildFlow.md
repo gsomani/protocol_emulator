@@ -53,11 +53,11 @@ Program-dependent settings (`.wrap_target`, `.wrap`, `.side_set`) come from the 
 
 #### Makefile
 
-Top-level settings (`top`, `pioNames`, `src`, `cst`), the `sv2v` rule (for the ASIC's `src/`), every simulation target and the frame files used by end-to-end tests. The bitstream holds no program, so editing a `.pio` file only re-assembles it; synthesis does not run again.
+Top-level settings (`top`, `pioNames`, `src`, `cst`), the ASIC's `src/` (`make asicSrc`), every simulation target and the frame files used by end-to-end tests. The bitstream holds no program, so editing a `.pio` file only re-assembles it; synthesis does not run again.
 
 <div class="why"><b class="whyTitle">Why yosys reads the SystemVerilog through yosys-slang</b>
 
-The source uses interfaces, structs, enums and packages for readability. yosys's own `read_verilog -sv` stops at package imports, so the FPGA build reads the sources with the yosys-slang plugin (`read_slang`, part of the oss-cad-suite), and Verilator simulates the same files; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged. Only the Tiny Tapeout flow still gets plain Verilog, from `sv2v` (`make asicSrc`).
+The source uses interfaces, structs, enums and packages for readability. yosys's own `read_verilog -sv` stops at package imports, so the FPGA build reads the sources with the yosys-slang plugin (`read_slang`, part of the oss-cad-suite), as does LibreLane for the ASIC (`USE_SLANG` in `src/config.json`), and Verilator simulates the same files; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged.
 
 </div>
 
@@ -81,15 +81,13 @@ Generic flow: `synth`, `pnr`, `pack`, `prog`, `flash`, `clean`, that is yosys `s
 
 </div>
 
-<details class="detail" data-level="1"><summary>Why sv2v?</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>The ASIC's <code>src/</code></summary><div class="detailBody">
 
-All hand-written hardware is SystemVerilog (interfaces, `logic`, `always_ff`, enums). The Tiny Tapeout flow reads plain Verilog from `src/`, so `make sv2v` converts each file with `sv2v` into `Build/Sv/` (same sub-path, `.v` extension) and `make asicSrc` copies the ASIC design's files into `src/`; they must not be edited. The FPGA build, the simulations and the timing diagrams do not use them: yosys reads the SystemVerilog with yosys-slang, Verilator compiles it directly.
-
-Modules with an interface port (such as `FooIf.modport name`) cannot be converted alone: `sv2v` inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface and package files (`svSupport`: `Fpga/Interfaces/*.sv` plus the modules with interface ports) as extra inputs; their own `.v` outputs are empty. `sv2v` also prints a note when such a module produces no output; the Makefile prints one `sv2v <file>` line per conversion, filters that note out and shows any real error and deletes the failed output. It also drops `` `timescale ``, so simulations compile a generated `Build/Sv/Timescale.v` (1 ns / 1 ps) first.
+The Tiny Tapeout flow only reads files in `src/`, so `make asicSrc` copies the ASIC design's SystemVerilog there (`src/<Name>.sv`, each with a first line naming its source; never edit them) and `Tools/AsicSources.py` writes the list into `source_files` in `info.yaml`. The top level comes first, because tt-support-tools reads the design's ports from the first file alone with yosys's `read_verilog -sv`; that is also why the pin wiring of `tt_um_pioEmulator`, which reads the members of a `PioPinsIf`, is in a module of its own (`PioAsicPads`). Then come the packages, before the files that import them (LibreLane lints with Verilator, which needs that order), the interfaces and the modules. `make asicSrcCheck` fails when `src/` or `info.yaml` differs from what `make asicSrc` writes; the `fpga` workflow runs it after lint. sv2v made plain Verilog for `src/` until December 2026.
 
 </div></details>
 
-<snip from="^svOut" src="Makefile" title="The sv2v rule in the Makefile" to="^\.PHONY: sv2v"></snip>
+<snip from="^# The Tiny Tapeout flow only reads" src="Makefile" title="The ASIC's src/ in the Makefile" to="^\t@git diff"></snip>
 
 <snip from="^# Step 1" src="Fpga.mk" title="FPGA flow: synth, place and route, pack" to="^\$\(bitstream\)"></snip>
 
@@ -101,7 +99,7 @@ To lint the SystemVerilog itself: `make lint` (Verilator), or by hand `slang --i
 
 - **One module per file**, named like the file (UpperCamelCase), under 250 lines; a module is split rather than let a file grow past that. The testbench wrappers (`Fpga/Sim/*Dut.sv`) are SystemVerilog too; the testbenches and device models are C++.
 - **Related signals travel in interfaces** (`Fpga/Interfaces/`, one per file, named `...If`). A module port is `FooIf.modport name`, and the modport gives the direction (`FrameIf.parser` drives, `FrameIf.sink` reads). `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take interfaces, so their port lists are short; the small combinational helpers below `PioExecute` (`PioOperands`, `PioFifo`, `PioPinMerge`, ...) keep plain ports. See [Interfaces](Interfaces.md) for each one and for why `PioPads` keeps plain ports. One interface is not listed there: `PinWriteIf` carries one pin vector's update requests (the OUT/MOV, SET and side-set enables and data, and `sideCount`) from `PioExecute` to `PioPinUpdate`, one instance for the pin levels and one for the directions; `PioPinUpdate` takes the bases and counts from `PioPinCfgIf`.
-- **Shared constants live in packages**, passed to every tool (and every `sv2v` conversion) with the interfaces. `HostProtocolPkg` holds the frame format (magic bytes, frame types, header size, status codes) for `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`, and `Tools/PioFrame.py` holds the same values. `PioStatePkg` holds `pioState_t`, the registers of one state machine as one struct (`PioEngine` holds `st`, `PioExecute` computes `nst`; the reset value is all zero but `osrCount` = 32).
+- **Shared constants live in packages**, passed to every tool with the interfaces. `HostProtocolPkg` holds the frame format (magic bytes, frame types, header size, status codes) for `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`, and `Tools/PioFrame.py` holds the same values. `PioStatePkg` holds `pioState_t`, the registers of one state machine as one struct (`PioEngine` holds `st`, `PioExecute` computes `nst`; the reset value is all zero but `osrCount` = 32).
 - **Fields are named, not binary.** `PioIsaPkg` has enums for the opcode, JMP condition, WAIT source, IN/MOV source, OUT/MOV/SET destination and MOV operation, and `PioExecute`, `PioOperands` and `PioSourceMux` `case` on them. The load frame's configuration byte numbers are the `cfgReg_t` enum in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`, `HostUartRx`) uses a `state_t` enum.
 - **The testbenches set the interfaces from C++.** They write the program into a `PioBlock` (`PioBlockBench.h`) and set its configuration interfaces directly ([PioEngineTb](Testing.md#engineTests)).
 
@@ -132,7 +130,7 @@ All of these are make variables, set on the command line (for example `make FREQ
 |---|---|---|
 | `pioNames` | `UartTx UartRx` | Programs to assemble; each is `Pico/src/PioPrograms/<Name>.pio` |
 | `simPioNames` | the test programs and `SpiCpha0 SpiCpha1` | Programs the engine testbench and the timing diagrams read |
-| `src` | `PioLoadTop` and the engine (their `Build/Sv/` files) | Verilog files given to yosys |
+| `src` | the interfaces, `PioLoadTop` and the engine (`Fpga/**/*.sv`) | SystemVerilog files given to yosys (yosys-slang) |
 | `top` | `PioLoadTop` | Top module; also names `Build/<top>.fs` and `Fpga/<top>.cst` |
 | `cst` | `Fpga/$(top).cst` | Pin constraints |
 | `FREQ_MHZ` | `27` | Timing target for nextpnr |

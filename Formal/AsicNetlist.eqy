@@ -1,12 +1,12 @@
 # Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run's
-# tt_submission artifact holds both (src/*.v, the sv2v output, and tt_submission/tt_um_pioEmulator.v, the routed gate-level netlist).
-# With Formal/AsicSrc.eqy (Fpga/ against src/) this closes the chain from the SystemVerilog to the cells on the chip.
+# tt_submission artifact holds both (src/*.sv, copies of Fpga/ that make asicSrcCheck keeps current, and tt_submission/tt_um_pioEmulator.v,
+# the routed gate-level netlist). This closes the chain from the SystemVerilog to the cells on the chip.
 # Run: make formalNetlist   (make gdsNetlist first fetches the artifact of the latest successful gds workflow run into Build/Gds/)
 #
 # The cells are read from the PDK's Liberty file as logic (read_liberty without -lib turns each cell's function into gates, the flip-flop
 # into a $_DFF_ with its reset), so the cells' behaviour comes from the same data the flow synthesised against. Filler, decap, antenna
 # and tie cells have no function besides their tie value. The flow keeps the register names (one bit per flip-flop, named <reg>[<bit>]),
-# so the gold's registers are split into bits with the same names and each flip-flop is matched, as in AsicSrc.eqy: a pass is unbounded.
+# so the gold's registers are split into bits with the same names and each flip-flop is matched: a pass is unbounded.
 #
 # Except two state machines, which synthesis (yosys fsm) re-encodes one-hot: core.responder.state (3 bits, 6 states) and core.uart.state
 # (3 bits, 5 states). The gate's flip-flops of each are gathered into one wire of the RTL's name, and the [recode] sections below map the
@@ -18,7 +18,9 @@
 # Build/Formal/AsicNetlist.eqy.
 
 [gold]
-read_verilog -sv @GDS_DIR@/src/*.v
+# the SystemVerilog through yosys-slang, the frontend LibreLane synthesised it with (USE_SLANG)
+plugin -i slang
+read_slang @GDS_DIR@/src/*.sv --top tt_um_pioEmulator
 prep -top tt_um_pioEmulator
 flatten
 # the two re-encoded state registers: their unreachable codes made X for the readers (Formal/FsmStateSanitize.v explains why and why
@@ -51,7 +53,7 @@ opt_expr -keepdc
 opt_clean
 memory_map
 # no power-up values: the chip's flip-flops have none (the RTL's initial values serve the FPGA and the simulation); the comparison is
-# from reset, as in AsicSrc.eqy
+# from reset
 setattr -unset init w:*
 opt_clean
 simplemap t:$*dff*
@@ -77,7 +79,8 @@ rename -hide w:fsmResp* w:fsmUart*
 opt_clean
 # and those it cannot find, as they have no reset (power-up X) and are only ever written one value, which synthesis may then treat as a
 # constant: frameType[7:2] (0) takes baseType, 1 or 2; payloadTotal[8] (0), at most 43 + 2 x 64 = 171 whenever lenOk lets it be
-# written; and the UART transmitter's shift[8] (1), loaded with the stop bit and shifted with ones from the top. Each is first proved to
+# written; the UART transmitter's shift[8] (1), loaded with the stop bit and shifted with ones from the top; and the responder's word
+# count n[6:3] (0), at most MAX_FRAME_WORDS = 4 on the ASIC. Each is first proved to
 # keep that value (sat -verify: from any state where it holds it, it holds it the next clock too; the script stops otherwise), then tied.
 cd tt_um_pioEmulator
 sat -seq 2 -set-at 1 \core.frame.frameType[2] 0 -prove \core.frame.frameType[2] 0 -verify
@@ -88,6 +91,10 @@ sat -seq 2 -set-at 1 \core.frame.frameType[6] 0 -prove \core.frame.frameType[6] 
 sat -seq 2 -set-at 1 \core.frame.frameType[7] 0 -prove \core.frame.frameType[7] 0 -verify
 sat -seq 2 -set-at 1 \core.parser.payloadTotal[8] 0 -prove \core.parser.payloadTotal[8] 0 -verify
 sat -seq 2 -set-at 1 \core.uartOut.shift[8] 1 -prove \core.uartOut.shift[8] 1 -verify
+sat -seq 2 -set-at 1 \core.responder.n[3] 0 -prove \core.responder.n[3] 0 -verify
+sat -seq 2 -set-at 1 \core.responder.n[4] 0 -prove \core.responder.n[4] 0 -verify
+sat -seq 2 -set-at 1 \core.responder.n[5] 0 -prove \core.responder.n[5] 0 -verify
+sat -seq 2 -set-at 1 \core.responder.n[6] 0 -prove \core.responder.n[6] 0 -verify
 delete w:core.frame.frameType?2? %x:+[Q] w:core.frame.frameType?2? %d
 delete w:core.frame.frameType?3? %x:+[Q] w:core.frame.frameType?3? %d
 delete w:core.frame.frameType?4? %x:+[Q] w:core.frame.frameType?4? %d
@@ -96,6 +103,10 @@ delete w:core.frame.frameType?6? %x:+[Q] w:core.frame.frameType?6? %d
 delete w:core.frame.frameType?7? %x:+[Q] w:core.frame.frameType?7? %d
 delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
 delete w:core.uartOut.shift?8? %x:+[Q] w:core.uartOut.shift?8? %d
+delete w:core.responder.n?3? %x:+[Q] w:core.responder.n?3? %d
+delete w:core.responder.n?4? %x:+[Q] w:core.responder.n?4? %d
+delete w:core.responder.n?5? %x:+[Q] w:core.responder.n?5? %d
+delete w:core.responder.n?6? %x:+[Q] w:core.responder.n?6? %d
 connect -set \core.frame.frameType[2] 1'0
 connect -set \core.frame.frameType[3] 1'0
 connect -set \core.frame.frameType[4] 1'0
@@ -104,6 +115,10 @@ connect -set \core.frame.frameType[6] 1'0
 connect -set \core.frame.frameType[7] 1'0
 connect -set \core.parser.payloadTotal[8] 1'0
 connect -set \core.uartOut.shift[8] 1'1
+connect -set \core.responder.n[3] 1'0
+connect -set \core.responder.n[4] 1'0
+connect -set \core.responder.n[5] 1'0
+connect -set \core.responder.n[6] 1'0
 cd ..
 # flip-flops that synthesis merged because they are identical (the two engines' synchronisers of the same pads): merged here too, twice
 # for the two stages, so the netlist's one flip-flop has both names
@@ -206,10 +221,14 @@ amend uio_oe*
 amend uio_out*
 
 # names the flow chose for a flip-flop that the RTL computes rather than names: the frame type without the engine bit is the received
-# byte (bits 0..3, 5, 6), and bit 1 of the delay field's width (5 - sideSetCount) is sideSetCount[1]
+# byte (bits 0..3, 5, 6), bit 1 of the delay field's width (5 - sideSetCount) is sideSetCount[1], and the low five bits of the
+# autopush and autopull thresholds (0 read as 32, so those bits are the register's either way) are the configured pushThresh and
+# pullThresh (the yosys-slang netlist names these after PioDecode's pushThr and pullThr)
 [match tt_um_pioEmulator]
 gold-match /core\.rxBytes\.data\[([0-35-6])\]/ /core\.parser\.baseType\[\1\]/
 gold-match /core\.slice([01])\.progCfg\.sideSetCount\[1\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.delayBits\[1\]/
+gold-match /core\.slice([01])\.shiftCfg\.pushThresh\[([0-4])\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.pushThr\[\2\]/
+gold-match /core\.slice([01])\.shiftCfg\.pullThresh\[([0-4])\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.pullThr\[\2\]/
 
 # RTL code -> gate code (one-hot), from the synthesis log
 [recode tt_um_pioEmulator core.responder.state]
@@ -232,11 +251,13 @@ use sby
 depth 2
 engine smtbmc bitwuzla
 
-# yosys's own induction (sat -tempinduct) for the one partition where the X modelling of the sby strategy cannot finish the proof: with
-# an X in the register at the start of the induction step, the synthesised netlist's logic for responder.sum[7] keeps the X one clock
-# longer than the RTL's (both give the same value for 0 and for 1, and it would hold the X only where the RTL's is X too), while
-# sat's undef modelling does not lose the case split. Same proof (unbounded, every input), another engine.
+# yosys's own induction (sat -tempinduct) for the partitions where the X modelling of the sby strategy cannot finish the proof: with
+# an X in the register at the start of the induction step, the synthesised netlist's logic for responder.sum[7] (and, in the netlist
+# synthesised through yosys-slang, responder.wordsLeft[0]) keeps the X one clock longer than the RTL's (both give the same value for 0
+# and for 1, and it would hold the X only where the RTL's is X too), while sat's undef modelling does not lose the case split. Same
+# proof (unbounded, every input), another engine.
 [strategy sat]
 use sat
 depth 4
 pin tt_um_pioEmulator.core.responder.sum.7
+pin tt_um_pioEmulator.core.responder.wordsLeft.0

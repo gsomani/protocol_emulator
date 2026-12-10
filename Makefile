@@ -3,7 +3,6 @@
 #   make                  synth + place&route + bitstream  -> Build/PioLoadTop.fs (PIO engines programmed over UART)
 #   make prog             load to SRAM        make flash   write to flash
 #   make pioHex           assemble the .pio programs only (Build/<Name>.{hex,json})
-#   make sv2v             convert every Fpga/**/*.sv to Verilog under Build/Sv/
 #   make sim              run every simulation: tool tests, UART loader, PIO engine (Verilator)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
 #   make lint             Verilator lint of the synthesisable SystemVerilog (Fpga/**/*.sv except Sim)
@@ -28,37 +27,18 @@ cst          ?= Fpga/$(top).cst
 include Pio.mk
 
 # All hand-written hardware is SystemVerilog (Fpga/**/*.sv; the interfaces are in
-# Fpga/Interfaces together with the HostProtocolPkg package). sv2v converts each
-# file to plain Verilog-2005 under Build/Sv/ (same sub-path, .v extension), never edit it;
-# make asicSrc copies the ASIC design's into src/. The FPGA build reads the SystemVerilog
-# itself (yosys-slang, see Fpga.mk), as do the simulations and the timing diagrams
-# (Verilator) and the formal runs. svOut maps source paths to their generated files.
-svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
+# Fpga/Interfaces together with the packages). Every tool reads it as it is: yosys
+# through the yosys-slang frontend (the FPGA build, see Fpga.mk, the formal runs, and
+# LibreLane for the ASIC, whose src/ holds copies: make asicSrc) and Verilator (the
+# simulations, the timing diagrams and lint).
 svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
-# only the design: the testbench wrappers and models (Fpga/Sim) are not converted, Verilator reads them directly
+# only the design: the testbench wrappers and models (Fpga/Sim) are not synthesised
 svSrc        := $(filter-out Fpga/Interfaces/% Fpga/Sim/%,$(wildcard Fpga/*.sv Fpga/*/*.sv))
-# Modules with an interface port (`FooIf.modport name`): sv2v cannot convert them on
-# their own, it inlines each into the module that instantiates it. Every conversion
-# therefore gets the interfaces and these modules as extra inputs (they produce no
-# output of their own, so their .v files are empty).
-svIfaceMods  := $(shell grep -lE 'If\.[a-z][A-Za-z]* +[a-z]' $(svSrc))
 
 pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
-pioEngineSrc := $(call svOut,$(pioEngineSv))
+asicTopSv    := Fpga/PioAsicTop.sv Fpga/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
 src          ?= $(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv)
 include Fpga.mk
-
-# Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.
-svSupport    := $(svIfaces) $(svIfaceMods)
-
-$(buildDir)/Sv/%.v: Fpga/%.sv $(svSupport)
-	@mkdir -p $(dir $@)
-	@echo "sv2v $<"
-	@$(fpgaEnv) sv2v $(sort $(svSupport) $<) -w $@ 2> $@.log || { cat $@.log >&2; rm -f $@ $@.log; exit 1; }
-	@grep -v 'output is empty' $@.log >&2 || true; rm -f $@.log
-
-.PHONY: sv2v
-sv2v: $(call svOut,$(svSrc))
 
 # ---- Simulation (Verilator) ----
 # Every testbench is C++ (Fpga/Sim/<Name>Tb.cpp, built on ClockBench.h) driving the design itself when it has
@@ -231,10 +211,10 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 	        && echo "   PASS" || { echo "   FAIL (see $(buildDir)/Formal/$${name}_$$task.log)"; exit 1; }; \
 	done
 
-# Equivalence checks (EQY), each an unbounded proof over every flip-flop; together they link Fpga/ to the cells on the chip:
-#   formalSrc      Fpga/*.sv (yosys-slang) against src/*.v, the sv2v output the GDS flow reads (Formal/AsicSrc.eqy; ~45 minutes)
-#   formalNetlist  a GDS run's src/*.v against the routed gate-level netlist it produced (Formal/AsicNetlist.eqy), cells from the
-#                  PDK's Liberty file. GDS_DIR is the unpacked tt_submission artifact: make gdsNetlist fetches the one of the latest
+# Equivalence check (EQY), an unbounded proof over every flip-flop; with make asicSrcCheck (src/ is a copy of Fpga/) it links Fpga/
+# to the cells on the chip:
+#   formalNetlist  a GDS run's src/*.sv (yosys-slang) against the routed gate-level netlist it produced (Formal/AsicNetlist.eqy),
+#                  cells from the PDK's Liberty file. GDS_DIR is the unpacked tt_submission artifact: make gdsNetlist fetches the one of the latest
 #                  successful gds workflow run into $(buildDir)/Gds/<commit> and points $(buildDir)/Gds/latest at it.
 # The netlist is only as current as the GDS run: after a change to src/, run the gds workflow again before make formalNetlist.
 #   asicSynth      the gds workflow's flow up to and including synthesis, locally (~1 minute; Tools/AsicSynth.sh: the same
@@ -243,16 +223,12 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard Fpga/Pio/*.s
 #                  workflow runs the same script with the container on every push, on through detailed placement
 #                  (LIBRELANE_TO=OpenROAD.DetailedPlacement), and uploads the netlist (synth_netlist)
 #   formalSynth    formalNetlist on that netlist: the current src/ against what synthesis makes of it, without a GDS run
-.PHONY: formalSrc formalNetlist gdsNetlist asicSynth formalSynth
+.PHONY: formalNetlist gdsNetlist asicSynth formalSynth
 eqyJobs  ?= $(shell nproc)
 netlistRun ?= AsicNetlist
 PDK_ROOT ?= $(HOME)/.ciel
 GDS_DIR  ?= $(buildDir)/Gds/latest
 LIBERTY  ?= $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
-formalSrc:
-	@mkdir -p $(buildDir)/Formal
-	cd Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d ../$(buildDir)/Formal/AsicSrc AsicSrc.eqy > ../$(buildDir)/Formal/AsicSrc.log 2>&1 \
-	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/AsicSrc.log)"; exit 1; }
 formalNetlist: Formal/AsicNetlist.eqy Formal/FsmStateSanitize.v
 	@test -f $(GDS_DIR)/tt_submission/tt_um_pioEmulator.v || { echo "no netlist in $(GDS_DIR): make gdsNetlist"; exit 1; }
 	@mkdir -p $(buildDir)/Formal
@@ -340,7 +316,7 @@ endef
 $(foreach d,$(fifoDepths),$(eval $(call fifoTb,$(d))))
 sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
 top_PioAsicTb        := PioAsicDut
-src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv Fpga/PioAsicTop.sv $(pioEngineSv) $(sramTbSrc)
+src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(pioEngineSv) $(sramTbSrc)
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
@@ -405,17 +381,25 @@ timingCheck: $(figureSrc)
 	python3 Tools/PioTimingFigures.py --check
 
 # ---------------------------------------------------------------- Tiny Tapeout ASIC
-# The ASIC flow reads plain Verilog from src/, so the design (Fpga/PioAsicTop.sv and Fpga/Pio/*.sv) is converted with sv2v and each
-# resulting module is copied to src/<Name>.v (committed, never edit). The conversions that come out empty (modules with interface ports,
-# which sv2v inlines into their parent) are skipped. Tools/AsicSources.py also rewrites `source_files` in info.yaml to match.
-# `make asicSrc` rebuilds them, `make asicTest` runs the cocotb test (test/Makefile reads src/*.v).
-asicParts := $(call svOut,Fpga/PioAsicTop.sv) $(filter-out %/PioPads.v,$(pioEngineSrc))   # the pad cells are for the FPGA
-.PHONY: asicSrc asicTest
-asicSrc: $(asicParts)
-	@python3 -I Tools/AsicSources.py src info.yaml $(asicParts)
+# The Tiny Tapeout flow only reads files in src/, so make asicSrc copies the ASIC design's SystemVerilog there (src/<Name>.sv, committed,
+# never edit: each starts with a GENERATED line naming its source) and Tools/AsicSources.py rewrites `source_files` in info.yaml to
+# match. LibreLane synthesises them with yosys-slang (USE_SLANG in src/config.json). The top level comes first: tt_tool.py reads the
+# design's ports from the first file alone with read_verilog -sv, which parses PioAsicTop.sv but not the interfaces or the packages.
+# Then the order LibreLane's linter (Verilator) needs: a package before its users (PioIsaPkg before PioStatePkg, which imports it: the
+# names sort that way), then the interfaces and the modules. asicSrcCheck fails when src/ or info.yaml is not what make asicSrc would
+# write (the fpga workflow's sim job runs it after lint).
+# make asicTest runs the cocotb test of the RTL (test/Makefile reads src/*.sv).
+asicSv     := $(asicTopSv) $(sort $(filter %Pkg.sv,$(svIfaces))) $(sort $(filter-out %Pkg.sv,$(svIfaces))) \
+              $(sort $(filter-out %/PioPads.sv,$(pioEngineSv)))   # the pad cells are for the FPGA
+.PHONY: asicSrc asicSrcCheck asicTest
+asicSrc:
+	@python3 -I Tools/AsicSources.py src info.yaml $(asicSv)
+asicSrcCheck: asicSrc
+	@git diff --exit-code --stat -- src info.yaml && test -z "$$(git ls-files --others --exclude-standard -- src)" \
+	    || { echo "src/ or info.yaml is out of date: run make asicSrc and commit the result"; exit 1; }
 # The test runs as in the test workflow: Python 3.11 (uv fetches it) with test/requirements.txt (cocotb, pytest) in
-# $(buildDir)/AsicTest/venv, which comes first on the PATH, and the distribution's Icarus Verilog (iverilog, as the workflow's apt
-# package; not the oss-cad-suite's, whose vvp cannot load this Python); the result is checked from results.xml, as there.
+# $(buildDir)/AsicTest/venv, which comes first on the PATH, and Verilator from the PATH (the oss-cad-suite's, as the workflow); the
+# result is checked from results.xml, as there.
 asicTestDir := $(abspath $(buildDir))/AsicTest
 $(asicTestDir)/venv/.installed: test/requirements.txt
 	@test -x $(asicTestDir)/uvVenv/bin/uv || { python3 -m venv $(asicTestDir)/uvVenv && $(asicTestDir)/uvVenv/bin/pip -q install uv; }

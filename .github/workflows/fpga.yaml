@@ -23,6 +23,9 @@ jobs:
       - name: Lint
         run: make lint
 
+      - name: src/ (the ASIC's copy of the SystemVerilog) up to date
+        run: make asicSrcCheck
+
   bitstream:
     runs-on: ubuntu-26.04
     steps:

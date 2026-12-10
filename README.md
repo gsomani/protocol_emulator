@@ -4,7 +4,7 @@
 
 One PIO source (`Pico/src/PioPrograms/*.pio`) runs on a Raspberry Pi Pico 2, on a Tang Primer 20K Dock FPGA and
 on a Tiny Tapeout ASIC. `Fpga/Pio/PioEngine.sv` implements the PIO state machine in SystemVerilog. The design is
-two engines that are programmed over a UART (`Fpga/PioLoadCore.sv`), so any `.pio` program can be loaded and run.
+two engines that are programmed over a UART (`Fpga/Pio/PioLoadCore.sv`), so any `.pio` program can be loaded and run.
 
 Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and, for the Pico, picotool.
 
@@ -32,11 +32,10 @@ and [hardware tests](docs/Site/HardwareTests.md).
 
 ```sh
 make formal           # SymbiYosys proofs of Formal/*.sby, 35 tasks (about 5 minutes; the formal workflow runs it on every push)
-make formalSrc        # equivalence: Fpga/*.sv against src/*.v, the sv2v output (EQY, about 45 minutes)
 make gdsNetlist       # fetch the tt_submission artifact of the latest successful gds run into Build/Gds/
-make formalNetlist    # equivalence: that run's src/*.v against its routed gate-level netlist (EQY)
+make formalNetlist    # equivalence: that run's src/*.sv against its routed gate-level netlist (EQY)
 make asicSynth        # the gds workflow's flow up to synthesis, locally (~1 minute; same LibreLane as CI, no container)
-make formalSynth      # equivalence: the current src/*.v against that synthesised netlist, without a GDS run
+make formalSynth      # equivalence: the current src/*.sv against that synthesised netlist, without a GDS run
 ```
 
 What each checker proves, its assumptions, the slow tasks left out of `make formal` and the bugs the proofs found:
@@ -45,7 +44,7 @@ What each checker proves, its assumptions, the slow tasks left out of `make form
 ## Tiny Tapeout ASIC
 
 `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`) is the same two-engine loader scaled for the Tiny Tapeout tiles of the IHP
-SG13CMOS5L process. Run `make asicSrc` (sv2v: `Fpga/*.sv` -> `src/*.v`, generated, never edit) after changing anything
+SG13CMOS5L process. Run `make asicSrc` (copies `Fpga/**/*.sv` -> `src/*.sv`, generated, never edit) after changing anything
 under `Fpga/`: `src/` is what the GDS workflow reads. The pins, clock, LibreLane settings, the `synth` and `gds`
 workflows and the local checks (`make asicTest`, `make asicSynth`) are on [the ASIC section](docs/Site/TopLevel.md#asicTop)
 of the documentation; `info.yaml` and `src/config.json` hold the values.

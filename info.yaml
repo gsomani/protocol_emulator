@@ -4,7 +4,7 @@ project:
   author:       "Gaurav Somani"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Two Raspberry Pi PIO state machines, programmed over a UART, that emulate serial protocols on 8 pins"      # One line description of what your project does
-  language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
+  language:     "SystemVerilog" # other examples include Verilog, Amaranth, VHDL, etc
   clock_hz:     5000000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 202x155 uM.
@@ -17,15 +17,48 @@ project:
   # Source files must be in ./src and you must list each source file separately, one per line.
   # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
   source_files:
-    - "PioAsicTop.v"
-    - "PioCrc.v"
-    - "PioFifo.v"
-    - "PioInputSync.v"
-    - "PioPinMerge.v"
-    - "PioShiftIn.v"
-    - "PioShiftOut.v"
-    - "PioSourceMux.v"
-    - "PulseStretch.v"
+    - "PioAsicTop.sv"
+    - "PioAsicPads.sv"
+    - "HostProtocolPkg.sv"
+    - "PioIsaPkg.sv"
+    - "PioStatePkg.sv"
+    - "ByteStreamIf.sv"
+    - "FrameIf.sv"
+    - "PinWriteIf.sv"
+    - "PioClockCfgIf.sv"
+    - "PioPinCfgIf.sv"
+    - "PioPinsIf.sv"
+    - "PioProgramCfgIf.sv"
+    - "PioShiftCfgIf.sv"
+    - "RxPortIf.sv"
+    - "TxPortIf.sv"
+    - "WritePortIf.sv"
+    - "DataPush.sv"
+    - "FrameParser.sv"
+    - "HostResponder.sv"
+    - "HostUartRx.sv"
+    - "HostUartTx.sv"
+    - "PioBlock.sv"
+    - "PioClockDivider.sv"
+    - "PioConfigRegs.sv"
+    - "PioCrc.sv"
+    - "PioDecode.sv"
+    - "PioEngine.sv"
+    - "PioExecute.sv"
+    - "PioFifo.sv"
+    - "PioInputSync.sv"
+    - "PioLoadCore.sv"
+    - "PioOperands.sv"
+    - "PioPinMerge.sv"
+    - "PioPinUpdate.sv"
+    - "PioProgramRam.sv"
+    - "PioProgramSram.sv"
+    - "PioShiftIn.sv"
+    - "PioShiftOut.sv"
+    - "PioSlice.sv"
+    - "PioSourceMux.sv"
+    - "ProgramLoader.sv"
+    - "PulseStretch.sv"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).

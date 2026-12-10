@@ -13,8 +13,9 @@ module PioProgramRam
     logic [15:0] mem [0:PROG_WORDS-1];
 
     // Plain `always`, not always_ff: the initial block below also writes mem, which
-    // always_ff forbids. (A declaration initializer would avoid that but makes
-    // sv2v flatten the array into one wide register that synthesis cannot map to RAM.)
+    // always_ff forbids. (A declaration initializer would avoid that; the initial block
+    // dates from the sv2v flow, where an initializer flattened the array into one wide
+    // register that synthesis could not map to RAM.)
     initial for (int i = 0; i < PROG_WORDS; i++) mem[i] = 16'h0000;
     always @(posedge clk) if (wr.wrEn) mem[wr.addr] <= wr.data;
 

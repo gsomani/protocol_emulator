@@ -150,7 +150,7 @@ One state machine for now; more could be added behind the same interfaces.
 
 ### PioProgramRam {#programRam}
 
-`PROG_WORDS` (64) × 16-bit memory written by the host and read combinationally by the engine, which is what lets one instruction complete per tick. Unwritten words are `jmp 0` (`0x0000`). The array is written by an ordinary `always` block and initialised in an `initial` block; a declaration initializer would make `sv2v` flatten the array into one wide register that synthesis cannot map to RAM.
+`PROG_WORDS` (64) × 16-bit memory written by the host and read combinationally by the engine, which is what lets one instruction complete per tick. Unwritten words are `jmp 0` (`0x0000`). The array is written by an ordinary `always` block and initialised in an `initial` block; the `initial` block dates from the sv2v flow, where a declaration initializer flattened the array into one wide register that synthesis could not map to RAM.
 
 <snip from="^module" src="Fpga/Pio/PioProgramRam.sv" title="Source"></snip>
 
@@ -170,7 +170,7 @@ The `enable` input of `PioPads` is the engine's `run`. While a new program loads
 
 </div>
 
-Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPinsIf`: `sv2v` would otherwise turn its `inout` into a one-way connection ([details](Interfaces.md#plainPorts)), so the parent wires `pins.pinsOut`, `pins.pinsDir` and `pins.pinsIn` to it member by member.
+Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPinsIf`, a choice from the sv2v flow, which turned the `inout` of a module with an interface port into a one-way connection ([details](Interfaces.md#plainPorts)), so the parent wires `pins.pinsOut`, `pins.pinsDir` and `pins.pinsIn` to it member by member.
 
 <snip from="^module" src="Fpga/Pio/PioPads.sv" title="Source"></snip>
 
@@ -186,7 +186,7 @@ Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPins
 
 <details class="detail" data-level="1"><summary>How the chip is built: <code>src/</code>, synthesis and the GDS</summary><div class="detailBody">
 
-`make asicSrc` converts `Fpga/` with sv2v into the per-module files in `src/` (generated, never edited) and updates `source_files` in `info.yaml`; [the equivalence checks](Formal.md) prove `src/` equivalent to `Fpga/` and the routed netlist equivalent to `src/`. LibreLane hardens `src/` in GitHub Actions with these settings from `src/config.json`:
+`make asicSrc` copies the ASIC design's SystemVerilog from `Fpga/` into `src/` (generated, never edited) and updates `source_files` in `info.yaml`; `make asicSrcCheck` (in the `fpga` workflow) fails when they are out of date, and [the equivalence check](Formal.md) proves the routed netlist equivalent to `src/`. LibreLane hardens `src/` in GitHub Actions, reading the SystemVerilog with yosys-slang (`USE_SLANG`), with these settings from `src/config.json`:
 
 | Setting | Value | Why |
 |---|---|---|
@@ -199,9 +199,9 @@ Run `make asicSrc` after changing anything under `Fpga/`: `src/` is what the GDS
 
 ```sh
 make Build/Verilator/PioAsicTb/VPioAsicTb && Build/Verilator/PioAsicTb/VPioAsicTb   # the local testbench (part of make loaderSim)
-make asicTest       # the cocotb test of the Tiny Tapeout CI (test/test.py; Python 3.11 and cocotb in Build/AsicTest/venv)
+make asicTest       # the cocotb test of the Tiny Tapeout CI (test/test.py on Verilator; Python 3.11 and cocotb in Build/AsicTest/venv)
 make asicSynth      # the gds workflow's flow up to synthesis, locally (about a minute)
-make formalSynth    # equivalence: the current src/*.v against that synthesised netlist
+make formalSynth    # equivalence: the current src/*.sv against that synthesised netlist
 make gdsNetlist formalNetlist   # the same against the routed netlist of the latest successful gds run
 ```
 

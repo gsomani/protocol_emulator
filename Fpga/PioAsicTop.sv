@@ -38,14 +38,10 @@ module tt_um_pioEmulator #(
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
-    // pads: released while no program runs, so a half-loaded configuration cannot drive the bus
-    /* verilator lint_off UNUSEDSIGNAL */
-    logic [31:0] pinsDirNow;
-    /* verilator lint_on UNUSEDSIGNAL */
-    assign pinsDirNow  = pins.pinsDir;
-    assign uio_out     = pins.pinsOut[7:0];
-    assign uio_oe      = {8{run}} & (pinsDirNow[7:0] ^ padOeInvert);
-    assign pins.pinsIn = {24'b0, uio_in};
+    // pads: released while no program runs, so a half-loaded configuration cannot drive the bus. In a module of its own (PioAsicPads):
+    // the Tiny Tapeout tools read this file's ports with read_verilog -sv, which does not parse interface member access
+    PioAsicPads pads (
+        .pins(pins), .run(run), .oeInvert(padOeInvert), .uioIn(uio_in), .uioOut(uio_out), .uioOe(uio_oe));
 
     logic rejected, uartError, activity;
     always_ff @(posedge clk) begin
