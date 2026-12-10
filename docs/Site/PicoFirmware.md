@@ -157,7 +157,7 @@ The Pico answers at address 0x50 like a small register EEPROM. `write [reg, data
 ## Build and flash {#build}
 
 <pre class="plain">make picoBuild BIN=PioUartVsHwUart     # from the repository root
-make picoFlash BIN=PioUartVsHwUart     # hold BOOTSEL while plugging in USB
+make picoFlash BIN=PioUartVsHwUart     # reboots a running test binary into BOOTSEL; else hold BOOTSEL while plugging in
 python3 -m serial.tools.miniterm /dev/ttyACM0 115200</pre>
 
 A summary line appears once a second, for example `PioUartVsHwUart: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)`. Requirements: Rust with the `thumbv8m.main-none-eabihf` target and picotool.

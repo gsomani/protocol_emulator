@@ -192,7 +192,7 @@ make flash                             # write it to the board's flash (persiste
 make loadTop                           # the same bitstream under its own name (also loadTopProg, loadTopFlash)
 
 make picoBuild BIN=PioUartPartner      # build Pico firmware
-make picoFlash BIN=PioUartPartner      # flash it (hold BOOTSEL while plugging in USB)
+make picoFlash BIN=PioUartPartner      # flash it (a running test binary is rebooted into BOOTSEL; else hold BOOTSEL)
 
 make pioHex                            # assemble the .pio programs only
 make docSite                           # rebuild this website

@@ -40,7 +40,7 @@ The tests use **real UARTs as the far end** (the Dock's BL702 bridge, the RP2350
 * **Pico results over USB:** `PioUartVsHwUart` and `PioUartPartner` also print a summary line once a second on a USB serial port (`/dev/ttyACM0`): `python3 -m serial.tools.miniterm /dev/ttyACM0 115200`. This works on a Pico 2 W, whose LED is not on GP25. `PASS` means every round so far passed.
 * **Pico status LED:** the Pico test binaries drive the onboard LED (GP25 of a Pico 2; a Pico 2 W has no such LED). **Off** = no round finished yet, **steady on** = every round so far passed, **blinking 2 Hz** = at least one round failed (sticky until reset). No debug probe is needed to read the result. With a probe, change the runner in `Pico/.cargo/config.toml` to `probe-rs run --chip RP235x` to also see the defmt log.
 * **Pico test frames:** each round sends `A`, `U`, a rotating printable character and its mirror in the printable range (`Board::testFrame`: 0x20 with 0x7E, 0x21 with 0x7D, ...), so over 95 rounds every printable ASCII character crosses the link in both roles. All bytes are printable so the traffic reads cleanly in a serial terminal. Non-printable byte values (and bit patterns such as 0x00 or 0xFF) are not covered by the Pico tests.
-* **Flash a Pico binary:** hold BOOTSEL while plugging in USB, then `make picoFlash BIN=<name>` (or `make -C Pico flash BIN=<name>`).
+* **Flash a Pico binary:** `make picoFlash BIN=<name>` (or `make -C Pico flash BIN=<name>`): a Pico already running one of the test binaries is rebooted into BOOTSEL over its USB serial port (the port set to 1200 baud, `Pico/src/UsbLog.rs`), so no button is needed; hold BOOTSEL while plugging in USB only for the first flash, or when the running binary has no USB port (`PicoUart`, `PioUartCustom`, `UartCompare`) or has hung.
 * **Wiring conventions:** share ground between boards; power each board from its own USB port; everything is 3.3 V logic. The FPGA tests against the Pico all use [one wiring](#hwWiring).
 
 ## UART tests {#hwUart}
@@ -53,7 +53,7 @@ Both ends run the same `UartTx.pio` and `UartRx.pio` ([UART TX](PioPrograms.md#u
 
 <details class="detail" data-level="1"><summary>T1 procedure</summary><div class="detailBody">
 
-1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=PioUartPartner`.
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=PioUartPartner`.
 2. `python3 Tools/UartPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` runs both halves, each with its own program load:
    * **Pico → FPGA:** it loads `UartRx.pio` (the receiver on pad 0, divider 29.296875 = 27 MHz / (8 × 115200)); the Pico's frames arrive at the laptop as RX words (the byte in bits 31:24) and the script checks 160 bytes: every whole frame is `A U c 9E-c` and c follows the frame before.
    * **FPGA → Pico:** it loads `UartTx.pio` (the transmitter on pad 1, driven high at start), sends 100 frames (400 bytes) from the laptop, and compares the Pico's report line before and after: 400 bytes and 100 frames received, none bad, at most one sequence break (the numbering starts again).
@@ -164,7 +164,7 @@ Wiring (all 3.3 V; take off the I2C wires first; the [shared wires](#hwWiring)):
 <details class="detail" data-level="1"><summary>T6 procedure</summary><div class="detailBody">
 
 1. FPGA: `make loadTopProg` (the bitstream from `make loadTop`).
-2. Pico: BOOTSEL, then `make -C Pico flash BIN=SpiSlaveCounter`; `/dev/ttyACM0` prints the line above.
+2. Pico: `make -C Pico flash BIN=SpiSlaveCounter`; `/dev/ttyACM0` prints the line above.
 3. Load the SPI program (mode 1, 1.7 MHz):
 
    ```
@@ -213,7 +213,7 @@ Both sides have weak internal pull-ups (about 50 kΩ each), so start at 20 kHz. 
 <details class="detail" data-level="1"><summary>T5 procedure</summary><div class="detailBody">
 
 1. FPGA: `make loadTop`, then `make loadTopProg`.
-2. Pico: hold BOOTSEL while plugging in USB, then `make -C Pico flash BIN=I2cSlaveRegisters`. Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50, SDA GP18, SCL GP19` and a counter line every second.
+2. Pico: `make -C Pico flash BIN=I2cSlaveRegisters`. Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50, SDA GP18, SCL GP19` and a counter line every second.
 3. Load the I2C program at 20 kHz (`--clkDiv 42` = 27 MHz / 42 / 32 PIO cycles per bit) with SDA on pad 1 and SCL on pad 2:
 
    ```
@@ -264,7 +264,7 @@ Both sides have weak internal pull-ups, enough at 12.5 kHz. The emulator bit-ban
 <details class="detail" data-level="1"><summary>T7 procedure</summary><div class="detailBody">
 
 1. FPGA: `make loadTopProg`.
-2. Pico: BOOTSEL, then `make -C Pico flash BIN=Ps2Device`.
+2. Pico: `make -C Pico flash BIN=Ps2Device`.
 3. `python3 Tools/Ps2PicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Ps2.pio` (the same as `python3 Tools/PioLoad.py Pico/src/PioPrograms/Ps2.pio --port /dev/ttyUSB1` followed by the arguments in `LOAD_ARGS` of `Tools/PioPs2.py`) and sends FF, ED, 02, EE, F2, F4, 55 (wrong parity), 10 and A7. Expected: `PASS: 9 command(s) sent, every reply correct, and the Pico saw exactly those bytes`. Each reply is checked (FA AA / FA / FA / EE / FA AB 83 / FA and eight scan codes / FE / FA / FA), with start, parity and stop bits, and the Pico's counters must show nine bytes received, the last 16 equal to those sent, one parity error, 25 bytes sent back and nine clock inhibits.
 4. By hand ([PioPs2.py](HostTools.md#pioPs2)): `python3 Tools/PioPs2.py send F2 --port /dev/ttyUSB1 --expect 3` prints `faab83`; `send F4 --expect 9` prints `fa1cf01ce075e0f075`.
 5. Loading a new program while the Pico is connected must not make the Pico count an extra clock inhibit (the pad release): the `inhibits` counter changes only when a byte is sent. (One exception: a *previous* program that was driving CLK low, such as the SPI program's idle MOSI, leaves the Pico waiting out one long inhibit that ends at the load. `Ps2PicoCheck.py --load` therefore loads first and takes its starting counters afterwards.)
@@ -374,7 +374,7 @@ Wiring (all 3.3 V). The first three are the same wires as T6 (MOSI, SCK, MISO) a
 
 <details class="detail" data-level="1"><summary>T9 variant B procedure</summary><div class="detailBody">
 
-1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=JtagTapPio`.
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=JtagTapPio`.
 2. `python3 Tools/JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Jtag.pio` with a divider of 8 (TCK 0.375 MHz, the setting the Due passed with; the same as `python3 Tools/PioLoad.py Pico/src/PioPrograms/Jtag.pio --port /dev/ttyUSB1` with the arguments in `LOAD_ARGS` of `Tools/PioJtag.py`) and runs the simulation script: reset and IDCODE (`1ba00477`), an instruction scan of 2 that returns `1`, USER writes of `cafef00d` and `12345678` that return the register's old value and `cafef00d`, BYPASS with `a5` returning `4a`, a second reset and IDCODE again. Expected: `PASS: 7 scan(s) returned the right bits, and the Pico counted exactly those clocks, scans and register values`, with the Pico's counters changing by 196 clocks, 2 instruction scans (8 bits), 5 data scans (136 bits) and one or two entries into Test-Logic-Reset, ending with `lastIr=f` and `user=12345678`. `--clkDiv <d>` loads another divider.
 3. By hand: `python3 Tools/PioJtag.py idcode --port /dev/ttyUSB1` prints `IDCODE 1ba00477`.
 
@@ -416,7 +416,7 @@ Wiring (all 3.3 V): the same two wires as the T8 wiring and as TCK and TDI of T9
 
 <details class="detail" data-level="1"><summary>T10 procedure</summary><div class="detailBody">
 
-1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=SwdTargetPio`.
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=SwdTargetPio`.
 2. `python3 Tools/SwdTargetCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load` loads `Swd.pio` with a divider of 4 (SWCLK 0.75 MHz) and runs the script of the simulation testbench: line reset, JTAG-to-SWD, line reset, TARGETSEL, a DPIDR read that gets WAIT and then OK (`0bc12477`), a CTRL/STAT write of `50000000` that reads back `f0000000`, a SELECT write. Expected: `PASS: 14 word(s) came back right, and the Pico counted exactly those clocks, requests and register values`, with the Pico's counters changing by the script's clocks, 2 line resets, 1 or 2 bad requests (the select sequence looks like one; on a second run the first 1 of the line reset does too), 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK and no data parity errors, ending with `selected=1`, `ctrlStat=50000000` and `select=00000010`. `--clkDiv <d>` loads another divider.
 3. `python3 Tools/SwdPicoCheck.py --port /dev/ttyUSB1 --load` (the T8 script, written for real debug ports) should also pass: it finds the target with the TARGETSEL `01002927` it tries, and checks the DPIDR fields and parity, the power-up acknowledges and a stable second read.
 4. By hand: `python3 Tools/PioSwd.py dpidr --port /dev/ttyUSB1 --targetsel 0x01002927` prints `DPIDR 0bc12477`.
@@ -466,7 +466,7 @@ The idle state of a low-speed bus is J: D+ low and D- high. D- idles high from t
 
 <details class="detail" data-level="1"><summary>T11 procedure</summary><div class="detailBody">
 
-1. FPGA: `make loadTopProg`. Pico: BOOTSEL, then `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...`.
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...`.
 2. `python3 Tools/UsbPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` loads `UsbHost.pio` and enumerates the device: a bus reset, GET_DESCRIPTOR (8 bytes at address 0), SET_ADDRESS 5, the device descriptor (18 bytes) and the configuration descriptor (25 bytes), SET_CONFIGURATION 1, and 4 polls of endpoint 1. It checks the descriptors, that the reports count up by one, and that the Pico's own counters moved by exactly what the host did: one reset, 6 SETUP requests, the 4 reports acknowledged, no packet it could not decode, and as many packets as the Python model counts for the run (plus what the host's retries sent, if any: the host repeats a transaction that gets no answer, up to 3 attempts as a USB host does, and says so). Expected: `PASS: enumerated the Pico (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`.
 3. By hand: `python3 Tools/PioUsb.py load --port /dev/ttyUSB1`, then `python3 Tools/PioUsb.py enumerate --port /dev/ttyUSB1` prints the descriptors and the reports.
 
@@ -486,7 +486,7 @@ If the check fails, in the order to look at things: `bad` counting up fast on an
 
 **Passed on the board on 2026-12-01, and again on 2026-12-10** with the yosys-slang bitstream (3 of 3). The same wiring, resistor, Pico binary (`UsbDevicePio`) and bitstream (`make loadTopProg`) as [T11](#hwT11); what differs is the host. `Tools/UsbTwoPicoCheck.py` loads `UsbHostRx.pio` on engine 1 and `UsbHostNrzi.pio` on engine 0 ([NRZI transmitter](PioPrograms.md#usbNrzi), [two engines](PioPrograms.md#usbTwoEngines)): the NRZI coding, the bit stuffing, the EOP and the bus reset are in the transmitter, the receiver is woken by the transmitter through IRQ flag 0, which the two engines share ([PioLoadCore](TopLevel.md#pioLoadCore)), and the laptop decodes the raw symbols the receiver returns. It then runs the same enumeration as T11 (`UsbHost.enumerate`: reset, GET_DESCRIPTOR, SET_ADDRESS 5, both descriptors, SET_CONFIGURATION 1, 4 polls) and the same checks: the descriptors, the reports counting up by one, and the Pico's own counters (one reset, six SETUP requests, the reports acknowledged, no packet it could not decode, the packet count of the Python model).
 
-1. FPGA: `make loadTopProg`. Pico: BOOTSEL, `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...` and an idle bus reads `pins dp=0 dm=1`.
+1. FPGA: `make loadTopProg`. Pico: `make -C Pico flash BIN=UsbDevicePio`; `/dev/ttyACM0` prints `UsbDevicePio: packets=...` and an idle bus reads `pins dp=0 dm=1`.
 2. `python3 Tools/UsbTwoPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`. Expected: `PASS: enumerated the Pico on two engines (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`.
 3. By hand: `python3 Tools/PioUsbNrzi.py load --port /dev/ttyUSB1`, then `python3 Tools/PioUsbNrzi.py run --port /dev/ttyUSB1`.
 

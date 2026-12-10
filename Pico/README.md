@@ -63,7 +63,9 @@ Requirements: Rust with the `thumbv8m.main-none-eabihf` target
 (`rustup target add thumbv8m.main-none-eabihf`) and
 [picotool](https://github.com/raspberrypi/picotool).
 
-Hold BOOTSEL while plugging in the board, then build and flash with `make`.
+Build and flash with `make`. A Pico already running one of the binaries that print over USB is rebooted into
+BOOTSEL by `make flash` itself (it sets the USB serial port to 1200 baud, see `src/UsbLog.rs`); for the first
+flash, or from `PicoUart`, `PioUartCustom` or `UartCompare` (no USB port), hold BOOTSEL while plugging in the board.
 `build` and `flash` are separate targets; `flash` runs `build` first, so it is never stale:
 
 ```sh
@@ -119,5 +121,5 @@ python3 -m serial.tools.miniterm /dev/ttyACM0 115200
 A summary line appears once a second, for example
 `PioUartVsHwUart: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)`.
 The first 20 failures are also printed individually. Text produced while no
-terminal is connected is dropped. Because the same USB port is used for flashing,
-re-enter BOOTSEL (hold the button while plugging in) to flash again.
+terminal is connected is dropped. `make flash` reboots the Pico into BOOTSEL through this port
+(1200 baud), so the next binary loads without the button.
