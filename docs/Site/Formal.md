@@ -5,10 +5,10 @@ order: 13
 ---
 
 {.lead}
-Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 35 SymbiYosys tasks in about 5 minutes; most are unbounded proofs. An equivalence check (`make formalNetlist`) links the SystemVerilog to the cells on the chip.
+Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 36 SymbiYosys tasks in about 12 minutes; most are unbounded proofs. An equivalence check (`make formalNetlist`) links the SystemVerilog to the cells on the chip.
 
 {.crumb}
-**Level 1 · System.** Beside [the simulation tests](Testing.md): the FIFO, the clock divider, the whole instruction set, the SRAM program memory and both sides of the host link, each against a reference model or a set of properties.
+**Level 1 · System.** Beside [the simulation tests](Testing.md): the FIFO, the clock divider, the whole instruction set, the SRAM program memory, both sides of the host link and the 10BASE-T PHY's round trip, each against a reference model or a set of properties.
 
 ## Overview {#formalOverview}
 
@@ -20,6 +20,7 @@ Formal proofs check properties for *every* input, not only for the stimuli a tes
 <div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
 <div class="node sw"><b>HostLink</b><small>3 tasks</small></div>
 <div class="node sw"><b>HostTx</b><small>8 tasks</small></div>
+<div class="node sw"><b>EthernetLoop</b><small>1 task</small></div>
 </div>
 
 Each checker is a SystemVerilog module in `Formal/` (`<Name>Formal.sv`) with a SymbiYosys file beside it (`<Name>.sby`) that lists its tasks; results and logs go to `Build/Formal/`. Three kinds of task:
@@ -50,6 +51,7 @@ A testbench checks the cases someone thought of. The three bugs the proofs found
 | `PioProgSram` | A `PioBlock` with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock | unbounded |
 | `HostLink` | [FrameParser](HostLink.md) against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; `DataPush` pushes a frame whole or not at all, one `done` per frame with the right status, never into a full FIFO | unbounded |
 | `HostTx` | [HostResponder](HostLink.md) against a reader of the frames it sends, for any byte sink: only whole, well-formed frames with a correct checksum; each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement goes next; data alternates between the engines when both have words; a byte on offer stays until taken. `HostUartTx`: the line is the 8N1 waveform of each byte, `ready` exactly when idle | unbounded (the UART at the ASIC's 43 clocks per bit, and at 2 and 3) |
+| `EthernetLoop` | The [10BASE-T PHY](TopLevel.md#ethernetLoop): `EthernetTX` into `EthernetRX`, any frame from a MAC model (6 to 15 preamble nibbles, up to 4 data nibbles, link pulses before and after): every data nibble comes out on RXD in order with RX_DV, within 99 + 48 k clocks, then one end rise with RX_DV = 0 within 100 clocks of TX_EN going low, and no other rise of RX_CLK | 700 clocks (`abc bmc3`) |
 
 ## The instruction set in one step {#formalIsa}
 
@@ -79,6 +81,14 @@ On the ASIC the program can sit in an IHP SRAM macro, which reads one clock late
 
 <snip src="Formal/HostUartTxFormal.sv" title="HostUartTxFormal.sv: the 8N1 waveform reference"></snip>
 
+## The 10BASE-T round trip {#formalEthernet}
+
+The PHY's transmitter and receiver are joined pad to pad with ideal timing, and a MAC model at 120 MHz changes TXD and TX_EN one clock after each rise of TX_CLK, as the engine's program would. A scoreboard checks every rise of RX_CLK. The bound has to hold a whole frame: 48 clocks a nibble, so 700 clocks is a frame of up to 4 data nibbles with its preamble, the end, and a link pulse after it (scaled down to every 100 clocks). At that depth smtbmc with bitwuzla managed about 100 clocks in 15 minutes, so the `bmc` task uses ABC's bit-level `bmc3` (about 7 minutes; the check fails with 5 preamble nibbles, so it does find faults); the scoreboard is read and written through loops rather than a variable part-select, which would leave `x` in the AIGER model ABC reads. Jitter, skew and clock offset are left to `EthernetRXTb` ([testing](Testing.md)).
+
+The check found how much preamble the receiver needs. With 5 nibbles of `5` before the `D` it fails, in a frame that starts right after a link pulse: the pulse leaves the line reading high, so the frame's first edge is a bit boundary, the receiver loses a bit while it locks, and 16 bits to raise the carrier plus 8 for the delimiter no longer fit. From 6 nibbles on, every frame comes through; a real frame has 15.
+
+<snip src="Formal/EthernetLoopFormal.sv" title="EthernetLoopFormal.sv: the MAC model and the scoreboard"></snip>
+
 ## From the SystemVerilog to the chip {#formalEquiv}
 
 An equivalence check (EQY) covers the step between the code that is proved and simulated and the chip. `Formal/AsicNetlist.eqy` proves the routed gate-level netlist of a GDS run equivalent to that run's `src/`, the SystemVerilog every other check uses too (the files its `info.yaml` lists, read with yosys-slang, as LibreLane does), with the cells' logic taken from the PDK's Liberty file; the flow's own LVS then ties the layout to that netlist. It pairs every flip-flop by name, so each partition is the logic in front of one flip-flop and a pass is an unbounded proof.
@@ -95,8 +105,8 @@ The netlist is only as recent as the last GDS run. For a quicker check, `make as
 - The program is written only while the engine is stopped, which `ProgramLoader` guarantees (proved in `HostLink`).
 - A new acknowledgement is requested only when none is waiting: the host waits for each one, and `HostResponder` holds one request while another frame goes out (a second would overwrite it).
 - Host bytes arrive at least 2 clocks apart; the UART gives hundreds. With back-to-back bytes the last program word would be written in the very clock before the engine starts, too late for the SRAM.
-- Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame. A load frame keeps its real 43 setting bytes and up to 64 words.
-- Two slow bounded tasks pass but are not in `make formal`: `PioProgSram` `bmc` (20 clocks, about 35 minutes) and `HostLink` `deep` (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes).
+- Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame, a link pulse every 100 clocks instead of 16 ms. A load frame keeps its real 43 setting bytes and up to 64 words.
+- Three slow tasks pass but are not in `make formal`: `PioProgSram` `bmc` (20 clocks, about 35 minutes), `HostLink` `deep` (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes) and `EthernetLoop` `cover` (a frame with no data at clock 453, a link pulse after a frame at 551, a whole frame of 2 data nibbles at 575; about 20 minutes). The `EthernetLoop` `bmc` cannot pass vacuously: its latency assertions fail unless every frame comes through.
 
 <details class="detail" data-level="1"><summary>Running one task by hand</summary><div class="detailBody">
 

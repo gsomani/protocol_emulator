@@ -1,6 +1,6 @@
 name: formal
 
-# The SymbiYosys proofs (make formal: Formal/*.sby, the tasks in formalTasks of the Makefile, about 5 minutes), on every push, with the
+# The SymbiYosys proofs (make formal: Formal/*.sby, the tasks in formalTasks of the Makefile, about 12 minutes), on every push, with the
 # same oss-cad-suite build as the fpga workflow (sby, the yosys-slang frontend, the solvers). The logs are uploaded either way.
 on:
   push:

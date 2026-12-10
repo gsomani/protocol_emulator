@@ -1,0 +1,36 @@
+# The 10BASE-T PHY's round trip: EthernetTX into EthernetRX (see EthernetLoopFormal.sv).  Run: make formal
+#   bmc     700 clocks: one frame (6-15 preamble nibbles, up to 4 data nibbles) with link pulses before and after it;
+#           abc bmc3 (about 7 minutes; smtbmc with bitwuzla took over 15 minutes for 100 clocks at this depth)
+#   cover   (2 data nibbles at most) a whole frame, a frame with no data, a link pulse after a frame; about 20 minutes,
+#           not in make formal
+
+[tasks]
+bmc
+cover
+
+[options]
+bmc: mode bmc
+bmc: depth 700
+cover: mode cover
+cover: depth 650
+
+[engines]
+bmc: abc bmc3
+cover: smtbmc bitwuzla
+
+[script]
+plugin -i slang
+bmc: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv EthernetLoopFormal.sv --top EthernetLoopFormal
+cover: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv EthernetLoopFormal.sv --top EthernetLoopFormal -G MAX_DATA=2
+prep -top EthernetLoopFormal
+
+[files]
+../Fpga/Ethernet/ManchesterTX.sv
+../Fpga/Ethernet/NLPGen.sv
+../Fpga/Ethernet/TXDriver.sv
+../Fpga/Ethernet/EthernetTX.sv
+../Fpga/Ethernet/PairInput.sv
+../Fpga/Ethernet/ManchesterRX.sv
+../Fpga/Ethernet/MIIRXAlign.sv
+../Fpga/Ethernet/EthernetRX.sv
+EthernetLoopFormal.sv

@@ -6,7 +6,7 @@
 #   make sim              run every simulation: tool tests, UART loader, PIO engine (Verilator)
 #   make loaderSim        UART link testbenches: receiver, transmitter, parser, data path, responder, end to end
 #   make lint             Verilator lint of the synthesisable SystemVerilog (src/**/*.sv and Fpga/*.sv)
-#   make formal           SymbiYosys proofs in Formal/: FIFO, clock divider, instruction set, SRAM program memory, host link
+#   make formal           SymbiYosys proofs in Formal/: FIFO, clock divider, instruction set, SRAM program memory, host link, the 10BASE-T PHY round trip
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
 #   make loadTop          the same as make    loadTopProg / loadTopFlash are make prog / make flash
@@ -194,21 +194,23 @@ lint:
 	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc)
 
 # Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/<Name>.sby, one run per task, results in
-# Build/Formal/. Each entry is <Name>:<task>. Two slow bounded tasks are left out (run them by hand, see the README):
-# PioProgSram:bmc (about 35 minutes) and HostLink:deep (about 20 minutes); the unbounded proofs of both checkers are in.
+# Build/Formal/. Each entry is <Name>:<task>. Three slow tasks are left out (run them by hand, see the README):
+# PioProgSram:bmc (about 35 minutes) and HostLink:deep (about 20 minutes), whose checkers' unbounded proofs are in, and
+# EthernetLoop:cover (about 20 minutes; the bmc's latency assertions already make every frame come through).
 .PHONY: formal
 formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioFifo:prove8 PioFifo:proveBram PioFifo:cover \
                PioClockDivider:prove PioClockDivider:bmc PioClockDivider:cover \
                $(foreach t,op0 op1 op2 op3 op4 op5 op6 op7 rel1 rel6 idle,PioExecute:$(t)) \
                PioProgSram:prove PioProgSram:cover \
                HostLink:prove HostLink:bmc HostLink:cover \
-               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover
+               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover \
+               EthernetLoop:bmc
 # The SRAM macro's behavioural model without `celldefine (read_slang keeps a cell's boundary, so the miter could not look inside it).
 formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_IHPSG13_1P_core_behavioral.v)
 $(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
 	@mkdir -p $(dir $@)
 	@sed '/`celldefine\|`endcelldefine/d' $< > $@
-formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(formalSram)
+formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(wildcard Fpga/Ethernet/*.sv) $(formalSram)
 	@mkdir -p $(buildDir)/Formal
 	@for entry in $(formalTasks); do \
 	    name=$${entry%:*}; task=$${entry#*:}; echo "== formal $$name $$task"; \

@@ -31,7 +31,7 @@ and [hardware tests](docs/Site/HardwareTests.md).
 ## Formal verification
 
 ```sh
-make formal           # SymbiYosys proofs of Formal/*.sby, 35 tasks (about 5 minutes; the formal workflow runs it on every push)
+make formal           # SymbiYosys proofs of Formal/*.sby, 36 tasks (about 12 minutes; the formal workflow runs it on every push)
 make gdsNetlist       # fetch the tt_submission artifact of the latest successful gds run into Build/Gds/
 make formalNetlist    # equivalence: that run's src/*.sv against its routed gate-level netlist (EQY)
 make asicSynth        # the gds workflow's flow up to synthesis, locally (~1 minute; same LibreLane as CI, no container)

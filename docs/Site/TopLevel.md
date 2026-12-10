@@ -142,6 +142,10 @@ While the carrier is on, the bits go through an 8-bit window until it holds the 
 
 <snip from="^module" src="Fpga/Ethernet/MIIRXAlign.sv" title="MIIRXAlign source"></snip>
 
+### The round trip, proved {#ethernetLoop}
+
+`Formal/EthernetLoopFormal.sv` wires `EthernetTX`'s pads straight into `EthernetRX`'s inputs (ideal timing: no jitter, no skew, no line delay) and drives TXD and TX_EN from a MAC model with free choices: when the frame starts, how many preamble nibbles, each data nibble, when it stops, with link pulses before and after. A bounded check over 700 clocks shows that every data nibble sent comes out on RXD in order, framed by RX_DV, within 99 + 48 k clocks, then one end rise with RX_DV = 0, and nothing else: no rise from the preamble, the delimiter, the start of idle or a link pulse ([formal proofs](Formal.md#formalEthernet)). It also found how much preamble the receiver needs: 6 nibbles of `5` before the `D`. A frame that starts right after a link pulse loses one bit (the line reads high, so its first edge is a bit boundary), and 5 nibbles then leave too few bits for the delimiter. A real frame has 15.
+
 ## PioLoadCore: everything but the pads {#pioLoadCore}
 
 Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) together with two engines and routes statuses to the outputs. Each engine is a `PioSlice`: its own `ProgramLoader`, `PioConfigRegs`, `DataPush` and `PioBlock`, acting only on the frames addressed to it ([two engines on one link](HostLink.md#twoEngines)). The `FrameParser`, the UARTs and the `HostResponder` are shared. **What it does for the level above:** it is the complete, board-independent device. One acknowledgement is requested per host frame: `frame.endBad || frameOk || dataDone`.
