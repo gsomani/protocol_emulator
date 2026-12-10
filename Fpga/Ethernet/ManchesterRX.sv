@@ -1,5 +1,5 @@
-// The 10BASE-T receiver's bit recovery: the receive pair (as one bit from the FPGA's differential input buffer)
-// sampled at 120 MHz, 12 samples a bit, into bits and a carrier.
+// The 10BASE-T receiver's bit recovery: the receive pair (as one bit, from PairInput) sampled at 120 MHz, 12 samples
+// a bit, into bits and a carrier.
 //
 // Clock recovery. Every Manchester bit has a transition in its middle (low -> high for a 1, high -> low for a 0) and
 // may have one at its boundary. `phase` is the time since the expected middle of the current bit, in 32nds of a
@@ -12,11 +12,13 @@
 // edge would carry both into where the next boundary edge is expected, and a boundary edge that comes 3 clocks late
 // would look like an early mid-bit edge. Small steps average them out of the reference, and still follow the
 // partner's clock (100 ppm each side: 0.0024 clocks a bit). In the testbench (EthernetRXTb +sweep) every 1518-byte
-// frame at +-200 ppm comes through with up to +-14 ns of jitter on every edge, 6 in 10 at +-16 ns, 2 at +-18 (IEEE
-// 802.3 asks for 13.5 ns at the end of 100 m of cable); with a preamble cut to 24 bits, +-8 ns. Most of the rest is
-// the sampling step: an edge is placed only to the clock, 8.3 ns.
+// frame at +-200 ppm comes through with up to +-12 ns of jitter on every edge and 3 ns of skew between the two wires
+// (PairInput), 9 in 10 at +-14 ns, 4 at +-16 (IEEE 802.3 asks for 13.5 ns in all at the end of 100 m of cable); with
+// a preamble cut to 24 bits, +-8 ns. Most of the rest is the sampling step: an edge is placed only to the clock,
+// 8.3 ns.
 //
-// Squelch. The differential input has no amplitude threshold: on an idle line (0 V) it may toggle at random. So the
+// Squelch. The input has no amplitude threshold of its own: on an idle line both wires sit at the bias, near the input
+// pins' threshold, and the bit may toggle at random. So the
 // carrier only comes on after ACQUIRE_BITS bits of preamble (10101..., mid-bit edges only) in which every mid-bit edge
 // came within ACQUIRE_ERROR clocks of where the one before it said and no other edge came; while searching, the
 // reference is set to every mid-bit edge. A link pulse gives two edges; noise practically never gives 16 such bits.

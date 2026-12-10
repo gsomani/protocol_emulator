@@ -1,16 +1,18 @@
 // EthernetRX, the receive half of the 10BASE-T PHY, at 120 MHz, fed by a line model that is not tied to its clock:
-// the output of the differential input buffer, changing at any time (picosecond resolution), from a partner whose
-// clock is up to 200 ppm off ours (100 ppm each side) and whose edges jitter. An MII MAC model reads RXD and RX_DV at
-// every rise of RX_CLK.
-//   * frames: preamble, delimiter D5, data, start of idle; 64- and 1518-byte frames at 0 and +-200 ppm with +-12 ns
-//     of jitter on every edge, a preamble cut to 24 bits (+-8 ns), a 10 ns glitch near a bit boundary, a frame
-//     straight after line noise. Every byte after the delimiter must come out, in order, and nothing else
+// the two wires of the receive pair as two input pins read them, changing at any time (picosecond resolution), from a
+// partner whose clock is up to 200 ppm off ours (100 ppm each side) and whose edges jitter. A transition moves the two
+// wires up to 3 ns apart, in either order; an idle line reads both low, and line noise toggles each wire on its own.
+// An MII MAC model reads RXD and RX_DV at every rise of RX_CLK.
+//   * frames: preamble, delimiter D5, data, start of idle; 64- and 1518-byte frames at 0 and +-200 ppm with +-10 ns
+//     of jitter on every edge (and the skew), a preamble cut to 24 bits (+-8 ns), a 10 ns glitch near a bit boundary,
+//     a 10 ns glitch on one wire next to a mid-bit edge (the pair logic must ignore it), a frame straight after line
+//     noise. Every byte after the delimiter must come out, in order, and nothing else
 //   * squelch: link pulses, and line noise (fast: 2-40 ns between edges; slow: 50-150 ns, close to the bit rate) must
 //     give no frame and no carrier
 //   * MII timing: RX_CLK rises at least 40 clocks apart, high 20 clocks; RXD and RX_DV change only at a rise
 // With +sweep it also prints how many of 10 long frames at +-200 ppm survive more jitter, from 8 to 20 ns (a report,
-// not a check: IEEE 802.3 asks a receiver for 13.5 ns at the end of 100 m of cable). On 2026-12-10: all 10 up to
-// +-14 ns, 6 at +-16, 2 at +-18, none at +-20.
+// not a check: IEEE 802.3 asks a receiver for 13.5 ns at the end of 100 m of cable). On 2026-12-11, with the
+// 3 ns skew on top: all 10 up to +-12 ns, 9 at +-14, 4 at +-16, none at +-18.
 //
 // C++ testbench for Verilator (top level EthernetRX).
 #include <cmath>
@@ -36,43 +38,66 @@ struct Rng {
     double uniform(double lo, double hi) { return lo + (hi - lo) * (next() & 0xFFFFFF) / 16777216.0; }
 };
 
-// The line as a list of level changes, built in time order.
+// The pair as a list of changes of the two wires (bit 0 = RD+, bit 1 = RD-), built in time order.
 class Line {
 public:
+    static constexpr int    ONE  = 1;             // RD+ high, RD- low
+    static constexpr int    ZERO = 2;             // RD+ low, RD- high
+    static constexpr int    IDLE = 0;             // both at the bias: read as low
+    static constexpr double SKEW_NS = 3;          // how far apart the two wires of a transition cross the threshold
     struct Event {
         double ns;
-        int    level;
+        int    wires;
     };
     std::vector<Event> events;
     double             now = 0;                   // the end of what is built so far
-    int                level = 0;
+    int                wires = IDLE;
+    int                level = 0;                 // the last level driven (ONE or ZERO), as a bit
     Rng                rng{777};
 
+    void setWires(double ns, int w) {
+        if (w == wires) return;
+        events.push_back({ns, w});
+        wires = w;
+    }
+    // a transition to level l: one wire at ns, the other up to SKEW_NS later, either first
     void set(double ns, int l) {
-        if (l == level) return;
-        events.push_back({ns, l});
+        int target = l ? ONE : ZERO;
         level = l;
+        if (wires == target) return;
+        int  changing = wires ^ target;
+        double skew = rng.uniform(0, SKEW_NS);
+        if (changing == 3) {
+            int first = (rng.next() & 1) ? 1 : 2;
+            setWires(ns, wires ^ first);
+            setWires(ns + skew, target);
+        } else {
+            setWires(ns, target);
+        }
     }
     void idle(double ns) {
-        set(now, 0);
+        setWires(now, IDLE);
         now += ns;
     }
-    // the line at 0 V through a buffer with no threshold: it toggles at random
+    // the line at the bias, near the inputs' threshold: each wire toggles at random on its own
     void noise(double ns, double minGap, double maxGap) {
         double end = now + ns;
-        for (double t = now + rng.uniform(minGap, maxGap); t < end; t += rng.uniform(minGap, maxGap)) set(t, !level);
+        for (double t = now + rng.uniform(minGap, maxGap); t < end; t += rng.uniform(minGap, maxGap))
+            setWires(t, wires ^ ((rng.next() & 1) ? 1 : 2));
         now = end;
-        set(now, 0);
+        setWires(now, IDLE);
     }
     void linkPulse() {
         set(now, 1);
-        set(now + 100, 0);
+        setWires(now + 100, IDLE);
         now += 100;
     }
     // preamble bits (1010...), D5, the bytes; each edge moved by up to +-jitterNs; then the start of idle. With
     // glitchBit >= 0, a 10 ns pulse 8 ns into that bit (counted from the first preamble bit): after its boundary edge
     // (if it has one) by more than a sample, and over before the mid-bit window opens 25 ns into the bit
-    void frame(const std::vector<uint8_t> &bytes, int preambleBits, double ppm, double jitterNs, int glitchBit = -1) {
+    // With wireGlitchBit >= 0, a 10 ns pulse on RD+ alone 10 ns after that bit's mid-bit edge: inside the window
+    void frame(const std::vector<uint8_t> &bytes, int preambleBits, double ppm, double jitterNs, int glitchBit = -1,
+               int wireGlitchBit = -1) {
         std::vector<int> bits;
         for (int i = 0; i < preambleBits; i++) bits.push_back(i % 2 == 0);
         for (int i = 0; i < 8; i++) bits.push_back((0xD5 >> i) & 1);
@@ -84,13 +109,17 @@ public:
         for (size_t k = 0; k < 2 * bits.size(); k++) {
             int b = bits[k / 2];
             int l = (k % 2) ? b : !b;             // first half the complement, second half the bit
-            if (l != level) {
+            if (k == 0 || l != level) {           // from idle, the first half-bit is a change too
                 lastEdge = t0 + k * half + rng.uniform(-jitterNs, jitterNs);
                 set(lastEdge, l);
             }
             if (static_cast<int>(k) == 2 * glitchBit) {
                 set(t0 + k * half + 8, !level);
                 set(t0 + k * half + 18, !level);
+            }
+            if (static_cast<int>(k) == 2 * wireGlitchBit + 1) {
+                setWires(t0 + k * half + 10, wires ^ 1);
+                setWires(t0 + k * half + 20, wires ^ 1);
             }
         }
         double end = t0 + 2 * bits.size() * half;
@@ -99,7 +128,7 @@ public:
             lastEdge = end;
             set(end, 1);
         }
-        set(lastEdge + 300, 0);
+        setWires(lastEdge + 300, IDLE);
         now = lastEdge + 300;
     }
 };
@@ -114,8 +143,9 @@ std::vector<uint8_t> randomBytes(size_t n, uint32_t seed) {
 class Bench : public ClockBench<VEthernetRX> {
 public:
     Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_120MHZ_NS, 2e9) {
-        dut.rstN   = 0;
-        dut.lineRX = 0;
+        dut.rstN    = 0;
+        dut.plusRX  = 0;
+        dut.minusRX = 0;
     }
 
     Line                              line;
@@ -167,7 +197,8 @@ protected:
         // fraction of a picosecond misses its wake-up and waits for the next clock edge
         double now = nowNs() + 0.0005;
         while (next < line.events.size() && line.events[next].ns <= now) {
-            changed |= drive(dut.lineRX, line.events[next].level);
+            changed |= drive(dut.plusRX, line.events[next].wires & 1);
+            changed |= drive(dut.minusRX, (line.events[next].wires >> 1) & 1);
             next++;
         }
         if (next < line.events.size() && line.events[next].ns != requested) {
@@ -210,13 +241,16 @@ int main(int argc, char **argv) {
         t.line.idle(2000);
     }
     send(64, 1, 56, 0, 0);
-    send(64, 2, 56, +200, 12);
-    send(64, 3, 56, -200, 12);
-    send(1518, 4, 56, +200, 12);
-    send(1518, 5, 56, -200, 12);
+    send(64, 2, 56, +200, 10);                    // +-10 ns of jitter and up to 3 ns of skew: 13 ns
+    send(64, 3, 56, -200, 10);
+    send(1518, 4, 56, +200, 10);
+    send(1518, 5, 56, -200, 10);
     send(1518, 6, 24, -200, 8);                   // a preamble shortened by repeaters
     sent.push_back(randomBytes(64, 8));           // a glitch near a bit boundary in byte 20: ignored
     t.line.frame(sent.back(), 56, 0, 0, 56 + 8 + 20 * 8 + 3);
+    t.line.idle(9600);
+    sent.push_back(randomBytes(64, 9));           // a glitch on RD+ alone at a mid-bit edge in byte 30: ignored
+    t.line.frame(sent.back(), 56, 0, 0, -1, 56 + 8 + 30 * 8 + 5);
     t.line.idle(9600);
     t.line.noise(50000, 2, 40);                   // fast noise on an idle line
     t.line.noise(200000, 50, 150);                // slow noise, near the bit rate

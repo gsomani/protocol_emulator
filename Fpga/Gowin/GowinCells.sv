@@ -47,11 +47,3 @@ module rPLL #(
     output wire       CLKOUTD3
 );
 endmodule
-
-(* blackbox *)
-module ELVDS_IBUF (
-    input  wire I,                                // positive pad (the A pin of an IO pair)
-    input  wire IB,                               // negative pad (its B pin)
-    output wire O
-);
-endmodule

@@ -332,7 +332,7 @@ $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:T
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
-src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
+src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,

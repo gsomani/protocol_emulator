@@ -35,9 +35,12 @@ IO_LOC "plusTD" B13;    // J6 pin 7 (RGB_LCD_B2, IOL8A, bank 7)  TD+
 IO_LOC "minusTD" A14;   // J6 pin 8 (RGB_LCD_B3, IOL8B, bank 7)  TD-
 IO_PORT "plusTD" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24;
 IO_PORT "minusTD" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24;
-// PMOD J6 pins 6 and 5: the 10BASE-T receive pair into the differential input buffer (DifferentialInput,
-// ELVDS_IBUF). The positive pad on the A pin of the pair (C12, X0Y6/IOBA), the negative on its B pin (B12). Each needs
-// its own IO_LOC: with "C12,B12" on one line nextpnr leaves the negative pad unconstrained.
-IO_LOC "plusRD" C12;       // J6 pin 6 = RD+ (RGB_LCD_B1), bank 7
-IO_LOC "minusRD" B12;      // J6 pin 5 = RD- (RGB_LCD_B0)
-IO_PORT "plusRD" IO_TYPE=LVDS25E;
+// PMOD J6 pins 6 and 5: the 10BASE-T receive pair, two ordinary inputs combined by PairInput (the GW2A's
+// differential input buffers gave a constant 0 on the board with this toolchain). Bias the centre tap near 1.4 V.
+IO_LOC "plusRD" C12;       // J6 pin 6 = RD+ (RGB_LCD_B1, IOL7A), bank 7
+IO_LOC "minusRD" B12;      // J6 pin 5 = RD- (RGB_LCD_B0, IOL7B)
+IO_PORT "plusRD" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "minusRD" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+// PMOD J6 pin 9: the receive pair as one bit (PairInput), for a meter or the logic analyser
+IO_LOC "probeRX" B14;      // J6 pin 9 (RGB_LCD_B4, IOL2A, bank 7)
+IO_PORT "probeRX" IO_TYPE=LVCMOS33 PULL_MODE=NONE;

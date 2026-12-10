@@ -13,7 +13,7 @@
 // resistor to the magnetics. Its MAC side (MII) is on engine pins above the pads, which only engine 0 drives:
 //   pins 8-11 = TXD[3:0], pin 12 = TX_EN (outputs: they count only where the pin direction is set),
 //   pin 13 = TX_CLK (input). With no Ethernet program loaded the transmitter sends only link pulses.
-// 10BASE-T receiver (EthernetRX, 120 MHz) on PMOD J6 pins 6 (RD+) and 5 (RD-), the GW2A's LVDS input buffer. Its
+// 10BASE-T receiver (EthernetRX, 120 MHz) on PMOD J6 pins 6 (RD+) and 5 (RD-), two ordinary inputs (PairInput). Its
 // MII outputs are engine inputs: pins 14-17 = RXD[3:0], pin 18 = RX_DV, pin 19 = RX_CLK (one rise per nibble and one
 // more, with RX_DV = 0, at the end of a frame), pin 20 = CRS.
 `default_nettype none
@@ -29,8 +29,9 @@ module PioLoadTop #(
     output logic [3:0] ledN,       // led2..led5, active low
     output logic       plusTD,     // PMOD J6 pin 7: 10BASE-T TD+ (through a series resistor)
     output logic       minusTD,    // PMOD J6 pin 8: 10BASE-T TD-
-    input  wire        plusRD,     // PMOD J6 pin 6: 10BASE-T RD+ (LVDS input, with minusRD)
-    input  wire        minusRD     // PMOD J6 pin 5: 10BASE-T RD-
+    input  wire        plusRD,     // PMOD J6 pin 6: 10BASE-T RD+
+    input  wire        minusRD,    // PMOD J6 pin 5: 10BASE-T RD-
+    output logic       probeRX     // PMOD J6 pin 9: the receive pair as one bit (PairInput), a test point
 );
     // the engine pins of the MII (above the pads)
     localparam int MII_TXD_PIN       = 8;       // TXD[3:0] on pins 8-11
@@ -119,9 +120,7 @@ module PioLoadTop #(
         .clk(clk120), .rstN(rst120N), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(),
         .plusTD(plusTD), .minusTD(minusTD));
 
-    logic lineRX;
-    DifferentialInput receivePair (.plus(plusRD), .minus(minusRD), .level(lineRX));
     EthernetRX ethernetRX (
-        .clk(clk120), .rstN(rst120N), .lineRX(lineRX), .dataRX(dataRX), .validRX(validRX), .clockRX(clockRX),
-        .carrier(carrierRX));
+        .clk(clk120), .rstN(rst120N), .plusRX(plusRD), .minusRX(minusRD), .lineRX(probeRX), .dataRX(dataRX),
+        .validRX(validRX), .clockRX(clockRX), .carrier(carrierRX));
 endmodule
