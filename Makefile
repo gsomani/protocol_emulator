@@ -282,7 +282,7 @@ linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtag
                 PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb
 fifoDepths   := 2 8 64 512
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
-ethernetTbs  := EthernetTXTb
+ethernetTbs  := EthernetTXTb EthernetRXTb
 tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb $(linkTbs:Tb=SramTb) $(ethernetTbs)
 cppTbName    := $(tbName) $(engineTbName)
 # the units of the host link: <Name>Dut.sv around the modules given
@@ -331,6 +331,8 @@ vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model witho
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
+top_EthernetRXTb     := EthernetRX
+src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,

@@ -57,6 +57,7 @@ All ports of `PioLoadTop` and their constraints (`Fpga/PioLoadTop.cst`):
 | `uartTx` | M11 | to the BL702 UART bridge |
 | `uartRx` | T13 | from the BL702 UART bridge (pull-up) |
 | `pad[0]` … `pad[4]` | L9 N8 N9 N7 N6 | PMOD J5 pins 5 to 9, LVCMOS33, pull-up |
+| `plusRD` (with its pair) | C12 (+), B12 (−) | PMOD J6 pin 6 (RD+) and pin 5 (RD−): the 10BASE-T receive pair into the GW2A's differential input buffer (`ELVDS_IBUF`: these left-edge pins only take the emulated-LVDS type), an `IO_LOC` for each pad, `IO_TYPE=LVDS25E`; bank 7, 3.3 V |
 | `plusTD`, `minusTD` | B13 A14 | PMOD J6 pins 7 and 8: the 10BASE-T transmit pair (TD+, TD−), each through a series resistor to the magnetics; LVCMOS33, `DRIVE=24`; bank 7, 3.3 V |
 
 **The 10BASE-T transmitter.** `EthernetPLL` (`Fpga/Ethernet/EthernetPLL.sv`) makes 120 MHz from the 27 MHz oscillator with the GW2A's `rPLL` (27 × 40 / 9: 3 MHz phase detector, 960 MHz VCO), with a reset synchronised to that clock that waits for the lock. `EthernetTX` runs on it (6 clocks per Manchester half-bit) and drives `plusTD` and `minusTD`: link pulses every 16 ms while idle, and the frames a MAC program on engine 0 sends. The engines and the host link stay on 27 MHz. On the board (2026-12-10, logic analyser), with a probe on these pins before the transmitter replaced it, the clock divided by 2<sup>26</sup> toggled every 0.55929 s (2<sup>26</sup> / 120 MHz = 0.55924 s) and divided by 16 ran at 7.4993 MHz: 120 MHz, with the board's crystal and the analyser's about 90 ppm apart. `Fpga/PioLoadTop.sdc` constrains `clk120` to 120 MHz (nextpnr does not derive a PLL's output frequency), and `Fpga/Gowin/GowinCells.sv` declares `rPLL` for yosys-slang, which needs a SystemVerilog declaration of a primitive that takes parameters.
@@ -69,7 +70,16 @@ The MAC side of the transmitter is the transmit half of MII, on engine pins abov
 | 12 | TX_EN | out | counts only while the engine runs and the pin's direction is set, so a program of another protocol cannot start a frame |
 | 13 | TX_CLK | in | 2.5 MHz from the PHY; the engine changes TXD and TX_EN after it rises, the PHY takes them about 390 ns after the rise |
 
-TXD and TX_EN leave the 27 MHz domain from flops and TX_CLK leaves the 120 MHz domain from a flop, so neither synchroniser can catch a glitch.
+The receiver (`EthernetRX`) puts its MII outputs on the engine pins above those; both engines can read them:
+
+| Engine pin | MII signal | Notes |
+|---|---|---|
+| 14–17 | RXD[3:0] | the frame after the start frame delimiter, bit 0 of a nibble first, the low nibble of a byte first |
+| 18 | RX_DV | 1 at every rise of RX_CLK that brings a nibble, 0 at the one extra rise that ends the frame |
+| 19 | RX_CLK | unlike MII, it only runs during a frame: one rise per nibble (at least 333 ns apart), one more at the end |
+| 20 | CRS | carrier: on after 16 bits of preamble, off at the end of the frame |
+
+TXD and TX_EN leave the 27 MHz domain from flops, and TX_CLK and the receiver's outputs leave the 120 MHz domain from flops, so no synchroniser can catch a glitch. **The receive input** is a comparator with no amplitude threshold, so the squelch is in the logic: [ManchesterRX](#manchesterRX) only turns the carrier on after 16 bits of clean preamble. Bias the receive centre tap (HR911105A pin 5) at about 1.2 V, inside the buffer's input range, and terminate RD+/RD− with 100 Ω.
 
 The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5 and J6 are 2×6 sockets with pins 1–2 = +3V3 (an output, never connect it), pins 3–4 = GND, and pins 5–12 carrying the signals listed in `TangPrimer20KDock.cst`. Those nets are shared with the 40-pin LCD connector J7, which is why the LCD must stay unplugged. The schematic does not state bank voltages: bank 3 (where L9 and N8 live) also carries other 3.3 V peripherals and the pins are constrained `LVCMOS33`, but measure or confirm the VCCIO of your board revision before connecting a 3.3 V Pico. The key pin T3 is in a 1.5 V bank, hence `LVCMOS15`.
 
@@ -102,6 +112,28 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 ### PulseStretch {#pulseStretch}
 
 <snip from="^module" src="src/Pio/PulseStretch.sv" title="Source"></snip>
+
+## The 10BASE-T PHY {#ethernetPhy}
+
+`Fpga/Ethernet/`, FPGA only (the ASIC's 5 MHz clock is far too slow), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop).
+
+### EthernetTX: the transmitter {#ethernetTX}
+
+`ManchesterTX` takes a nibble from TXD at the end of every TX_CLK period (48 clocks, 2.5 MHz) and sends it bit 0 first, 12 clocks a bit, a 1 low to high in the middle; after the last nibble it holds the line high for 300 ns (the start of idle) and releases it. `NLPGen` sends a 100 ns link pulse every 16 ms while no frame is on the line. `TXDriver` drives the two pads in antiphase, both low when idle. Checked by `EthernetTXTb` ([testing](Testing.md)) and on the board: link pulses 16.0014 ms apart, 2–3 samples of a 24 MS/s analyser wide (2026-12-10).
+
+<snip from="^module" src="Fpga/Ethernet/ManchesterTX.sv" title="ManchesterTX source"></snip>
+
+### ManchesterRX: clock recovery and squelch {#manchesterRX}
+
+The receive pair, as one bit from the LVDS input buffer, sampled 12 times a bit. A phase counter in 32nds of a clock says where the middle of the current bit should be; an edge within 3 clocks of it is the mid-bit edge (its direction is the bit) and moves the reference 1/16 of the way to it, which follows a partner's clock 200 ppm off and averages out jitter and the 8.3 ns sampling step. Edges between the windows (boundary edges, glitches) are ignored. The input has no amplitude threshold, so the carrier only comes on after 16 bits of preamble that each had exactly one edge, within 2 clocks of where the one before said. It goes off when an expected middle passes with no edge, which ends every frame during its 300 ns start of idle. In `EthernetRXTb`, every 1518-byte frame at ±200 ppm comes through ±14 ns of jitter on every edge (IEEE 802.3 asks 13.5 ns at the end of 100 m of cable), and no link pulse or noise turns the carrier on.
+
+<snip from="^module" src="Fpga/Ethernet/ManchesterRX.sv" title="ManchesterRX source"></snip>
+
+### MIIRXAlign: the delimiter and the nibbles {#miiRXAlign}
+
+While the carrier is on, the bits go through an 8-bit window until it holds the start frame delimiter `D5`; every 4 bits after it are a nibble on RXD, with a rise of RX_CLK. When the carrier goes off, RX_DV goes to 0 and RX_CLK rises once more, so a MAC program that waits for RX_CLK always learns that the frame ended. Rises are at least 40 clocks (333 ns) apart, long enough for the engine's 27 MHz synchroniser.
+
+<snip from="^module" src="Fpga/Ethernet/MIIRXAlign.sv" title="MIIRXAlign source"></snip>
 
 ## PioLoadCore: everything but the pads {#pioLoadCore}
 

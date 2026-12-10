@@ -13,6 +13,9 @@
 // resistor to the magnetics. Its MAC side (MII) is on engine pins above the pads, which only engine 0 drives:
 //   pins 8-11 = TXD[3:0], pin 12 = TX_EN (outputs: they count only where the pin direction is set),
 //   pin 13 = TX_CLK (input). With no Ethernet program loaded the transmitter sends only link pulses.
+// 10BASE-T receiver (EthernetRX, 120 MHz) on PMOD J6 pins 6 (RD+) and 5 (RD-), the GW2A's LVDS input buffer. Its
+// MII outputs are engine inputs: pins 14-17 = RXD[3:0], pin 18 = RX_DV, pin 19 = RX_CLK (one rise per nibble and one
+// more, with RX_DV = 0, at the end of a frame), pin 20 = CRS.
 `default_nettype none
 
 module PioLoadTop #(
@@ -25,12 +28,18 @@ module PioLoadTop #(
     inout  wire  [4:0] pad,        // PMOD J5 pins 5..9
     output logic [3:0] ledN,       // led2..led5, active low
     output logic       plusTD,     // PMOD J6 pin 7: 10BASE-T TD+ (through a series resistor)
-    output logic       minusTD     // PMOD J6 pin 8: 10BASE-T TD-
+    output logic       minusTD,    // PMOD J6 pin 8: 10BASE-T TD-
+    input  wire        plusRD,     // PMOD J6 pin 6: 10BASE-T RD+ (LVDS input, with minusRD)
+    input  wire        minusRD     // PMOD J6 pin 5: 10BASE-T RD-
 );
     // the engine pins of the MII (above the pads)
     localparam int MII_TXD_PIN       = 8;       // TXD[3:0] on pins 8-11
     localparam int MII_TX_EN_PIN     = 12;
     localparam int MII_TX_CLOCK_PIN  = 13;
+    localparam int MII_RXD_PIN       = 14;      // RXD[3:0] on pins 14-17
+    localparam int MII_RX_DV_PIN     = 18;
+    localparam int MII_RX_CLOCK_PIN  = 19;
+    localparam int MII_CRS_PIN       = 20;
 
     // reset: a few clocks after configuration, and while the key is down
     logic [3:0] porCnt = 0;
@@ -59,10 +68,15 @@ module PioLoadTop #(
         .pad(pad), .enable(run), .oeInvert(padOeInvert[4:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(padsIn));
 
     // the engines read the pads and, above them, the PHY's MII outputs
-    logic clockTX;
+    logic       clockTX, validRX, clockRX, carrierRX;
+    logic [3:0] dataRX;
     always_comb begin
-        pins.pinsIn                   = padsIn;
-        pins.pinsIn[MII_TX_CLOCK_PIN] = clockTX;
+        pins.pinsIn                       = padsIn;
+        pins.pinsIn[MII_TX_CLOCK_PIN]     = clockTX;
+        pins.pinsIn[MII_RXD_PIN +: 4]     = dataRX;
+        pins.pinsIn[MII_RX_DV_PIN]        = validRX;
+        pins.pinsIn[MII_RX_CLOCK_PIN]     = clockRX;
+        pins.pinsIn[MII_CRS_PIN]          = carrierRX;
     end
 
     // status LEDs
@@ -97,10 +111,17 @@ module PioLoadTop #(
         end
     end
 
-    // the 10BASE-T transmitter in the 120 MHz domain
+    // the 10BASE-T transmitter and receiver in the 120 MHz domain. Their MII outputs come from flops there, and the
+    // engines read them through their input synchronisers.
     logic clk120, rst120N;
     EthernetPLL pll (.clk27(clk), .rstN(rstN), .clk120(clk120), .rst120N(rst120N));
     EthernetTX ethernetTX (
         .clk(clk120), .rstN(rst120N), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(),
         .plusTD(plusTD), .minusTD(minusTD));
+
+    logic lineRX;
+    DifferentialInput receivePair (.plus(plusRD), .minus(minusRD), .level(lineRX));
+    EthernetRX ethernetRX (
+        .clk(clk120), .rstN(rst120N), .lineRX(lineRX), .dataRX(dataRX), .validRX(validRX), .clockRX(clockRX),
+        .carrier(carrierRX));
 endmodule
