@@ -4,7 +4,7 @@
   JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load
 
 The FPGA runs Jtag.pio (--load loads it first, with a divider of 8, TCK 0.375 MHz;
-see docs/HardwareTests.md 10.11). The test runs the same script as the simulation testbench
+see docs/Site/HardwareTests.md#hwT9). The test runs the same script as the simulation testbench
 (PioJtag.py scriptPhases): reset, IDCODE, an instruction scan, USER register writes read back one scan
 later, BYPASS, a second reset and IDCODE again. It checks every scan result, then compares the Pico's
 own counters before and after: the TCK clocks, the instruction and data scans and the bits shifted,
@@ -22,7 +22,7 @@ from PioLink import Link, LinkError
 LINE = re.compile(r"JtagTap: clocks=(\d+) resets=(\d+) irScans=(\d+) drScans=(\d+) irBits=(\d+) drBits=(\d+) "
                   r"lastIr=([0-9a-f]+) user=([0-9a-f]{8}) lastUserWrite=([0-9a-f]{8})")
 FIELDS = ("clocks", "resets", "irScans", "drScans", "irBits", "drBits", "lastIr", "user", "lastUserWrite")
-DEFAULT_CLK_DIV = 8                     # TCK about 0.375 MHz; the emulator passed down to 2 (1.5 MHz), see docs/HardwareTests.md 10.11
+DEFAULT_CLK_DIV = 8                     # TCK about 0.375 MHz; the emulator passed down to 2 (1.5 MHz), see docs/Site/HardwareTests.md#hwT9
 
 
 REGISTERS = ("lastIr", "user", "lastUserWrite")        # register values (hex), compared as they are; the rest are counts

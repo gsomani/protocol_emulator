@@ -15,7 +15,7 @@ machine (all nine instructions, side-set, delay, wrap, fractional clock divider,
 TX/RX FIFOs, autopush/autopull). The programs are ordinary `.pio` files that also
 run unmodified on a Pico; both builds assemble the same source.
 
-The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, PS/2, SWD, JTAG and USB low-speed host programs (loaded over the UART; see `docs/PioEngine.md` sections 6.6-6.12). The FPGA top
+The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, PS/2, SWD, JTAG and USB low-speed host programs (loaded over the UART; see `docs/Site/PioPrograms.md` and `docs/Site/HostLink.md`). The FPGA top
 level has two engines that are programmed over the serial line.
 
 The Tiny Tapeout ASIC top level is `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`), the same two-engine loader as the FPGA
@@ -24,9 +24,9 @@ with 4-word FIFOs and a 5 MHz clock. `make asicSrc` converts it with sv2v into t
 
 Pins: `ui[0]` UART RX and `uo[0]` UART TX (115200 8N1); `uo[1]` a program is running, `uo[2]` the last frame was
 rejected, `uo[3]` UART framing error seen, `uo[4]` serial activity; `uio[7:0]` are PIO pins 0 to 7. Frames and
-settings are those of `Tools/PioLoad.py` (`docs/FpgaPioDesign.md`); a data frame holds at most 4 words here.
+settings are those of `Tools/PioLoad.py` (`docs/Site/HostLink.md`); a data frame holds at most 4 words here.
 
-Full design, implementation and test description: [FpgaPioDesign.md](FpgaPioDesign.md).
+Full design, implementation and test description: the pages in [docs/Site](Site/Index.md).
 
 ## How to test
 
@@ -35,11 +35,11 @@ autopush/autopull test, UART TX/RX loopback at two clock dividers, a framing
 error test, and the UART host link testbenches.
 
 On a Tang Primer 20K Dock: `make prog`, then load a program with `Tools/PioLoad.py`. A Pico can be wired to PMOD J5 for
-Pico-to-FPGA tests; see the hardware test plan in [HardwareTests.md](HardwareTests.md).
+Pico-to-FPGA tests; see the hardware test plan in [Site/HardwareTests.md](Site/HardwareTests.md).
 
 ## External hardware
 
 None for the FPGA beyond the Tang Primer 20K Dock's built-in USB-UART
-bridge. To link a Pico, see the wiring in section 10.13 of [HardwareTests.md](HardwareTests.md)
+bridge. To link a Pico, see [the one wiring for the Pico tests](Site/HardwareTests.md#hwWiring)
 (3.3 V logic; J5 pins 1-2 are +3V3 outputs, leave them unconnected).
 The Pico-only UART test (`PioUartVsHwUart`) needs two jumper wires.

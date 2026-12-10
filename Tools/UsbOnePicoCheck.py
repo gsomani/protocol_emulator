@@ -6,7 +6,7 @@
 UsbHostNrziRx.pio has no bus reset, and the Pico must start from its reset state (address 0), so the script first resets the bus with the two-engine transmitter
 (UsbHostNrzi.pio, which has the reset), then loads UsbHostNrziRx.pio on engine 0 and enumerates with NrziUsbHost, and checks what UsbTwoPicoCheck.py checks:
 the descriptors, the interrupt reports counting up, and the Pico's own counters (six SETUP requests, the polls acknowledged, no packet it could not decode).
-This is the test of the 64-word program memory and the relative jumps (config byte 2, bit 5) on the board. Wiring and the resistor: docs/HardwareTests.md 10.14.
+This is the test of the 64-word program memory and the relative jumps (config byte 2, bit 5) on the board. Wiring and the resistor: docs/Site/HardwareTests.md#hwT11.
 """
 
 import sys

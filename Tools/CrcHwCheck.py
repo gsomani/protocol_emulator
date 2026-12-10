@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test of the engine's CRC unit and XOR instruction (docs/PioEngine.md 6.14) on the board, and the same run in simulation.
+"""Test of the engine's CRC unit and XOR instruction (docs/Site/Engine.md#extensions) on the board, and the same run in simulation.
 
   CrcHwCheck.py run --port /dev/ttyUSB1                    on the board: load each program, send messages, compare every answer with the reference model
   CrcHwCheck.py script --dry-run Build/Frames/CrcHw_       write the frames and the expected words for the simulation testbench PioCrcHwTb

@@ -1,4 +1,4 @@
-"""Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
+"""Builds and parses the frames of the FPGA host link (see docs/Site/HostLink.md#protocol).
 
 Host to FPGA, one byte per field unless noted:
   A5 5A  01  len  <43 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
@@ -10,7 +10,7 @@ The loader has two engines. A frame for engine 1 has 10h added to its type (11, 
 engine 1 do too (91, 92); engine 0 frames are the ones above.
 The checksum makes the sum of every byte from the type through the checksum
 equal 0 modulo 256. The configuration byte order is documented in
-Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
+Fpga/Pio/PioConfigRegs.sv and docs/Site/HostLink.md#configRegs.
 """
 
 import json

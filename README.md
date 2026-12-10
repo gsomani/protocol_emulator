@@ -18,24 +18,24 @@ make picoBuild BIN=PioUartPartner      # Pico firmware       (make picoFlash to 
 make pioHex                            # assemble the .pio programs only
 ```
 
-To link a Pico to the FPGA, see the wiring in section 10.13 of `docs/HardwareTests.md`; the full hardware test plan
-(wiring, expected results) is section 10.
+To link a Pico to the FPGA, see [the one wiring for the Pico tests](docs/Site/HardwareTests.md#hwWiring); the full hardware
+test plan (wiring, expected results) is [docs/Site/HardwareTests.md](docs/Site/HardwareTests.md).
 
 ### Host tools
 
 All send frames over the board's USB serial port (`Tools/PioLoad.py` loads a program, the others also run the protocol).
-Section numbers are in `docs/PioEngine.md` unless noted.
+The Section column links to the documentation pages in `docs/Site/`.
 
 | Tool | Protocol | Section | Checked against |
 |---|---|---|---|
-| `PioLoad.py` | loads any assembled `.pio` program | `FpgaPioDesign.md` 6.6 | simulation |
-| `PioSpi.py` | SPI | `FpgaPioDesign.md` 6.7 | board loopback (T4) |
-| `PioI2c.py` | I2C master (`I2c.pio`) | 6.8 | slave model; the Pico as an I2C slave (`I2cSlaveRegisters.rs`) |
-| `PioPs2.py` | PS/2 host (`Ps2.pio`) | 6.9 | keyboard model; the Pico as a keyboard (`Ps2Device.rs`, T7) |
-| `PioSwd.py` | SWD master (`Swd.pio`) | 6.10 | debug-port model; the Pico's own debug port (T8); an SWD target the Pico emulates with PIO (T10) |
-| `PioJtag.py` | JTAG master (`Jtag.pio`) | 6.11 | TAP model; an Arduino Due (`JtagDueCheck.py`) or a TAP the Pico emulates with PIO (T9) |
+| `PioLoad.py` | loads any assembled `.pio` program | [HostTools](docs/Site/HostTools.md#pioLoad) | simulation |
+| `PioSpi.py` | SPI | [HostTools](docs/Site/HostTools.md#pioSpi) | board loopback (T4) |
+| `PioI2c.py` | I2C master (`I2c.pio`) | [I2C](docs/Site/PioPrograms.md#i2c) | slave model; the Pico as an I2C slave (`I2cSlaveRegisters.rs`) |
+| `PioPs2.py` | PS/2 host (`Ps2.pio`) | [PS/2](docs/Site/PioPrograms.md#ps2) | keyboard model; the Pico as a keyboard (`Ps2Device.rs`, T7) |
+| `PioSwd.py` | SWD master (`Swd.pio`) | [SWD](docs/Site/PioPrograms.md#swd) | debug-port model; the Pico's own debug port (T8); an SWD target the Pico emulates with PIO (T10) |
+| `PioJtag.py` | JTAG master (`Jtag.pio`) | [JTAG](docs/Site/PioPrograms.md#jtag) | TAP model; an Arduino Due (`JtagDueCheck.py`) or a TAP the Pico emulates with PIO (T9) |
 | `PioUart.py` | UART receiver and transmitter | | the Pico, both directions (`UartPicoCheck.py`) |
-| `PioUsb.py` | USB low-speed host (`UsbHost.pio`) | 6.12 | device model; a low-speed device the Pico emulates with PIO (T11) |
+| `PioUsb.py` | USB low-speed host (`UsbHost.pio`) | [USB](docs/Site/PioPrograms.md#usb) | device model; a low-speed device the Pico emulates with PIO (T11) |
 
 ## Formal verification
 
@@ -132,9 +132,8 @@ describes a local run.
   fails on push when the committed `Site/` is stale; `make docSiteCheck` runs the same check locally);
   the timing diagrams come from the simulation, `make timingFigures`)
 * [docs/info.md](docs/info.md): the Tiny Tapeout datasheet text
-* [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation, tests
-* [docs/PioEngine.md](docs/PioEngine.md): the engine and the protocol programs
-* [docs/HardwareTests.md](docs/HardwareTests.md): the hardware test plan
+* [docs/Site/](docs/Site/Index.md): the same pages as Markdown (readable here on GitHub): design, the engine, the protocol
+  programs, the host link, the tests and [the hardware test plan](docs/Site/HardwareTests.md)
 * [Pico/README.md](Pico/README.md): the Pico firmware
 * [Pico/Docs/PioUartExplained.md](Pico/Docs/PioUartExplained.md),
   [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md): cycle-by-cycle walkthroughs of the UART programs

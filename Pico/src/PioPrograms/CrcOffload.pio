@@ -1,4 +1,4 @@
-; A CRC computed by the engine's CRC unit (docs/PioEngine.md 6.14) over bytes the laptop sends: a test of the unit on the board (Tools/CrcHwCheck.py) and, as it stands, a CRC
+; A CRC computed by the engine's CRC unit (docs/Site/Engine.md#extensions) over bytes the laptop sends: a test of the unit on the board (Tools/CrcHwCheck.py) and, as it stands, a CRC
 ; offload. Runs only on the FPGA engine (it uses `set crc` and `mov ... crc`), not on a Pico.
 ;
 ; One message is a data frame of TX words: the first is the number of bytes minus 1, then one word per byte (the byte in the low 8 bits when OUT shifts right, in the high 8 bits

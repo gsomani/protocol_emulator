@@ -4,7 +4,7 @@ the FPGA's Jtag program. No firmware: the debug port is always there.
 
   JtagDueCheck.py --port /dev/ttyUSB1 --load
 
-The FPGA runs Jtag.pio (--load loads it first; see docs/HardwareTests.md 10.11), TCK is pad 0, TDI pad 1, TMS
+The FPGA runs Jtag.pio (--load loads it first; see docs/Site/HardwareTests.md#hwT9), TCK is pad 0, TDI pad 1, TMS
 pad 2 and TDO pad 3, wired to the Due's debug header. The test:
   * sends the SWD-to-JTAG sequence first (an SWD session, such as T8, leaves the debug port in SWD mode);
   * reads the IDCODE: bit 0 set and ARM (0x23B) as the designer (the SAM3 datasheets list 0x4BA00477);

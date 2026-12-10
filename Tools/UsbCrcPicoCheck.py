@@ -3,11 +3,11 @@
 
   UsbCrcPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0
 
-The host sends the data bytes of a packet and the engine feeds them through its CRC-16/USB unit and appends the two CRC bytes (PioEngine.md 6.14); the Pico checks the CRC
+The host sends the data bytes of a packet and the engine feeds them through its CRC-16/USB unit and appends the two CRC bytes (docs/Site/Engine.md#extensions); the Pico checks the CRC
 of every data packet it gets (SETUP packets carry 8 bytes) and counts one it cannot decode as bad. UsbHostNrziCrc.pio has no bus reset, and the Pico must start from its reset
 state (address 0), so the script first resets the bus with the two-engine transmitter (UsbHostNrzi.pio) and loads the receiver UsbHostRx.pio on engine 1, then loads UsbHostNrziCrc.pio on
 engine 0 and enumerates with CrcUsbHost, and checks what UsbTwoPicoCheck.py checks: the descriptors, the reports counting up, and the Pico's own counters (six SETUP requests, the
-polls acknowledged, no packet it could not decode). Wiring and the resistor: docs/HardwareTests.md 10.14.
+polls acknowledged, no packet it could not decode). Wiring and the resistor: docs/Site/HardwareTests.md#hwT11.
 """
 
 import sys

@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
@@ -81,14 +82,20 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <td>5</td>
 </tr>
 <tr>
+<td>Shared FPGA-link wires</td>
+<td>GP16, GP18, GP19, GP20</td>
+<td>21, 24, 25, 26</td>
+</tr>
+<tr>
 <td>Status LED</td>
 <td>GP25</td>
 <td>onboard (Pico 2, not 2 W)</td>
 </tr>
 </tbody>
 </table>
+<p>GP0/GP1 and GP2/GP3 belong to the UART comparison binaries. The four shared wires serve every FPGA test, each binary using them its own way: PIO UART TX/RX on GP16/GP18 (<code>PioUartPartner</code>), I2C1 SDA/SCL on GP18/GP19 (<code>I2cSlaveRegisters</code>), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (<code>SpiSlaveCounter</code>), and the PS/2, JTAG, SWD and USB emulators. The UART binaries share the baud rate 115200, the payload <code>AU</code> and a 10 ms send interval (<code>src/Board.rs</code>).</p>
 <div class="callout warn">
-<p>To link the Pico to the FPGA, use the shared wires of section 10.13 of <code>docs/HardwareTests.md</code> (GP16, GP18, GP19 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p>
+<p>To link the Pico to the FPGA, use <a href="HardwareTests.html#hwWiring">the shared wires</a> (GP16, GP18, GP19 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p>
 </div>
 <div class="why"><b class="whyTitle">Why the Pico is in the project at all</b>
 <p>It is the ground truth. The same <code>.pio</code> files run on its hardware PIO, so when the FPGA and the Pico disagree the FPGA is wrong. It also acts as the partner in the hardware tests: a PIO UART peer, an SPI slave and an I2C slave.</p>
@@ -109,7 +116,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </div>
 <div class="card">
 <h4>CustomPioUartRx.rs</h4>
-<p>Loads <code>UartRx.pio</code>, pin pull-up, <code>read()</code> returns <code>word &gt;&gt; 24</code>.</p>
+<p>Loads <code>UartRx.pio</code>, pin pull-up, the pin as IN base and JMP pin, shift right, RX FIFO joined (8 deep); <code>read()</code> returns <code>word &gt;&gt; 24</code>.</p>
 </div>
 <div class="card">
 <h4>UsbLog.rs</h4>
@@ -117,7 +124,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </div>
 <div class="card">
 <h4>RoundStats.rs, StatusLed.rs</h4>
-<p>Pass/fail counters with a once-a-second summary, and the LED indicator (steady = pass, blinking = a failure).</p>
+<p>Pass/fail counters with a once-a-second summary, and the onboard LED on GP25 (off = idle, steady = all pass, blinking = a failure seen).</p>
 </div>
 </div>
 <h2 id="pioSetup">How a PIO program is set up in Rust</h2>
@@ -247,7 +254,7 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <tbody>
 <tr>
 <td><code>PicoUart</code></td>
-<td>Baseline: sends <code>AU</code> every 10 ms on hardware UART0 (GP0).</td>
+<td>Earlier comparison binary, like <code>UartCompare</code> and <code>PioUartCustom</code> (hardware UART against PIO UART). Baseline: sends <code>AU</code> every 10 ms on hardware UART0 (GP0).</td>
 </tr>
 <tr>
 <td><code>UartCompare</code></td>
@@ -262,28 +269,36 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <td>Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed.</td>
 </tr>
 <tr>
+<td><code>PioUartPartner</code></td>
+<td>The Pico's side of the FPGA UART test on the loadable-engine bitstream (test <a href="HardwareTests.html#hwT1">T1</a>): a PIO UART TX on GP16 and a PIO UART RX on GP18 with a frame checker (<code>src/UartFrames.rs</code>), both at once and independent.</td>
+</tr>
+<tr>
 <td><code>SpiSlaveCounter</code></td>
-<td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T6).</td>
+<td>SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low); returns <code>80 81 82 ...</code> and reports received bytes, the partner of the FPGA's SPI master (test <a href="HardwareTests.html#hwT6">T6</a>).</td>
 </tr>
 <tr>
 <td><code>Ps2Device</code></td>
-<td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T7).</td>
+<td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test <a href="HardwareTests.html#hwT7">T7</a>).</td>
 </tr>
 <tr>
 <td><code>JtagTapPio</code></td>
-<td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test T9): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td>
+<td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test <a href="HardwareTests.html#hwT9">T9</a>): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td>
 </tr>
 <tr>
 <td><code>UsbDevicePio</code></td>
-<td>A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test T11): <code>UsbDevice.pio</code> at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground.</td>
+<td>A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test <a href="HardwareTests.html#hwT11">T11</a>): <code>UsbDevice.pio</code> at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground.</td>
+</tr>
+<tr>
+<td><code>SwdTargetPio</code></td>
+<td>A multidrop SWD target emulator on GP16 (SWCLK) and GP18 (SWDIO) for the FPGA's SWD master (test <a href="HardwareTests.html#hwT10">T10</a>): <code>SwdTarget.pio</code> on the pins, the debug port (<code>SwdTargetCore.rs</code>, a port of <code>SwdTargetModel.h</code>) on core 1. It answers WAIT to the first register request after each selection, then OK, and is selected by TARGETSEL 0x01002927.</td>
 </tr>
 <tr>
 <td><code>SwdCapture</code></td>
-<td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test T8).</td>
+<td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test <a href="HardwareTests.html#hwT8">T8</a>).</td>
 </tr>
 <tr>
 <td><code>I2cSlaveRegisters</code></td>
-<td>I2C0 slave at 0x50 with a 256-byte register file (test T5).</td>
+<td>I2C1 slave at 0x50 (SDA GP18, SCL GP19) with a 256-byte register file, the partner of the FPGA's I2C master (test <a href="HardwareTests.html#hwT5">T5</a>).</td>
 </tr>
 </tbody>
 </table>
@@ -540,7 +555,7 @@ flash: build
 
 clean:
 	cargo clean</code></pre></div></details>
-<p>Two longer cycle-by-cycle explanations of the UART programs live in <code>Pico/Docs/PioUartExplained.md</code> and <code>PioUartRxExplained.md</code>.</p>
+<p>The crate has its own <code>Pico/README.md</code>. Two longer cycle-by-cycle explanations of the UART programs live in <code>Pico/Docs/PioUartExplained.md</code> and <code>PioUartRxExplained.md</code>.</p>
 
     <div class="pager"><a class="pagerPrev" href="HostTools.html"><small>Previous</small>Host tools (Python)</a><a class="pagerNext" href="Testing.html"><small>Next</small>Tests</a></div>
   </main>

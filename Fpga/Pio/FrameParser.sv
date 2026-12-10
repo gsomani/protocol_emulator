@@ -3,7 +3,7 @@
 // The type is 01 or 02 for engine 0 and 11 or 12 for engine 1 (TYPE_ENGINE1 added); frame.engine says which, and
 // frame.frameType is the type without that bit.
 // type 01 = load program: len = 1..MAX_LOAD_WORDS instruction words, payload =
-//           26 configuration bytes + 2 bytes per word;
+//           43 configuration bytes (HEADER_BYTES) + 2 bytes per word;
 // type 02 = push data:    len = 1..MAX_DATA_WORDS words (up to 64), payload = 4 bytes per word.
 // The checksum makes the sum of every byte from the type through the checksum
 // 0 modulo 256. Payload bytes are passed on as they arrive, before the checksum

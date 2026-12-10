@@ -8,7 +8,7 @@
 Load the program first with PioLoad.py. The programs shift 8-bit frames MSB
 first with autopush/autopull at 8 bits: a byte is sent as a left-justified word
 (byte << 24) and comes back in the low 8 bits of the word. Each transfer step
-sends at most 8 bytes (the FIFO depth) and waits for the acknowledgement.
+sends at most 8 bytes (PioFrame.DEFAULT_DATA_WORDS) and waits for the acknowledgement.
 """
 
 import argparse

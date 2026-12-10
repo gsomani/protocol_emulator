@@ -1,7 +1,7 @@
 ; PioToHex: relative
-; USB low-speed host, transmit side with the CRC16 of a data packet computed IN the engine (the CRC unit, PioEngine.md 6.14). Otherwise it is UsbHostNrzi.pio
+; USB low-speed host, transmit side with the CRC16 of a data packet computed IN the engine (the CRC unit, docs/Site/Engine.md#extensions). Otherwise it is UsbHostNrzi.pio
 ; (NRZI coding, bit stuffing, the EOP; one bit is 18 PIO cycles at 27 MHz on every path), without the bus reset (use UsbHostNrzi.pio for that) and with a 64-word
-; program with relative jumps: 43 words, so it needs the wider memory (PioEngine.md 6.13).
+; program with relative jumps: 43 words, so it needs the wider memory (docs/Site/Engine.md#relativeJumps).
 ;
 ; The host sends SYNC, the PID byte and the DATA bytes of a packet; for a data packet the program appends the two CRC bytes (CRC-16/USB over the data bytes, not
 ; the SYNC or the PID) and the host never computes them. Tokens (their CRC5 covers 11 bits, not whole bytes) and handshakes are sent as they are, with their check bits.

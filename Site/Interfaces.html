@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
@@ -57,8 +58,8 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </div>
 <h2 id="plainPorts">Where interfaces are used and where not</h2>
 <ul>
-<li><strong>Interface ports:</strong> <code>PioEngine</code>, <code>PioExecute</code>, <code>PioBlock</code> and <code>PioConfigRegs</code> take the interfaces above, so their port lists are short.</li>
-<li><strong>Plain-port helpers:</strong> the small combinational modules below <code>PioExecute</code> (<code>PioOperands</code>, <code>PioPinUpdate</code>, <code>PioFifo</code>, ...) keep plain ports.</li>
+<li><strong>Interface ports:</strong> <code>PioEngine</code>, <code>PioExecute</code>, <code>PioBlock</code>, <code>PioConfigRegs</code> and <code>PioPinUpdate</code> take the interfaces above, so their port lists are short. <code>PioPinUpdate</code> takes the pin mapping as <code>PioPinCfgIf.user</code> and the writers' requests as <code>PinWriteIf.target</code>.</li>
+<li><strong>Plain-port helpers:</strong> the other small combinational modules below <code>PioExecute</code> (<code>PioOperands</code>, <code>PioFifo</code>, ...) keep plain ports.</li>
 <li><strong>PioPads</strong> keeps plain ports (<code>pad</code>, <code>oeInvert</code>, <code>pinsOut</code>, <code>pinsDir</code>, <code>pinsIn</code>) because it has an <code>inout</code>. <code>sv2v</code> inlines a module with an interface port into its parent and then turns an <code>inout</code> into a one-way connection, which would stop the pad level (and the pull-up) from reaching <code>pinsIn</code>. The parent connects the members of its <code>PioPinsIf</code> to the pads, so the <code>pads</code> modport is unused.</li>
 </ul>
 <details class="detail" data-level="1"><summary>sv2v and interface ports</summary><div class="detailBody">
@@ -91,7 +92,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <td><a href="#writePortIf">WritePortIf</a></td>
 <td><code>wrEn</code>, <code>addr</code>, <code>data</code> (parameterised widths)</td>
 <td><code>writer</code>, <code>target</code></td>
-<td>Loader → config registers (5/8 bit), loader → program RAM (5/16 bit)</td>
+<td>Loader → config registers (6/8 bit), loader → program RAM (<code>PROG_ADDR_BITS</code> = 6 / 16 bit)</td>
 </tr>
 <tr>
 <td><a href="#pioConfigIfs">PioProgramCfgIf</a></td>
@@ -118,6 +119,12 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <td>→ <code>PioEngine</code>, <code>PioExecute</code></td>
 </tr>
 <tr>
+<td><a href="#pinWriteIf">PinWriteIf</a></td>
+<td>One pin vector's write requests from the three writers (OUT/MOV, SET, side-set): an enable and data each, plus the side-set count</td>
+<td><code>requester</code>, <code>target</code></td>
+<td><code>PioExecute</code> → <code>PioPinUpdate</code> in <code>PioEngine</code>, one for the levels and one for the directions</td>
+</tr>
+<tr>
 <td><a href="#pioPinsIf">PioPinsIf</a></td>
 <td>32 pin in/out/direction signals</td>
 <td><code>engine</code>, <code>pads</code></td>
@@ -137,7 +144,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </tr>
 </tbody>
 </table>
-<p>Two <strong>packages</strong> in the same folder hold shared definitions: <a href="#packages">HostProtocolPkg</a> (frame constants) and <a href="#packages">PioStatePkg</a> (the state-machine registers as one struct).</p>
+<p>Three <strong>packages</strong> in the same folder hold shared definitions: <a href="#hostProtocolPkg">HostProtocolPkg</a> (frame constants), <a href="#pioIsaPkg">PioIsaPkg</a> (the instruction encodings and the program memory size) and <a href="#pioStatePkg">PioStatePkg</a> (the state-machine registers as one struct).</p>
 <h3 id="byteStreamIf">ByteStreamIf</h3>
 <p>A byte moves when <code>valid</code> and <code>ready</code> are both high on the same clock. <code>HostUartRx</code> is a source that cannot wait (it ignores <code>ready</code>); <code>FrameParser</code> always accepts (<code>ready = 1</code>); <code>HostUartTx</code> lowers <code>ready</code> for the ten bit times it needs to send a byte.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/ByteStreamIf.sv &middot; lines 6-13 (8)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">interface ByteStreamIf;
@@ -239,6 +246,20 @@ endinterface</code></pre></div></details>
     modport user (input  inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN,
                          crcReflected, crcFeedIn, crcFeedOut, crcPoly, crcInit, crcXorOut, crcResidue);
 endinterface</code></pre></div></details>
+<h3 id="pinWriteIf">PinWriteIf</h3>
+<p>The requests to update one 32-bit pin vector in one cycle. <code>PioExecute</code> fills two of them, <code>levelReq</code> for the output levels and <code>dirReq</code> for the directions, and <code>PioPinUpdate</code> applies OUT/MOV, then SET, then side-set, so a later writer overrides an earlier one on the same pin. Where each writer's data lands comes from the <code>PioPinCfgIf</code> bases and counts.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PinWriteIf</span><span class="snipMeta">Fpga/Interfaces/PinWriteIf.sv &middot; lines 9-20 (12)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="9">interface PinWriteIf;
+    logic        outEn;
+    logic [31:0] outData;
+    logic        setEn;
+    logic [4:0]  setData;
+    logic        sideEn;
+    logic [4:0]  sideData;
+    logic [2:0]  sideCount;
+
+    modport requester (output outEn, outData, setEn, setData, sideEn, sideData, sideCount);
+    modport target    (input  outEn, outData, setEn, setData, sideEn, sideData, sideCount);
+endinterface</code></pre></div></details>
 <h3 id="pioPinsIf">PioPinsIf</h3>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Interfaces/PioPinsIf.sv &middot; lines 5-12 (8)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">interface PioPinsIf;
     logic [31:0] pinsIn;
@@ -271,7 +292,7 @@ endinterface</code></pre></div></details>
 endinterface</code></pre></div></details>
 <h2 id="packages">Packages</h2>
 <h3 id="hostProtocolPkg">HostProtocolPkg</h3>
-<p>The frame constants (magic bytes <code>A5 5A</code>, frame types <code>01 02 81 82</code>, the 26-byte header size and the six status codes) live in one place, imported by <code>FrameParser</code>, <code>ProgramLoader</code>, <code>DataPush</code> and <code>HostResponder</code>. <code>Tools/PioFrame.py</code> holds the same values on the Python side.</p>
+<p>The frame constants (magic bytes <code>A5 5A</code>, frame types <code>01 02 81 82</code>, <code>TYPE_ENGINE1</code> that makes them <code>11 12 91 92</code> for engine 1, the 43-byte header size <code>HEADER_BYTES</code> and the six status codes) live in one place, imported by <code>FrameParser</code>, <code>ProgramLoader</code>, <code>DataPush</code> and <code>HostResponder</code>. <code>Tools/PioFrame.py</code> holds the same values on the Python side.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">HostProtocolPkg</span><span class="snipMeta">Fpga/Interfaces/HostProtocolPkg.sv &middot; lines 6-73 (68)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">package HostProtocolPkg;
     localparam logic [7:0] MAGIC0       = 8&#x27;hA5;
     localparam logic [7:0] MAGIC1       = 8&#x27;h5A;
@@ -340,6 +361,17 @@ endinterface</code></pre></div></details>
     localparam logic [2:0] STATUS_NOT_RUNNING  = 5;
     localparam logic [2:0] STATUS_TX_FULL      = 6;
 endpackage</code></pre></div></details>
+<h3 id="pioIsaPkg">PioIsaPkg</h3>
+<p>Named encodings of the instruction fields (opcodes, sources, destinations, conditions), used by the decode and execute logic instead of raw binary numbers, and the program memory size: <code>PROG_ADDR_BITS</code> = 6, so 64 words per engine. <code>Tools/PioToHex</code> and <code>Tools/PioFrame.py</code> hold the same value and <code>PioFrameTest.py</code> checks that they agree. See <a href="Engine.html#relativeJumps">relative jumps</a> for programs longer than 32 words.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioIsaPkg: the program memory size</span><span class="snipMeta">Fpga/Interfaces/PioIsaPkg.sv &middot; lines 5-13 (9)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">package PioIsaPkg;
+    // Program memory: 2 ** PROG_ADDR_BITS instruction words per engine. The RP2040/RP2350 have 32 (5 bits, which is also the width of the
+    // JMP address field); here the program counter, the wrap points and the memory are PROG_ADDR_BITS wide. Programs of up to 32 words
+    // behave exactly as on silicon. A longer program needs relative jumps (PioProgramCfgIf.relativeJumps): the JMP field is then a signed offset.
+    // Tools/PioToHex (MAX_PROGRAM_WORDS) and Tools/PioFrame.py (PROG_ADDR_BITS) must have the same value; PioFrameTest.py checks that.
+    localparam int PROG_ADDR_BITS = 6;
+    localparam int PROG_WORDS     = 1 &lt;&lt; PROG_ADDR_BITS;
+
+    // bits 15:13 of every instruction</code></pre></div></details>
 <h3 id="pioStatePkg">PioStatePkg</h3>
 <p>The registers of one state machine as a single packed struct, <code>pioState_t</code>. <code>PioEngine</code> holds the current value <code>st</code>, <code>PioExecute</code> computes the next value <code>nst</code>, and after reset or while the engine is disabled the state becomes <code>STATE_RESET</code>.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">PioStatePkg</span><span class="snipMeta">Fpga/Interfaces/PioStatePkg.sv &middot; lines 5-25 (21)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="5">package PioStatePkg;
@@ -374,11 +406,13 @@ endpackage</code></pre></div></details>
 <a class="toc3" href="#frameIf">FrameIf</a>
 <a class="toc3" href="#writePortIf">WritePortIf</a>
 <a class="toc3" href="#pioConfigIfs">The four configuration interfaces</a>
+<a class="toc3" href="#pinWriteIf">PinWriteIf</a>
 <a class="toc3" href="#pioPinsIf">PioPinsIf</a>
 <a class="toc3" href="#txPortIf">TxPortIf and RxPortIf</a>
 <a class="toc3" href="#rxPortIf">RxPortIf</a>
 <a class="toc2" href="#packages">Packages</a>
 <a class="toc3" href="#hostProtocolPkg">HostProtocolPkg</a>
+<a class="toc3" href="#pioIsaPkg">PioIsaPkg</a>
 <a class="toc3" href="#pioStatePkg">PioStatePkg</a>
   </aside>
 </div>

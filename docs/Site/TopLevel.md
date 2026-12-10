@@ -5,7 +5,7 @@ order: 5
 ---
 
 {.lead}
-The board design is `PioLoadTop`: a PIO engine that a laptop controls completely over the USB serial port. This page opens the top level of the FPGA design and descends one level at a time: board, core, generic block, pads.
+The board design is `PioLoadTop`: two PIO engines that a laptop controls completely over the USB serial port. This page opens the top level of the FPGA design and descends one level at a time: board, core, generic block, pads.
 
 {.crumb}
 **Level 2 · FPGA top.** Part of the [whole system](Design.md#architecture). Opens into the [UART host link](HostLink.md) and the [PIO engine](Engine.md).
@@ -25,7 +25,7 @@ Each layer holds one kind of concern. `PioLoadTop` holds what belongs to this bo
 
 ## PioLoadTop: the board top level {#pioLoadTop}
 
-Adds a power-on reset, a synchronised reset key, five tri-state pads on PMOD J5 (pins 5..9) and the status LEDs. **What it does for the level above:** it turns a Tang Primer 20K Dock into a programmable protocol engine whose only connection to the laptop is the USB serial cable.
+`Fpga/PioLoadTop.sv`, with the constraints in `Fpga/PioLoadTop.cst`, built by `make loadTop`. It is `PioLoadCore` on the Tang Primer 20K Dock: the BL702 USB-serial pins as the [host link](HostLink.md#hostPins), and it adds a power-on reset, a synchronised reset key, five tri-state pad cells (`PioPads`) on PMOD J5 (pins 5..9) and the status LEDs. **What it does for the level above:** it turns a Tang Primer 20K Dock into a programmable protocol engine whose only connection to the laptop is the USB serial cable.
 
 <details class="detail" data-level="1"><summary>Pins and LEDs</summary><div class="detailBody">
 
@@ -47,6 +47,19 @@ J5 pins 10–12 are in bank 7, whose VCCIO the pin reference does not confirm, s
 
 Key 2 resets everything.
 
+All ports of `PioLoadTop` and their constraints (`Fpga/PioLoadTop.cst`):
+
+| Port | Ball | Notes |
+|---|---|---|
+| `clk` | H11 | 27 MHz oscillator |
+| `keyRstN` | T3 | key 2, idle high, low = restart (LVCMOS15, pull-up) |
+| `ledN[3:0]` | N16 N14 L14 L16 | LEDs 2–5, active low |
+| `uartTx` | M11 | to the BL702 UART bridge |
+| `uartRx` | T13 | from the BL702 UART bridge (pull-up) |
+| `pad[0]` … `pad[4]` | L9 N8 N9 N7 N6 | PMOD J5 pins 5 to 9, LVCMOS33, pull-up |
+
+The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5 and J6 are 2×6 sockets with pins 1–2 = +3V3 (an output, never connect it), pins 3–4 = GND, and pins 5–12 carrying the signals listed in `TangPrimer20KDock.cst`. Those nets are shared with the 40-pin LCD connector J7, which is why the LCD must stay unplugged. The schematic does not state bank voltages: bank 3 (where L9 and N8 live) also carries other 3.3 V peripherals and the pins are constrained `LVCMOS33`, but measure or confirm the VCCIO of your board revision before connecting a 3.3 V Pico. The key pin T3 is in a 1.5 V bank, hence `LVCMOS15`.
+
 </div></details>
 
 <div class="why"><b class="whyTitle">Why the LEDs are what they are</b>
@@ -57,13 +70,17 @@ With no protocol in the bitstream, the board needs a way to say what the link is
 
 <details class="detail" data-level="1"><summary>Size and speed</summary><div class="detailBody">
 
-From the final nextpnr builds on the GW2A-18 (20,736 LUT4, 15,552 FF, 46 BSRAM, 648 RAM16SDP4). The multipliers are unused in every design.
+All figures are yosys and nextpnr-himbaechel builds for the GW2A-18 (20,736 LUT4, 15,552 FF, 46 BSRAM, 648 RAM16SDP4), against the 27 MHz clock. The multipliers are unused in every design. The design grew in steps; each row is the build recorded at that step.
 
-| Design | LUT4 | ALU | FF | BSRAM | RAM16SDP4 | Max freq (target) |
-|---|---|---|---|---|---|---|
-| `PioLoadTop` | 4,078 (19 %) | 530 | 933 (5 %) | 0 | 40 (6 %) | ~40 MHz (27) |
+| `PioLoadTop` build | LUT4 | FF | Block RAM | Max freq |
+|---|---|---|---|---|
+| Current: two engines, 512-word FIFOs, 64-word program memories, relative jumps, shared IRQ flags, CRC unit ([relative jumps](Engine.md#relativeJumps), [extensions](Engine.md#extensions)) | 14,598 (70 %) | 2,059 (13 %) | 12 of 46 | 47.1 MHz after routing (44.7 at placement) |
+| One generic engine (2026-11-27) | 4,078 (19 %), ALU 530 | 933 (5 %) | 0 (RAM16SDP4 40, 6 %) | about 40 MHz |
+| First build, 2026-11-26 (before the generic engine) | 3,239 (15 %) | 505 | 0 | 76–82 MHz |
 
-In `PioLoadTop` the program RAM, both FIFOs and the data buffer sit in distributed RAM (40 blocks), so no block RAM is used. An unflattened yosys run gives a rough ranking only: `PioPinMerge` is the largest block, then `PioExecute`, then `PioShiftIn`, `PioShiftOut` and `PioSourceMux`. The UART link modules are small by comparison.
+In the one-engine build the program RAM, both FIFOs and the data buffer sat in distributed RAM (40 RAM16SDP4 blocks), so no block RAM was used. Since then the FIFOs of the loadable engines are 512 words each in block RAM (see [PioFifo](Engine.md#fifo)), and the program RAMs stay in distributed RAM. The first build was about 1,600 LUTs per engine, with the shifters and pin loops not yet optimised. The first generic engine missed 27 MHz until the pin logic was rewritten ([history](Design.md#history)).
+
+An unflattened yosys run of the one-engine build gives a rough ranking only (the per-module sum exceeds the flattened total): `PioPinMerge` is the largest block, then `PioExecute`, then `PioShiftIn`, `PioShiftOut` and `PioSourceMux`. The UART link modules are small by comparison.
 
 </div></details>
 
@@ -75,7 +92,7 @@ In `PioLoadTop` the program RAM, both FIFOs and the data buffer sit in distribut
 
 ## PioLoadCore: everything but the pads {#pioLoadCore}
 
-Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) together with `PioBlock` and routes statuses to the outputs. **What it does for the level above:** it is the complete, board-independent device. One acknowledgement is requested per host frame: `frame.endBad || frameOk || dataDone`.
+Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) together with two engines and routes statuses to the outputs. Each engine is a `PioSlice`: its own `ProgramLoader`, `PioConfigRegs`, `DataPush` and `PioBlock`, acting only on the frames addressed to it ([two engines on one link](HostLink.md#twoEngines)). The `FrameParser`, the UARTs and the `HostResponder` are shared. **What it does for the level above:** it is the complete, board-independent device. One acknowledgement is requested per host frame: `frame.endBad || frameOk || dataDone`.
 
 <details class="detail" data-level="1"><summary>Parameters and status outputs</summary><div class="detailBody">
 
@@ -83,16 +100,43 @@ Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) to
 |---|---|
 | `CLK_HZ`, `BAUD` | 27 MHz, 115200 |
 | `TIMEOUT_CLKS` | Frame abandon time, 270 000 (10 ms) |
-| `FIFO_DEPTH` | Words in each engine FIFO (power of two, at most 8) |
+| `FIFO_DEPTH` | Words in each engine FIFO, TX and RX: 512 (power of two, at most 512; block RAM from 64) |
+| `MAX_FRAME_WORDS` | Words in a data frame, both ways: 64 (at most 64, and at most `FIFO_DEPTH`) |
+| `PROG_SRAM` | Program memories in SRAM macros (ASIC) instead of flops |
 | `run`, `byteValid`, `frameOk`, `frameError`, `uartFrameError` | Status pulses for LEDs |
 
 </div></details>
 
+### The engines share the pads {#sharedPads}
+
+The two engines share the pads the way the state machines of a Pico share its GPIOs: both read every pad, a pad is driven by the engine that drives it, and when both drive the same pad engine 1 wins (as the higher state machine does on a Pico). A stopped engine drives nothing. So a transmitter on one engine and a receiver on the other make a full-duplex port on the same pins.
+
+### The engines share the IRQ flags {#sharedIrq}
+
+On a Pico the state machines of a PIO block share the eight IRQ flags: `irq set` and `irq clear` of one act on the flags the others see, and `wait irq` waits for them, so one state machine can signal another. The two engines of `PioLoadCore` do the same.
+
+- Each `PioEngine` keeps a copy of the flags. Every clock it tells the other engine which flags it sets and clears (`irqSet`, `irqClr`) and applies what the other tells it (`irqExtSet`, `irqExtClr`), with one rule for all copies, so they are always equal.
+- A flag that is set and cleared in the same clock ends up set, so a signal is not lost to a simultaneous consume.
+- A stopped engine writes nothing, but its copy still follows the one that runs.
+- Stopping or loading an engine does not clear the flags; only the reset does, as on silicon. A program that waits for a flag the other engine may have left set clears it first (`irq clear`).
+- A program that wants a flag of its own uses a relative index, `irq 4 rel`, which adds the engine number (0 or 1) to the low two bits, as `UartRx.pio` and `I2c.pio` do. An absolute index is the same flag in both engines.
+- A single `PioEngine` ties `irqExtSet` and `irqExtClr` to 0, leaves `irqSet` and `irqClr` open, and behaves as before.
+
+`PioEngineTb` `runShare` tests it with `TestShareA` (engine 0) and `TestShareB` (engine 1): one engine signals the other with an absolute flag and gets its answer on a relative one, a stopped engine's copy follows the running one, a set and a clear in the very same clock leave the flag set, and the two copies are compared on every clock. Cutting the sharing, letting clear win, or not following while stopped each make it fail.
+
 <snip from="^module" src="Fpga/Pio/PioLoadCore.sv" title="Source"></snip>
+
+<snip from="^module" src="Fpga/Pio/PioSlice.sv" title="PioSlice source"></snip>
 
 ## PioBlock: the generic engine {#pioBlock}
 
-A `PioEngine` plus a writable `PioProgramRam`. **What it does for the level above:** it is a PIO state machine with no protocol in it. Load any program through `prog` while `enable` is low, set the configuration through the four configuration interfaces, then raise `enable`. Dropping `enable` resets the state machine and clears both FIFOs, after which a different program can be loaded.
+A `PioEngine` plus a writable `PioProgramRam`. **What it does for the level above:** it is a PIO state machine with no protocol in it. It is used in three steps:
+
+1. With `enable` low, write the program (up to 64 words) through the `prog` write port.
+2. Set the configuration through the four configuration interfaces: the program-dependent settings (`wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs`, from the assembler's `.json`), plus the clock divider, pin mapping, shift and threshold settings, and the initial pin levels and directions (`pinsOutInit`, `pinsDirInit`).
+3. Raise `enable`, push TX words, read RX words.
+
+Dropping `enable` resets the state machine and clears both FIFOs, after which a different program can be loaded. In the board design the [UART host link](HostLink.md) does all three steps from a laptop.
 
 <div class="why"><b class="whyTitle">Why a RAM and not a ROM</b>
 
@@ -106,7 +150,7 @@ One state machine for now; more could be added behind the same interfaces.
 
 ### PioProgramRam {#programRam}
 
-32 × 16-bit memory written by the host and read combinationally by the engine, which is what lets one instruction complete per tick. Unwritten words are `jmp 0` (`0x0000`). The array is written by an ordinary `always` block and initialised in an `initial` block; a declaration initializer would make `sv2v` flatten the array into one wide register that synthesis cannot map to RAM.
+`PROG_WORDS` (64) × 16-bit memory written by the host and read combinationally by the engine, which is what lets one instruction complete per tick. Unwritten words are `jmp 0` (`0x0000`). The array is written by an ordinary `always` block and initialised in an `initial` block; a declaration initializer would make `sv2v` flatten the array into one wide register that synthesis cannot map to RAM.
 
 <snip from="^module" src="Fpga/Pio/PioProgramRam.sv" title="Source"></snip>
 
@@ -129,3 +173,30 @@ The `enable` input of `PioPads` is the engine's `run`. While a new program loads
 Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPinsIf`: `sv2v` would otherwise turn its `inout` into a one-way connection ([details](Interfaces.md#plainPorts)), so the parent wires `pins.pinsOut`, `pins.pinsDir` and `pins.pinsIn` to it member by member.
 
 <snip from="^module" src="Fpga/Pio/PioPads.sv" title="Source"></snip>
+
+## PioAsicTop: the Tiny Tapeout ASIC {#asicTop}
+
+`{{info.project.top_module}}` (`Fpga/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, FIFOs of 4 words and data frames of at most 4 words. The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
+
+<div class="pinout">
+{{info.pinoutTable}}
+</div>
+
+`rst_n` resets everything. The PIO pins are the bidirectional `uio` pins: each engine sets the output enable per pin, and a pin is driven open drain through its direction bit.
+
+<details class="detail" data-level="1"><summary>How the chip is built: <code>src/</code>, synthesis and the GDS</summary><div class="detailBody">
+
+`make asicSrc` converts `Fpga/` with sv2v into the per-module files in `src/` (generated, never edited) and updates `source_files` in `info.yaml`; [the equivalence checks](Formal.md) prove `src/` equivalent to `Fpga/` and the routed netlist equivalent to `src/`. LibreLane hardens `src/` in GitHub Actions with these settings from `src/config.json`:
+
+| Setting | Value | Why |
+|---|---|---|
+| `CLOCK_PERIOD` | {{config.CLOCK_PERIOD}} ns | the {{info.project.clockMHz}} MHz clock |
+| `PL_TARGET_DENSITY_PCT` | {{config.PL_TARGET_DENSITY_PCT}} % | placement density in the {{info.project.tiles}} tiles |
+| `PL_RESIZER_HOLD_SLACK_MARGIN`, `GRT_RESIZER_HOLD_SLACK_MARGIN` | {{config.PL_RESIZER_HOLD_SLACK_MARGIN}} ns, {{config.GRT_RESIZER_HOLD_SLACK_MARGIN}} ns | raised after two hold violations at the fast corner; the clock leaves ample setup slack for the extra buffers |
+| `EXTRA_EXCLUDED_CELLS` | `{{config.EXTRA_EXCLUDED_CELLS}}` | LibreLane hands the IO pad library to synthesis too, and ABC used pad cells as buffers, which placement could not place (GRT-0010) |
+
+The `synth` workflow runs synthesis and placement on every push (minutes) and runs the cocotb tests on the synthesised netlist at gate level; the `gds` workflow builds the whole GDS on every push (about three hours); the DRC precheck runs only when started by hand.
+
+</div></details>
+
+<snip from="^module" to="^\);" src="Fpga/PioAsicTop.sv" title="PioAsicTop: parameters and ports"></snip>

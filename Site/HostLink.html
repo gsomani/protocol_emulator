@@ -43,13 +43,38 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
   <main class="content">
     <h1>UART host link</h1>
-<p class="lead">The host link turns the FPGA into a generic PIO block that a laptop controls over the USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.</p>
+<p class="lead">The host link turns the FPGA into two generic PIO engines that a laptop controls over one USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.</p>
 <p class="crumb"><strong>Level 2 · FPGA top, one box.</strong> Part of <a href="TopLevel.html#pioLoadCore">PioLoadCore</a>, which is part of the <a href="TopLevel.html">board top level</a>. Opens into one module (level 4) per section below, in the order a byte travels.</p>
+<h2 id="hostPins">Which pins carry what</h2>
+<p>The host link uses both UART pins of the BL702 USB-serial bridge on the Dock. They are independent lines (UART is full duplex):</p>
+<table>
+<thead>
+<tr>
+<th>Pin</th>
+<th>Direction</th>
+<th>Carries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uartRx</code> (T13)</td>
+<td>host to FPGA</td>
+<td>load frames (<code>01</code>, <code>11</code>) and data frames (<code>02</code>, <code>12</code>), decoded by <code>HostUartRx</code></td>
+</tr>
+<tr>
+<td><code>uartTx</code> (M11)</td>
+<td>FPGA to host</td>
+<td>acknowledgements (<code>81</code>, <code>91</code>) and RX data frames (<code>82</code>, <code>92</code>), sent by <code>HostUartTx</code></td>
+</tr>
+</tbody>
+</table>
+<p>Loading alone would work over <code>uartRx</code> only. <code>uartTx</code> is needed for the load status, the error codes, and the words the program receives (for SPI, the bytes read on MISO). The protocol signals themselves (for SPI: MOSI, SCK, MISO) are on the PMOD J5 pads (<a href="TopLevel.html#pioLoadTop">pins</a>), not on the UART. In the <a href="HardwareTests.html#hwT7">T7</a> loopback the bytes go in over <code>uartRx</code>, out on MOSI, back in on MISO, and return to the laptop over <code>uartTx</code>.</p>
 <h2 id="protocol">The frame protocol</h2>
 <p>The constants of this format (magic bytes, types, header size, status codes) are in one SystemVerilog package, <a href="Interfaces.html#hostProtocolPkg">HostProtocolPkg</a>, and in <code>Tools/PioFrame.py</code> on the Python side.</p>
 <p>Every message, in either direction, is a <strong>frame</strong>: two magic bytes, a type, a length, a payload and a checksum.</p>
@@ -72,31 +97,41 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </thead>
 <tbody>
 <tr>
-<td><code>01</code></td>
+<td><code>01</code> (<code>11</code> engine 1)</td>
 <td>host → FPGA</td>
-<td>Load a program</td>
-<td><code>len</code> = 1..32 instruction words. 26 configuration bytes, then 2 bytes (little endian) per word</td>
+<td>Load a program, written from address 0</td>
+<td><code>len</code> = 1..64 instruction words. 43 <a href="#configRegs">settings bytes</a>, then 2 bytes (little endian) per word</td>
 </tr>
 <tr>
-<td><code>02</code></td>
+<td><code>02</code> (<code>12</code>)</td>
 <td>host → FPGA</td>
 <td>Push data to the TX FIFO</td>
-<td><code>len</code> = 1..8 words, 4 bytes each, little endian</td>
+<td><code>len</code> = 1..64 words, 4 bytes each, little endian</td>
 </tr>
 <tr>
-<td><code>81</code></td>
+<td><code>81</code> (<code>91</code>)</td>
 <td>FPGA → host</td>
-<td>Acknowledgement</td>
+<td>Acknowledgement, one per host frame</td>
 <td><code>len</code> = 1: the status code</td>
 </tr>
 <tr>
-<td><code>82</code></td>
+<td><code>82</code> (<code>92</code>)</td>
 <td>FPGA → host</td>
-<td>Words from the RX FIFO</td>
-<td><code>len</code> = n words, 4 bytes each, little endian</td>
+<td>Words the engine pushed to its RX FIFO</td>
+<td><code>len</code> = n = 1..64 words, 4 bytes each, little endian</td>
 </tr>
 </tbody>
 </table>
+<p>The FPGA accepts up to 64 program words (its program memory). More than 32 words, the size of the program memory on silicon, only make sense with <a href="Engine.html#relativeJumps">relative jumps</a>, and <code>PioFrame.py</code> refuses a longer program that is not assembled with them. The 64-word limit of a data frame is the <code>MAX_FRAME_WORDS</code> parameter of <code>PioLoadCore</code>.</p>
+<p>The protocol is stop-and-wait: send a frame, read its acknowledgement, then send the next. An RX data frame carries whatever is in the RX FIFO when it starts (at most 64 words), so one output of the program can arrive split over several frames; the host counts words, not frames.</p>
+<h3 id="twoEngines">Two engines on one link</h3>
+<p><code>PioLoadCore</code> holds two engines (<code>PioSlice</code>, each with its own program memory, settings, TX and RX FIFOs and one state machine) behind the one serial link, so a transmitter and a receiver can run at the same time (full duplex), or two different protocols. The type byte of a frame says which engine it is for: engine 0 uses <code>01</code> and <code>02</code>, exactly as when there was one engine, so every existing tool, script and frame is unchanged; engine 1 adds <code>10h</code> (<code>11</code>, <code>12</code>), and the answers carry the same tag (<code>81</code> and <code>82</code> from engine 0, <code>91</code> and <code>92</code> from engine 1).</p>
+<ul>
+<li>Acknowledgements of the two engines never mix: each frame is acknowledged by the engine it was sent to. A frame that fails (bad checksum, bad length, timeout) is reported to the engine its type byte named and stops only that engine. A bad type byte names no engine and is reported by engine 0.</li>
+<li>RX data frames alternate between the engines when both have words.</li>
+<li>Both engines share the one 115200-baud link (the baud rate is the parameter <code>BAUD</code> of <code>PioLoadCore</code>).</li>
+<li>They also share the pads and the IRQ flags, as the state machines of a Pico do (<a href="TopLevel.html#sharedPads">pads</a>, <a href="TopLevel.html#sharedIrq">IRQ flags</a>).</li>
+</ul>
 <figure class="diagram">
 <svg aria-label="Host link message sequence" role="img" viewbox="0 0 820 325">
 <defs><marker id="arrSeq" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path class="dHead" d="M0 0L10 5L0 10z"></path></marker><marker id="arrSeqBad" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path class="dHead bad" d="M0 0L10 5L0 10z"></path></marker></defs>
@@ -195,7 +230,17 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </table>
 </div></details>
 <details class="detail" data-level="1"><summary>A frame on the wire: loading a one-word program</summary><div class="detailBody">
-<p>The load frame for a program of N words has <code>len = N</code> and a payload of 26 + 2N bytes: <code>A5 5A 01 N cfg[0..25] word0.lo word0.hi ... checksum</code>. The FPGA answers <code>A5 5A 81 01 status checksum</code>. Any received data follows as <code>A5 5A 82 n ...</code>.</p>
+<p>The load frame for a program of N words has <code>len = N</code> and a payload of 43 + 2N bytes: <code>A5 5A 01 N cfg[0..42] word0.lo word0.hi ... checksum</code>. The FPGA answers <code>A5 5A 81 01 status checksum</code>. Any received data follows as <code>A5 5A 82 n ...</code>. For engine 1 the type bytes are <code>11</code>, <code>91</code> and <code>92</code>.</p>
+</div></details>
+<details class="detail" data-level="1"><summary>How the status reaches the host</summary><div class="detailBody">
+<p>Each acknowledgement is the 6-byte frame <code>A5 5A 81 01 status checksum</code> (<code>91</code> for engine 1), sent on <code>uartTx</code>.</p>
+<ol>
+<li><code>FrameParser</code> checks the checksum, the type and the length of every host frame. <code>ProgramLoader</code> checks that a load frame fits the program RAM. <code>DataPush</code> reports 5 (engine not running) and 6 (TX FIFO full). A stalled frame gives 4.</li>
+<li>When a frame ends, good or bad, the module that handled it raises <code>ackValid</code> with the 3-bit <code>ackStatus</code>.</li>
+<li><code>HostResponder</code> builds the frame and hands the bytes to <code>HostUartTx</code>. An acknowledgement always goes out before any RX data frame, so data never overtakes it. <code>HostResponder</code> can hold one extra acknowledgement, so a host that waits for each one never loses one.</li>
+<li>On the laptop <code>Tools/PioLink.py</code> reads the frame, checks its checksum and returns the status. It raises an error if no acknowledgement arrives or if another frame type comes first.</li>
+</ol>
+<p><strong>Knowing that a load is complete.</strong> Status 0 in the acknowledgement of a load frame means the checksum was good, the program and settings are in place, and the engine has been restarted (led2 lit). Any other status means the load was rejected: the engine stays stopped and led3 lights until the next good load (<a href="TopLevel.html#pioLoadTop">LEDs</a>). <code>Tools/PioLoad.py</code> waits for the acknowledgement and prints the status.</p>
 </div></details>
 <h2 id="dataFlow">Module chain</h2>
 <figure class="diagram">
@@ -500,7 +545,7 @@ endmodule</code></pre></div></details>
 <h2 id="frameParser">FrameParser</h2>
 <p>Finds frames in the byte stream and hands out their pieces as pulses (<a href="Interfaces.html#frameIf">FrameIf</a>). It always accepts bytes and does not buffer the frame: payload bytes go straight to the consumers, which hold them until <code>endOk</code>.</p>
 <div class="why"><b class="whyTitle">Why it does not buffer the frame</b>
-<p>The largest load frame carries 90 payload bytes (26 settings plus 32 words of 2 bytes). Instead of storing them, the parser announces each byte to the consumers, and the checksum at the end decides whether the frame counts. <code>ProgramLoader</code> can write straight away because the engine is stopped. <code>DataPush</code> cannot push into a running engine on a frame that may turn out to be bad, so it is the one that buffers.</p>
+<p>The largest load frame carries 171 payload bytes (43 settings bytes plus 64 words of 2 bytes). Instead of storing them, the parser announces each byte to the consumers, and the checksum at the end decides whether the frame counts. <code>ProgramLoader</code> can write straight away because the engine is stopped. <code>DataPush</code> cannot push into a running engine on a frame that may turn out to be bad, so it is the one that buffers.</p>
 </div>
 <figure class="diagram">
 <svg aria-label="FrameParser state machine" role="img" viewbox="0 0 900 290">
@@ -534,8 +579,8 @@ endmodule</code></pre></div></details>
 <details class="detail" data-level="1"><summary>States and error handling</summary><div class="detailBody">
 <ol>
 <li><code>ST_MAGIC0</code>/<code>ST_MAGIC1</code>: hunt for <code>A5 5A</code>. A repeated <code>A5</code> keeps it in sync (so <code>A5 A5 5A</code> still works), and noise is ignored.</li>
-<li><code>ST_TYPE</code>: <code>01</code> or <code>02</code> pulses <code>frameStart</code>. Anything else ends the frame with status 2.</li>
-<li><code>ST_LEN</code>: the length must be 1..32 (load) or 1..8 (data). Else status 3. The payload size becomes <code>26 + 2*len</code> or <code>4*len</code>.</li>
+<li><code>ST_TYPE</code>: <code>01</code> or <code>02</code> (or <code>11</code>, <code>12</code> for engine 1, which sets <code>frame.engine</code>) pulses <code>frameStart</code>. Anything else ends the frame with status 2.</li>
+<li><code>ST_LEN</code>: the length must be at least 1 and at most <code>MAX_LOAD_WORDS</code> (load: the program memory, 64) or <code>MAX_DATA_WORDS</code> (data: <code>MAX_FRAME_WORDS</code>, 64). Else status 3. The payload size becomes <code>43 + 2*len</code> or <code>4*len</code>.</li>
 <li><code>ST_PAYLOAD</code>: each byte is announced with <code>payloadValid</code> and its index.</li>
 <li><code>ST_SUM</code>: the running sum must be 0: <code>endOk</code>, else <code>endBad</code> with status 1.</li>
 </ol>
@@ -649,7 +694,7 @@ endmodule</code></pre></div></details>
     end
 endmodule</code></pre></div></details>
 <h2 id="programLoader">ProgramLoader</h2>
-<p>Consumes load frames. The first 26 payload bytes are written to <code>PioConfigRegs</code> through a <code>WritePortIf</code>; each following pair of bytes is assembled into a 16-bit word and written to program RAM. The engine's <code>run</code> flag follows the frame: it drops when a load frame starts and returns only when the checksum is good, so a corrupt or truncated frame leaves the engine stopped. Words are written as they arrive, which is safe because the engine is stopped.</p>
+<p>Consumes load frames (each engine's <code>PioSlice</code> has its own and sees only the frames addressed to it). The first 43 payload bytes are written to <code>PioConfigRegs</code> through a <code>WritePortIf</code>; each following pair of bytes is assembled into a 16-bit word and written to program RAM. The engine's <code>run</code> flag follows the frame: it drops when a load frame starts and returns only when the checksum is good, so a corrupt or truncated frame leaves the engine stopped. Words are written as they arrive, which is safe because the engine is stopped. Words after the end of the program keep their old contents.</p>
 <div class="why"><b class="whyTitle">Why the engine stops first</b>
 <p>Stopping the engine when the type byte arrives, and restarting it only on a good checksum, means a corrupt or truncated load can never leave a half-written program running. It also makes writing words as they arrive safe.</p>
 </div>
@@ -702,8 +747,8 @@ endmodule</code></pre></div></details>
         end
     end
 endmodule</code></pre></div></details>
-<h2 id="configRegs">PioConfigRegs: the 26 settings</h2>
-<p>One byte-wide register file that drives the four configuration interfaces (<code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code>, <code>PioShiftCfgIf</code>). Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
+<h2 id="configRegs">PioConfigRegs: the 43 settings bytes</h2>
+<p>One byte-wide register file per engine that drives the four configuration interfaces (<code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code>, <code>PioShiftCfgIf</code>). Reset values are the RP2040 defaults (wrap 0..31, shift right, divide 1).</p>
 <div class="why"><b class="whyTitle">Why the reset values are the RP2040 defaults</b>
 <p>A load that does not set a field then behaves like a freshly configured Pico state machine, so settings only have to be listed where a program differs from the default.</p>
 </div>
@@ -731,7 +776,7 @@ endmodule</code></pre></div></details>
 </tr>
 <tr>
 <td>2</td>
-<td>side-set: [2:0] count, [3] optional, [4] pindirs</td>
+<td>side-set: [2:0] count (includes the enable bit when optional), [3] optional, [4] pindirs, [5] relativeJumps (<a href="Engine.html#relativeJumps">relative jumps</a>)</td>
 <td>15</td>
 <td>pullThresh (0 = 32)</td>
 </tr>
@@ -751,13 +796,13 @@ endmodule</code></pre></div></details>
 <td>6</td>
 <td>inBase</td>
 <td>24</td>
-<td>status: [0] statusSel, [4:1] statusN</td>
+<td>status: [0] statusSel (low bit), [4:1] statusN, [5] statusSel (high bit)</td>
 </tr>
 <tr>
 <td>7</td>
 <td>outBase</td>
 <td>25</td>
-<td>padOeInvert (open-drain pads)</td>
+<td>padOeInvert: bit n inverts the output enable of pad n (open drain, see <a href="PioPrograms.html#i2c">I2c.pio</a> and <a href="TopLevel.html#pioPads">PioPads</a>)</td>
 </tr>
 <tr>
 <td>8</td>
@@ -767,6 +812,7 @@ endmodule</code></pre></div></details>
 </tr>
 </tbody>
 </table>
+<p>Bytes 26 to 42 are the settings of the <a href="Engine.html#extensions">CRC unit</a>: byte 26 = [5] reflected, [6] feedIn, [7] feedOut; bytes 27–30 crcPoly, 31–34 crcInit, 35–38 crcXorOut, 39–42 crcResidue, all little endian, in the unit's own domain (<code>PioLoad.py</code> converts them from the numbers a CRC catalogue gives).</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioConfigRegs.sv &middot; lines 20-111 (92)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="20">module PioConfigRegs
     import HostProtocolPkg::*, PioIsaPkg::PROG_ADDR_BITS;
 (
@@ -860,7 +906,7 @@ endmodule</code></pre></div></details>
     end
 endmodule</code></pre></div></details>
 <h2 id="dataPush">DataPush</h2>
-<p>Consumes data frames. Words are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused <em>whole</em> (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). <code>done</code> pulses with the result, which becomes the acknowledgement.</p>
+<p>Consumes data frames. Words (up to 64, <code>MAX_WORDS</code>) are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused <em>whole</em> (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). <code>done</code> pulses with the result, which becomes the acknowledgement.</p>
 <div class="why"><b class="whyTitle">Why a frame is refused whole</b>
 <p>If part of a frame could be pushed, the host would not know which words arrived and a retry would duplicate them. Refusing the whole frame (status 5 or 6) leaves the FIFO untouched, so the host resends the same chunk. Tools that move long transactions rely on this.</p>
 </div>
@@ -923,7 +969,7 @@ endmodule</code></pre></div></details>
     end
 endmodule</code></pre></div></details>
 <h2 id="hostResponder">HostResponder</h2>
-<p>Builds the frames sent to the host. An acknowledgement (<code>A5 5A 81 01 status sum</code>) goes out for every host frame and always before data. Data frames carry the words in the RX FIFO when the frame starts (at most <code>MAX_WORDS</code>), popping them as they are sent. One acknowledgement can wait while another is sent, so a host that waits for each acknowledgement never loses one.</p>
+<p>Builds the frames sent to the host. An acknowledgement (<code>A5 5A 81 01 status sum</code>) goes out for every host frame and always before data. Data frames carry the words in the RX FIFO when the frame starts (at most <code>MAX_WORDS</code>, 64 in <code>PioLoadCore</code>), popping them as they are sent; when both engines have words the frames alternate between them, tagged <code>82</code> or <code>92</code>. One acknowledgement can wait while another is sent, so a host that waits for each acknowledgement never loses one.</p>
 <div class="why"><b class="whyTitle">Why acknowledgements come first</b>
 <p>The host needs the outcome of the frame it just sent before it sends the next one. Letting an acknowledgement overtake RX data, and keeping one acknowledgement pending while another is on the wire, means a host that waits for each acknowledgement never loses one.</p>
 </div>
@@ -1107,19 +1153,30 @@ endmodule</code></pre></div></details>
         end
     end
 endmodule</code></pre></div></details>
+<h2 id="hostToolsLink">The host tools that drive the link</h2>
+<p>The laptop side is Python with pyserial for the serial port; the <a href="HostTools.html">host tools page</a> describes each one.</p>
+<ul>
+<li><code>Tools/PioToHex</code> writes <code>Build/&lt;Name&gt;.json</code> next to the hex file: wrap points, side-set, origin, which the load frame needs.</li>
+<li><a href="HostTools.html#pioLoad"><code>Tools/PioLoad.py</code></a> takes the settings the Pico SDK would set in C. <code>--oeInvert MASK</code> inverts the output enable of the pads in MASK (bit n = pad n). Out-of-range values (pin numbers, thresholds, a divider below 1, too many words, a non-zero <code>.origin</code>) are rejected before anything is sent.</li>
+<li><a href="HostTools.html#pioSpi"><code>Tools/PioSpi.py</code></a> sends bytes through a loaded SPI program (<code>xfer</code>) or checks a MOSI-to-MISO loopback (<code>loopback</code>); <a href="HostTools.html#pioI2c"><code>Tools/PioI2c.py</code></a> runs I2C transactions through <code>I2c.pio</code>.</li>
+<li><a href="HostTools.html#pioFrame"><code>Tools/PioFrame.py</code></a> builds and parses the frames and <a href="HostTools.html#pioLink"><code>Tools/PioLink.py</code></a> wraps the serial port; both are unit-tested without hardware. <code>PioLink</code> keeps RX data frames that arrive while it waits for an acknowledgement, so a program that answers late (I2C) never loses a word.</li>
+</ul>
 
     <div class="pager"><a class="pagerPrev" href="TopLevel.html"><small>Previous</small>Board top level</a><a class="pagerNext" href="Engine.html"><small>Next</small>The PIO engine</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
+<a class="toc2" href="#hostPins">Which pins carry what</a>
 <a class="toc2" href="#protocol">The frame protocol</a>
+<a class="toc3" href="#twoEngines">Two engines on one link</a>
 <a class="toc2" href="#dataFlow">Module chain</a>
 <a class="toc2" href="#hostUartRx">HostUartRx</a>
 <a class="toc2" href="#hostUartTx">HostUartTx</a>
 <a class="toc2" href="#frameParser">FrameParser</a>
 <a class="toc2" href="#programLoader">ProgramLoader</a>
-<a class="toc2" href="#configRegs">PioConfigRegs: the 26 settings</a>
+<a class="toc2" href="#configRegs">PioConfigRegs: the 43 settings bytes</a>
 <a class="toc2" href="#dataPush">DataPush</a>
 <a class="toc2" href="#hostResponder">HostResponder</a>
+<a class="toc2" href="#hostToolsLink">The host tools that drive the link</a>
   </aside>
 </div>
 <script src="Assets/SearchIndex.js"></script>

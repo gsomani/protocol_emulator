@@ -55,13 +55,15 @@ Python tools assemble a program, load it into the FPGA over UART and exchange da
 <figcaption>One <code>.pio</code> file takes two routes. Green boxes are software on the host, orange is a generated file, blue is hardware, dashed boxes are pins.</figcaption>
 </figure>
 
-The same `.pio` file also goes to the Pico build through embassy's `pio_file!` macro. Both builds use the same assembler crate, `pio-parser`, so the instruction words on the FPGA are bit-identical to the ones on the Pico.
+The same `.pio` file also goes to the Pico build through embassy's `pio_file!` macro, at compile time, and runs on the RP2350's PIO block. Both builds use the same assembler crate, `pio-parser`, so the instruction words on the FPGA are bit-identical to the ones on the Pico, and the two builds cannot drift apart because they start from one source file.
+
+On the FPGA route, `Tools/PioToHex` writes `Build/<Name>.hex` (the instruction words, one per line) and `Build/<Name>.json` (wrap, side-set, origin, `relativeJumps`). The testbenches, and the board top level `PioLoadTop` over the UART with `Tools/PioLoad.py`, write them into a `PioBlock`'s program RAM and settings. The bitstream itself contains no program: yosys, nextpnr-himbaechel and gowin_pack build `Build/PioLoadTop.fs`, and openFPGALoader loads it into the Tang Primer 20K Dock (Gowin GW2A-18). See [Build flow](BuildFlow.md).
 
 For the reasons behind each choice, and a map that opens the design one level at a time, read [Design and reasoning](Design.md).
 
 <details class="detail" data-level="1"><summary>Three layers of the design</summary><div class="detailBody">
 
-1. **Programs** ([PIO programs](PioPrograms.md)): UART TX/RX, SPI modes 0 and 1, an I2C master, a PS/2 host, an SWD master, a JTAG master and a USB low-speed host, written in PIO assembly.
+1. **Programs** ([PIO programs](PioPrograms.md)): an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host, an SWD master, a JTAG master and a USB low-speed host (`UsbHost.pio`), written in PIO assembly. On the Pico's side of the USB test runs a low-speed device emulator, `UsbDevice.pio`.
 2. **Engine** ([The PIO engine](Engine.md)): `PioEngine` and its helper modules implement the instruction set, clock divider, FIFOs, shifters and pin logic.
 3. **Host link** ([UART host link](HostLink.md)): a frame protocol over the USB serial port lets a laptop load a program and settings into `PioBlock`, feed its TX FIFO and read its RX FIFO. No protocol is built into the hardware.
 
@@ -86,32 +88,134 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | Path | What it holds | Page |
 |---|---|---|
 | `Pico/src/PioPrograms/` | The shared `.pio` programs | [PIO programs](PioPrograms.md) |
-| `Fpga/Pio/` | The engine, host-link modules and generic block | [Engine](Engine.md), [Host link](HostLink.md) |
-| `Fpga/Interfaces/` | SystemVerilog interfaces that carry signals between modules, plus two packages (frame constants, state-machine struct) | [Interfaces](Interfaces.md) |
+| `Fpga/Pio/` | The engine, host-link modules and generic block, one module per file | [Engine](Engine.md), [Host link](HostLink.md) |
+| `Fpga/Interfaces/` | SystemVerilog interfaces that carry signals between modules, plus the packages (frame constants, instruction fields, state-machine struct) | [Interfaces](Interfaces.md) |
 | `Fpga/PioLoadTop.sv` | Board top level | [PioLoadTop](TopLevel.md#pioLoadTop) |
-| `Fpga/Sim/` | Testbenches, slave models, test programs | [Tests](Testing.md) |
+| `Fpga/PioAsicTop.sv` | Tiny Tapeout ASIC top level `tt_um_pioEmulator` | [PioAsicTop](TopLevel.md#asicTop) |
+| `Fpga/Sim/` | Testbenches, device models, test programs | [Tests](Testing.md) |
 | `Formal/` | Formal checkers and reference models (SymbiYosys) | [Formal proofs](Formal.md) |
 | `Tools/` | Python host tools and the Rust assembler front end `PioToHex` | [Host tools](HostTools.md), [Build flow](BuildFlow.md) |
 | `Pico/` | Rust/embassy firmware for the Pico 2 | [Pico firmware](PicoFirmware.md) |
 | `Makefile`, `Pio.mk`, `Fpga.mk` | Build, simulate, program | [Build flow](BuildFlow.md) |
-| `docs/FpgaPioDesign.md` | The long-form design document this site is built alongside, with its engine chapter `docs/PioEngine.md` and hardware test plan `docs/HardwareTests.md` | — |
+| `docs/Site/`, `docs/Site/Diagrams/` | The documentation: the pages of this site in Markdown and its drawn diagrams (SVG). `Tools/BuildSite.py` (`make docSite`) builds them into `Site/` | [Make targets](BuildFlow.md#targets) |
+| `Site/` | This website as built HTML, with the timing diagrams made from the simulation in `Site/Src/Figures/` | — |
 | `src/`, `test/`, `info.yaml` | Tiny Tapeout ASIC: `src/` is the sv2v output of `Fpga/` (`tt_um_pioEmulator`, `make asicSrc`), `test/` its cocotb test | — |
+
+<details class="detail" data-level="1"><summary>Every folder and file, one line each</summary><div class="detailBody">
+
+```
+Makefile                 settings; includes Pio.mk and Fpga.mk; sv2v, the simulations (sim, loaderSim, toolsTest), lint, formal, docSite
+Pio.mk                   .pio -> Build/<Name>.{hex,json}; Pico build/flash targets
+Fpga.mk                  generic FPGA flow: synth, pnr, pack, prog, flash, clean
+TangPrimer20KDock.cst    full pin reference for the board (all commented out)
+Fpga/
+  Interfaces/            SystemVerilog interfaces (ByteStreamIf, FrameIf, WritePortIf, PinWriteIf, Pio...CfgIf, PioPinsIf,
+                         TxPortIf, RxPortIf) and packages (HostProtocolPkg, PioIsaPkg, PioStatePkg)
+  Pio/                   the PIO state machine, the CRC unit and the UART host link, one module per file
+  PioLoadTop.sv/.cst     board top level for the UART-programmed engine
+  PioAsicTop.sv          Tiny Tapeout ASIC top level (tt_um_pioEmulator)
+  Lint/Lint.vlt          Verilator lint waivers (make lint)
+  Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
+    ClockBench.h         time and clock handling shared by the C++ testbenches (checks, optional waveform)
+    HostLink.h           host side of the UART link for the loader testbenches (frames, acks, RX words)
+    FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
+    HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb    one module each (.cpp + Dut.sv)
+    PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb,
+    PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioCrcHwTb, PioAsicTb, PioLoadTopTb
+                         UART link testbenches, up to the board top level (PioUsbCrcTb is PioUsbNrziTb.cpp built with USB_CRC);
+                         make loaderSim also builds each link testbench a second time as <Name>SramTb (PROG_SRAM=1)
+    PioLoadCoreDut.sv    the one top level of the protocol testbenches: PioLoadCore + PioPads, pads and pulls set per testbench (Makefile)
+    PioPicoTargetDut.sv  top level of the testbenches that run the Pico-only emulator programs (PioJtagTapPioTb, PioSwdTargetPioTb)
+    PioAsicDut.sv        top level of the ASIC testbench
+    UsbBench.h           the USB bus on PioLoadCoreDut, shared by the USB testbenches
+    PioEngineTb          the engine tests, on PioBlockDut.sv (18 PioBlocks with plain array ports)
+    PioFifoTb            the FIFO at each depth (PioFifoD<depth>Tb)
+    PioBlockBench.h      a block's program (Build/<Name>.hex and .json) and settings, for PioEngineTb and the Pico-side benches
+    SpiSlaveModel.h, I2cSlaveModel.h, Ps2DeviceModel.h, SwdTargetModel.h, JtagTapModel.h, UsbDeviceModel.h
+                         C++ device models, run by the testbenches
+    UartModel.h          the host's ends of a UART line in C++ (a monitor that decodes, a transmitter)
+    IhpSram/             models of the IHP SRAM macro, from the PDK
+    Programs/*.pio       test programs (simulation only)
+Formal/                  SymbiYosys checkers (.sby, .sv), the instruction-set reference model, equivalence checks of the ASIC netlist (.eqy)
+Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml)
+  src/PioPrograms/       shared with the FPGA: UartTx.pio, UartRx.pio, SpiCpha0.pio, SpiCpha1.pio, I2c.pio, Ps2.pio, Swd.pio,
+                         Jtag.pio, UsbHost.pio, UsbHostNrzi.pio, UsbHostNrziRx.pio, UsbHostNrziCrc.pio, UsbHostRx.pio
+                         FPGA engine only (use the xor and CRC extensions): CrcOffload.pio, XorProbe.pio
+                         Pico only (emulators and capture): JtagTap.pio, UsbDevice.pio, SwdTarget.pio, SwdCapture.pio
+  src/*.rs, src/bin/     drivers and example binaries
+  Docs/                  cycle-by-cycle explanations of the UART programs
+Tools/PioToHex/          host-side assembler front end (Rust): .hex, .json settings; Extensions.rs: xor, crc and set crc
+Tools/PioToHexTest.py    tests of the assembler's relative-jump mode;  PioToHexExtensionTest.py: tests of the extensions
+Tools/PioCrcModel.py     reference model of the engine's CRC unit; PioCrcModelTest.py checks it against zlib, binascii and PioUsb
+Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.py = unit tests
+Tools/PioLink.py         serial link: send frames, read acknowledgements and data;  PioLinkTest.py
+Tools/PioLoad.py         assemble + load a program into the FPGA over UART
+Tools/PioUart.py         UART through the loaded UartRx/UartTx programs;  UartPicoCheck.py = board check against the Pico (T1)
+Tools/PioSpi.py          SPI transfers and the T4 loopback test through the loaded program
+Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T6)
+Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
+Tools/PioPs2.py          PS/2 host;  Ps2PicoCheck.py = board check against the Pico as a keyboard (T7)
+Tools/PioSwd.py          SWD master;  SwdPicoCheck.py (the Pico's own debug port), SwdTargetCheck.py (the Pico SWD target emulator),
+                         SwdCapture.py (decodes the Pico's SwdCapture logic analyser) = board checks and tools for T8
+Tools/PioJtag.py         JTAG master (idcode, ir, dr, swd-to-jtag); JtagDueCheck.py / JtagPicoCheck.py = board checks (T9)
+Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbPicoCheck.py = board check (T11), UsbTwoPicoCheck.py (T12),
+                         UsbOnePicoCheck.py (T13), UsbCrcPicoCheck.py (T14), CrcHwCheck.py (CRC and XOR); UsbDeviceModel.py = device reference model
+Tools/PioUsbNrzi.py      packets for the transmitter with NRZI and bit stuffing in PIO (UsbHostNrzi.pio); TwoEngineUsbHost runs PioUsb.py's
+                         enumeration on it and the receiver on the other engine (UsbHostRx.pio); a one-engine variant with the receiver,
+                         UsbHostNrziRx.pio, where NrziUsbHost runs the enumeration
+Tools/PicoSupport.py     shared by the board checks: the Pico's report lines and counters, loading a program into the FPGA
+Tools/*Test.py           unit tests of the tools (make toolsTest)
+Tools/BuildSite.py       builds the documentation website in Site/ from the Markdown pages in docs/Site/ (make docSite)
+Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
+Tools/AsicSources.py     copies the sv2v output of the ASIC design into src/ and keeps info.yaml's source_files in step (make asicSrc)
+Tools/AsicFrames.py      the frames the ASIC testbench sends;  AsicSynth.sh: ASIC synthesis the way the gds workflow runs it
+docs/Site/               the pages of this website (Markdown); Diagrams/ holds the drawn diagrams (SVG)
+Site/                    this website, built
+src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
+Build/                   generated, git-ignored
+```
+
+The USB tools are explained with [the USB programs](PioPrograms.md#usb): [NRZI and bit stuffing in PIO](PioPrograms.md#usbNrzi), [the host on two engines](PioPrograms.md#usbTwoEngines), [the host on one engine](PioPrograms.md#usbOneEngine) and [the CRC in the engine](PioPrograms.md#usbCrc). The assembler's relative jumps are in [Relative jumps](Engine.md#relativeJumps), the `xor`, `crc` and `set crc` extensions and the CRC unit in [Extensions](Engine.md#extensions), the board checks in [Hardware tests](HardwareTests.md).
+
+</div></details>
 
 ## Quick start {#quickStart}
 
+Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build) (yosys, nextpnr-himbaechel, gowin_pack, openFPGALoader, sv2v), Verilator (simulations, timing diagrams and lint), Rust, and for the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset the build uses `~/oss-cad-suite`.
+
 <pre class="plain">make sim                               # simulate everything, no hardware needed
-make                                   # bitstream -&gt; Build/PioLoadTop.fs
-make prog                              # load it into FPGA SRAM (make flash: persistent)
-make loadTop                           # bitstream for the UART-programmed engine
-make picoBuild BIN=PioUartPartner      # Pico firmware
-make docSite                           # rebuild this website</pre>
+make                                   # synth + place&amp;route + bitstream -&gt; Build/PioLoadTop.fs
+make prog                              # load the bitstream into FPGA SRAM (lost at power-off)
+make flash                             # write it to the board's flash (persistent)
+make loadTop                           # the same bitstream under its own name (also loadTopProg, loadTopFlash)
+
+make picoBuild BIN=PioUartPartner      # build Pico firmware
+make picoFlash BIN=PioUartPartner      # flash it (hold BOOTSEL while plugging in USB)
+
+make pioHex                            # assemble the .pio programs only
+make docSite                           # rebuild this website
+make clean</pre>
+
+Settings such as the programs to assemble, the top module or the timing target are make variables, set on the command line ([overrides](BuildFlow.md#overrides)).
 
 <div class="callout">
 
-**Naming convention.** The project follows its organisation's rules: UpperCamelCase for files, folders, modules and interfaces; camelCase for variables, functions and ports; UPPER_CASE for constants and parameters. Each hardware file holds one module and stays under about 250 lines.
+**Naming convention.** The project follows its organisation's rules: UpperCamelCase for files, folders, modules and interfaces; camelCase for variables, functions and ports; UPPER_CASE for constants and parameters. Each hardware file holds one module and stays under 250 lines; a module is split rather than let a file grow past that.
 
 </div>
 
-## Scope and limits {#limits}
+## Scope, limits and future work {#limits}
 
-The engine implements one state machine per `PioEngine`, without FIFO joining and without cross-state-machine IRQs ([details](Engine.md#differences)). Everything here has been verified in simulation, and the UART, SPI (loopback) and I2C paths have been exercised on a Tang Primer 20K Dock, the I2C one against a Pico (see [hardware tests](Testing.md#hardware)).
+The engine implements one state machine per `PioEngine`, without FIFO joining and without cross-state-machine IRQs ([details](Engine.md#differences)). Everything here has been verified in simulation; what has run on the Tang Primer 20K Dock, and against which partner, is in the [hardware test results](HardwareTests.md#hwResults).
+
+- **Engines and link.** One state machine per engine, no FIFO joining. The loader has two engines ([PioLoadCore](TopLevel.md#pioLoadCore)) that share the pads and the one 115200-baud serial link; a higher baud rate is a `BAUD` parameter, not tested. The UART host link loads one program and its settings per engine; there is no run-time register read-back.
+- **Link speed.** The data path moves whole 32-bit words (an SPI byte costs 4 bytes each way) and the link runs at 115200 baud. A faster rate needs a fractional bit clock in `HostUartRx`/`HostUartTx`: 921600 baud is about 3 % off with an integer divide.
+- **I2C** ([I2c.pio](PioPrograms.md#i2c)) passed on the board against the Pico as a slave ([T5](HardwareTests.md#hwT5)), at up to about 100 kHz with only the weak internal pull-ups, but there is no real I2C device other than that and no logic-analyser capture yet. A NAK halts the program and only a reload recovers (the host cannot clear IRQ flags). The program is the SDK's, so there is no 10-bit addressing and no multi-master arbitration beyond the echo check. Long transactions are sent as 8-word frames (the loader takes up to 64 and its FIFOs hold 512 words).
+- **SPI chip select** is not driven by the SPI programs. The [T4](HardwareTests.md#hwT4) loopback needs none; a real device needs CS from a program variant (for example a second side-set bit) or another PIO pin.
+- **SPI at divider 1** reads MISO one bit late: the always-on two-flop input synchroniser has no bypass ([input synchroniser](Engine.md#inputSync)). Use a divider of 2 or more.
+- **T4** passed on the board with a loopback jumper only; there is no real SPI device and no logic-analyser capture of SCK yet.
+- **The Tiny Tapeout ASIC** top level `{{info.project.top_module}}` ([`Fpga/PioAsicTop.sv`](TopLevel.md#asicTop), {{info.project.tiles}} tiles) has not been fabricated. It is checked in simulation (RTL and gate level) and its GDS builds in CI (the `gds` workflow passes); the DRC precheck runs only by hand. The synthesised area is in the `synth` workflow's summary.
+- **Program memory in SRAM macros** (`PROG_SRAM`, off by default). Each engine's 64 x 16 program RAM is 83,005 µm² as flops (yosys, `sg13cmos5l` typical corner; 1,024 flops), and the IHP macro `RM_IHPSG13_1P_64x16_c2` is 15,240 µm²: about 135,000 µm² (29 %) less for the two engines. The macro has one port and a registered read, so `PioEngine` asks for the address of the *next* instruction (`nst.pc`; 0 while stopped) and `PioProgramSram` gives the port to the loader's writes (the engine is stopped while it loads). It is simulated: `make loaderSim` runs fourteen protocol testbenches and the ASIC testbench again as `*SramTb` with `PROG_SRAM=1` (macro models in `Fpga/Sim/IhpSram`, from the PDK), and all pass. Not done: the physical flow. The stock Tiny Tapeout `config.json` has no macro placement, and the example project that places these macros (kdp1965/ihp-um-janestreet-prism) needs custom LibreLane steps for the power stripes (pdngen fails with PDN-0233 on the single-layer grid) and runs for about 50 minutes. The FIFOs and the data-frame buffer (4 x 32 bits) stay in flops: the smallest dual-port macro is far bigger.
+- **Closer to silicon, future work:** eager autopull; shift-then-stall on autopush (the engine stalls before shifting, which gives the same pushed word); a saturating 6-bit shift count (32 + 32 wraps to 0); joined FIFOs; several state machines sharing IRQ flags and instruction memory.
+
+What runs in the FPGA and what stays on the laptop is discussed in [Host or FPGA](PioPrograms.md#hostVsFpga).

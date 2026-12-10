@@ -381,8 +381,8 @@ loadTopFlash: flash
 # Documentation website: docs/Site/*.md (Markdown, with code snippets taken from the sources) -> Site/*.html.
 # The Markdown renderer lives in its own venv (Build/DocSite/venv), made on first use.
 docVenv := Build/DocSite/venv
-docPackages := markdown-it-py==4.3.0 mdit-py-plugins==0.7.0
-$(docVenv)/.installed:
+docPackages := markdown-it-py==4.3.0 mdit-py-plugins==0.7.0 PyYAML==6.0.3
+$(docVenv)/.installed: Makefile          # reinstalls when docPackages changes
 	python3 -m venv $(docVenv)
 	$(docVenv)/bin/pip install -q $(docPackages)
 	touch $@

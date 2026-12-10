@@ -1,6 +1,6 @@
 #![allow(non_snake_case)]
 
-//! The engine's extensions to the PIO instruction set (docs/PioEngine.md 6.13), which `pio-parser` does not know. They are rewritten to the standard
+//! The engine's extensions to the PIO instruction set (docs/Site/Engine.md#extensions), which `pio-parser` does not know. They are rewritten to the standard
 //! instruction with the same shape, and the encoding is patched after the assembly:
 //!
 //!   xor <dst>, <src>     dst in x, y, isr, osr        -> mov <dst>, <src>    with the MOV operation field (bits 4:3) = 11

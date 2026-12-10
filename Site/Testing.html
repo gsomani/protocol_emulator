@@ -43,13 +43,14 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html" class="current">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
   <main class="content">
     <h1>Tests</h1>
-<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. Hardware tests check the design against real UARTs, a Pico and a laptop. <a href="Formal.html">Formal proofs</a> (<code>make formal</code>) cover every input of the FIFO, the clock divider, the instruction set, the SRAM program memory and the host link.</p>
-<p class="crumb"><strong>Level 1 · System.</strong> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board against a Pico.</p>
+<p class="lead">All simulation tests run with <code>make sim</code>, which needs no hardware. <a href="HardwareTests.html">Hardware tests</a> T1 to T15 check the design on the board against real UARTs, real debug ports, a Pico and a laptop. <a href="Formal.html">Formal proofs</a> (<code>make formal</code>) cover every input of the FIFO, the clock divider, the instruction set, the SRAM program memory and the host link.</p>
+<p class="crumb"><strong>Level 1 · System.</strong> How <a href="Design.html#decisions">the design decisions</a> are checked. From small testbenches up to the board top level; the board itself is on <a href="HardwareTests.html">Hardware tests</a>.</p>
 <h2 id="simOverview">Simulation overview</h2>
 <div class="flow">
 <div class="node sw"><b>make sim</b></div><span class="arrow">→</span>
@@ -57,7 +58,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <div class="node sw"><b>loaderSim</b><small>UART link testbenches</small></div>
 <div class="node sw"><b>PioEngineTb</b><small>nine engine tests on 18 PioBlocks</small></div>
 </div>
-<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
+<p>Every testbench is a C++ program (<code>Fpga/Sim/&lt;Name&gt;Tb.cpp</code>, built on the shared <code>ClockBench.h</code>) that drives a SystemVerilog top level with plain ports (<code>&lt;Name&gt;Dut.sv</code>: the design, and where a test needs them the behavioural device models and the open-drain buses). Verilator (<code>--cc --exe --build --timing</code>) compiles both into one executable, <code>Build/Verilator/&lt;Name&gt;Tb/V&lt;Name&gt;Tb</code>; <code>make -j sim</code> builds them in parallel. They need no hardware. The C++ testbench owns the clock and time, so there are no delta-cycle races: an input it sets is seen by the design at the next rising edge, and an output read after <code>clocks(n)</code> is the state just after that edge. The protocol testbenches share one top level, <code>PioLoadCoreDut.sv</code>. Expected end of output includes <code>PASS: PioEngine testbench</code>. A failure prints <code>FAIL &lt;check&gt;: got &lt;x&gt; want &lt;y&gt;</code>, a <code>FAILED: n error(s)</code> summary, and the program exits with 1.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">ClockBench.h: time, clock, checks and waveform shared by the C++ testbenches</span><span class="snipMeta">Fpga/Sim/ClockBench.h &middot; lines 1-240 (240)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Time and clock handling shared by the C++ testbenches (Verilator).
 //
 // A testbench derives from ClockBench&lt;VTopModel&gt;, drives `dut` inputs, and advances
@@ -302,7 +303,7 @@ private:
 <p>A failure in a big test says little. The link modules have their own testbenches, from a single module up to the board top level, so a fault is localised before the engine is blamed. The engine is then checked against behavioural SPI, I2C, PS/2 and SWD models, the echo runs at real timing, and only the hardware tests use real devices, with the Pico as the reference.</p>
 </div>
 <h2 id="engineTests">PioEngineTb: the engine</h2>
-<p><code>PioEngineTb</code> runs nine tests one after the other on one top level, <code>PioBlockDut</code>: 18 <code>PioBlock</code>s (program RAM + engine) side by side, every port of every block an array the C++ testbench drives. Before the reset ends the testbench writes each block's program through its write port, from the assembled <code>Build/&lt;Name&gt;.hex</code> and <code>.json</code> (<code>PioBlockBench.h</code>), and sets each block's settings. What connects blocks (a UART line from one engine's pin to another's, two engines sharing their IRQ flags) and the SPI slaves are C++ too. The engines of a test stay disabled until its function starts them. It prints one PASS line only if all finish without errors.</p>
+<p><code>PioEngineTb</code> runs nine tests one after the other on one top level, <code>PioBlockDut</code>: 18 <code>PioBlock</code>s (program RAM + engine) side by side, every port of every block an array the C++ testbench drives. Before the reset ends the testbench writes each block's program through its write port, from the assembled <code>Build/&lt;Name&gt;.hex</code> and <code>.json</code> (<code>PioBlockBench.h</code>), and sets each block's settings. What connects blocks (a UART line from one engine's pin to another's, two engines sharing their IRQ flags) and the SPI slaves are C++ too. The Makefile sets the blocks' <code>SM_ID</code>s and FIFO depths, and the <code>Slot</code> enum of the testbench says which block belongs to which test. The engines of a test stay disabled until its function starts them: <code>runIsa</code>, <code>runAuto</code>, <code>runUartLoop</code>, <code>runFrameErr</code>, <code>runSpi</code>, <code>runStall</code>, <code>runShare</code>, <code>runCrc</code> and <code>runRel</code>. It prints one PASS line only if all nine finish without errors. A monitor in the testbench drains the RX FIFOs into arrays.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">PioBlockDut: N_BLOCKS PioBlocks with plain array ports</span><span class="snipMeta">Fpga/Sim/PioBlockDut.sv &middot; lines 12-156 (145)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="12">module PioBlockDut #(
     parameter int             N_BLOCKS  = 1,                 // at most 32
     parameter logic [63:0]    SM_IDS    = &#x27;0,                // 2 bits per block: block i has SM_ID SM_IDS[2i+1:2i]
@@ -575,29 +576,49 @@ void setBlock(Model &amp;dut, int i, const PioProgram &amp;p, const BlockConfig 
 </thead>
 <tbody>
 <tr>
-<td><code>PioIsaTest</code> <small>(two blocks)</small></td>
+<td><code>PioIsaTest</code> <small>(two blocks, <code>isaSet</code>)</small></td>
 <td><code>TestIsaA.pio</code>, <code>TestIsaB.pio</code></td>
-<td>Every instruction family: <code>mov</code> (plain, invert, bit-reverse), <code>in</code>, <code>jmp</code> conditions, <code>set</code>, <code>push</code>, <code>pull</code> block/ifempty/noblock, <code>out</code> to X/Y/pins, <code>out exec</code>, <code>irq</code> set/clear/wait, <code>wait gpio</code>, side-set, <code>set pindirs</code>. Expected RX words and final pin/IRQ state are written down in the test.</td>
+<td>Every instruction family. A: <code>mov</code> (plain, invert <code>~</code>, bit-reverse <code>::</code>), <code>in</code> with right shift, <code>jmp x--</code> loop, <code>jmp pin</code>, <code>jmp !x</code>, <code>jmp x!=y</code>, <code>set</code>, <code>push</code>; expects 7 words <code>00000015</code>, <code>FFFFFFEA</code>, <code>A8000000</code>, <code>01230000</code>, <code>FFFFFFFF</code>, <code>A5000000</code>, <code>00000007</code>. B: <code>pull</code> block/ifempty/noblock, <code>out</code> to X/Y/pins, <code>out exec</code> (runs <code>set x, 9</code>), <code>push iffull</code> no-op, <code>irq</code> set/clear/wait, <code>wait gpio</code>, side-set, <code>set pins</code>, <code>set pindirs</code>; expects <code>0000BEEF</code>, <code>0000DEAD</code>, <code>00123456</code>, <code>00000009</code>, <code>00000011</code>, <code>pinsOut = 0000017F</code>, <code>pinsDir = 00000003</code>, IRQ flags <code>0x40</code>.</td>
 </tr>
 <tr>
 <td><code>PioAutoTest</code></td>
 <td><code>TestAuto.pio</code></td>
-<td>Autopush at threshold 16 (<code>1A1A0000</code>) and autopull across two TX words</td>
+<td>Autopush at threshold 16 (<code>1A1A0000</code>) and autopull across two TX words (<code>BE</code>, <code>BA</code>, <code>44</code>)</td>
 </tr>
 <tr>
 <td><code>PioUartLoopTest</code></td>
 <td><code>UartTx</code> + <code>UartRx</code></td>
-<td>Loopback of <code>Hello\x55</code> at divider 1.0 and at the real divider 29 + 76/256, plus an <em>independent</em> TX waveform monitor (start bit low, byte LSB first, 8 clocks per bit, stop high)</td>
+<td>Loopback of <code>Hello\x55</code> at divider 1.0 and at the real divider 29 + 76/256, no IRQ flags set; plus an <em>independent</em> TX waveform monitor (start bit low, byte <code>0x48</code> (<code>H</code>) LSB first, 8 clocks per bit, stop high)</td>
 </tr>
 <tr>
 <td><code>PioFrameErrTest</code></td>
 <td><code>UartRx</code>, <code>SM_ID = 1</code></td>
-<td>Good byte, byte with low stop bit (dropped, IRQ flag 5 = 4 + <code>SM_ID</code>), good byte</td>
+<td>Good byte, byte with low stop bit (dropped, RX level unchanged, IRQ flag 5 = 4 + <code>SM_ID</code>), good byte</td>
 </tr>
 <tr>
 <td><code>PioSpiTest</code></td>
 <td><code>SpiCpha0/1</code></td>
-<td>Both modes at dividers 2 and 4 through a <code>PioBlock</code>, reloading the program between runs, against <code>SpiSlaveModel</code></td>
+<td>Both modes at dividers 2 and 4 through a <code>PioBlock</code>, reloading the program between runs, against <code>SpiSlaveModel</code> (<a href="#spiTest">below</a>)</td>
+</tr>
+<tr>
+<td><code>PioAutopushStallTest</code></td>
+<td>hand-coded <code>in pins,8 ; jmp 0</code></td>
+<td>Autopush at 16 bits into a 4-word RX FIFO nobody reads: after the engine has stalled on a full FIFO, the FIFO is drained slowly and all eight words (the last four pushed after the stall) are <code>0000A5A5</code>; an engine that keeps shifting while stalled pushes <code>A5A5A5A5</code></td>
+</tr>
+<tr>
+<td><code>runShare</code> <small>(two blocks)</small></td>
+<td><code>TestShareA</code>, <code>TestShareB</code></td>
+<td>Two engines sharing the IRQ flags (<a href="TopLevel.html#pioLoadCore">PioLoadCore</a>): a stopped engine's copy follows the other's flags, <code>wait 1 irq</code> consumes a flag, relative flag numbers, and a set and a clear in the same clock (set wins); the flags are reset only by the reset, not by stopping an engine, as on silicon</td>
+</tr>
+<tr>
+<td><code>runCrc</code> <small>(five blocks)</small></td>
+<td><code>TestCrcA</code> to <code>D</code>, <code>TestXor</code></td>
+<td><a href="Engine.html#extensions">The CRC unit and XOR</a>, expected words from <code>Tools/PioCrcModel.py</code>: CRC-16/USB of <code>123456789</code> is <code>B4C8</code>, CRC-16/XMODEM <code>31C3</code> (read left-aligned), the <code>CRC good</code> status, <code>in crc</code>, a stopped unit that does not move and one that resumes, a reload of the init value, CRC-5/USB, odd parity bits, and XOR on X, OSR and ISR</td>
+</tr>
+<tr>
+<td><code>runRel</code></td>
+<td><code>TestRel.pio</code> (57 words, relative)</td>
+<td><a href="Engine.html#relativeJumps">Relative jumps</a>: every region a jump has to skip is filled with <code>set x, 31</code>, so a wrong target changes a later push; one TX word, 46, makes <code>out pc, 6</code> jump above address 31, which silicon's 5 bits cannot reach</td>
 </tr>
 </tbody>
 </table>
@@ -605,7 +626,7 @@ void setBlock(Model &amp;dut, int i, const PioProgram &amp;p, const BlockConfig 
 <p>Each block of <code>PioBlockDut</code> is wired with <code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code>, <code>PioShiftCfgIf</code>, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code> instances, the same interfaces the real designs use; the testbench sets their members (<code>BlockConfig</code>), and the wrap and side-set settings come from the assembler's <code>.json</code>.</p>
 <p>The test programs are ordinary <code>.pio</code> files assembled by the same tool as the real ones, so the tests also exercise the assembler. Each pushes known results to the RX FIFO; a monitor drains the FIFO into an array and the test compares it with expected words. The expected values were derived from the PIO instruction set documentation, not compared with silicon.</p>
 <p>The engine testbench was validated by <strong>mutation</strong>: deliberately breaking the engine (ignoring delays, bit-reverse, IN shift direction, the <code>jmp x--</code> decrement, relative IRQ numbering) made it fail every time. One gap was found and closed: a delay bug that affects TX and RX equally was invisible to the loopback, so the independent TX monitor was added.</p>
-<p><strong>Not covered:</strong> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised.</p>
+<p><strong>Not covered:</strong> WAIT with JMPPIN source, MOV STATUS, MOV to PINDIRS and PUSH noblock on a full FIFO are implemented but not exercised. These are simulation tests only; the board results are on <a href="HardwareTests.html#hwResults">Hardware tests</a>.</p>
 </div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">TestIsaA.pio</span><span class="snipMeta">Fpga/Sim/Programs/TestIsaA.pio &middot; lines 1-39 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="pio" data-start="1">; ISA sweep part A for the Verilog PIO engine (mov, in, jmp, push). Results go
 ; to the RX FIFO and are compared by PioEngineTb. Config: shift right, no
@@ -659,8 +680,12 @@ bad:
     N_SLOTS
 };
 constexpr uint64_t SM_IDS = 1ull &lt;&lt; (2 * FE) | 1ull &lt;&lt; (2 * SHARE1);</code></pre></div></details>
+<h3 id="spiTest">SPI on the generic block</h3>
+<p><code>runSpi</code> writes the SPI master programs from <code>Pico/src/PioPrograms/</code> (<a href="PioPrograms.html#spi">SPI</a>: <code>SpiCpha0.pio</code>, mode 0; <code>SpiCpha1.pio</code>, mode 1; 4 PIO cycles per bit, SCK on the side-set pin) into a <code>PioBlock</code> through its program write port and runs them against <code>SpiSlaveModel</code> (32-bit message, selectable CPHA). Pins: MOSI 0 (OUT), SCK 1 (side-set), MISO 2 (IN); chip select is a testbench signal. Frames are 8 bits, MSB first (shift left, autopush and autopull threshold 8).</p>
+<p>Four runs reuse the same block, reloading the program and configuration between them: mode 0 and mode 1 at divider 4, then at divider 2, sending four bytes each time. Each run checks that the four RX words equal the bytes the slave sent, that the slave received the four bytes the master sent, and that SCK is idle low afterwards. Loading the wrong program makes the test fail.</p>
+<p>At divider 1 the MISO bytes come back shifted by one bit (the <a href="Engine.html#inputSync">input synchroniser</a> delay), so the test uses dividers 2 and 4. The SPI programs also run on the board: the <a href="HardwareTests.html#hwT4">T4 loopback</a>, and against the Pico's SPI slave <code>Pico/src/bin/SpiSlaveCounter.rs</code> in <a href="HardwareTests.html#hwT6">T6</a>.</p>
 <h3 id="models">Slave models</h3>
-<p>The devices on the pins are C++ classes (<code>Fpga/Sim/*Model.h</code>), part of the testbench. <code>ClockBench.h</code> calls the testbench's <code>settle()</code> after every evaluation of the design; the models read the bus there and set the inputs they drive, and the design is evaluated again at the same time, so a model reacts as fast as a continuous assignment would. A model that waits (clock stretching, the keyboard's clock) asks for a step at a later time.</p>
+<p>The devices on the pins are C++ classes (<code>Fpga/Sim/*Model.h</code>), part of the testbench. <code>ClockBench.h</code> calls the testbench's <code>settle()</code> after every evaluation of the design; the models read the bus there and set the inputs they drive, and the design is evaluated again at the same time, so a model reacts as fast as a continuous assignment would. A model that waits (clock stretching, the keyboard's clock) asks for a step at a later time. Besides the four below: <code>JtagTapModel.h</code> (a TAP with IDCODE <code>1BA00477</code>, a 32-bit USER register and BYPASS, also the reference for the Pico's TAP emulator), <code>UsbDeviceModel.h</code> (a low-speed USB device) and <code>UartModel.h</code> (<code>UartTxModel</code>, an 8N1 sender, and <code>UartMonitor</code>, an independent receiver).</p>
 <div class="cards">
 <div class="card">
 <h4>SpiSlaveModel</h4>
@@ -1144,58 +1169,88 @@ private:
 <tbody>
 <tr>
 <td><code>HostUartRxTb</code> (C++)</td>
-<td>receiver</td>
-<td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte; a 20-bit break gives one error; a quarter-bit glitch is ignored</td>
+<td>receiver, 27 MHz / 115200</td>
+<td>Back-to-back bytes; senders 3 % slow and 3 % fast; a bad stop bit gives one error and no byte, and the next byte is fine; a 20-bit break gives one error; a quarter-bit glitch is ignored</td>
 </tr>
 <tr>
 <td><code>HostUartTxTb</code></td>
 <td>transmitter</td>
-<td>Levels at 234 clocks per bit, <code>ready</code> low while sending, back-to-back bytes decoded by an independent receiver</td>
+<td>Start, data and stop levels at 234 clocks per bit, <code>ready</code> low while a byte is on the wire, back-to-back bytes decoded by an independent receiver</td>
 </tr>
 <tr>
 <td><code>ProgramLoaderTb</code></td>
-<td>parser + loader + config regs + RAM</td>
-<td>A good load frame (all 26 settings and the words); reload while running; statuses 1–4; noise and a stray magic byte; a 32-word program</td>
+<td><code>FrameParser</code> + <code>ProgramLoader</code> + <code>PioConfigRegs</code> + <code>PioProgramRam</code>, bytes fed directly, frames built by hand (<code>FrameBuild.h</code>)</td>
+<td>A good load frame (all 26 settings and the words); reload while running (run drops when the load type arrives); status 1 bad checksum, 2 bad type, 3 bad length, 4 timeout; noise and a stray magic byte before a frame; a 32-word program</td>
 </tr>
 <tr>
 <td><code>DataPushTb</code></td>
-<td>parser + loader + DataPush</td>
-<td>Status 5 while stopped; word order; status 6 (and the exact fit); nothing pushed for a bad frame; the 8-word maximum</td>
+<td><code>FrameParser</code> + <code>ProgramLoader</code> + <code>DataPush</code></td>
+<td>Refused with status 5 while stopped; pushed words and order; a data frame leaves the running program alone; status 6 when the FIFO is too full (and the exact-fit case); nothing pushed for a bad checksum, length or timeout; the largest frame (8 words in this bench, whose FIFO is 8; the board build takes 64)</td>
+</tr>
+<tr>
+<td><code>PioFifoD2Tb</code>, <code>PioFifoD8Tb</code>, <code>PioFifoD64Tb</code>, <code>PioFifoD512Tb</code></td>
+<td><code>PioFifo</code> as the top level, one <code>PioFifoTb.cpp</code> built per depth (64 and 512 are block RAM)</td>
+<td>Random write and read phases against a reference queue, every clock: first-word-fall-through data, level, full and empty, writes into a full and reads from an empty FIFO ignored, a push and a pop on one clock, the bypass when a word is read as it is written; mutation-checked</td>
 </tr>
 <tr>
 <td><code>HostResponderTb</code></td>
-<td>responder with a stub FIFO</td>
-<td>Exact acknowledgement and data frame bytes and checksums; the word cap; acknowledgement before data; a slow transmitter loses nothing</td>
+<td><code>HostResponder</code> with a stub FIFO per engine</td>
+<td>Exact acknowledgement and data frame bytes and checksums; the type bytes <code>91</code> and <code>92</code> of engine 1 and their checksums; data frames alternating between the engines when both have words, each popping its own FIFO; the cap on words per frame; acknowledgement before waiting data; a slow transmitter loses nothing</td>
 </tr>
 <tr>
 <td><code>PioLoadTb</code></td>
-<td><code>PioLoadCore</code> end to end</td>
-<td>Frames made by <code>PioLoad.py</code> and <code>PioSpi.py</code> go in bit by bit; SPI mode 0 and 1 transfers match the slave both ways; corrupted frame (status 1, engine stopped); bad type and length; status 6; reload and transfer again</td>
+<td><code>PioLoadCore</code> end to end, real UART timing, nothing but the two serial lines</td>
+<td>Frames made by <code>PioLoad.py</code> and <code>PioSpi.py</code> go in bit by bit; data before any program (status 5); <code>SpiCpha0</code> loads and a 4-byte transfer matches the slave both ways; <code>SpiCpha1</code> loads over it; a corrupted load frame (status 1, engine stopped, data refused); bad type and bad length; a slow program makes a second data frame fail with status 6; reload and transfer again</td>
 </tr>
 <tr>
 <td><code>PioI2cTb</code></td>
-<td>core + pads + two I2C slaves on a <code>tri1</code> bus</td>
-<td>Write, write-restart-read, end markers, an unanswered address (halt with SCL low), reload recovers, clock stretching against 0x51, lines released between transactions, start hold and stop setup at least 500 ns</td>
+<td>core + <code>PioPads</code> (inverted output enables) + two <code>I2cSlaveModel</code>s on a <code>tri1</code> open-drain bus, real UART timing</td>
+<td>The I2c program and every transaction come from <code>PioLoad.py</code> and <code>PioI2c.py</code>: write 0x50 <code>[10 AB CD]</code> (every byte echoes, registers hold the data, one start and one stop); write the pointer, repeated start, read 3 (echoes and data, the master's NAK ends the read); every transaction ends with the zero end-marker word; an unanswered address (the echo arrives, then the program halts with SCL low, no stop and no end marker); reload recovers; the same against 0x51, which stretches SCL after every byte; lines released between transactions; start hold and stop setup at least 500 ns (8 PIO cycles, so an EXEC'd instruction's delay is really applied)</td>
 </tr>
 <tr>
 <td><code>PioPs2Tb</code></td>
-<td>core + pads + a PS/2 keyboard model on a <code>tri1</code> bus</td>
-<td>Reset, LED command, echo, identify, scan codes, a resend after bad parity; one clock inhibit of at least 100 µs per byte sent and none while loading; no stray words</td>
+<td>core + <code>PioPads</code> + a <code>Ps2DeviceModel</code> keyboard on a <code>tri1</code> open-drain bus, real UART timing</td>
+<td>The Ps2 program and every byte come from <code>PioLoad.py</code> and <code>PioPs2.py</code>: FF → FA AA; ED then 02 → FA, FA (the LED command takes a second byte); EE → EE; F2 → FA AB 83; F4 → FA and eight scan codes (1C F0 1C E0 75 E0 F0 75); a byte with bad parity → FE; every device frame has start 0, odd parity and stop 1 and the low 21 bits clear; the keyboard receives each byte intact; the inhibit lasts at least 100 µs, and there is exactly one clock inhibit per byte sent, so no glitch while the program loads; lines released between transactions</td>
 </tr>
 <tr>
 <td><code>PioSwdTb</code></td>
-<td>core + pads + an SWD multidrop target model</td>
-<td>Line reset, JTAG-to-SWD, TARGETSEL; a WAIT then OK for DPIDR; CTRL/STAT write and read back; every word, the parity and acknowledge codes seen by the target; a capture of the waveform that <code>SwdCapture.py</code> decodes in <code>make loaderSim</code></td>
+<td>core + <code>PioPads</code> + a <code>SwdTargetModel</code> multidrop debug port on a pulled-up bus, real UART timing</td>
+<td>The Swd program and the script (<code>PioSwd.py scriptPhases</code>, frames in <code>Build/Frames/Swd_*.hex</code> and <code>Swd_rx.txt</code>): line reset, JTAG-to-SWD, line reset and TARGETSEL (the model ignores everything until it sees its ID); a DPIDR read that gets WAIT first, the abort, then OK and the IDCODE <code>0BC12477</code> with its parity; a CTRL/STAT write of <code>50000000</code> and its read-back <code>F0000000</code>; a SELECT write; every word that comes back (14), the acknowledge codes, the target's counts (2 line resets, the select sequence read as one bad request, 1 TARGETSEL, 6 requests, 1 WAIT, 4 OK, no data parity errors) and its final register values; SWCLK idles high, SWDIO is released (pulled up) after the load and driven low after the last write phase; a capture of the waveform that <code>SwdCapture.py</code> decodes</td>
+</tr>
+<tr>
+<td><code>PioJtagTb</code></td>
+<td>core + <code>PioPads</code> + a <code>JtagTapModel</code> TAP on a pulled-up bus, real UART timing</td>
+<td>The Jtag program and the script (<code>PioJtag.py scriptPhases</code>, frames in <code>Build/Frames/Jtag_*.hex</code>, with the RX word counts, the clocks of each primitive and the scans to check in <code>Jtag_rx.txt</code>, <code>Jtag_prims.txt</code> and <code>Jtag_scan.txt</code>): reset, IDCODE (<code>1BA00477</code>), an instruction scan that captures <code>0001</code>, USER register writes read back one scan later (<code>00000000</code>, <code>CAFEF00D</code>), BYPASS with a one-bit delay (<code>A5</code> → <code>4A</code>), a second reset that selects IDCODE again; the 196 TCK clocks, every scan result, the TAP's counts (1 entry into Test-Logic-Reset, 2 instruction scans of 8 bits, 5 data scans of 136 bits) and its register values; TCK idles high, TDO is released</td>
+</tr>
+<tr>
+<td><code>PioJtagTapPioTb</code></td>
+<td>the <code>PioJtagTb</code> master (divider 8) against the Pico's PIO TAP emulator: a <code>PioBlock</code> running the assembled <code>JtagTap.pio</code> with the Pico's pin map (TCK GPIO 16, TDI and TMS GPIO 18 and 19, TDO GPIO 20) and a behavioural stand-in for core 1 that steps a <code>JtagTapModel</code> 6 clocks after each RX word</td>
+<td>The same script and every check of <code>PioJtagTb</code>, so TDO from the PIO program, and TDI and TMS sampled at the rising edge, are proved against the real master. Sweeping the stand-in's latency showed scans correct up to 52 clocks (1.9 µs, with the high phase of TCK 1.2 µs) and wrong from 58, so the default has about 9 times margin. On the board: <a href="HardwareTests.html#hwT9">T9</a> variant B</td>
+</tr>
+<tr>
+<td><code>PioSwdTargetPioTb</code></td>
+<td>the <code>PioSwdTb</code> master (divider 4) against the Pico's PIO SWD target: a <code>PioBlock</code> running the assembled <code>SwdTarget.pio</code> with the Pico's pin map (SWCLK GPIO 16, SWDIO GPIO 18, in and out) and a stand-in for core 1 that steps a <code>SwdTargetModel</code> 3 clocks plus 6 after each RX word</td>
+<td>The same script and every check of <code>PioSwdTb</code>, so SWDIO from the PIO program, the sample at the rising edge and the hand-over of the line between the master's pad and the target's are proved against the real master. Sweeping the stand-in's latency showed words correct up to 22 clocks (0.8 µs) and wrong from 30, about 3.5 times margin. On the board: <a href="HardwareTests.html#hwT10">T10</a></td>
+</tr>
+<tr>
+<td><code>PioUartTb</code></td>
+<td><code>PioLoadCore</code> (two engines) + <code>PioPads</code>, a <code>UartTxModel</code> peer (8N1, 115200) on RX pad 0 and an independent <code>UartMonitor</code> on TX pad 1, real timing</td>
+<td>UartRx and UartTx loaded one after the other through the loader, as on the board (27 MHz / 29.296875, the settings of <code>Tools/PioUart.py</code>): the peer's 12 bytes (including 00, FF, 55, AA) come back as RX words with the byte in bits 31:24, in order; the 8 bytes sent from the host are decoded on the TX pin exactly and in order, with no framing error; both pins idle high before, between and after; then <strong>full duplex on the two engines</strong>: transmitter on engine 0 and receiver on engine 1 (type <code>11</code> and <code>92</code> frames), the host sending 8 bytes while the peer sends 12; and again with the roles swapped (transmitter on engine 1 with <code>12</code> data frames). With the engine mask of <code>PioSlice</code> removed the test fails (36 errors). On the board: <a href="HardwareTests.html#hwT1">T1</a></td>
+</tr>
+<tr>
+<td><code>PioUsbTb</code></td>
+<td><code>PioLoadCore</code> with the UsbHost program's pins (D+ pad 1, D- pad 2) on a USB low-speed bus (the host's pull-down on D+, the device's pull-up on D-; <code>UsbBench.h</code> flags when both drive) and a C++ low-speed device (<code>UsbDeviceModel.h</code>), real timing</td>
+<td>A whole enumeration through the loader, the 52 frames of <code>Tools/PioUsb.py script</code>: a 12 ms bus reset by starving the sender, GET_DESCRIPTOR at address 0, SET_ADDRESS 5, the device and configuration descriptors, SET_CONFIGURATION 1 and 3 polls; <strong>every one of the 140 RX words the engine returns equals the Python model's prediction</strong> (SYNC, NRZI, stuffing, CRC and EOP, so the host's samples and both codecs agree bit for bit); the device ends reset once, address 5, configuration 1, 3 reports acknowledged, no undecodable packet, host and device never driving at once, the bus idle J before and after; a sampling point moved into the next bit makes it fail (107 errors). On the board: <a href="HardwareTests.html#hwT11">T11</a></td>
 </tr>
 <tr>
 <td><code>PioLoadTopTb</code></td>
-<td>board top level <code>PioLoadTop</code></td>
-<td>MOSI-to-MISO jumper on the pad nets: eight bytes come back (the T4 loopback); a released pad floats high; status LEDs</td>
+<td>board top level <code>PioLoadTop</code> with a MOSI-to-MISO jumper on the pad nets</td>
+<td>Load <code>SpiCpha0</code>, send eight bytes, all come back unchanged through the pins (the <a href="HardwareTests.html#hwT4">T4</a> loopback); then two 64-word frames, all 128 words back in order; a released pad floats high; the status LEDs</td>
 </tr>
 </tbody>
 </table>
 <details class="detail" data-level="1"><summary>Independent frame builders</summary><div class="detailBody">
-<p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, used by <code>PioLoadTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p>
+<p>The hand-built frames (<code>FrameBuild.h</code>, used by <code>ProgramLoaderTb</code> and <code>DataPushTb</code>) and the tool-built frames (<code>Build/Frames/*.hex</code>, written by the Makefile and read by <code>PioLoadTb</code> and <code>PioLoadTopTb</code>) are independent. A layout or byte-order mismatch between the Python tools and the Verilog therefore fails the end-to-end test.</p>
 </div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">FrameBuild.h</span><span class="snipMeta">Fpga/Sim/FrameBuild.h &middot; lines 1-78 (78)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1">// Frame helpers for the byte-level loader testbenches (ProgramLoaderTb, DataPushTb).
 // Frames are built by hand here, independent of Tools/PioFrame.py.
@@ -1679,116 +1734,66 @@ int main(int argc, char **argv) {
     return t.finish(&quot;PASS: HostUartRx testbench&quot;);
 }</code></pre></div></details>
 <h2 id="pythonTests">Python tests</h2>
-<p><code>make toolsTest</code> runs <code>PioFrameTest.py</code> (exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad input), <code>PioLinkTest.py</code> (response parsing with split reads, noise and bad checksums; acknowledgement and word reading with a fake serial port), <code>PioI2cTest.py</code> (the SDK's start/stop/address/data words, the end marker, echo checking, no-acknowledge detection, retry on a full FIFO) <code>PioPs2Test.py</code>, <code>PioSwdTest.py</code> and <code>SwdCaptureTest.py</code> (frame layouts, sequences, decoding, including the JTAG-to-SWD order that the board found), and the unit tests of the three Pico checks.</p>
+<p><code>make toolsTest</code> runs the Python unit tests in <code>Tools/</code> (no hardware; the hardware check scripts run against fake serial ports and fake targets) and the Rust unit tests of the Pico's protocol cores (<code>UsbDeviceCore</code>, <code>UartFrames</code>, <code>JtagTapCore</code>, <code>SwdTargetCore</code>, built with <code>rustc --test</code>).</p>
+<ul>
+<li><code>PioFrameTest.py</code>: exact frame bytes, checksums for 200 random frames, divider encoding, threshold 32, bad-input rejection.</li>
+<li><code>PioLinkTest.py</code>: response parsing (split reads, noise, bad checksum); acknowledgement and word reading with a fake serial port (data before an acknowledgement is kept).</li>
+<li><code>PioI2cTest.py</code>: the SDK's start/stop/address/data words, the end marker, echo checking, a missing marker reported as no acknowledge, retry on a full FIFO.</li>
+<li><code>PioPs2Test.py</code>, <code>Ps2PicoCheckTest.py</code>: the PS/2 odd parity bit, the word that makes the program send a byte, decoding of a device frame and each framing fault, waiting for the send-done marker, and the expected replies of the keyboard emulator.</li>
+<li><code>PioSwdTest.py</code>, <code>SwdPicoCheckTest.py</code>, <code>SwdTargetCheckTest.py</code>, <code>SwdCaptureTest.py</code>: the SWD request bytes (<code>A5</code> DPIDR read, <code>81</code> ABORT write, <code>8D</code>/<code>A9</code> CTRL/STAT read/write, <code>B1</code> SELECT write, <code>BD</code> RDBUFF read, <code>99</code> TARGETSEL write), primitive words, the grouping into frames, WAIT retried and FAULT and parity errors reported against a fake multidrop target, a wrong TARGETSEL leaving the target silent, the DPIDR decoding, and the JTAG-to-SWD order that the board found (<a href="HardwareTests.html#hwT8">T8</a>).</li>
+<li><code>PioJtagTest.py</code>, <code>JtagPicoCheckTest.py</code>, <code>JtagDueCheckTest.py</code>, <code>PioUartTest.py</code>, <code>UartPicoCheckTest.py</code>, <code>PioUsbTest.py</code>, <code>PioUsbNrziTest.py</code>, <code>UsbPicoCheckTest.py</code>, <code>UsbTwoPicoCheckTest.py</code>, <code>SpiPicoCheckTest.py</code>, <code>CrcHwCheckTest.py</code>, <code>PioCrcModelTest.py</code>, <code>PioToHexTest.py</code>, <code>PioToHexExtensionTest.py</code>: the other protocol tools, the check scripts of the <a href="HardwareTests.html">hardware tests</a>, the CRC model and the assembler.</li>
+</ul>
 <h2 id="hardware">Hardware tests</h2>
-<p>The tests use <strong>real UARTs as the far end</strong> (the Dock's BL702 bridge, the RP2350's UART0), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself.</p>
+<p>The same programs and host tools then run on the board: fifteen tests, T1 to T15, all passed between 2026-11-26 and 2026-12-03. Their setup, wiring, steps and measured results are on <a href="HardwareTests.html">Hardware tests</a>.</p>
 <table>
 <thead>
 <tr>
-<th>#</th>
-<th>Test</th>
-<th>Shows</th>
-<th>Result</th>
+<th>Tests</th>
+<th>What they check</th>
+<th>Far end</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>T1</td>
-<td>Pico PIO ↔ FPGA PIO</td>
-<td>The same programs interoperate</td>
-<td>PASS, 0 failures in over 1000 rounds</td>
+<td><a href="HardwareTests.html#hwT1">T1</a> to <a href="HardwareTests.html#hwT3">T3</a></td>
+<td>The PIO UART is a normal 8N1 UART: frames, bit times within 0.04 %</td>
+<td>The Pico's PIO and UART0, a logic analyser</td>
 </tr>
 <tr>
-<td>T2</td>
-<td>Pico PIO ↔ real UART</td>
-<td>Pico PIO is a normal UART too</td>
-<td>PASS (adapter-free variant <code>PioUartVsHwUart</code>)</td>
+<td><a href="HardwareTests.html#hwT4">T4</a>, <a href="HardwareTests.html#hwT6">T6</a></td>
+<td>SPI from a program loaded over USB, both directions</td>
+<td>A jumper wire, the Pico's SPI0 slave</td>
 </tr>
 <tr>
-<td>T3</td>
-<td>waveform comparison</td>
-<td>PIO frames look like hardware UART frames</td>
-<td>PASS: bit time 8.681 / 8.681 / 8.684 µs (hw / Pico PIO / FPGA PIO)</td>
+<td><a href="HardwareTests.html#hwT5">T5</a>, <a href="HardwareTests.html#hwT7">T7</a></td>
+<td>Open-drain I2C and PS/2, clock stretching, the pad release</td>
+<td>The Pico's I2C1 slave, a PS/2 keyboard emulator</td>
 </tr>
 <tr>
-<td>T4</td>
-<td>UART-programmed SPI loopback</td>
-<td>A program loaded over USB runs on the pins</td>
-<td>PASS (one jumper wire)</td>
+<td><a href="HardwareTests.html#hwT8">T8</a> to <a href="HardwareTests.html#hwT10">T10</a></td>
+<td>SWD and JTAG</td>
+<td>An Arduino Due, a Pico 2's debug port, the Pico's TAP and SWD emulators</td>
 </tr>
 <tr>
-<td>T5</td>
-<td>FPGA I2C master ↔ Pico I2C slave</td>
-<td>Open-drain pads with inverted output enable, clock stretching by silicon</td>
-<td>PASS at 20, 53 and 100 kHz</td>
+<td><a href="HardwareTests.html#hwT11">T11</a> to <a href="HardwareTests.html#hwT14">T14</a></td>
+<td>A USB low-speed host in one or two engines, relative jumps, the CRC unit</td>
+<td>The Pico as a low-speed device</td>
 </tr>
 <tr>
-<td>T6</td>
-<td>FPGA SPI master ↔ Pico SPI slave</td>
-<td>Both directions of SPI against real silicon</td>
-<td>PASS both ways at dividers 2 to 20 (SCK 3.4 MHz to 340 kHz); divider 1 fails as documented (MISO one bit late)</td>
-</tr>
-<tr>
-<td>T7</td>
-<td>FPGA PS/2 host ↔ Pico as a PS/2 keyboard</td>
-<td>Open-drain pads, device-generated clock, parity, and the pad release while a program loads</td>
-<td>PASS: nine commands with every reply right, 100 random bytes answered, three reloads added no inhibit</td>
-</tr>
-<tr>
-<td>T8</td>
-<td>FPGA SWD master ↔ a real debug port</td>
-<td>The SWD primitives against silicon: Arduino Due (SAM3X8E) at 1.5 MHz and a Pico 2 (RP2350, after the dormant wake-up)</td>
-<td>PASS: DPIDR <code>2ba01477</code> (Due) and <code>4c013477</code> (Pico 2); the Pico 2 answered at 47 kHz and below on hand-held leads</td>
+<td><a href="HardwareTests.html#hwT15">T15</a></td>
+<td>The CRC unit and XOR</td>
+<td>The USB serial link only</td>
 </tr>
 </tbody>
 </table>
-<details class="detail" data-level="1"><summary>Troubleshooting</summary><div class="detailBody">
-<table>
-<thead>
-<tr>
-<th>Symptom</th>
-<th>Likely cause</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>permission denied</code> opening the port</td>
-<td>Not in the <code>dialout</code> group</td>
-</tr>
-<tr>
-<td>A laptop tool is silent</td>
-<td>Opened the JTAG port (the first <code>/dev/ttyUSB*</code>), bitstream not loaded, or another program holds the port</td>
-</tr>
-<tr>
-<td>T1 LED blinks, log says timeout</td>
-<td>TX/RX swapped, no common ground, FPGA not programmed, LCD plugged into J7</td>
-</tr>
-<tr>
-<td>Wrong bytes, not timeouts</td>
-<td>Bank voltage or signal integrity, wrong baud</td>
-</tr>
-<tr>
-<td>Pico LED stays off</td>
-<td>Pico 2 W (no GP25 LED), wrong binary flashed, or no round finished yet</td>
-</tr>
-</tbody>
-</table>
-</div></details>
-<details class="detail" data-level="1"><summary>T4 procedure: SPI loopback</summary><div class="detailBody">
-<ol>
-<li><code>make loadTop</code>, then <code>make loadTopProg</code>.</li>
-<li>Wire PMOD J5 pin 5 (MOSI) to pin 7 (MISO).</li>
-<li>Load <code>SpiCpha0.pio</code> with <code>PioLoad.py</code> (<a href="HostTools.html#pioLoad">example</a>); expect LED2 lit.</li>
-<li><code>PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256</code> should print <code>PASS</code>.</li>
-<li>Repeat with <code>SpiCpha1.pio</code>. Removing the wire makes it FAIL (bytes read back as <code>ff</code>), which proves the test goes through the pins.</li>
-</ol>
-</div></details>
+<p>All the FPGA-to-Pico tests share <a href="HardwareTests.html#hwWiring">one wiring</a>; the full table of results is <a href="HardwareTests.html#hwResults">on that page</a>.</p>
 
-    <div class="pager"><a class="pagerPrev" href="PicoFirmware.html"><small>Previous</small>Pico firmware</a><a class="pagerNext" href="Formal.html"><small>Next</small>Formal proofs</a></div>
+    <div class="pager"><a class="pagerPrev" href="PicoFirmware.html"><small>Previous</small>Pico firmware</a><a class="pagerNext" href="HardwareTests.html"><small>Next</small>Hardware tests</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#simOverview">Simulation overview</a>
 <a class="toc2" href="#engineTests">PioEngineTb: the engine</a>
+<a class="toc3" href="#spiTest">SPI on the generic block</a>
 <a class="toc3" href="#models">Slave models</a>
 <a class="toc2" href="#linkTests">UART host link tests</a>
 <a class="toc2" href="#pythonTests">Python tests</a>

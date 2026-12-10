@@ -41,8 +41,13 @@ documentation cannot drift from the code:
       simulation by Tools/PioTimingFigures.py (Site/Src/Figures/), or a drawn diagram (docs/Site/Diagrams/*.svg)
   {{uartRx.firstSample}}
       a number measured in that simulation (Site/Src/Figures/Facts.json); an unknown name stops the build
+  {{info.project.clockMHz}}  {{info.pinout.uo[1]}}  {{config.CLOCK_PERIOD}}
+      a Tiny Tapeout project setting from info.yaml (info.<path>, plus info.project.clockMHz, and
+      info.pinoutTable: the named pins as an HTML table, for a raw HTML block) or a LibreLane
+      setting from src/config.json (config.<KEY>), so the pages quote the values the chip is built with
 
-A directive whose file or pattern is not found stops the build, so a renamed file or module is
+A directive whose file or pattern is not found, or a link to a page or #anchor of the site that does not
+exist, stops the build, so a renamed file or module is
 noticed immediately. Everything is static: open Site/Index.html in a browser.
 """
 
@@ -52,6 +57,7 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
 from markdown_it import MarkdownIt
 from mdit_py_plugins.attrs import attrs_block_plugin
 
@@ -65,13 +71,40 @@ languages = {".sv": "sv", ".svh": "sv", ".v": "sv", ".rs": "rust", ".py": "py", 
 snipPattern = re.compile(r"<snip\s+([^>]*?)\s*></snip>", re.DOTALL)
 attrPattern = re.compile(r'(\w+)(?:="([^"]*)")?')
 includePattern = re.compile(r'<include\s+src="([^"]+)"\s*></include>')
-factPattern = re.compile(r"\{\{([\w.]+)\}\}")
+factPattern = re.compile(r"\{\{([\w.\[\]]+)\}\}")
 directivePattern = re.compile(r"^[ \t]*(<(snip|include)\s[^>]*></\2>)[ \t]*$", re.MULTILINE)
 placeholderPattern = re.compile(r'<div data-directive="(\d+)"></div>')
 frontMatterPattern = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 headingIdPattern = re.compile(r"\s*\{#([\w-]+)\}\s*$")
 factsPath = root / "Site" / "Src" / "Figures" / "Facts.json"
-facts = json.loads(factsPath.read_text()) if factsPath.is_file() else {}
+
+
+def flatten(prefix, value, into):
+    """{"a": {"b": 1}} -> {"<prefix>.a.b": 1}; lists become comma-separated text."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if k != "//":                                   # src/config.json's comment keys
+                flatten(f"{prefix}.{k}", v, into)
+    else:
+        into[prefix] = ", ".join(map(str, value)) if isinstance(value, list) else value
+    return into
+
+
+def readFacts():
+    """The values a page can quote with {{name}}: what the simulation measured (Facts.json), the Tiny Tapeout
+    project settings (info.yaml -> info.*) and the LibreLane configuration (src/config.json -> config.*)."""
+    found = json.loads(factsPath.read_text()) if factsPath.is_file() else {}
+    info = yaml.safe_load((root / "info.yaml").read_text())
+    flatten("info", info, found)
+    flatten("config", json.loads((root / "src" / "config.json").read_text()), found)
+    found["info.project.clockMHz"] = info["project"]["clock_hz"] / 1e6
+    rows = "".join(f"<tr><td><code>{html.escape(pin)}</code></td><td>{html.escape(name)}</td></tr>"
+                   for pin, name in info["pinout"].items() if name)
+    found["info.pinoutTable"] = f"<table><tr><th>Pin</th><th>Signal (info.yaml)</th></tr>{rows}</table>"
+    return found
+
+
+facts = readFacts()
 
 
 def readPages():
@@ -130,7 +163,7 @@ def renderMarkdown(text, pageNames):
 def renderFact(match, pageName):
     key = match.group(1)
     if key not in facts:
-        sys.exit(f"{pageName}: unknown fact {{{{{key}}}}} (see Site/Src/Figures/Facts.json, made by Tools/PioTimingFigures.py)")
+        sys.exit(f"{pageName}: unknown fact {{{{{key}}}}} (see Site/Src/Figures/Facts.json, info.yaml, src/config.json)")
     return f"{facts[key]:g}" if isinstance(facts[key], float) else str(facts[key])
 
 
@@ -257,15 +290,40 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 """
 
 
+def checkLinks(fragments):
+    """Every link to a page of the site (Name.html or Name.md, with or without #anchor) and every #anchor on the
+    same page must point at a page and an id that exist; a broken one stops the build."""
+    ids = {name: set(re.findall(r'\bid="([^"]+)"', fragment)) for name, fragment in fragments.items()}
+    broken = []
+    for name, fragment in fragments.items():
+        for href in re.findall(r'\bhref="([^"]*)"', fragment):
+            if re.match(r"[a-z]+:|/", href):                        # http:, mailto:, absolute paths: not ours
+                continue
+            match = re.fullmatch(r"(?:(\w+)\.(?:html|md))?(?:#(.*))?", href)
+            if not match:
+                continue                                            # a file of the repository, e.g. ../Fpga/...
+            target = match.group(1) or name
+            if target not in ids:
+                broken.append(f"{name}: link to a page that does not exist: {href}")
+            elif match.group(2) and match.group(2) not in ids[target]:
+                broken.append(f"{name}: link to an anchor that does not exist: {href}")
+    if broken:
+        sys.exit("\n".join(broken))
+
+
 def main():
     pages = readPages()
     pageNames = {p[0] for p in pages}
-    searchIndex = []
-    for position, (name, title, _, text) in enumerate(pages):
+    fragments = {}
+    for name, title, _, text in pages:
         fragment = renderMarkdown(text, pageNames)
         fragment = includePattern.sub(lambda m, name=name: renderInclude(m, name), fragment)
         fragment = factPattern.sub(lambda m, name=name: renderFact(m, name), fragment)     # before snippets: code may contain {{
-        fragment = snipPattern.sub(lambda m, name=name: renderSnippet(m, name), fragment)
+        fragments[name] = snipPattern.sub(lambda m, name=name: renderSnippet(m, name), fragment)
+    checkLinks(fragments)
+    searchIndex = []
+    for position, (name, title, _, _) in enumerate(pages):
+        fragment = fragments[name]
         prev = nxt = ""
         if position > 0:
             p = pages[position - 1]

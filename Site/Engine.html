@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
@@ -51,7 +52,86 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <p class="lead"><code>PioEngine</code> is a SystemVerilog implementation of one PIO state machine. It runs the unmodified RP2040/RP2350 instruction set from a single clock.</p>
 <p class="crumb"><strong>Level 3 · Generic block.</strong> Part of the <a href="TopLevel.html#pioBlock">PioBlock</a> design. Opens into level 4: the clock divider, input synchroniser, FIFOs, <code>PioExecute</code> and its helpers, and the pin logic.</p>
 <h2 id="engineOverview">Overview</h2>
-<p>The engine splits into <strong>registers</strong> (in <code>PioEngine</code>), <strong>next-state logic</strong> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <strong>tick</strong>. Only on a tick does the machine advance one instruction.</p>
+<p>The engine splits into <strong>registers</strong> (in <code>PioEngine</code>), <strong>next-state logic</strong> (purely combinational, in <code>PioExecute</code>) and small helpers. Each clock the divider may produce a <strong>tick</strong>. Only on a tick does the machine advance one instruction. Between ticks nothing changes except the input synchroniser and the FIFOs.</p>
+<p>One engine is one PIO state machine in a single clock domain. Its parameters are <code>SM_ID</code> (used by relative IRQ indices), <code>FIFO_DEPTH</code> (a power of two, default 4) and <code>PROG_SRAM</code> (the program memory has a registered read, see below).</p>
+<details class="detail" data-level="1"><summary>The modules, one per file in <code>Fpga/Pio/</code></summary><div class="detailBody">
+<table>
+<thead>
+<tr>
+<th>Module</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PioEngine</code></td>
+<td>registers (pc, X, Y, OSR, ISR, counts, delay, EXEC, CRC, pins, IRQ flags) and wiring</td>
+</tr>
+<tr>
+<td><code>PioExecute</code></td>
+<td>next-state logic for one tick: JMP, WAIT, IN, OUT, PUSH/PULL, MOV, IRQ, SET</td>
+</tr>
+<tr>
+<td><code>PioOperands</code></td>
+<td>field decode, IN/MOV source, MOV transform, IN/OUT shift results and the autopull decision</td>
+</tr>
+<tr>
+<td><code>PioDecode</code>, <code>PioSourceMux</code>, <code>PioShiftIn</code>, <code>PioShiftOut</code></td>
+<td>pieces of <code>PioOperands</code></td>
+</tr>
+<tr>
+<td><code>PioCrc</code></td>
+<td>the update of the CRC register (<a href="#extensions">extensions</a>)</td>
+</tr>
+<tr>
+<td><code>PioPinUpdate</code>, <code>PioPinMerge</code></td>
+<td>apply OUT/MOV, SET and side-set writes to the pin level and direction vectors</td>
+</tr>
+<tr>
+<td><code>PioClockDivider</code></td>
+<td>16.8 fractional divider producing <code>tick</code></td>
+</tr>
+<tr>
+<td><code>PioInputSync</code></td>
+<td>two-flop input synchroniser</td>
+</tr>
+<tr>
+<td><code>PioFifo</code></td>
+<td>TX and RX FIFOs</td>
+</tr>
+<tr>
+<td><code>PioProgramRam</code></td>
+<td><code>PROG_WORDS</code> (64) x 16-bit program memory with a host write port (<a href="#relativeJumps">relative jumps</a>, <a href="TopLevel.html#programRam">program RAM</a>)</td>
+</tr>
+<tr>
+<td><code>PioProgramSram</code></td>
+<td>the same memory as an IHP SRAM macro for the ASIC (<code>PROG_SRAM</code>)</td>
+</tr>
+<tr>
+<td><code>PioBlock</code></td>
+<td>generic block: program memory + <code>PioEngine</code>, no protocol built in (<a href="TopLevel.html#pioBlock">PioBlock</a>)</td>
+</tr>
+<tr>
+<td><code>HostUartRx</code>, <code>HostUartTx</code>, <code>FrameParser</code>, <code>ProgramLoader</code>, <code>PioConfigRegs</code>, <code>DataPush</code>, <code>HostResponder</code>, <code>PioSlice</code>, <code>PioLoadCore</code></td>
+<td>the UART host link (<a href="HostLink.html#protocol">host link</a>, <a href="TopLevel.html#pioLoadCore">PioLoadCore</a>)</td>
+</tr>
+<tr>
+<td><code>PioPads</code>, <code>PulseStretch</code></td>
+<td>pad cells for the low PIO pins; LED pulse stretcher (<a href="TopLevel.html#pioPads">top level</a>)</td>
+</tr>
+</tbody>
+</table>
+</div></details>
+<details class="detail" data-level="1"><summary>Fetch, tick, stall, delay and the next pc</summary><div class="detailBody">
+<ul>
+<li><strong>Fetch</strong> is combinational: <code>instrAddr = pc</code>, and the memory answers in the same cycle, so one instruction completes per tick. With <code>PROG_SRAM</code> (the ASIC's SRAM macro, which reads one clock late) the engine gives the address of the <em>next</em> instruction instead and reads the word in the following clock, when its pc has reached that address.</li>
+<li><strong>Tick.</strong> The divide ratio is <code>clkDivInt + clkDivFrac/256</code>, up to 65536 clocks at <code>clkDivInt</code> 65535 with a fraction (<a href="#clockDivider">divider</a>).</li>
+<li><strong>Next state.</strong> One combinational block computes the next state <code>nst</code> and the FIFO push/pop strobes from the current state; one clocked block registers them. Keeping all state updates in one place makes stalls and autopush/autopull easy to reason about.</li>
+<li><strong>Stall.</strong> A stalled instruction changes nothing (pc, delay and registers stay) and is retried on the next tick. Side-set is still applied while the instruction is active, as on silicon.</li>
+<li><strong>Delay.</strong> When an instruction completes, <code>delayCnt</code> is loaded from the delay field and the following ticks are spent counting it down. The delay is <code>5 - sideSetCount</code> bits wide.</li>
+<li><strong>pc</strong> after a completed instruction: a taken jump goes to its target; otherwise <code>wrapTop</code> goes to <code>wrapBottom</code>, else <code>pc + 1</code>.</li>
+</ul>
+</div></details>
 <figure class="diagram">
 <svg aria-label="PioEngine block diagram" role="img" viewbox="0 0 920 460">
 <defs><marker id="arrEng" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path class="dHead" d="M0 0L10 5L0 10z"></path></marker></defs>
@@ -114,7 +194,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <figcaption>Block diagram of <code>PioEngine</code>. Registers live in the engine, all next-state logic is in <code>PioExecute</code>. Dashed boxes are outside the engine.</figcaption>
 </figure>
 <div class="callout">
-<p><strong>Mental model.</strong> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle, computes the next state <code>nst</code>, and on the clock edge copies it into <code>st</code>. All the registers of the state machine are one packed struct, <code>pioState_t</code> (<a href="Interfaces.html#pioStatePkg">PioStatePkg</a>), so the next-state logic is written as <code>nst.pc</code>, <code>nst.x</code>, and so on.</p>
+<p><strong>Mental model.</strong> The program memory is outside the engine. The engine drives <code>instrAddr = pc</code> and reads <code>instr</code> combinationally in the same cycle (with <code>PROG_SRAM</code>, one clock later), computes the next state <code>nst</code>, and on the clock edge copies it into <code>st</code>. All the registers of the state machine are one packed struct, <code>pioState_t</code> (<a href="Interfaces.html#pioStatePkg">PioStatePkg</a>), so the next-state logic is written as <code>nst.pc</code>, <code>nst.x</code>, and so on.</p>
 <p>The engine and <code>PioExecute</code> take their settings and pins as interfaces (<a href="Interfaces.html">interfaces page</a>): four configuration interfaces, <code>PioPinsIf</code>, <code>TxPortIf</code> and <code>RxPortIf</code>.</p>
 </div>
 <h3 id="engineStates">The engine’s states</h3>
@@ -139,7 +219,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tbody>
 <tr>
 <td><code>pc</code></td>
-<td>5-bit program counter (32 instruction slots)</td>
+<td><code>PROG_ADDR_BITS</code>-wide program counter: 6 bits, 64 instruction words; silicon has 5 bits and 32 (<a href="#relativeJumps">relative jumps</a>)</td>
 </tr>
 <tr>
 <td><code>x</code>, <code>y</code></td>
@@ -165,12 +245,16 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <td><code>irqWaitActive</code></td>
 <td>An <code>irq wait</code> has set its flag and is waiting for it to clear</td>
 </tr>
+<tr>
+<td><code>crc</code>, <code>crcOn</code></td>
+<td>The CRC unit's 32-bit register and whether it is folding in the bits of IN and OUT (<a href="#extensions">extensions</a>)</td>
+</tr>
 </tbody>
 </table>
 <p>Held beside the struct in <code>PioEngine</code>: <code>pins.pinsOut</code> and <code>pins.pinsDir</code> (pin levels and directions, initialised from <code>pinsOutInit</code> / <code>pinsDirInit</code>) and <code>irqFlags</code> (eight flags).</p>
 </div></details>
 <details class="detail" data-level="1"><summary>Reset and enable</summary><div class="detailBody">
-<p>When <code>enable</code> is low the engine is held in its reset state: the state becomes <code>STATE_RESET</code> (<code>pc = 0</code>, registers cleared, <code>osrCount = 32</code> meaning OSR empty), pins at their init values, FIFOs cleared. The host-link loader exploits this: it drops <code>enable</code> while it rewrites program RAM and raises it only after a good frame. IRQ flags survive an <code>enable</code> drop but the CPU's <code>irqClear</code> still works.</p>
+<p>When <code>enable</code> is low the engine is held in its reset state: the state becomes <code>STATE_RESET</code> (<code>pc = 0</code>, registers cleared, <code>osrCount = 32</code> meaning OSR empty), pins at their init values, FIFOs cleared. Driving <code>pinsOut</code> and <code>pinsDir</code> from <code>pinsOutInit</code> and <code>pinsDirInit</code> stands in for the Pico's <code>set_pins</code> / <code>set_pin_dirs</code> calls before <code>set_enable(true)</code>. The host-link loader exploits this: it drops <code>enable</code> while it rewrites program RAM and raises it only after a good frame. IRQ flags survive an <code>enable</code> drop but the CPU's <code>irqClear</code> still works.</p>
 </div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Ports</span><span class="snipMeta">Fpga/Pio/PioEngine.sv &middot; lines 27-62 (36)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="27">module PioEngine
     import PioStatePkg::*;
@@ -554,9 +638,9 @@ endmodule</code></pre></div></details>
     end
 endmodule</code></pre></div></details>
 <h2 id="fifo">PioFifo</h2>
-<p>A synchronous FIFO of 32-bit words. The read is <em>asynchronous</em>: <code>rdData</code> always shows the oldest word, so the engine can use it in the same cycle it pops. <code>level</code> is a counter, so <code>full</code> and <code>empty</code> are simple compares. <code>DEPTH</code> must be a power of two. The engine has one FIFO per direction and neither can be joined with the other.</p>
-<div class="why"><b class="whyTitle">Why the read is asynchronous</b>
-<p>An instruction such as <code>OUT</code> or <code>PULL</code> has to consume the oldest word in the same cycle it completes. With a registered read the engine would need an extra cycle per pop, or a prefetch stage. The price is that the FIFO memory is built from distributed RAM, which is why the depth stays small.</p>
+<p>A synchronous FIFO of 32-bit words with first-word fall-through: while it is not empty, <code>rdData</code> always shows the oldest word, so the engine can use it in the same cycle it pops. <code>level</code> is a counter (0 to <code>DEPTH</code>, 10 bits), so <code>full</code> and <code>empty</code> are simple compares. <code>DEPTH</code> must be a power of two, at most 512. The engine has one FIFO per direction and neither can be joined with the other. A single <code>PioEngine</code> defaults to 4 words; the loadable engines of <a href="TopLevel.html#pioLoadCore">PioLoadCore</a> use 512 words each.</p>
+<div class="why"><b class="whyTitle">Why a look-ahead read and a bypass</b>
+<p>An instruction such as <code>OUT</code> or <code>PULL</code> has to consume the oldest word in the same cycle it completes. A memory with a synchronous read is what a block RAM is, so the FIFO reads ahead: at every clock it reads the address the read pointer will have after this clock, and a pop shows the next word on the following clock with no empty cycle. A word written to the address being read (into an empty FIFO, or the word behind the one being popped) is not in the memory yet and is passed on from the write data (the registered bypass). <code>rdData</code> is then a mux of two registers. From a depth of 64 (<code>BRAM_MIN</code>) the memory is marked as block RAM; one Gowin B-SRAM holds 512 words.</p>
 </div>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/PioFifo.sv &middot; lines 14-75 (62)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="14">module PioFifo #(
     parameter int DEPTH    = 4,
@@ -675,7 +759,7 @@ endmodule</code></pre></div></details>
 <li><strong>Execute</strong> by opcode (<code>cur[15:13]</code>). Instructions set <code>stall</code> when they cannot finish (empty FIFO, unmet WAIT).</li>
 <li><strong>If not stalled:</strong> load the new delay, clear <code>execValid</code> if it was an exec'd instruction, and set <code>nst.pc</code> to the jump target, or wrap/increment.</li>
 </ol>
-<p><strong>Side-set</strong> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; st.delayCnt == 0 &amp;&amp; sideEn</code>. <strong>Exec'd instructions</strong> keep their own delay and side-set field and do not advance <code>pc</code>.</p>
+<p><strong>Side-set</strong> is applied on the first cycle of an instruction, even while the instruction stalls: <code>sideWr = tick &amp;&amp; st.delayCnt == 0 &amp;&amp; sideEn</code>. <strong>Exec'd instructions</strong> keep their own delay and side-set field and do not advance <code>pc</code>. As on silicon, an <code>out exec</code> or <code>mov exec</code> ignores its own delay: the executed instruction follows on the next tick and counts its own. An EXEC'd instruction that is itself an EXEC passes its instruction on.</p>
 </div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Relative IRQ index</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 47-49 (3)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="47">    function automatic logic [2:0] irqIndex(input logic [4:0] idx);
         irqIndex = idx[4] ? {idx[2], idx[1:0] + SM_ID[1:0]} : idx[2:0];
@@ -1284,12 +1368,14 @@ module PioExecute
     end
 endmodule</code></pre></div></details>
 <h3 id="opcodeTable">Encoding reference</h3>
+<p>The encoding is the RP2040/RP2350 one. Entries marked <em>ext</em> are the engine's <a href="#extensions">extensions</a> and do not exist on silicon.</p>
 <table>
 <thead>
 <tr>
 <th>[15:13]</th>
 <th>Instruction</th>
-<th>Notes</th>
+<th>Fields</th>
+<th>Behaviour in the engine</th>
 </tr>
 </thead>
 <tbody>
@@ -1297,45 +1383,116 @@ endmodule</code></pre></div></details>
 <td>000</td>
 <td>JMP</td>
 <td>[7:5] condition, [4:0] target</td>
+<td>always, <code>!x</code>, <code>x--</code> (decrements even when not taken), <code>!y</code>, <code>y--</code>, <code>x!=y</code>, <code>pin</code> (via <code>jmpPin</code>), <code>!osre</code>. The 5-bit field is an absolute address, or a signed offset when <code>relativeJumps</code> is set (<a href="#relativeJumps">relative jumps</a>)</td>
 </tr>
 <tr>
 <td>001</td>
 <td>WAIT</td>
-<td>[7] polarity, [6:5] source (GPIO, PIN, IRQ, JMPPIN), [4:0] index</td>
+<td>[7] polarity, [6:5] source, [4:0] index</td>
+<td>GPIO (absolute), PIN (<code>inBase</code>-relative), IRQ (waiting for 1 clears the flag), JMPPIN. Stalls until satisfied</td>
 </tr>
 <tr>
 <td>010</td>
 <td>IN</td>
 <td>[7:5] source, [4:0] bit count (0 = 32)</td>
+<td>pins (rotated by <code>inBase</code>), X, Y, NULL, ISR, OSR, and CRC (<em>ext</em>); shifts into the ISR left or right; autopush at <code>pushThresh</code></td>
 </tr>
 <tr>
 <td>011</td>
 <td>OUT</td>
 <td>[7:5] destination, [4:0] bit count</td>
+<td>pins, X, Y, NULL, PINDIRS, PC, ISR, EXEC; shifts from the OSR; autopull at <code>pullThresh</code></td>
 </tr>
 <tr>
 <td>100</td>
 <td>PUSH / PULL</td>
 <td>[7] 0 = PUSH, 1 = PULL; [6] IfFull/IfEmpty; [5] Block</td>
+<td>a non-blocking PULL on an empty FIFO copies X into the OSR; a non-blocking PUSH on a full FIFO discards and clears the ISR</td>
 </tr>
 <tr>
 <td>101</td>
 <td>MOV</td>
 <td>[7:5] destination, [4:3] op, [2:0] source</td>
+<td>destinations pins, X, Y, PINDIRS, EXEC, PC, ISR, OSR; sources pins, X, Y, NULL, STATUS, ISR, OSR, and CRC (<em>ext</em>); operations none, invert, bit-reverse, and XOR (<em>ext</em>)</td>
 </tr>
 <tr>
 <td>110</td>
 <td>IRQ</td>
-<td>[6] clear, [5] wait, [4:0] index (bit 4 = relative)</td>
+<td>[6] clear, [5] wait, [4:0] index</td>
+<td>set / clear / wait, index 0 to 7, bit 4 = relative (adds <code>SM_ID</code> to the low 2 bits)</td>
 </tr>
 <tr>
 <td>111</td>
 <td>SET</td>
 <td>[7:5] destination, [4:0] data</td>
+<td>pins, X, Y, PINDIRS (5-bit immediate), and CRC (<em>ext</em>)</td>
 </tr>
 </tbody>
 </table>
-<p>Bits [12:8] hold the delay and, when the program uses <code>.side_set</code>, the side-set value in the top bits (<a href="#decode">decoded below</a>).</p>
+<p>Bits [12:8] hold the delay and, when the program uses <code>.side_set</code>, the side-set value in the top bits (<a href="#decode">decoded below</a>). Bit counts of 0 mean 32. <code>MOV ... STATUS</code> compares the TX or RX FIFO level (<code>statusSel</code> 0 or 1) against <code>statusN</code>, or, with the extension (<code>statusSel</code> 2), tells whether the CRC register is at its residue.</p>
+<h2 id="picoConfig">Ports and the matching Pico <code>Config</code></h2>
+<p>The ports below are grouped as the engine sees them. In the SystemVerilog the settings arrive through <code>PioProgramCfgIf</code>, <code>PioClockCfgIf</code>, <code>PioPinCfgIf</code> and <code>PioShiftCfgIf</code>, the pads through <code>PioPinsIf</code> and the FIFOs through <code>TxPortIf</code> / <code>RxPortIf</code> (<a href="Interfaces.html#pioConfigIfs">interfaces</a>); the signal names are the same. The right-hand column is what sets the same thing on a Pico (embassy-rp), and what <code>Tools/PioLoad.py</code> mirrors (<a href="HostTools.html#pioLoad">PioLoad</a>).</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Ports</th>
+<th>Pico (embassy) equivalent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Run</td>
+<td><code>clk</code>, <code>rstN</code>, <code>enable</code></td>
+<td><code>set_enable</code></td>
+</tr>
+<tr>
+<td>Divider</td>
+<td><code>clkDivInt[15:0]</code>, <code>clkDivFrac[7:0]</code></td>
+<td><code>clock_divider_x256</code> = <code>int &lt;&lt; 8 | frac</code></td>
+</tr>
+<tr>
+<td>Program</td>
+<td><code>instrAddr</code>, <code>instr</code>, <code>wrapBottom</code>, <code>wrapTop</code>, <code>sideSetCount</code>, <code>sideSetOpt</code>, <code>sideSetPindirs</code>, <code>relativeJumps</code></td>
+<td><code>use_program</code> (from the generated ROM); <code>relativeJumps</code> has no equivalent</td>
+</tr>
+<tr>
+<td>Pin mapping</td>
+<td><code>inBase</code>, <code>outBase</code> + <code>outCount</code>, <code>setBase</code> + <code>setCount</code>, <code>sideBase</code>, <code>jmpPin</code></td>
+<td><code>set_in_pins</code>, <code>set_out_pins</code>, <code>set_set_pins</code>, side-set pins, <code>set_jmp_pin</code></td>
+</tr>
+<tr>
+<td>Shifting</td>
+<td><code>inShiftRight</code>, <code>outShiftRight</code>, <code>autoPush</code>, <code>autoPull</code>, <code>pushThresh</code>, <code>pullThresh</code></td>
+<td><code>shift_in</code> / <code>shift_out</code> (direction, auto_fill, threshold); thresholds of 0 mean 32</td>
+</tr>
+<tr>
+<td>Status</td>
+<td><code>statusSel</code>, <code>statusN</code></td>
+<td><code>status_sel</code>, <code>status_n</code> (<code>statusSel</code> 2 has no equivalent)</td>
+</tr>
+<tr>
+<td>CRC unit</td>
+<td><code>crcReflected</code>, <code>crcFeedIn</code>, <code>crcFeedOut</code>, <code>crcPoly</code>, <code>crcInit</code>, <code>crcXorOut</code>, <code>crcResidue</code></td>
+<td>none (<a href="#extensions">extensions</a>)</td>
+</tr>
+<tr>
+<td>Pads</td>
+<td><code>pinsIn[31:0]</code>, <code>pinsOut</code>, <code>pinsDir</code>, <code>pinsOutInit</code>, <code>pinsDirInit</code></td>
+<td>GPIO function select, <code>set_pins</code>, <code>set_pin_dirs</code></td>
+</tr>
+<tr>
+<td>CPU FIFOs</td>
+<td><code>txWrEn/txWrData/txFull/txLevel</code>, <code>rxRdEn/rxRdData/rxEmpty/rxLevel</code></td>
+<td><code>sm.tx().push</code>, <code>sm.rx().pull</code></td>
+</tr>
+<tr>
+<td>IRQ</td>
+<td><code>irqFlags[7:0]</code>, <code>irqClear[7:0]</code></td>
+<td>PIO IRQ flags, <code>irq_clear</code></td>
+</tr>
+</tbody>
+</table>
 <h2 id="operands">PioOperands and its helpers</h2>
 <p>Everything <code>PioExecute</code> needs before it can decide: instruction fields, the source value, the MOV transform and the results of shifting.</p>
 <details class="detail" data-level="1"><summary>How the pieces fit</summary><div class="detailBody">
@@ -1641,13 +1798,315 @@ endmodule</code></pre></div></details>
 </div>
 </div>
 <ul>
-<li>FIFOs cannot be joined; each is <code>FIFO_DEPTH</code> words (the Pico's <code>FifoJoin</code> gives 8).</li>
-<li>Autopull refills <strong>lazily</strong> (when an OUT needs data), so <code>jmp !osre</code> can read &quot;empty&quot; one instruction early.</li>
-<li>An <code>IN</code> that would autopush into a full RX FIFO stalls before shifting, instead of shifting then stalling.</li>
-<li>IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode (direct, previous PIO block, relative, next PIO block). Only direct and relative (bit 4) exist here, so an index with bit 3 set behaves as if it were clear. There is one state machine per engine and no neighbouring PIO block for the previous and next modes to address.</li>
-<li>The 2-flop input synchroniser has no bypass.</li>
+<li>FIFOs cannot be joined; each is <code>FIFO_DEPTH</code> words (default 4; the Pico's <code>FifoJoin::TxOnly</code> gives 8). The loadable engines of <code>PioLoadCore</code> use 512 words each, in block RAM (<a href="#fifo">PioFifo</a>). Measured when the FIFOs moved to block RAM: 6 of the 46 block RAMs of the chip together with the program RAM, and 48 MHz against the 27 MHz clock.</li>
+<li>Autopull refills <strong>lazily</strong>, when an <code>OUT</code> needs data, rather than right after the <code>OUT</code> that emptied the OSR. <code>jmp !osre</code> can therefore read &quot;empty&quot; one instruction earlier than on silicon.</li>
+<li>An <code>IN</code> that would autopush into a full RX FIFO stalls <strong>before</strong> shifting and leaves the ISR and its count untouched, so the retry shifts exactly once, when the push can happen. Silicon shifts and then stalls; the pushed word is the same. Until this was fixed the stalled <code>IN</code> shifted the ISR on every clock and pushed a corrupted word; <code>PioAutopushStallTest</code> guards it (<a href="Testing.html#engineTests">engine tests</a>).</li>
+<li>IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode (direct, previous PIO block, relative, next PIO block). Only direct and relative (bit 4) exist here, so an index with bit 3 set behaves as if it were clear. There is one state machine per engine and no neighbouring PIO block for the previous and next modes to address. The eight flags are shared between the two engines of <a href="TopLevel.html#pioLoadCore">PioLoadCore</a>, as the flags of the state machines of a PIO block are; a single <code>PioEngine</code> has its own.</li>
+<li>The program memory is 64 words, not 32, and a program longer than 32 words runs with <a href="#relativeJumps">relative jumps</a>. A program of up to 32 words with absolute jumps behaves exactly as on silicon. Programs that use the extra words, relative jumps or the <a href="#extensions">extensions</a> (XOR, the CRC unit) run only here.</li>
+<li><code>PioEngine</code> reads its program from outside; <a href="TopLevel.html#pioBlock">PioBlock</a> supplies a writable program memory. The engine testbenches write their programs into <code>PioBlock</code>s.</li>
+<li>The 2-flop input synchroniser is always on and has no bypass, so a program that samples a pin in the same cycle the slave reacts to its own clock sees the data one bit late at divider 1. Silicon has the same latency unless input sync bypass is set; use a divider of 2 or more for SPI (<a href="Testing.html#engineTests">engine tests</a>, T6 in the <a href="HardwareTests.html#hwT6">hardware tests</a>).</li>
 <li>An EXEC'd instruction keeps its own delay and side-set field (needed by the I2C program).</li>
 </ul>
+<h2 id="relativeJumps">A bigger program memory and relative jumps</h2>
+<p>Silicon has 32 instruction words, and a JMP carries a 5-bit absolute address. The engine keeps the instruction format and widens everything around it.</p>
+<ul>
+<li><strong>The program counter, the wrap points and the program memory are <code>PROG_ADDR_BITS</code> wide</strong> (<code>Fpga/Interfaces/PioIsaPkg.sv</code>, 6 = 64 words). <code>PioToHex</code> (<code>PROG_ADDR_BITS</code> in <code>main.rs</code>) and <code>Tools/PioFrame.py</code> have the same constant; <code>PioFrameTest.py</code> fails if the three differ. Unwritten words are <code>jmp 0</code>. The frame parser accepts load frames of up to <code>PROG_WORDS</code> words.</li>
+<li><strong><code>relativeJumps</code></strong> (config byte 2, bit 5, <code>PioProgramCfgIf</code>) changes what a JMP's 5-bit field means. Off (the reset value): the address, 0 to 31, exactly as on silicon. On: a signed offset, -16 to +15, from the address of the JMP itself, modulo the size of the memory; offset 0 is a jump to itself. The conditions, the delay and the side-set are unchanged. A jump that is taken still replaces the wrap. An EXEC'd JMP takes its offset from the address of the next instruction to fetch.</li>
+<li><strong><code>OUT PC</code> and <code>MOV PC</code></strong> take the low 5 bits when <code>relativeJumps</code> is off (as on silicon) and a full <code>PROG_ADDR_BITS</code>-wide absolute address when it is on, so a computed jump reaches the whole memory.</li>
+<li><strong>The wrap</strong> works at any address: <code>.wrap_target</code> and <code>.wrap</code> may be above 31. After the last word of the memory the counter goes back to 0.</li>
+</ul>
+<div class="why"><b class="whyTitle">Why a mode of the program and not a new instruction</b>
+<p>Every encoding of JMP is already in use, so the mode is a property of the loaded program. A program is either all-absolute (up to 32 words, runs on silicon too) or all-relative.</p>
+</div>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PROG_ADDR_BITS</span><span class="snipMeta">Fpga/Interfaces/PioIsaPkg.sv &middot; lines 6-11 (6)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="6">    // Program memory: 2 ** PROG_ADDR_BITS instruction words per engine. The RP2040/RP2350 have 32 (5 bits, which is also the width of the
+    // JMP address field); here the program counter, the wrap points and the memory are PROG_ADDR_BITS wide. Programs of up to 32 words
+    // behave exactly as on silicon. A longer program needs relative jumps (PioProgramCfgIf.relativeJumps): the JMP field is then a signed offset.
+    // Tools/PioToHex (MAX_PROGRAM_WORDS) and Tools/PioFrame.py (PROG_ADDR_BITS) must have the same value; PioFrameTest.py checks that.
+    localparam int PROG_ADDR_BITS = 6;
+    localparam int PROG_WORDS     = 1 &lt;&lt; PROG_ADDR_BITS;</code></pre></div></details>
+<details class="detail" data-level="1"><summary>The assembler side</summary><div class="detailBody">
+<p><a href="BuildFlow.html#pioToHex">PioToHex</a> assembles a program with relative jumps when it is given <code>--relative</code> or finds the line <code>; PioToHex: relative</code> in the source. <code>pio-core</code> resolves a label as 8 bits but encodes it in 5, so a jump to a label above 31 would corrupt the condition; the sources are therefore rewritten first: every <code>jmp</code> target becomes its 5-bit offset and the assembler only sees numbers. It refuses a jump that is out of reach (<code>the label 'top' is -20 words away, a relative jump reaches -16 to +15</code>), a jump to something that is not a label, and an absolute program of more than 32 words. The <code>.json</code> has <code>relativeJumps</code>, and <code>PioLoad.py</code> sends it.</p>
+</div></details>
+<p><strong>The reach of ±16 words</strong> is the constraint to design around: a loop or a branch has to be local. A jump from the end of the program back to the start does not fit; let the wrap do it. The last word is the wrap source, and a forward jump to it ends a path early, as <code>UsbHostNrziRx.pio</code> does (<a href="PioPrograms.html#usbOneEngine">one engine</a>).</p>
+<p><strong>What it costs.</strong> <code>make loadTop</code> (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz), before and after:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Before</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LUT4</td>
+<td>10,411 (50 %)</td>
+<td>12,146 (58 %)</td>
+</tr>
+<tr>
+<td>MUX2_LUT5</td>
+<td>2,715</td>
+<td>3,564</td>
+</tr>
+<tr>
+<td>RAM16SDP4</td>
+<td>16</td>
+<td>32</td>
+</tr>
+<tr>
+<td>Flip-flops</td>
+<td>1,618</td>
+<td>1,726</td>
+</tr>
+<tr>
+<td>Block RAM</td>
+<td>12 of 46</td>
+<td>12 of 46</td>
+</tr>
+<tr>
+<td>Maximum clock (the two clock nets)</td>
+<td>47 and 52 MHz</td>
+<td>42.4 and 45.7 MHz</td>
+</tr>
+</tbody>
+</table>
+<p>The program RAMs are distributed RAM and now twice as deep, read combinationally, so the instruction fetch is a wider mux. Both clocks pass at 27 MHz. A smaller <code>PROG_ADDR_BITS</code> gives part of that back.</p>
+<p><strong>Both together</strong> (the 64-word memory, relative jumps, the two engines' shared IRQ flags and the <a href="#extensions">CRC unit</a>): <code>make loadTop</code> gives LUT4 14,598 (70 %), flip-flops 2,059 (13 %), block RAM unchanged; the maximum clock is 47.1 MHz after routing (44.7 MHz at placement), passing at 27. The two costs add up: about 12,100 LUT4 for the wider memory and about 750 for the CRC unit and its settings on top of the earlier design, plus the doubled program RAMs of both engines.</p>
+<details class="detail" data-level="1"><summary>Tests</summary><div class="detailBody">
+<p><code>PioEngineTb</code> <code>runRel</code> runs <code>TestRel.pio</code>, 57 words: forward jumps of +15 and +9 across the boundary at 32, a backward loop from 35 to 29, a conditional jump at 37, <code>OUT PC</code> with the address 46 and a wrap from 54 to 50. Every region a jump must skip is filled with <code>set x, 31</code>, so a wrong target changes a pushed word. Relative mode off, a base of pc + 1, and a 5-bit <code>OUT PC</code> each make it fail. <code>ProgramLoaderTb</code> loads 64 words (the upper half read back), a wrap point of 37 and the <code>relativeJumps</code> bit, and refuses 65 words. <code>PioToHexTest.py</code> checks the conversion against the absolute words of the same program and the error cases, <code>PioFrameTest.py</code> the config byte, the limits and the shared constant.</p>
+</div></details>
+<h2 id="extensions">Extensions: XOR and a CRC unit</h2>
+<p>PIO has no ALU: only moves, shifts and compares. The engine adds two things that take a few encodings that are free in the instruction format, so that a program can compute a CRC or a parity bit as the bits go through it, and reject a bad packet without the laptop. They are <strong>not on silicon</strong>: a program that uses them runs only here.</p>
+<table>
+<thead>
+<tr>
+<th>Instruction</th>
+<th>Encoding</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>xor &lt;dst&gt;, &lt;src&gt;</code></td>
+<td><code>MOV</code> with operation <code>11</code></td>
+<td><code>dst ^= src</code>, for dst X, Y, ISR, OSR (any other destination: a plain move); the shift counts of ISR and OSR are left alone</td>
+</tr>
+<tr>
+<td><code>mov &lt;dst&gt;, crc</code> (also <code>~crc</code>, <code>::crc</code>)</td>
+<td><code>MOV</code> source <code>100</code></td>
+<td>the CRC register XOR <code>crcXorOut</code> (right-aligned for a reflected CRC, left-aligned for an MSB-first one, see below)</td>
+</tr>
+<tr>
+<td><code>in crc, &lt;n&gt;</code></td>
+<td><code>IN</code> source <code>100</code></td>
+<td>shifts n bits of that value into the ISR (it does not feed the CRC)</td>
+</tr>
+<tr>
+<td><code>set crc, &lt;n&gt;</code></td>
+<td><code>SET</code> destination <code>101</code></td>
+<td>bit 0: load the register with <code>crcInit</code>; bit 1: feeding on (1) or off (0), whichever bit 0 says. <code>set crc, 3</code> resets and starts, <code>set crc, 0</code> stops, <code>set crc, 2</code> resumes without reloading</td>
+</tr>
+<tr>
+<td><code>mov &lt;dst&gt;, status</code> with <code>statusSel</code> 2</td>
+<td>the existing STATUS source</td>
+<td>all ones when the register equals <code>crcResidue</code>, else 0</td>
+</tr>
+</tbody>
+</table>
+<h3 id="crcRegister">The CRC register</h3>
+<p>The CRC register is a shift register beside the ISR and OSR. While it is on, every <code>in</code> (if <code>crcFeedIn</code>) and every <code>out</code> (if <code>crcFeedOut</code>) of <strong>1, 2, 4 or 8 bits</strong> folds the bits it shifts into the register, one bit at a time, <strong>in the order they go on the wire</strong>: least significant bit of the chunk first when that direction shifts right, most significant first when it shifts left. An <code>in</code> or <code>out</code> of any other number of bits leaves the register alone, and so does one that stalls (a full RX FIFO, an empty TX FIFO) until it executes. The definition, per bit, for a width of 1 to 32 bits (<code>Tools/PioCrcModel.py</code> is the reference):</p>
+<ul>
+<li>MSB-first (<code>crcReflected</code> 0): <code>feedback = crc[width-1] ^ bit; crc = (crc &lt;&lt; 1) &amp; mask; if feedback: crc ^= poly</code></li>
+<li>reflected (<code>crcReflected</code> 1): <code>feedback = crc[0] ^ bit; crc = crc &gt;&gt; 1; if feedback: crc ^= poly</code> (the polynomial in its reflected form)</li>
+</ul>
+<div class="why"><b class="whyTitle">Why the hardware keeps the register in its own domain</b>
+<p>A first version took any width and any shift of up to 32 bits and did not fit: it used 88 % of the chip's LUTs and reached 21 MHz against the 27 MHz clock. Most of that was shifters and variable indexes, not the CRC itself. So the register lives in one 32-bit domain in which every CRC looks the same, with the feedback always bit 31 and one LUT level per step: an MSB-first CRC of <code>width</code> bits is shifted up by <code>32 - width</code> (left-aligned), a reflected one is bit-reversed (a reflected CRC is the MSB-first CRC of the reversed register, and reversing is only wiring). One chain of 8 steps serves all counts: its taps after 1, 2, 4 and 8 steps give those shifts, and no per-step enable is needed.</p>
+</div>
+<p>The load frame carries <code>crcPoly</code>, <code>crcInit</code>, <code>crcXorOut</code> and <code>crcResidue</code> in that domain. <strong><code>PioFrame.py</code> / <code>PioLoad.py</code> convert them from the numbers a catalogue gives</strong> (<code>PioCrcModel.engineWords</code>), so a user never sees the domain, except in one place: <code>mov x, crc</code> reads the register in its domain, which is the natural number <strong>right-aligned for a reflected CRC</strong> (ready to be shifted out to the right, least significant bit first) and <strong>left-aligned for an MSB-first one</strong> (ready to be shifted out to the left). A 16-bit XMODEM CRC reads <code>31C30000</code>, not <code>31C3</code>; <code>in crc, 16</code> takes the top 16 bits of it.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">PioCrc</span><span class="snipMeta">Fpga/Pio/PioCrc.sv &middot; lines 15-62 (48)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="15">module PioCrc #(
+    parameter int MAX_BITS = 8         // the longest shift that feeds: 8 (taps at 1, 2, 4, 8; 16 would add a tap and 8 steps)
+) (
+    input  logic [31:0] crc,           // in the engine&#x27;s domain
+    /* verilator lint_off UNUSEDSIGNAL */  // only the low MAX_BITS bits of the chunk can feed
+    input  logic [31:0] data,          // the bits shifted, right-aligned (bits above `count` are ignored)
+    /* verilator lint_on UNUSEDSIGNAL */
+    input  logic [5:0]  count,         // 1 .. 32
+    input  logic        shiftRight,    // the direction of the shift: the order of the bits
+    input  logic [31:0] poly,          // in the engine&#x27;s domain
+    output logic [31:0] next
+);
+    // bit i of the chunk in wire order: data[i] for a right shift, data[count - 1 - i] (MSB first) for a left shift
+    logic [MAX_BITS-1:0] wireBits;
+    always_comb begin
+        wireBits = data[MAX_BITS-1:0];
+        if (!shiftRight) begin
+            case (count)
+                6&#x27;d1:    wireBits = {{(MAX_BITS - 1){1&#x27;b0}}, data[0]};
+                6&#x27;d2:    wireBits = {{(MAX_BITS - 2){1&#x27;b0}}, data[0], data[1]};
+                6&#x27;d4:    wireBits = {{(MAX_BITS - 4){1&#x27;b0}}, data[0], data[1], data[2], data[3]};
+                6&#x27;d8:    wireBits = {data[0], data[1], data[2], data[3], data[4], data[5], data[6], data[7]};
+                default: wireBits = &#x27;0;
+            endcase
+        end
+    end
+
+    // the chain: step[i] is the register after i + 1 bits
+    logic [31:0] step [0:MAX_BITS-1];
+    always_comb begin
+        logic [31:0] c;
+        c = crc;
+        for (int i = 0; i &lt; MAX_BITS; i++) begin
+            c       = {c[30:0], 1&#x27;b0} ^ ((c[31] ^ wireBits[i]) ? poly : 32&#x27;h0);
+            step[i] = c;
+        end
+    end
+
+    always_comb begin
+        case (count)
+            6&#x27;d1:    next = step[0];
+            6&#x27;d2:    next = step[1];
+            6&#x27;d4:    next = step[3];
+            6&#x27;d8:    next = step[7];
+            default: next = crc;
+        endcase
+    end
+endmodule</code></pre></div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Where PioExecute feeds the unit</span><span class="snipMeta">Fpga/Pio/PioExecute.sv &middot; lines 73-84 (12)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="73">    // ---------------------------------------------------------------- CRC unit
+    // The bits an IN or an OUT shifts are folded into the register (PioCrc) while the unit is on and the direction is fed; an IN whose source is the CRC
+    // itself does not feed it. The update is only used when the instruction really executes (not while it stalls), see below.
+    logic        isIn, isOut, crcFeeds;
+    logic [31:0] crcNext;
+    assign isIn     = (opcode == OP_IN);
+    assign isOut    = (opcode == OP_OUT);
+    assign crcFeeds = st.crcOn &amp;&amp; ((isIn &amp;&amp; shiftCfg.crcFeedIn &amp;&amp; srcSel_t&#x27;(cur[7:5]) != SRC_CRC) || (isOut &amp;&amp; shiftCfg.crcFeedOut));
+    PioCrc crcUnit (
+        .crc(st.crc), .data(isIn ? srcData : outData), .count(bitCnt), .shiftRight(isIn ? shiftCfg.inShiftRight : shiftCfg.outShiftRight),
+        .poly(shiftCfg.crcPoly), .next(crcNext));
+</code></pre></div></details>
+<h3 id="crcSettings">Settings and common CRCs</h3>
+<p>The settings are part of the load frame (bytes 26 to 42, <code>PioLoad.py --crcWidth --crcPoly --crcInit --crcXorOut --crcResidue --crcReflected --crcFeed in,out</code>), not of the instructions, so one engine covers many CRCs:</p>
+<table>
+<thead>
+<tr>
+<th>CRC</th>
+<th>width</th>
+<th>poly</th>
+<th>init</th>
+<th>xorOut</th>
+<th>residue</th>
+<th>reflected</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CRC-16/USB</td>
+<td>16</td>
+<td><code>A001</code></td>
+<td><code>FFFF</code></td>
+<td><code>FFFF</code></td>
+<td><code>B001</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>CRC-5/USB</td>
+<td>5</td>
+<td><code>14</code></td>
+<td><code>1F</code></td>
+<td><code>1F</code></td>
+<td><code>06</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>CRC-32 (Ethernet, zlib)</td>
+<td>32</td>
+<td><code>EDB88320</code></td>
+<td><code>FFFFFFFF</code></td>
+<td><code>FFFFFFFF</code></td>
+<td><code>DEBB20E3</code></td>
+<td>yes</td>
+</tr>
+<tr>
+<td>CRC-16/XMODEM</td>
+<td>16</td>
+<td><code>1021</code></td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+<td>no (bytes MSB first: a left-shifting <code>out</code>)</td>
+</tr>
+<tr>
+<td>odd parity bit (PS/2, SWD)</td>
+<td>1</td>
+<td><code>1</code></td>
+<td>0</td>
+<td><code>1</code></td>
+<td>0</td>
+<td>yes (for one bit the same as no, and it reads 0 or 1)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The residue</strong> is what makes a check one instruction: after the data and its own CRC (as it is sent) have gone through, the register of a good packet is always the same number. So a receiver feeds every bit of a packet, CRC included, through <code>in</code>, and ends with <code>mov x, status</code> and <code>jmp !x bad</code>: a bad packet is rejected inside the FPGA. A transmitter feeds the data through <code>out</code>, stops (<code>set crc, 0</code>) and sends <code>mov osr, crc</code> as the next bits.</p>
+<pre><code>    ; send a USB data packet's CRC16: a bit at a time, as the transmit loop of UsbHostNrzi.pio shifts it
+    set crc, 3            ; reset, start feeding
+data:
+    out pins, 1 ...       ; each OUT feeds its bit as it goes to the pin (1 bit: it feeds)
+    set crc, 0            ; the data is over
+    mov osr, crc          ; the CRC, already complemented by xorOut, right-aligned (reflected)
+    out pins, 1 ... x16   ; sent least significant bit first (not fed: the unit is off)
+</code></pre>
+<p>Bit stuffing needs no special case: a stuffed bit is put on the pin with <code>set pins</code> or skipped with a <code>jmp</code>, not shifted with <code>in</code> or <code>out</code>, so it never reaches the register. The one protocol program that uses the unit is <code>UsbHostNrziCrc.pio</code> (<a href="PioPrograms.html#usbCrc">CRC16 in the engine</a>); what the other programs leave to the host is listed in <a href="PioPrograms.html#hostVsFpga">host versus FPGA</a>.</p>
+<p><strong>The assembler</strong> (<a href="BuildFlow.html#pioToHex">PioToHex</a>) knows the forms above. <code>pio-parser</code> does not, so they are rewritten to the standard instruction with the same shape (<code>xor x, y</code> to <code>mov x, y</code>, <code>mov x, crc</code> to <code>mov x, null</code>, <code>in crc, 16</code> to <code>in null, 16</code>, <code>set crc, 3</code> to <code>set pindirs, 3</code>) and the encoding is patched after the assembly. Delays, side-set, labels and comments stay as written. <code>xor</code> with a destination other than x, y, isr, osr is an error.</p>
+<h3 id="crcCost">What it costs</h3>
+<p><code>make loadTop</code> (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz):</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Without</th>
+<th>With the extensions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LUT4</td>
+<td>10,918 (52 %)</td>
+<td>11,668 (56 %)</td>
+</tr>
+<tr>
+<td>Flip-flops</td>
+<td>1,618</td>
+<td>1,951</td>
+</tr>
+<tr>
+<td>Block RAM</td>
+<td>unchanged</td>
+<td>unchanged</td>
+</tr>
+<tr>
+<td>Maximum clock</td>
+<td>50.5 and 47.6 MHz</td>
+<td>45.9 and 45.4 MHz</td>
+</tr>
+</tbody>
+</table>
+<p>About 750 LUT4 go to the state, the 17 settings bytes, <code>xor</code>, the status mode and the chain, in both engines; the flip-flops are the 33-bit register (<code>crc</code> and <code>crcOn</code>) and the settings of each engine. Both clocks pass at 27 MHz. The first version (any width, any shift of up to 32 bits) was 18,347 LUT4 (88 %) and 21 MHz, which fails. Synthesis-only counts (yosys) for the loader top show where it went: no extension 3,941; this design 4,750; the first design with a 1-bit feed 5,470, with 8 bits 6,681, with 16 bits 9,226.</p>
+<details class="detail" data-level="1"><summary>Tests</summary><div class="detailBody">
+<p><code>Tools/PioCrcModel.py</code> is the reference model. <code>PioCrcModelTest.py</code> checks it against <code>zlib.crc32</code>, <code>binascii.crc_hqx</code>, the catalogue's check values (CRC-16/USB B4C8, CRC-5/USB 19), <code>PioUsb.crc16</code> and <code>PioUsb.crc5</code>, and the residues above, and that the engine's domain (the chain on the left-aligned register, the conversions, the words of the standard CRCs) is the bit-by-bit definition for every width in both modes.</p>
+<p><code>PioEngineTb</code> <code>runCrc</code> runs five engines at once with the model's expected words:</p>
+<ul>
+<li>CRC-16/USB on <code>out</code>: the check value, <code>CRC good</code> after the data and its CRC and not after one more byte, <code>in crc</code> shifting the value into the ISR without feeding it, a stopped unit that does not move, one that resumes, a reload of init;</li>
+<li>CRC-16/XMODEM on <code>in</code> with a left shift: MSB-first, read left-aligned, an <code>out</code> that is not fed, the residue 0;</li>
+<li>CRC-5/USB shifted as 8 + 2 + 1 and 4 + 1 bits: a good CRC5 and a wrong one;</li>
+<li>an odd parity bit and a 32-bit <code>out</code> that does not feed;</li>
+<li><code>xor</code> on X, OSR (the count of bits used stays) and ISR (so does its count: a <code>push iffull</code> still sees 16 bits) and with the pins as a source.</li>
+</ul>
+<p><code>PioToHexExtensionTest.py</code> checks the encodings of every form against values worked out from the instruction format, and that delays, side-set and labels survive; <code>ProgramLoaderTb</code> and <code>PioFrameTest.py</code> the 17 new bytes of the load frame and the two bits of <code>statusSel</code>.</p>
+<p>Mutations that each make <code>runCrc</code> fail: the bits fed in the wrong order, a reflected CRC treated as MSB-first, an <code>in crc</code> that feeds itself, <code>xor</code> as a plain move, the two bits of <code>set crc</code> swapped, <code>xor</code> on the ISR resetting its count, <code>CRC good</code> ignoring the residue.</p>
+<p>The extensions have also been checked against the reference model on the board and in simulation with <code>Tools/CrcHwCheck.py</code>, and T14 (<a href="HardwareTests.html#hwT14">hardware tests</a>) runs the CRC16 of a USB enumeration through them.</p>
+</div></details>
+<div class="callout warn">
+<p><strong>Limits.</strong> None of this runs on a Pico. Only shifts of 1, 2, 4 and 8 bits feed the register (an 11-bit field is 8 + 2 + 1), and the 16-bit and 32-bit <code>in</code>/<code>out</code> that a CRC-32 loop might use do not feed: a 32-bit CRC works, one byte or bit at a time. The update of the register is one combinational path of 8 steps in the engine's single clock cycle.</p>
+</div>
 
     <div class="pager"><a class="pagerPrev" href="HostLink.html"><small>Previous</small>UART host link</a><a class="pagerNext" href="Interfaces.html"><small>Next</small>SystemVerilog interfaces</a></div>
   </main>
@@ -1661,12 +2120,18 @@ endmodule</code></pre></div></details>
 <a class="toc2" href="#execute">PioExecute: the instruction core</a>
 <a class="toc3" href="#opcodes">The instructions, one by one</a>
 <a class="toc3" href="#opcodeTable">Encoding reference</a>
+<a class="toc2" href="#picoConfig">Ports and the matching Pico Config</a>
 <a class="toc2" href="#operands">PioOperands and its helpers</a>
 <a class="toc3" href="#decode">PioDecode</a>
 <a class="toc3" href="#sourceMux">PioSourceMux</a>
 <a class="toc3" href="#shifters">PioShiftIn and PioShiftOut</a>
 <a class="toc2" href="#pinLogic">Pin logic: PioPinUpdate and PioPinMerge</a>
 <a class="toc2" href="#differences">Differences from silicon</a>
+<a class="toc2" href="#relativeJumps">A bigger program memory and relative jumps</a>
+<a class="toc2" href="#extensions">Extensions: XOR and a CRC unit</a>
+<a class="toc3" href="#crcRegister">The CRC register</a>
+<a class="toc3" href="#crcSettings">Settings and common CRCs</a>
+<a class="toc3" href="#crcCost">What it costs</a>
   </aside>
 </div>
 <script src="Assets/SearchIndex.js"></script>

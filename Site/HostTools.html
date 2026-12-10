@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
@@ -109,6 +110,16 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <td><code>PioUsb.py</code></td>
 <td>USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and <code>enumerate</code>; <code>UsbDeviceModel.py</code> is the device it is tested against</td>
 <td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>PioUsbNrzi.py</code></td>
+<td>USB host for the NRZI programs: the words of <code>UsbHostNrzi.pio</code>, <code>UsbHostRx.pio</code>, <code>UsbHostNrziRx.pio</code> and <code>UsbHostNrziCrc.pio</code>, and <code>PioUsb.UsbHost</code> rebuilt for each, so the same enumeration runs on all of them</td>
+<td><code>PioUsb</code>, <code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>CrcHwCheck.py</code></td>
+<td>Checks the engine's CRC unit and XOR instruction against the reference model <code>PioCrcModel.py</code>, on the board or as a simulation script</td>
+<td><code>PioCrcModel</code>, <code>PioFrame</code></td>
 </tr>
 <tr>
 <td><code>SwdCapture.py</code></td>
@@ -212,7 +223,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 
 def frameToHex(frame):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-243 (243)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/FpgaPioDesign.md).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 1-243 (243)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Builds and parses the frames of the FPGA host link (see docs/Site/HostLink.md#protocol).
 
 Host to FPGA, one byte per field unless noted:
   A5 5A  01  len  &lt;43 configuration bytes&gt;  &lt;len x 2 bytes, little endian&gt;  checksum   load a program
@@ -224,7 +235,7 @@ The loader has two engines. A frame for engine 1 has 10h added to its type (11, 
 engine 1 do too (91, 92); engine 0 frames are the ones above.
 The checksum makes the sum of every byte from the type through the checksum
 equal 0 modulo 256. The configuration byte order is documented in
-Fpga/Pio/PioConfigRegs.sv and docs/FpgaPioDesign.md.
+Fpga/Pio/PioConfigRegs.sv and docs/Site/HostLink.md#configRegs.
 &quot;&quot;&quot;
 
 import json
@@ -699,7 +710,7 @@ def main():
 if __name__ == &quot;__main__&quot;:
     sys.exit(main())</code></pre></div></details>
 <h2 id="pioSpi">PioSpi.py: SPI transfers</h2>
-<p>The SPI programs shift 8-bit frames MSB first with autopush/autopull at 8 bits, so a byte is sent as a left-justified word (<code>byte &lt;&lt; 24</code>) and returns in the low 8 bits of an RX word. Each step sends at most 8 bytes (the FIFO depth) and waits for the acknowledgement. <code>loopback</code> wires MOSI to MISO and requires every byte to come back.</p>
+<p>The SPI programs shift 8-bit frames MSB first with autopush/autopull at 8 bits, so a byte is sent as a left-justified word (<code>byte &lt;&lt; 24</code>) and returns in the low 8 bits of an RX word. Each step sends at most 8 bytes (<code>DEFAULT_DATA_WORDS</code> in <code>PioFrame.py</code>, so a frame also fits the 8-word FIFO of the small testbench) and waits for the acknowledgement. <code>loopback</code> wires MOSI to MISO and requires every byte to come back.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Word packing and transfer</span><span class="snipMeta">Tools/PioSpi.py &middot; lines 23-38 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="23">def toWords(data, justify):
     return [(b &lt;&lt; 24) if justify == &quot;left&quot; else b for b in data]
 
@@ -722,8 +733,10 @@ def runXfer(args):</code></pre></div></details>
 <ul>
 <li><strong>Start, stop and repeated start</strong> are four <code>set pindirs</code> instructions that drive SCL (side-set) and SDA, each with a delay of 7. They travel as instruction words after a record whose <code>Instr</code> field is <code>n</code>.</li>
 <li><strong>Every byte on the bus echoes back</strong> as one RX word (autopush 8), so a write returns its own bytes as seen on SDA. <code>run()</code> compares them with what was sent and reports bus errors.</li>
-<li><strong>NAK detection:</strong> the echo of an address byte arrives before the ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd <code>in null, 8</code> that pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means &quot;no acknowledge&quot;.</li>
-<li><strong>FIFO-sized chunks:</strong> <code>sendWords</code> sends 8 words at a time and retries on status 6 (FIFO full) until the engine has consumed some.</li>
+<li><strong>Echo check:</strong> a mismatch between an echo and the byte sent means the bus disagrees (a stuck line or a lost arbitration). <code>run()</code> returns only the bytes of the reads.</li>
+<li><strong>NAK detection:</strong> the echo of a byte arrives before its ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd NOP and <code>in null, 8</code> (an escape needs at least two instructions), which pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means &quot;no acknowledge&quot;. An earlier version counted only echoes and reported a <code>probe</code> of an absent device as an acknowledge; the board test (<a href="HardwareTests.html#hwT5">T5</a>) found it.</li>
+<li><strong>After a NAK</strong> the program waits with SCL low and the flag set, and the host cannot clear the flag, so the tool loads the program again, which restarts the engine and releases both lines (<a href="PioPrograms.html#i2c">I2c.pio</a>).</li>
+<li><strong>FIFO-sized chunks:</strong> <code>sendWords</code> sends 8 words per data frame (the protocol tools' choice; the loader takes up to 64) and retries a chunk that is refused with status 6 (FIFO full) until the engine has consumed some.</li>
 </ul>
 </div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Word builders</span><span class="snipMeta">Tools/I2cTransaction.py &middot; lines 33-74 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="33">def toWord(record):
@@ -872,7 +885,7 @@ def checkMosi(sent, countBefore, countAfter, last):
 
 class PicoLog(PicoSerial):</code></pre></div></details>
 <h2 id="pioPs2">PioPs2.py: a PS/2 host</h2>
-<p>The word layouts of <code>Ps2.pio</code> (the send word with its parity bit, the 11-bit frame at bits 31:21) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.</p>
+<p>The word layouts of <code>Ps2.pio</code> (the send word with its parity bit, the 11-bit frame at bits 31:21) and the load arguments (<code>LOAD_ARGS</code>) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.</p>
 <pre class="plain">PioPs2.py send FF --expect 2 --port /dev/ttyUSB1   # reset the keyboard, expect FA AA
 PioPs2.py recv 8 --port /dev/ttyUSB1               # take 8 frames from the keyboard
 PioPs2.py send 55 --bad-parity --dry-run out.hex   # write the frame instead of sending it</pre>
@@ -923,7 +936,15 @@ def sendByte(link, byte, badParity=False, timeout=2.0):</code></pre></div></deta
 <pre class="plain">PioSwd.py dpidr --port /dev/ttyUSB1                  # read the IDCODE
 PioSwd.py read dp 4 --port /dev/ttyUSB1              # read DP register at address 4
 PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 96-105 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="96">def packet(ap, read, address):
+<details class="detail" data-level="1"><summary>What PioSwd.py builds out of the two primitives</summary><div class="detailBody">
+<ul>
+<li><strong>Line reset</strong> (64 clocks of ones, then idle clocks), the <strong>JTAG-to-SWD select sequence</strong> (<code>0xE79E</code>, 16 bits, between two line resets) and the <strong>dormant wake-up</strong> (the 128-bit selection alert and the SWD activation code).</li>
+<li><strong>Multidrop selection (RP2040).</strong> The RP2040's debug ports share one bus and each answers only after a <strong>TARGETSEL</strong> write with its own ID (core 0 <code>0x01002927</code>, core 1 <code>0x11002927</code>, the rescue DP <code>0xf1002927</code>; the instance ID is the top 4 bits). A TARGETSEL request has no acknowledge; the data goes out after the usual turnaround.</li>
+<li><strong>The RP2350 is a single debug port that starts dormant.</strong> The Raspberry Pi OpenOCD configuration (sdk-2.2.0 <code>rp2350.cfg</code>) creates one ADIv6 DP with no TARGETSEL (multidrop, <code>-dp-id 0x0040927 -instance-id 0</code>, is only an option there). On the board (<a href="HardwareTests.html#hwT8">T8</a>) the sequence that worked was the dormant wake-up, a line reset and a DPIDR read, with no TARGETSEL: <code>DPIDR 4c013477</code>, <code>TARGETID 00040927</code>. So the first thing to send to a Pico 2 is the wake-up, which <code>SwdPicoCheck.py</code> tries after the plain attempts.</li>
+<li><strong>A transaction</strong> is the 8-bit request (start, APnDP, RnW, A[3:2], even parity, stop 0, park 1), a turnaround, a 3-bit acknowledge (OK <code>001</code>, WAIT <code>010</code>, FAULT <code>100</code>, LSB first), the data and its parity bit, and idle clocks. One exchange sends the request and reads the turnaround and acknowledge (<code>READ(4)</code> returns them in one word). Only after OK a second exchange moves the data: <code>READ(32)</code> and <code>READ(2)</code> for a read (the second read is the parity bit and the turnaround), <code>READ(1)</code>, <code>WRITE(32)</code>, <code>WRITE(1)</code> for a write. WAIT and FAULT get the turnaround and idle clocks, and WAIT is retried. That is two round trips on the 115200-baud link (about 7 ms each) per register access.</li>
+</ul>
+</div></details>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">The request packet</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 97-106 (10)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="97">def packet(ap, read, address):
     &quot;&quot;&quot;The 8 request bits, LSB first: start, APnDP, RnW, A[2], A[3], parity, stop, park.&quot;&quot;&quot;
     a2, a3 = (address &gt;&gt; 2) &amp; 1, (address &gt;&gt; 3) &amp; 1
     bits = [1, int(ap), int(read), a2, a3]
@@ -933,7 +954,7 @@ PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
 
 
 def idle(cycles=8):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 118-141 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="118">def lineReset(idleClocks=True):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Line reset and the mode-select sequences</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 119-142 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="119">def lineReset(idleClocks=True):
     &quot;&quot;&quot;At least 50 clocks with SWDIO high, then (unless idleClocks is False) idle clocks with it low.&quot;&quot;&quot;
     return [writeBits(32, 0xFFFFFFFF), writeBits(32, 0xFFFFFFFF)] + (idle() if idleClocks else [])
 
@@ -957,7 +978,7 @@ def dormantToSwd():
 
 
 def targetSel(value):</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 212-227 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="212">def readRegister(link, ap, address, retries=8, timeout=2.0):
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Reading a register: request, then data after OK</span><span class="snipMeta">Tools/PioSwd.py &middot; lines 213-228 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="213">def readRegister(link, ap, address, retries=8, timeout=2.0):
     &quot;&quot;&quot;One DP or AP register read; returns the 32-bit value (WAIT is retried).&quot;&quot;&quot;
     for _ in range(retries):
         ack = ackFromWord(exchange(link, requestPhase(ap, True, address), timeout)[0])
@@ -973,6 +994,111 @@ def targetSel(value):</code></pre></div></details>
 
 
 def writeRegister(link, ap, address, value, retries=8, timeout=2.0):</code></pre></div></details>
+<h2 id="pioJtag">PioJtag.py: a JTAG master</h2>
+<p><code>Jtag.pio</code> has one primitive (n clocks of TDI and TMS, TDO sampled at each), so the TAP walk is built here: Test-Logic-Reset (five clocks of TMS high) and then Run-Test/Idle, and a <strong>scan</strong> from Run-Test/Idle (TMS 1, another 1 for the instruction register, 0, 0 to reach Shift, the bits with TMS high on the last one, then 1, 0 through Update back to Idle). The first TDO sample that counts is the first clock in Shift, so a scan of n bits returns the n samples after the three or four walk clocks. <code>swd-to-jtag</code> sends an ARM debug port's SWD-to-JTAG select sequence (50 ones, <code>0xE73C</code>, a reset). A long scan is cut into primitives of 16 clocks and frames of four primitives, and each frame's RX words are read before the next is sent. The program side is <a href="PioPrograms.html#jtag">Jtag.pio</a>.</p>
+<pre class="plain">PioJtag.py idcode --port /dev/ttyUSB1               # reset, then read the IDCODE
+PioJtag.py ir &lt;value&gt; &lt;bits&gt; --port /dev/ttyUSB1      # scan the instruction register
+PioJtag.py dr &lt;value&gt; &lt;bits&gt; --port /dev/ttyUSB1      # scan a data register
+PioJtag.py swd-to-jtag --port /dev/ttyUSB1          # switch an ARM SWJ-DP from SWD to JTAG</pre>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">A scan as TDI/TMS clocks</span><span class="snipMeta">Tools/PioJtag.py &middot; lines 109-120 (12)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="109">def scanClocks(value, length, instruction):
+    &quot;&quot;&quot;A scan from Run-Test/Idle back to Run-Test/Idle: select, capture, shift `length` bits with TMS high on
+    the last, update, idle. Returns (clocks, index of the first shift clock): the TDO samples from that
+    index on, `length` of them, are the captured register contents, the first one the register&#x27;s bit 0.&quot;&quot;&quot;
+    if length &lt; 1:
+        raise ValueError(&quot;a scan shifts at least one bit&quot;)
+    walk = [(0, 1)] + ([(0, 1)] if instruction else []) + [(0, 0), (0, 0)]
+    data = [((value &gt;&gt; i) &amp; 1, int(i == length - 1)) for i in range(length)]
+    return walk + data + [(0, 1), (0, 0)], len(walk)
+
+
+def rxCount(prims):</code></pre></div></details>
+<h2 id="pioUsb">PioUsb.py: a USB low-speed host</h2>
+<p><code>UsbHost.pio</code> only puts line symbols on the pins and samples the answer, so this tool builds everything else: SYNC, the NRZI coding and bit stuffing, the CRC5 of a token and the CRC16 of a data packet, the EOP, the transactions (SETUP, IN, OUT, ACK) and the control transfers made of them, and it decodes the raw symbols that come back (<code>decode</code>: NRZI, unstuffing, PID, CRC). <code>PioUsb.py enumerate</code> does what an operating system does: the bus reset, the device descriptor, SET_ADDRESS, the device and configuration descriptors, SET_CONFIGURATION, and polls of the interrupt endpoint. A transaction that gets no answer within 250 µs is repeated, up to 3 attempts. <code>UsbDeviceModel.py</code> is the reference device it is tested against (<a href="PioPrograms.html#usb">the program and its limits</a>).</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Encoding and decoding a packet</span><span class="snipMeta">Tools/PioUsb.py &middot; lines 148-178 (31)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="148">def encode(packet):
+    &quot;&quot;&quot;A packet as line symbols: SYNC, the NRZI-coded and bit-stuffed PID and payload, then EOP (SE0 SE0 J).&quot;&quot;&quot;
+    bits = SYNC_BITS + bitsOf(bytes([pidByte(packet.pid)]) + packet.payload)
+    return nrzi(stuff(bits)) + [SE0, SE0, J]
+
+
+def decode(symbols):
+    &quot;&quot;&quot;The packet in sampled symbols that start at the first K of SYNC and run through EOP (anything after the first SE0
+    is ignored). Raises UsbError for a bad SYNC, stuffing, PID or length.&quot;&quot;&quot;
+    end = next((i for i, s in enumerate(symbols) if s == SE0), None)
+    if end is None:
+        raise UsbError(&quot;no EOP in the symbols&quot;)
+    level, bits = J, []
+    for s in symbols[:end]:
+        if s not in (J, K):
+            raise UsbError(&quot;an invalid line state inside the packet&quot;)
+        bits.append(1 if s == level else 0)
+        level = s
+    if bits[:8] != SYNC_BITS:
+        raise UsbError(&quot;bad SYNC&quot;)
+    body = unstuff(bits)[8:]
+    if len(body) &lt; 8 or len(body) % 8:
+        raise UsbError(f&quot;{len(body)} bit(s) after SYNC: not whole bytes&quot;)
+    data = bytesOf(body)
+    pid = data[0] &amp; 0xF
+    if (data[0] &gt;&gt; 4) != (~pid &amp; 0xF):
+        raise UsbError(&quot;bad PID check nibble&quot;)
+    return Packet(pid, data[1:])
+
+
+def tokenPacket(pid, address, endpoint):</code></pre></div></details>
+<h2 id="pioUsbNrzi">PioUsbNrzi.py: the NRZI programs</h2>
+<p>The same host for the programs that do the NRZI coding and the bit stuffing themselves. Each class is <code>PioUsb.UsbHost</code> with its primitive rebuilt, so the whole enumeration of <code>PioUsb.py</code> runs on every variant, and each has a bus model that predicts the RX words for the testbenches.</p>
+<table>
+<thead>
+<tr>
+<th>Program(s)</th>
+<th>Host class</th>
+<th>Bus model</th>
+<th>Words</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="PioPrograms.html#usbTwoEngines">UsbHostNrzi.pio + UsbHostRx.pio</a></td>
+<td><code>TwoEngineUsbHost</code></td>
+<td><code>TwoEngineBusModel</code></td>
+<td>Packets go to engine 0 (a command word, then one word per byte, bit 8 on the last); the 8 answer words are read from engine 1. <code>reset()</code> sends the reset command and sleeps for the 12 ms reset and the 10 ms the device may take to recover.</td>
+</tr>
+<tr>
+<td><a href="PioPrograms.html#usbOneEngine">UsbHostNrziRx.pio</a></td>
+<td><code>NrziUsbHost</code></td>
+<td><code>NrziBusModel</code></td>
+<td>One engine; the command word carries the idle bit times, the words to receive and the time-out (<code>oneEngineCommandWord</code>)</td>
+</tr>
+<tr>
+<td><a href="PioPrograms.html#usbCrc">UsbHostNrziCrc.pio</a> with UsbHostRx.pio</td>
+<td><code>CrcUsbHost</code> (<code>TwoEngineUsbHost</code> with other words)</td>
+<td><code>TwoEngineBusModel</code></td>
+<td><code>crcPacketWords</code>: each byte word carries in bits 13:8 the address of the block to jump to (<code>CRC_CONT</code> 32, <code>CRC_START</code> 19, <code>CRC_APPEND</code> 13, <code>CRC_HI</code> 7, <code>CRC_LAST</code> 34), and a data packet ends in two placeholder words instead of its CRC. <code>PioUsbNrziTest.py</code> checks that the words of the assembled program are at those addresses.</td>
+</tr>
+</tbody>
+</table>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">crcPacketWords</span><span class="snipMeta">Tools/PioUsbNrzi.py &middot; lines 343-364 (22)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="343">def crcPacketWords(packet, answer=False):
+    &quot;&quot;&quot;The command word and the TX words of a packet for UsbHostNrziCrc.pio. A data packet (DATA0 or DATA1 with at least one data byte) goes out without its CRC16: the
+    engine feeds the data bytes through its CRC unit and sends the two bytes itself, from two placeholder words. Every other packet goes out as it is.&quot;&quot;&quot;
+    data = packetBytes(packet)
+    isData = packet.pid in (PID_DATA0, PID_DATA1) and len(packet.payload) &gt; 2
+    if isData:
+        data = data[:-2]
+        if bytes(data[2:]) and packet.payload[-2:] != crc16Bytes(packet.payload[:-2]):
+            raise ValueError(&quot;the packet&#x27;s CRC16 is not the one of its data&quot;)
+    words = [commandWord(answer)]
+    for i, byte in enumerate(data):
+        if i == len(data) - 1:
+            goto = CRC_APPEND if isData else CRC_LAST
+        else:
+            goto = CRC_START if isData and i == 1 else CRC_CONT
+        words.append(byte | (goto &lt;&lt; CRC_SHIFT))
+    if isData:
+        words += [CRC_HI &lt;&lt; CRC_SHIFT, CRC_LAST &lt;&lt; CRC_SHIFT]          # placeholders: the low and the high CRC byte are ORed in by the engine
+    return words
+
+
+def crc16Bytes(data):</code></pre></div></details>
 
     <div class="pager"><a class="pagerPrev" href="Interfaces.html"><small>Previous</small>SystemVerilog interfaces</a><a class="pagerNext" href="PicoFirmware.html"><small>Next</small>Pico firmware</a></div>
   </main>
@@ -987,6 +1113,9 @@ def writeRegister(link, ap, address, value, retries=8, timeout=2.0):</code></pre
 <a class="toc2" href="#spiPicoCheck">SpiPicoCheck.py</a>
 <a class="toc2" href="#pioPs2">PioPs2.py: a PS/2 host</a>
 <a class="toc2" href="#pioSwd">PioSwd.py: an SWD master</a>
+<a class="toc2" href="#pioJtag">PioJtag.py: a JTAG master</a>
+<a class="toc2" href="#pioUsb">PioUsb.py: a USB low-speed host</a>
+<a class="toc2" href="#pioUsbNrzi">PioUsbNrzi.py: the NRZI programs</a>
   </aside>
 </div>
 <script src="Assets/SearchIndex.js"></script>

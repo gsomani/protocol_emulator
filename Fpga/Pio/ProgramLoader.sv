@@ -1,4 +1,4 @@
-// Handles load frames (type 01) from FrameParser: the 26 configuration bytes
+// Handles load frames (type 01) from FrameParser: the 43 configuration bytes
 // go to PioConfigRegs, the instruction words to the program memory, and the
 // engine's run flag follows the frame. The engine stops when a load frame
 // starts and restarts only when its checksum is good, so a bad or truncated

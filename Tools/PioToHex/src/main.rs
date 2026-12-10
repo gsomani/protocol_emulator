@@ -14,7 +14,7 @@
 //!   <outPrefix>.json the same settings as data (Tools/PioLoad.py reads it):
 //!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
 //!                    sideSetCount (includes the enable bit when optional),
-//!                    sideSetOpt, sideSetPindirs
+//!                    sideSetOpt, sideSetPindirs, relativeJumps
 //!
 //! Besides the standard instructions the source may use the engine's extensions (`xor`, `crc` as a source and `set crc`, see Extensions.rs):
 //! they are rewritten before `pio-parser` sees the source and patched into the assembled words.

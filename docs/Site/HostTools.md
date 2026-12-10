@@ -24,6 +24,8 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 | `PioSwd.py` | SWD master: builds line reset, JTAG-to-SWD, dormant wake-up, TARGETSEL and register reads and writes out of two primitives | `PioFrame`, `PioLink` |
 | `PioJtag.py` | JTAG master: Test-Logic-Reset, instruction and data register scans, IDCODE and SWD-to-JTAG out of one primitive | `PioFrame`, `PioLink` |
 | `PioUsb.py` | USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and `enumerate`; `UsbDeviceModel.py` is the device it is tested against | `PioFrame`, `PioLink` |
+| `PioUsbNrzi.py` | USB host for the NRZI programs: the words of `UsbHostNrzi.pio`, `UsbHostRx.pio`, `UsbHostNrziRx.pio` and `UsbHostNrziCrc.pio`, and `PioUsb.UsbHost` rebuilt for each, so the same enumeration runs on all of them | `PioUsb`, `PioFrame`, `PioLink` |
+| `CrcHwCheck.py` | Checks the engine's CRC unit and XOR instruction against the reference model `PioCrcModel.py`, on the board or as a simulation script | `PioCrcModel`, `PioFrame` |
 | `SwdCapture.py` | Decodes an SWD capture (from the Pico's `SwdCapture` firmware, a VCD or a CSV) into requests, acknowledges and data | — |
 | `Ps2PicoCheck.py`, `SwdPicoCheck.py` | Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8) | `PioPs2`, `PioSwd` |
 | `JtagDueCheck.py`, `JtagPicoCheck.py`, `UsbPicoCheck.py` | Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T9), the USB host against the Pico as a low-speed device (T11) | `PioJtag`, `PioUsb` |
@@ -77,7 +79,7 @@ Accepts a `.pio` file (assembled through `PioToHex` into a temporary directory) 
 
 ## PioSpi.py: SPI transfers {#pioSpi}
 
-The SPI programs shift 8-bit frames MSB first with autopush/autopull at 8 bits, so a byte is sent as a left-justified word (`byte << 24`) and returns in the low 8 bits of an RX word. Each step sends at most 8 bytes (the FIFO depth) and waits for the acknowledgement. `loopback` wires MOSI to MISO and requires every byte to come back.
+The SPI programs shift 8-bit frames MSB first with autopush/autopull at 8 bits, so a byte is sent as a left-justified word (`byte << 24`) and returns in the low 8 bits of an RX word. Each step sends at most 8 bytes (`DEFAULT_DATA_WORDS` in `PioFrame.py`, so a frame also fits the 8-word FIFO of the small testbench) and waits for the acknowledgement. `loopback` wires MOSI to MISO and requires every byte to come back.
 
 <snip from="^def toWords" src="Tools/PioSpi.py" title="Word packing and transfer" to="^def runXfer"></snip>
 
@@ -89,8 +91,10 @@ I2C is built entirely on the host. A `Transaction` collects FIFO words: start, a
 
 - **Start, stop and repeated start** are four `set pindirs` instructions that drive SCL (side-set) and SDA, each with a delay of 7. They travel as instruction words after a record whose `Instr` field is `n`.
 - **Every byte on the bus echoes back** as one RX word (autopush 8), so a write returns its own bytes as seen on SDA. `run()` compares them with what was sent and reports bus errors.
-- **NAK detection:** the echo of an address byte arrives before the ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd `in null, 8` that pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means "no acknowledge".
-- **FIFO-sized chunks:** `sendWords` sends 8 words at a time and retries on status 6 (FIFO full) until the engine has consumed some.
+- **Echo check:** a mismatch between an echo and the byte sent means the bus disagrees (a stuck line or a lost arbitration). `run()` returns only the bytes of the reads.
+- **NAK detection:** the echo of a byte arrives before its ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd NOP and `in null, 8` (an escape needs at least two instructions), which pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means "no acknowledge". An earlier version counted only echoes and reported a `probe` of an absent device as an acknowledge; the board test ([T5](HardwareTests.md#hwT5)) found it.
+- **After a NAK** the program waits with SCL low and the flag set, and the host cannot clear the flag, so the tool loads the program again, which restarts the engine and releases both lines ([I2c.pio](PioPrograms.md#i2c)).
+- **FIFO-sized chunks:** `sendWords` sends 8 words per data frame (the protocol tools' choice; the loader takes up to 64) and retries a chunk that is refused with status 6 (FIFO full) until the engine has consumed some.
 
 </div></details>
 
@@ -117,7 +121,7 @@ The Pico is an SPI slave that returns a counter (`80 81 82 ...`) on MISO and rep
 
 ## PioPs2.py: a PS/2 host {#pioPs2}
 
-The word layouts of `Ps2.pio` (the send word with its parity bit, the 11-bit frame at bits 31:21) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.
+The word layouts of `Ps2.pio` (the send word with its parity bit, the 11-bit frame at bits 31:21) and the load arguments (`LOAD_ARGS`) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.
 
 <pre class="plain">PioPs2.py send FF --expect 2 --port /dev/ttyUSB1   # reset the keyboard, expect FA AA
 PioPs2.py recv 8 --port /dev/ttyUSB1               # take 8 frames from the keyboard
@@ -133,8 +137,46 @@ Because the program only shifts bits, everything about SWD is here: the request 
 PioSwd.py read dp 4 --port /dev/ttyUSB1              # read DP register at address 4
 PioSwd.py write dp 8 00000010 --port /dev/ttyUSB1    # write SELECT</pre>
 
+<details class="detail" data-level="1"><summary>What PioSwd.py builds out of the two primitives</summary><div class="detailBody">
+
+- **Line reset** (64 clocks of ones, then idle clocks), the **JTAG-to-SWD select sequence** (`0xE79E`, 16 bits, between two line resets) and the **dormant wake-up** (the 128-bit selection alert and the SWD activation code).
+- **Multidrop selection (RP2040).** The RP2040's debug ports share one bus and each answers only after a **TARGETSEL** write with its own ID (core 0 `0x01002927`, core 1 `0x11002927`, the rescue DP `0xf1002927`; the instance ID is the top 4 bits). A TARGETSEL request has no acknowledge; the data goes out after the usual turnaround.
+- **The RP2350 is a single debug port that starts dormant.** The Raspberry Pi OpenOCD configuration (sdk-2.2.0 `rp2350.cfg`) creates one ADIv6 DP with no TARGETSEL (multidrop, `-dp-id 0x0040927 -instance-id 0`, is only an option there). On the board ([T8](HardwareTests.md#hwT8)) the sequence that worked was the dormant wake-up, a line reset and a DPIDR read, with no TARGETSEL: `DPIDR 4c013477`, `TARGETID 00040927`. So the first thing to send to a Pico 2 is the wake-up, which `SwdPicoCheck.py` tries after the plain attempts.
+- **A transaction** is the 8-bit request (start, APnDP, RnW, A[3:2], even parity, stop 0, park 1), a turnaround, a 3-bit acknowledge (OK `001`, WAIT `010`, FAULT `100`, LSB first), the data and its parity bit, and idle clocks. One exchange sends the request and reads the turnaround and acknowledge (`READ(4)` returns them in one word). Only after OK a second exchange moves the data: `READ(32)` and `READ(2)` for a read (the second read is the parity bit and the turnaround), `READ(1)`, `WRITE(32)`, `WRITE(1)` for a write. WAIT and FAULT get the turnaround and idle clocks, and WAIT is retried. That is two round trips on the 115200-baud link (about 7 ms each) per register access.
+
+</div></details>
+
 <snip from="^def packet" src="Tools/PioSwd.py" title="The request packet" to="^def idle"></snip>
 
 <snip from="^def lineReset" src="Tools/PioSwd.py" title="Line reset and the mode-select sequences" to="^def targetSel"></snip>
 
 <snip from="^def readRegister" src="Tools/PioSwd.py" title="Reading a register: request, then data after OK" to="^def writeRegister"></snip>
+
+## PioJtag.py: a JTAG master {#pioJtag}
+
+`Jtag.pio` has one primitive (n clocks of TDI and TMS, TDO sampled at each), so the TAP walk is built here: Test-Logic-Reset (five clocks of TMS high) and then Run-Test/Idle, and a **scan** from Run-Test/Idle (TMS 1, another 1 for the instruction register, 0, 0 to reach Shift, the bits with TMS high on the last one, then 1, 0 through Update back to Idle). The first TDO sample that counts is the first clock in Shift, so a scan of n bits returns the n samples after the three or four walk clocks. `swd-to-jtag` sends an ARM debug port's SWD-to-JTAG select sequence (50 ones, `0xE73C`, a reset). A long scan is cut into primitives of 16 clocks and frames of four primitives, and each frame's RX words are read before the next is sent. The program side is [Jtag.pio](PioPrograms.md#jtag).
+
+<pre class="plain">PioJtag.py idcode --port /dev/ttyUSB1               # reset, then read the IDCODE
+PioJtag.py ir &lt;value&gt; &lt;bits&gt; --port /dev/ttyUSB1      # scan the instruction register
+PioJtag.py dr &lt;value&gt; &lt;bits&gt; --port /dev/ttyUSB1      # scan a data register
+PioJtag.py swd-to-jtag --port /dev/ttyUSB1          # switch an ARM SWJ-DP from SWD to JTAG</pre>
+
+<snip from="^def scanClocks" src="Tools/PioJtag.py" title="A scan as TDI/TMS clocks" to="^def rxCount"></snip>
+
+## PioUsb.py: a USB low-speed host {#pioUsb}
+
+`UsbHost.pio` only puts line symbols on the pins and samples the answer, so this tool builds everything else: SYNC, the NRZI coding and bit stuffing, the CRC5 of a token and the CRC16 of a data packet, the EOP, the transactions (SETUP, IN, OUT, ACK) and the control transfers made of them, and it decodes the raw symbols that come back (`decode`: NRZI, unstuffing, PID, CRC). `PioUsb.py enumerate` does what an operating system does: the bus reset, the device descriptor, SET_ADDRESS, the device and configuration descriptors, SET_CONFIGURATION, and polls of the interrupt endpoint. A transaction that gets no answer within 250 µs is repeated, up to 3 attempts. `UsbDeviceModel.py` is the reference device it is tested against ([the program and its limits](PioPrograms.md#usb)).
+
+<snip from="^def encode" src="Tools/PioUsb.py" title="Encoding and decoding a packet" to="^def tokenPacket"></snip>
+
+## PioUsbNrzi.py: the NRZI programs {#pioUsbNrzi}
+
+The same host for the programs that do the NRZI coding and the bit stuffing themselves. Each class is `PioUsb.UsbHost` with its primitive rebuilt, so the whole enumeration of `PioUsb.py` runs on every variant, and each has a bus model that predicts the RX words for the testbenches.
+
+| Program(s) | Host class | Bus model | Words |
+|---|---|---|---|
+| [UsbHostNrzi.pio + UsbHostRx.pio](PioPrograms.md#usbTwoEngines) | `TwoEngineUsbHost` | `TwoEngineBusModel` | Packets go to engine 0 (a command word, then one word per byte, bit 8 on the last); the 8 answer words are read from engine 1. `reset()` sends the reset command and sleeps for the 12 ms reset and the 10 ms the device may take to recover. |
+| [UsbHostNrziRx.pio](PioPrograms.md#usbOneEngine) | `NrziUsbHost` | `NrziBusModel` | One engine; the command word carries the idle bit times, the words to receive and the time-out (`oneEngineCommandWord`) |
+| [UsbHostNrziCrc.pio](PioPrograms.md#usbCrc) with UsbHostRx.pio | `CrcUsbHost` (`TwoEngineUsbHost` with other words) | `TwoEngineBusModel` | `crcPacketWords`: each byte word carries in bits 13:8 the address of the block to jump to (`CRC_CONT` 32, `CRC_START` 19, `CRC_APPEND` 13, `CRC_HI` 7, `CRC_LAST` 34), and a data packet ends in two placeholder words instead of its CRC. `PioUsbNrziTest.py` checks that the words of the assembled program are at those addresses. |
+
+<snip from="^def crcPacketWords" src="Tools/PioUsbNrzi.py" title="crcPacketWords" to="^def crc16Bytes"></snip>

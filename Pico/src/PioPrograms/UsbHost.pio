@@ -6,7 +6,7 @@
 ; bits, bit 0 = D+ and bit 1 = D-: J (idle) 10, K 01, SE0 00. Initial values: J (D- high) and both pins released
 ; (PioLoad.py --pinsOutInit 0x4 --pinsDirInit 0x0). While the pins are released something has to hold the idle state: on a
 ; real bus the host's 15 kohm pull-downs and the device's 1.5 kohm pull-up on D-; against the Pico emulator the weak pull-ups
-; of the two boards hold D- high and one 10 kohm resistor from D+ to ground holds D+ low (docs/HardwareTests.md 10.14).
+; of the two boards hold D- high and one 10 kohm resistor from D+ to ground holds D+ low (docs/Site/HardwareTests.md#hwT11).
 ;
 ; One command word, then its data words:
 ;   command word (low bits first): 3:0 = n, the data words to send (0 = send nothing, up to 15)

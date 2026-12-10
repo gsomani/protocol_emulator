@@ -2,7 +2,7 @@
 
 This document walks through `src/PioPrograms/UartRx.pio` and
 `src/CustomPioUartRx.rs`. The same program also runs on the FPGA
-(`Fpga/Pio/PioEngine.sv`); see `docs/FpgaPioDesign.md` at the repository root.
+(`Fpga/Pio/PioEngine.sv`); see the documentation pages in `docs/Site/` at the repository root (`Engine.md`).
 
 ## The PIO program
 

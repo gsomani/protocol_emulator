@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
@@ -87,13 +88,13 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tbody>
 <tr>
 <td>Implement the unmodified RP2040/RP2350 instruction set</td>
-<td>The same machine code runs on both targets, and the Pico can be used as the reference for hardware tests T1–T3, T5 and T6.</td>
+<td>The same machine code runs on both targets, and the Pico can be used as the reference in the <a href="HardwareTests.html">hardware tests</a>.</td>
 <td>The engine must reproduce silicon details such as side-set during a stall and delay cycles. The few intended differences are listed.</td>
 <td><a href="Engine.html">Engine</a>, <a href="Engine.html#differences">differences</a></td>
 </tr>
 <tr>
 <td>One assembler for both targets</td>
-<td><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy's <code>pio_file!</code>, so the FPGA's instruction words are bit-identical to the Pico's and cannot drift.</td>
+<td><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy's <code>pio_file!</code>, so the FPGA's instruction words are bit-identical to the Pico's and cannot drift. Wrap points and side-set settings come from the program itself (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) into the <code>.json</code> that a load frame carries.</td>
 <td>A Rust tool is part of the build.</td>
 <td><a href="BuildFlow.html">Build flow</a></td>
 </tr>
@@ -185,7 +186,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <td>Test in layers, then against the Pico on the board</td>
 <td>Small testbenches localise a fault. The engine is checked against behavioural SPI and I2C slaves, and the board is checked against a real Pico.</td>
 <td>Hardware tests need wiring and are not part of <code>make sim</code>.</td>
-<td><a href="Testing.html">Tests</a></td>
+<td><a href="Testing.html">Tests</a>, <a href="HardwareTests.html">Hardware tests</a></td>
 </tr>
 </tbody>
 </table>

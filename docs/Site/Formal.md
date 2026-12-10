@@ -1,7 +1,7 @@
 ---
 title: Formal proofs
 group: Verification
-order: 12
+order: 13
 ---
 
 {.lead}

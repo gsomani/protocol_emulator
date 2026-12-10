@@ -1,7 +1,7 @@
-// Tang Primer 20K Dock top level: a PIO engine that is programmed over the
+// Tang Primer 20K Dock top level: two PIO engines that are programmed over the
 // BL702 USB-serial port (115200 8N1). Nothing protocol-specific is built in:
 // load a program and settings with Tools/PioLoad.py, feed it data and read
-// results with Tools/PioSpi.py (or any frame sender, see docs/FpgaPioDesign.md).
+// results with Tools/PioSpi.py (or any frame sender, see docs/Site/HostLink.md).
 //
 // Pins: PIO pins 0..4 are PMOD J5 pins 5..9 (3.3 V). With the SPI programs:
 // pin 0 = MOSI, pin 1 = SCK, pin 2 = MISO (J5 pins 5, 6, 7). Wire pin 0 to pin 2

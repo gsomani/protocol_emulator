@@ -10,7 +10,7 @@ through flag 0), enumerates the device the way an operating system does and poll
   * the interrupt reports are 8 bytes, counter, its complement, 55 AA, and the counter goes up by one a poll;
   * the Pico's own counters, from its report line, moved by exactly what the host did: one bus reset, six SETUP requests, the polls
     acknowledged, no packet it could not decode, and as many packets as the Python model of the device sees for the same run.
-Wiring and the resistor: docs/HardwareTests.md 10.14.
+Wiring and the resistor: docs/Site/HardwareTests.md#hwT11.
 """
 
 import sys

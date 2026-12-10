@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html" class="current">Formal proofs</a></li>
 </ul>
   </nav>
@@ -1949,7 +1950,7 @@ pin tt_um_pioEmulator.core.responder.sum.7</code></pre></div></details>
 <p>From <code>Formal/</code>: <code>sby -f -d ../Build/Formal/PioExecute_op3 PioExecute.sby op3</code>. A failing <code>bmc</code> or basecase leaves a trace in <code>engine_0/trace.vcd</code>; a failing induction step leaves <code>trace_induct.vcd</code>, a state that satisfies the invariants but breaks a property one step later (either a bug or a missing invariant). The SRAM tasks need the copied macro model first: <code>make Build/Formal/Sram/RM_IHPSG13_1P_64x16_c2.v Build/Formal/Sram/RM_IHPSG13_1P_core_behavioral.v</code>.</p>
 </div></details>
 
-    <div class="pager"><a class="pagerPrev" href="Testing.html"><small>Previous</small>Tests</a></div>
+    <div class="pager"><a class="pagerPrev" href="HardwareTests.html"><small>Previous</small>Hardware tests</a></div>
   </main>
   <aside class="tocPane"><div class="tocTitle">On this page</div>
 <a class="toc2" href="#formalOverview">Overview</a>

@@ -12,8 +12,9 @@ line reset, the request packet, the turnaround, the acknowledge, the data and it
 here, so a transaction is two exchanges with the FPGA: the request and the acknowledge first, then
 the data once the target has said OK. The bits go out and come in least significant bit first.
 
-A multidrop target (the RP2040 and RP2350 are) ignores everything after a line reset until it
-sees a TARGETSEL write with its own ID: --targetsel gives it (RP2040 core 0: 0x01002927).
+A multidrop target (the RP2040 is) ignores everything after a line reset until it sees a TARGETSEL
+write with its own ID: --targetsel gives it (RP2040 core 0: 0x01002927). The RP2350 is a single
+debug port and needs no TARGETSEL (docs/Site/HardwareTests.md#hwT8).
 """
 
 import argparse

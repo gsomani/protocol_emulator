@@ -43,6 +43,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 </ul>
 <div class="navGroup">Verification</div><ul>
 <li><a href="Testing.html">Tests</a></li>
+<li><a href="HardwareTests.html">Hardware tests</a></li>
 <li><a href="Formal.html">Formal proofs</a></li>
 </ul>
   </nav>
@@ -54,14 +55,14 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <div class="flow col">
 <div class="lane"><div class="node sw"><b>Pico/src/PioPrograms/Name.pio</b></div><span class="arrow">→</span><div class="node sw"><b>Tools/PioToHex</b><small>pio-parser</small></div>
 <span class="arrow">→</span><div class="node gen"><b>Build/Name.hex</b><small>one instruction per line</small></div>
-<div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin</small></div></div>
+<div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin, relativeJumps</small></div></div>
 <div class="lane"><div class="node hw"><b>Fpga/**/*.sv</b></div><span class="arrow">→</span><div class="node sw"><b>sv2v</b></div><span class="arrow">→</span><div class="node gen"><b>Build/Sv/**/*.v</b><small>Verilog-2005</small></div>
 <span class="arrow">→</span><div class="node sw"><b>yosys</b><small>synth_gowin</small></div><span class="arrow">→</span><div class="node sw"><b>nextpnr-himbaechel</b></div><span class="arrow">→</span><div class="node sw"><b>gowin_pack</b></div><span class="arrow">→</span><div class="node gen"><b>Build/Top.fs</b></div><span class="arrow">→</span><div class="node sw"><b>openFPGALoader</b></div></div>
 </div>
 <h2 id="pioToHex">PioToHex: the assembler front end</h2>
 <p><code>Tools/PioToHex/src/main.rs</code> parses a <code>.pio</code> file with the same <code>pio-parser</code> crate that embassy's <code>pio_file!</code> macro uses and writes two files for one program. The FPGA therefore runs bit-identical machine code to the Pico.</p>
 <div class="why"><b class="whyTitle">Why one assembler, and why the program carries its own settings</b>
-<p><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy’s <code>pio_file!</code>, so the instruction words on the FPGA are bit-identical to what the Pico loads. Wrap points and side-set settings are read from the <code>.pio</code> file itself (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) and written into the generated module, so the program and its settings cannot disagree. Settings that the Pico sets in Rust (the <code>Config</code>) are ports of the engine instead.</p>
+<p><code>PioToHex</code> uses <code>pio-parser</code>, the crate behind embassy’s <code>pio_file!</code>, so the instruction words on the FPGA are bit-identical to what the Pico loads. Wrap points and side-set settings are read from the <code>.pio</code> file itself (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) and written into the <code>.json</code>, which a load frame carries to the engine, so the program and its settings cannot disagree. Settings that the Pico sets in Rust (the <code>Config</code>) are engine settings too, given to <code>PioLoad.py</code> on its command line or set by the testbench.</p>
 </div>
 <table>
 <thead>
@@ -75,16 +76,19 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr>
 <td><code>.hex</code></td>
 <td>One 16-bit instruction per line</td>
-<td><code>PioFrame.loadMeta</code>, <code>$readmemh</code></td>
+<td><code>PioFrame.loadMeta</code>, <code>$readmemh</code>, the testbenches (<code>PioBlockBench.h</code>)</td>
 </tr>
 <tr>
 <td><code>.json</code></td>
-<td><code>name, words, origin, wrapBottom, wrapTop, sideSetCount, sideSetOpt, sideSetPindirs</code></td>
-<td><code>PioLoad.py</code></td>
+<td><code>name</code>, <code>words</code>, <code>origin</code> (-1 if unset), <code>wrapBottom</code>, <code>wrapTop</code>, <code>sideSetCount</code> (includes the enable bit when side-set is optional), <code>sideSetOpt</code>, <code>sideSetPindirs</code>, <code>relativeJumps</code></td>
+<td><code>PioLoad.py</code>, which puts them in the load frame</td>
 </tr>
 </tbody>
 </table>
-<p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are ports of the engine, set by whoever instantiates it: a testbench top level, or the host over UART for <code>PioLoadTop</code>.</p>
+<pre class="plain">PioToHex [--relative] &lt;file.pio&gt; &lt;outPrefix&gt; [programName]</pre>
+<p><code>programName</code> may be omitted when the file holds one program. For <code>outPrefix = Build/UartTx</code> the tool writes <code>Build/UartTx.hex</code> and <code>Build/UartTx.json</code>. Errors (parse failures, an unknown program name) exit non-zero with a message.</p>
+<p>A program of up to 32 instructions is assembled as on silicon, with absolute jumps. Up to 64 words need relative jumps: ask for them with <code>--relative</code> or with the line <code>; PioToHex: relative</code> in the source, and the <code>.json</code> then says <code>relativeJumps</code>, which <code>PioLoad.py</code> sends to the engine (<a href="Engine.html#relativeJumps">Relative jumps</a>). The source may also use the engine's extensions <code>xor</code>, <code>crc</code> as a source and <code>set crc</code> (<code>Extensions.rs</code>), which are rewritten before <code>pio-parser</code> sees the source and patched into the assembled words (<a href="Engine.html#extensions">Extensions</a>).</p>
+<p>Program-dependent settings (<code>.wrap_target</code>, <code>.wrap</code>, <code>.side_set</code>) come from the program. Settings the Pico sets in Rust (<code>Config</code>) are inputs of the engine, set by whoever drives it: a testbench, or the host over UART for <code>PioLoadTop</code>.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">PioToHex header and usage</span><span class="snipMeta">Tools/PioToHex/src/main.rs &middot; lines 1-24 (24)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">#![allow(non_snake_case)]
 
 //! Usage: PioToHex [--relative] &lt;file.pio&gt; &lt;outPrefix&gt; [programName]
@@ -101,7 +105,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 //!   &lt;outPrefix&gt;.json the same settings as data (Tools/PioLoad.py reads it):
 //!                    name, words, origin (-1 if unset), wrapBottom, wrapTop,
 //!                    sideSetCount (includes the enable bit when optional),
-//!                    sideSetOpt, sideSetPindirs
+//!                    sideSetOpt, sideSetPindirs, relativeJumps
 //!
 //! Besides the standard instructions the source may use the engine&#x27;s extensions (`xor`, `crc` as a source and `set crc`, see Extensions.rs):
 //! they are rewritten before `pio-parser` sees the source and patched into the assembled words.
@@ -113,18 +117,18 @@ use pio_parser::Parser;</code></pre></div></details>
 <div class="cards">
 <div class="card">
 <h4>Makefile</h4>
-<p>Top-level settings, the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests.</p>
+<p>Top-level settings (<code>top</code>, <code>pioNames</code>, <code>src</code>, <code>cst</code>), the <code>sv2v</code> rule, every simulation target and the frame files used by end-to-end tests. The bitstream holds no program, so editing a <code>.pio</code> file only re-assembles it; synthesis does not run again.</p>
 <div class="why"><b class="whyTitle">Why SystemVerilog is converted to Verilog-2005</b>
 <p>The source uses interfaces, structs and enums for readability. yosys gets plain Verilog from <code>sv2v</code> while Verilator simulates the SystemVerilog directly; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged. <code>sv2v</code> cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.</p>
 </div>
 </div>
 <div class="card">
 <h4>Pio.mk</h4>
-<p>Builds PioToHex with cargo and assembles each program; Pico <code>picoBuild</code>/<code>picoFlash</code>.</p>
+<p>Builds PioToHex with cargo (only when its sources change) and assembles each name in <code>pioNames</code> with a pattern rule. The <code>.hex</code> and <code>.json</code> of a program come from one assembler run (a grouped target, GNU make 4.3+). The same rule assembles the test programs in <code>Fpga/Sim/Programs</code> (<code>simPioNames</code>) into <code>Build/</code>. Also <code>picoBuild</code> and <code>picoFlash</code>, which call <code>make -C Pico</code>.</p>
 </div>
 <div class="card">
 <h4>Fpga.mk</h4>
-<p>Generic flow: <code>synth</code>, <code>pnr</code>, <code>pack</code>, <code>prog</code>, <code>flash</code>, <code>clean</code>.</p>
+<p>Generic flow: <code>synth</code>, <code>pnr</code>, <code>pack</code>, <code>prog</code>, <code>flash</code>, <code>clean</code>, that is yosys <code>synth_gowin</code>, <code>nextpnr-himbaechel</code>, <code>gowin_pack</code> and <code>openFPGALoader</code>. If <code>OSS_CAD_SUITE</code> is set (or <code>~/oss-cad-suite</code> exists) every tool command first sources <code>$OSS_CAD_SUITE/environment</code>; otherwise the tools come from <code>PATH</code>.</p>
 </div>
 </div>
 <details class="detail" data-level="1"><summary>Why sv2v?</summary><div class="detailBody">
@@ -182,6 +186,15 @@ vpath %.pio $(pioDir) $(simPioDir)
 $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 	$(pioTool) $&lt; $(buildDir)/$*
 	@touch $(buildDir)/$*.hex $(buildDir)/$*.json</code></pre></div></details>
+<p>To lint the SystemVerilog itself, which is stricter than what <code>sv2v</code> accepts: <code>make lint</code> (Verilator), or by hand <code>slang --ignore-unknown-modules --timescale 1ns/1ps -I Fpga/Sim &lt;files&gt;</code> or <code>verilator --lint-only</code>.</p>
+<h2 id="sourceConventions">Source conventions</h2>
+<ul>
+<li><strong>One module per file</strong>, named like the file (UpperCamelCase), under 250 lines; a module is split rather than let a file grow past that. The testbench wrappers (<code>Fpga/Sim/*Dut.sv</code>) are SystemVerilog too; the testbenches and device models are C++.</li>
+<li><strong>Related signals travel in interfaces</strong> (<code>Fpga/Interfaces/</code>, one per file, named <code>...If</code>). A module port is <code>FooIf.modport name</code>, and the modport gives the direction (<code>FrameIf.parser</code> drives, <code>FrameIf.sink</code> reads). <code>PioEngine</code>, <code>PioExecute</code>, <code>PioPinUpdate</code>, <code>PioBlock</code> and <code>PioConfigRegs</code> take interfaces, so their port lists are short; the small combinational helpers below <code>PioExecute</code> (<code>PioOperands</code>, <code>PioFifo</code>, <code>PioPinMerge</code>, ...) keep plain ports. See <a href="Interfaces.html">Interfaces</a> for each one and for why <code>PioPads</code> keeps plain ports. One interface is not listed there: <code>PinWriteIf</code> carries one pin vector's update requests (the OUT/MOV, SET and side-set enables and data, and <code>sideCount</code>) from <code>PioExecute</code> to <code>PioPinUpdate</code>, one instance for the pin levels and one for the directions; <code>PioPinUpdate</code> takes the bases and counts from <code>PioPinCfgIf</code>.</li>
+<li><strong>Shared constants live in packages</strong>, passed to every <code>sv2v</code> conversion like the interfaces. <code>HostProtocolPkg</code> holds the frame format (magic bytes, frame types, header size, status codes) for <code>FrameParser</code>, <code>ProgramLoader</code>, <code>DataPush</code> and <code>HostResponder</code>, and <code>Tools/PioFrame.py</code> holds the same values. <code>PioStatePkg</code> holds <code>pioState_t</code>, the registers of one state machine as one struct (<code>PioEngine</code> holds <code>st</code>, <code>PioExecute</code> computes <code>nst</code>; the reset value is all zero but <code>osrCount</code> = 32).</li>
+<li><strong>Fields are named, not binary.</strong> <code>PioIsaPkg</code> has enums for the opcode, JMP condition, WAIT source, IN/MOV source, OUT/MOV/SET destination and MOV operation, and <code>PioExecute</code>, <code>PioOperands</code> and <code>PioSourceMux</code> <code>case</code> on them. The load frame's configuration byte numbers are the <code>cfgReg_t</code> enum in <code>HostProtocolPkg</code>, and every state machine (<code>FrameParser</code>, <code>HostResponder</code>, <code>HostUartRx</code>) uses a <code>state_t</code> enum.</li>
+<li><strong>The testbenches set the interfaces from C++.</strong> They write the program into a <code>PioBlock</code> (<code>PioBlockBench.h</code>) and set its configuration interfaces directly (<a href="Testing.html#engineTests">PioEngineTb</a>).</li>
+</ul>
 <h2 id="targets">Make targets</h2>
 <table>
 <thead>
@@ -209,11 +222,23 @@ $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 </tr>
 <tr>
 <td><code>make loadTop</code>, <code>loadTopProg</code>, <code>loadTopFlash</code></td>
-<td>The UART-programmed engine <code>PioLoadTop</code></td>
+<td>The same as <code>make</code>, <code>prog</code> and <code>flash</code>, under the name of the UART-programmed engine <code>PioLoadTop</code></td>
 </tr>
 <tr>
 <td><code>make pioHex</code></td>
 <td>Assemble the <code>.pio</code> programs only</td>
+</tr>
+<tr>
+<td><code>make lint</code></td>
+<td>Verilator lint of the synthesisable SystemVerilog (not the testbenches), with the waivers in <code>Fpga/Lint/Lint.vlt</code></td>
+</tr>
+<tr>
+<td><code>make formal</code></td>
+<td>The <a href="Formal.html">formal proofs</a></td>
+</tr>
+<tr>
+<td><code>make clean</code></td>
+<td>Delete <code>Build/</code> (everything generated)</td>
 </tr>
 <tr>
 <td><code>make picoBuild</code> / <code>picoFlash</code> <code>BIN=Name</code></td>
@@ -233,7 +258,8 @@ $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 </tr>
 </tbody>
 </table>
-<details class="detail" data-level="1"><summary>Useful overrides</summary><div class="detailBody">
+<h2 id="overrides">Useful overrides</h2>
+<p>All of these are make variables, set on the command line (for example <code>make FREQ_MHZ=27 top=PioLoadTop</code>).</p>
 <table>
 <thead>
 <tr>
@@ -246,7 +272,17 @@ $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 <tr>
 <td><code>pioNames</code></td>
 <td><code>UartTx UartRx</code></td>
-<td>Programs to assemble</td>
+<td>Programs to assemble; each is <code>Pico/src/PioPrograms/&lt;Name&gt;.pio</code></td>
+</tr>
+<tr>
+<td><code>simPioNames</code></td>
+<td>the test programs and <code>SpiCpha0 SpiCpha1</code></td>
+<td>Programs the engine testbench and the timing diagrams read</td>
+</tr>
+<tr>
+<td><code>src</code></td>
+<td><code>PioLoadTop</code> and the engine (their <code>Build/Sv/</code> files)</td>
+<td>Verilog files given to yosys</td>
 </tr>
 <tr>
 <td><code>top</code></td>
@@ -254,9 +290,19 @@ $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 <td>Top module; also names <code>Build/&lt;top&gt;.fs</code> and <code>Fpga/&lt;top&gt;.cst</code></td>
 </tr>
 <tr>
+<td><code>cst</code></td>
+<td><code>Fpga/$(top).cst</code></td>
+<td>Pin constraints</td>
+</tr>
+<tr>
 <td><code>FREQ_MHZ</code></td>
 <td><code>27</code></td>
 <td>Timing target for nextpnr</td>
+</tr>
+<tr>
+<td><code>DEVICE</code>, <code>FAMILY</code>, <code>PACK_DEV</code>, <code>BOARD</code></td>
+<td><code>GW2A-LV18PG256C8/I7</code>, <code>GW2A-18</code>, <code>GW2A-18</code>, <code>tangprimer20k</code></td>
+<td>The Tang Primer 20K values (<code>Fpga.mk</code>)</td>
 </tr>
 <tr>
 <td><code>OSS_CAD_SUITE</code></td>
@@ -265,7 +311,6 @@ $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 </tr>
 </tbody>
 </table>
-</div></details>
 
     <div class="pager"><a class="pagerPrev" href="PioPrograms.html"><small>Previous</small>PIO programs</a><a class="pagerNext" href="TopLevel.html"><small>Next</small>Board top level</a></div>
   </main>
@@ -273,7 +318,9 @@ $(buildDir)/%.hex $(buildDir)/%.json &amp;: %.pio $(pioTool) | $(buildDir)
 <a class="toc2" href="#pipeline">The pipeline</a>
 <a class="toc2" href="#pioToHex">PioToHex: the assembler front end</a>
 <a class="toc2" href="#makefiles">The Makefiles</a>
+<a class="toc2" href="#sourceConventions">Source conventions</a>
 <a class="toc2" href="#targets">Make targets</a>
+<a class="toc2" href="#overrides">Useful overrides</a>
   </aside>
 </div>
 <script src="Assets/SearchIndex.js"></script>

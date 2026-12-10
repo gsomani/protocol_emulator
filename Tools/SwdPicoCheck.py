@@ -3,7 +3,7 @@
 
   SwdPicoCheck.py --port /dev/ttyUSB1 --load
 
-The FPGA runs Swd.pio (--load loads it first; see docs/HardwareTests.md 10.10), SWCLK is pad 0 and
+The FPGA runs Swd.pio (--load loads it first; see docs/Site/HardwareTests.md#hwT8), SWCLK is pad 0 and
 SWDIO pad 1, wired to the Pico's SWCLK and SWDIO debug pins. The Pico's debug ports share a
 multidrop bus, so each one answers only after a TARGETSEL write with its own ID; the script
 tries no TARGETSEL (a single debug port), then the RP2040's ID (or --targetsel values) until a DPIDR read is
