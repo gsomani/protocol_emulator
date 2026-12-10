@@ -5,7 +5,8 @@
 // inputs on the same pins followed it. So each wire goes through its own input threshold (about 1.4-1.5 V) and the
 // logic combines the two bits: RD+ high and RD- low is a 1, RD+ low and RD- high a 0, and anything else (both high,
 // both low) keeps the line as it was. A change therefore needs both wires to cross the threshold in opposite
-// directions, as a Manchester transition does; noise on one wire, or on both together, cannot make one.
+// directions, as a Manchester transition does; noise on one wire, or on both together, cannot make one. Checked on the
+// board (2026-12-11) with the pins wired to 3.3 V and ground: both changes and both holds as above.
 //
 // It needs a signal that swings each wire past the threshold: with the receive centre tap biased near it (about
 // 1.4 V), a 10BASE-T transmitter's +-1.25 V on each wire after a short cable does; the attenuation of a long cable
