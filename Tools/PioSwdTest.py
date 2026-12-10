@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import DEFAULT_DATA_WORDS, parseDataFrame
+from FakeShifterLink import FakeShifterLink
+from PioFrame import DEFAULT_DATA_WORDS
 from PioLink import LinkError
 from PioSwd import (
     ACK_FAULT,
@@ -106,21 +107,16 @@ class FakeTarget:
         return 0xFFFFFFFF
 
 
-class FakeLink:
-    """Stands in for Link: decodes the data frames into primitives and runs them on the target.
+class FakeLink(FakeShifterLink):
+    """A FakeShifterLink that runs the primitives on a fake debug port."""
 
-    `statuses` lists the acknowledge statuses to answer the frames with before the usual 0; a frame
-    answered with a non-zero status has no effect, as on the FPGA."""
+    deviceName = "target"
 
     def __init__(self, target, statuses=()):
-        self.target, self.out, self.frames, self.statuses, self.lastStatus = target, [], 0, list(statuses), 0
+        super().__init__(statuses)
+        self.target = target
 
-    def send(self, frame):
-        self.frames += 1
-        self.lastStatus = self.statuses.pop(0) if self.statuses else 0
-        if self.lastStatus:
-            return
-        words = parseDataFrame(frame)
+    def runWords(self, words):
         i = 0
         while i < len(words):
             command = words[i]
@@ -131,17 +127,6 @@ class FakeLink:
             else:
                 self.out.append(self.target.read(bits))
                 i += 1
-
-    def expectAck(self, timeout=1.0, engine=0):
-        return self.lastStatus
-
-    def expectOk(self, what, timeout=1.0):
-        pass
-
-    def readWords(self, count, timeout=1.0):
-        words, self.out = self.out[:count], self.out[count:]
-        assert len(words) == count, "the fake target produced too few words"
-        return words
 
 
 class PioSwdTest(unittest.TestCase):

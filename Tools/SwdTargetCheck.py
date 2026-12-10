@@ -11,12 +11,11 @@ after: the clocks, line resets, requests, WAIT and OK answers, data parity error
 up with. (SwdPicoCheck.py is the test against a real debug port; it passes against this target too.)
 """
 
-import argparse
 import re
 import sys
 
-from PicoSupport import ReportLog, compareCounters, loadProgram, parseCounters, withClkDiv
-from PioLink import Link, LinkError
+from PicoSupport import compareCounters, counterCheckParser, parseCounters, runCounterCheck
+from PioLink import LinkError
 from PioSwd import LOAD_ARGS, SwdError, exchange, scriptPhases
 
 LINE = re.compile(r"SwdTarget: clocks=(\d+) resets=(\d+) badRequests=(\d+) tsels=(\d+) selected=(\d) requests=(\d+) "
@@ -90,43 +89,12 @@ def runScript(link, phases):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="SWD test against the Pico as a debug port")
-    parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--load", action="store_true", help="load Swd.pio into the FPGA first")
-    parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
-                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: SWCLK about 0.75 MHz; 2 gives 1.5 MHz)")
-    args = parser.parse_args()
-
-    log = ReportLog(args.pico, parsePicoLine)
-    try:
-        if args.load:
-            loadProgram("Swd.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv))
-        before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
-        if before is None:
-            sys.exit("no report line from the Pico: is SwdTargetPio running and the port right?")
-        phases = scriptPhases(TARGET_ID)
-        try:
-            with Link.open(args.port, args.baud) as link:
-                problems, checked = runScript(link, phases)
-        except (LinkError, SwdError) as error:
-            sys.exit(f"error: {error}")
-        after = log.latest()
-    finally:
-        log.close()
-
-    if after is None:
-        problems.append("no report line from the Pico after the test")
-    else:
-        problems += checkPico(expectedCounts(phases), before, after)
-    if problems:
-        if after is not None:
-            print(f"counters before: {before}\ncounters after:  {after}")
-        print("FAIL: " + "; ".join(problems))
-        return 1
-    print(f"PASS: {checked} word(s) came back right, and the Pico counted exactly those clocks, requests and register values")
-    return 0
+    args = counterCheckParser("SWD test against the Pico as a debug port", "Swd.pio", DEFAULT_CLK_DIV, "SWCLK about 0.75 MHz").parse_args()
+    phases = scriptPhases(TARGET_ID)
+    return runCounterCheck(args, "Swd.pio", LOAD_ARGS, "SwdTargetPio", parsePicoLine,
+                           lambda link, before: runScript(link, phases),
+                           lambda before, after: checkPico(expectedCounts(phases), before, after), (LinkError, SwdError),
+                           "PASS: {checked} word(s) came back right, and the Pico counted exactly those clocks, requests and register values")
 
 
 if __name__ == "__main__":

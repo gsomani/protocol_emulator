@@ -1,6 +1,7 @@
 """What the Pico check scripts have in common: reading the Pico's USB serial port and its report lines, comparing its
-counters, and loading a PIO program into the FPGA."""
+counters, loading a PIO program into the FPGA, and the run of a counter check (the script against the Pico's counters)."""
 
+import argparse
 import re
 import subprocess
 import sys
@@ -100,3 +101,51 @@ class ReportLog(PicoSerial):
             if elapsed >= settleSeconds + patienceSeconds:
                 break
         return parsed[-1] if parsed else None
+
+
+def counterCheckParser(description, programFile, defaultClkDiv, clockNote):
+    """The arguments of a counter check: the FPGA and Pico ports, the baud rate, and --load/--clkDiv for `programFile`
+    (`clockNote`: what the default divider gives, for the help)."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
+    parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
+    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--load", action="store_true", help=f"load {programFile} into the FPGA first")
+    parser.add_argument("--clkDiv", type=int, default=defaultClkDiv,
+                        help=f"clock divider for --load (default {defaultClkDiv}: {clockNote}; 2 gives 1.5 MHz)")
+    return parser
+
+
+def runCounterCheck(args, programFile, loadArgs, picoBinary, parse, run, check, errors, passMessage):
+    """Runs a script against the Pico and checks its counters: loads `programFile` with `loadArgs` (and args.clkDiv) when
+    args.load, reads the counters (`parse`: a report line to counters), runs `run(link, before)` -> (problems, number
+    checked), reads the counters again and adds `check(before, after)`. `errors`: the exceptions that end the run with
+    their message. Prints FAIL with the problems, or `passMessage` (formatted with the number checked); returns the exit status."""
+    from PioLink import Link
+    log = ReportLog(args.pico, parse)
+    try:
+        if args.load:
+            loadProgram(programFile, args.port, withClkDiv(loadArgs, args.clkDiv))
+        before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
+        if before is None:
+            sys.exit(f"no report line from the Pico: is {picoBinary} running and the port right?")
+        try:
+            with Link.open(args.port, args.baud) as link:
+                problems, checked = run(link, before)
+        except errors as error:
+            sys.exit(f"error: {error}")
+        after = log.latest()
+    finally:
+        log.close()
+
+    if after is None:
+        problems.append("no report line from the Pico after the test")
+    else:
+        problems += check(before, after)
+    if problems:
+        if after is not None:
+            print(f"counters before: {before}\ncounters after:  {after}")
+        print("FAIL: " + "; ".join(problems))
+        return 1
+    print(passMessage.format(checked=checked))
+    return 0

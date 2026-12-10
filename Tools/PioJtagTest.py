@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import DEFAULT_DATA_WORDS, parseDataFrame
+from FakeShifterLink import FakeShifterLink
+from PioFrame import DEFAULT_DATA_WORDS
 from PioJtag import (
     JtagError,
     LinkError,
@@ -87,33 +88,20 @@ class FakeTap:
         return self.tdoStuck if self.tdoStuck is not None else tdo
 
 
-class FakeLink:
-    """Stands in for Link: decodes the data frames into primitives and runs them on the TAP.
+class FakeLink(FakeShifterLink):
+    """A FakeShifterLink that runs the primitives on a fake TAP."""
 
-    `statuses` lists the acknowledge statuses to answer the frames with before the usual 0; a frame
-    answered with a non-zero status has no effect, as on the FPGA."""
+    deviceName = "TAP"
 
     def __init__(self, tap, statuses=()):
-        self.tap, self.out, self.frames, self.statuses, self.lastStatus = tap, [], 0, list(statuses), 0
+        super().__init__(statuses)
+        self.tap = tap
 
-    def send(self, frame):
-        self.frames += 1
-        self.lastStatus = self.statuses.pop(0) if self.statuses else 0
-        if self.lastStatus:
-            return
-        words = parseDataFrame(frame)
+    def runWords(self, words):
         for command, pairs in zip(words[0::2], words[1::2]):
             bits = (command & 31) + 1
             samples = [self.tap.clock((pairs >> (2 * k)) & 1, (pairs >> (2 * k + 1)) & 1) for k in range(bits)]
             self.out.append(bitsToInt(samples) << (32 - bits))      # TDO bits fill the word from the top
-
-    def expectAck(self, timeout=1.0, engine=0):
-        return self.lastStatus
-
-    def readWords(self, count, timeout=1.0):
-        words, self.out = self.out[:count], self.out[count:]
-        assert len(words) == count, "the fake TAP produced too few words"
-        return words
 
 
 class PioJtagTest(unittest.TestCase):

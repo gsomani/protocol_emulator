@@ -2,7 +2,7 @@
 
 import time
 
-from PioFrame import ENGINE_BIT, ENGINES, RESP_ACK, RESP_DATA, STATUS_NAMES, parseResponses
+from PioFrame import ENGINE_BIT, ENGINES, RESP_ACK, RESP_DATA, STATUS_NAMES, buildDataFrame, parseResponses
 
 
 class LinkError(Exception):
@@ -26,6 +26,17 @@ def sendWithResend(link, frame, what, timeout=1.0, engine=0):
         if status not in RESEND_STATUSES or attempt == RESEND_ATTEMPTS - 1:
             raise LinkError(f"{what} refused: {STATUS_NAMES.get(status, status)}")
         time.sleep(0.01)            # a damaged frame had no effect on the target: send it again
+
+
+def exchangeGroups(link, groups, primWords, rxCount, what, timeout=2.0):
+    """Runs groups of shifter primitives; returns the RX words, in order. Each group goes out as one data frame (the
+    words of its primitives, `primWords(p)`) and its `rxCount(group)` RX words are read before the next group is sent,
+    so the RX FIFO cannot fill up and stop the program. `what` names the frames in a refusal."""
+    words = []
+    for group in groups:
+        sendWithResend(link, buildDataFrame([w for p in group for w in primWords(p)]), what)
+        words += link.readWords(rxCount(group), timeout)
+    return words
 
 
 class Link:

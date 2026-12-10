@@ -163,8 +163,9 @@ Tools/PioUsb.py          USB low-speed host (enumerate, control transfers); UsbP
 Tools/PioUsbNrzi.py      packets for the transmitter with NRZI and bit stuffing in PIO (UsbHostNrzi.pio); TwoEngineUsbHost runs PioUsb.py's
                          enumeration on it and the receiver on the other engine (UsbHostRx.pio); a one-engine variant with the receiver,
                          UsbHostNrziRx.pio, where NrziUsbHost runs the enumeration
-Tools/PicoSupport.py     shared by the board checks: the Pico's report lines and counters, loading a program into the FPGA
-Tools/*Test.py           unit tests of the tools (make toolsTest)
+Tools/PicoSupport.py     shared by the board checks: the Pico's report lines and counters, loading a program into the FPGA,
+                         the run of a counter check (JtagPicoCheck.py, SwdTargetCheck.py)
+Tools/*Test.py           unit tests of the tools (make toolsTest);  FakeShifterLink.py: the fake link of PioJtagTest.py and PioSwdTest.py
 Tools/BuildSite.py       builds the documentation website in Site/ from the Markdown pages in docs/Site/ (make docSite)
 Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
 Tools/AsicSources.py     copies the sv2v output of the ASIC design into src/ and keeps info.yaml's source_files in step (make asicSrc)

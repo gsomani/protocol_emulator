@@ -11,13 +11,12 @@ own counters before and after: the TCK clocks, the instruction and data scans an
 the register values it ended up with.
 """
 
-import argparse
 import re
 import sys
 
-from PicoSupport import ReportLog, compareCounters, loadProgram, parseCounters, withClkDiv
+from PicoSupport import compareCounters, counterCheckParser, parseCounters, runCounterCheck
 from PioJtag import LOAD_ARGS, JtagError, bitsToInt, exchange, scriptPhases, toPrims
-from PioLink import Link, LinkError
+from PioLink import LinkError
 
 LINE = re.compile(r"JtagTap: clocks=(\d+) resets=(\d+) irScans=(\d+) drScans=(\d+) irBits=(\d+) drBits=(\d+) "
                   r"lastIr=([0-9a-f]+) user=([0-9a-f]{8}) lastUserWrite=([0-9a-f]{8})")
@@ -65,41 +64,12 @@ def runScript(link, phases, userBefore=0):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="JTAG test against the Pico as a JTAG device")
-    parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
-    parser.add_argument("--load", action="store_true", help="load Jtag.pio into the FPGA first")
-    parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
-                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 2 gives 1.5 MHz)")
-    args = parser.parse_args()
-
-    log = ReportLog(args.pico, parsePicoLine)
-    try:
-        if args.load:
-            loadProgram("Jtag.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv))
-        before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
-        if before is None:
-            sys.exit("no report line from the Pico: is JtagTapPio running and the port right?")
-        phases = scriptPhases()
-        try:
-            with Link.open(args.port, args.baud) as link:
-                problems, checked = runScript(link, phases, before["user"])
-        except (LinkError, JtagError) as error:
-            sys.exit(f"error: {error}")
-        after = log.latest()
-    finally:
-        log.close()
-
-    if after is None:
-        problems.append("no report line from the Pico after the test")
-    else:
-        problems += checkPico(expectedCounts(phases), before, after)
-    if problems:
-        print("FAIL: " + "; ".join(problems))
-        return 1
-    print(f"PASS: {checked} scan(s) returned the right bits, and the Pico counted exactly those clocks, scans and register values")
-    return 0
+    args = counterCheckParser("JTAG test against the Pico as a JTAG device", "Jtag.pio", DEFAULT_CLK_DIV, "TCK about 0.375 MHz").parse_args()
+    phases = scriptPhases()
+    return runCounterCheck(args, "Jtag.pio", LOAD_ARGS, "JtagTapPio", parsePicoLine,
+                           lambda link, before: runScript(link, phases, before["user"]),
+                           lambda before, after: checkPico(expectedCounts(phases), before, after), (LinkError, JtagError),
+                           "PASS: {checked} scan(s) returned the right bits, and the Pico counted exactly those clocks, scans and register values")
 
 
 if __name__ == "__main__":

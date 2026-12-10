@@ -10,22 +10,13 @@ This is the test of the 64-word program memory and the relative jumps (config by
 """
 
 import sys
-import time
 
-from PicoSupport import loadProgram
-from PioUsbNrzi import ONE_ENGINE_LOAD_ARGS, NrziUsbHost, resetBus
+from PioUsbNrzi import ONE_ENGINE_LOAD_ARGS, NrziUsbHost, loaderAfterBusReset
 from UsbPicoCheck import NEW_ADDRESS, POLLS, checkMain
 
 
-def load(args):
-    """Resets the bus with the two-engine transmitter, then loads UsbHostNrziRx.pio on engine 0."""
-    resetBus(args.port, args.baud, print)
-    time.sleep(0.05)
-    loadProgram("UsbHostNrziRx.pio", args.port, ONE_ENGINE_LOAD_ARGS)
-
-
 def main():
-    return checkMain("USB low-speed test: the FPGA as host in one engine (64-word memory, relative jumps), the Pico as device", load, NrziUsbHost,
+    return checkMain("USB low-speed test: the FPGA as host in one engine (64-word memory, relative jumps), the Pico as device", loaderAfterBusReset("UsbHostNrziRx.pio", ONE_ENGINE_LOAD_ARGS), NrziUsbHost,
                      f"PASS: enumerated the Pico with the host in one engine (42 words, relative jumps): address {NEW_ADDRESS}, configuration 1, {POLLS} reports polled, and its counters moved as the host's did", resetsBus=True)
 
 

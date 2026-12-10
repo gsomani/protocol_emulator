@@ -11,22 +11,13 @@ polls acknowledged, no packet it could not decode). Wiring and the resistor: doc
 """
 
 import sys
-import time
 
-from PicoSupport import loadProgram
-from PioUsbNrzi import CRC_LOAD_ARGS, CrcUsbHost, resetBus
+from PioUsbNrzi import CRC_LOAD_ARGS, CrcUsbHost, loaderAfterBusReset
 from UsbPicoCheck import NEW_ADDRESS, POLLS, checkMain
 
 
-def load(args):
-    """Resets the bus with the two-engine transmitter, then loads UsbHostNrziCrc.pio on engine 0."""
-    resetBus(args.port, args.baud, print)
-    time.sleep(0.05)
-    loadProgram("UsbHostNrziCrc.pio", args.port, CRC_LOAD_ARGS)
-
-
 def main():
-    return checkMain("USB low-speed test: the FPGA as host with the CRC16 computed in the engine, the Pico as device", load, CrcUsbHost,
+    return checkMain("USB low-speed test: the FPGA as host with the CRC16 computed in the engine, the Pico as device", loaderAfterBusReset("UsbHostNrziCrc.pio", CRC_LOAD_ARGS), CrcUsbHost,
                      f"PASS: enumerated the Pico with the CRC16 of every data packet computed by the engine (UsbHostNrziCrc.pio, 43 words): address {NEW_ADDRESS}, configuration 1, {POLLS} reports polled, and its counters moved as the host's did", resetsBus=True)
 
 

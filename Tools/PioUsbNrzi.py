@@ -243,6 +243,17 @@ def resetBus(port, baud, log):
         TwoEngineUsbHost(link, log).reset()
 
 
+
+def loaderAfterBusReset(programFile, loadArgs):
+    """The load step of a check whose program has no bus reset (UsbHostNrziRx.pio, UsbHostNrziCrc.pio): resets the bus with
+    the two-engine transmitter (resetBus), then loads `programFile` with `loadArgs` (on engine 0)."""
+    def load(args):
+        from PicoSupport import loadProgram
+        resetBus(args.port, args.baud, print)
+        time.sleep(0.05)
+        loadProgram(programFile, args.port, loadArgs)
+    return load
+
 def writeEnumerationScript(prefix):
     """Runs the host against the device model and writes <prefix><n>.hex (the data frames for the transmitter), <prefix>rx.txt (the RX words after each
     frame) and <prefix>exp.txt (every RX word the receiver must return, in order), for the simulation testbench."""

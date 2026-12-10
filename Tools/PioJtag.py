@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, writeFrames
-from PioLink import Link, LinkError, sendWithResend
+from PioLink import Link, LinkError, exchangeGroups
 from PioLoad import intArg
 
 # PioLoad.py arguments for Jtag.pio: TCK is pad 0 (side-set), TDI and TMS pads 1 and 2 (OUT pins), TDO
@@ -124,13 +124,8 @@ def rxCount(prims):
 def exchange(link, prims, timeout=2.0):
     """Runs primitives; returns the TDO samples, one per clock.
 
-    The primitives go out in frame-sized groups and each group's results are read before the
-    next group is sent, so the RX FIFO cannot fill up and stop the program."""
-    words = []
-    for group in groups(prims):
-        frame = buildDataFrame([w for p in group for w in primWords(p)])
-        sendWithResend(link, frame, "JTAG primitives")
-        words += link.readWords(rxCount(group), timeout)
+    The primitives go out in frame-sized groups, each read back before the next is sent (PioLink.exchangeGroups)."""
+    words = exchangeGroups(link, groups(prims), primWords, rxCount, "JTAG primitives", timeout)
     return sampleBits(words, prims)
 
 
