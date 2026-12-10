@@ -16,7 +16,7 @@ The host-link modules pass frames, byte streams, FIFO ports and 26 configuration
 
 <div class="callout">
 
-Interfaces are converted by `sv2v` (see [Build flow](BuildFlow.md#makefiles)), which inlines each into the modules that use it. They carry no logic.
+yosys (through yosys-slang) and Verilator read the interfaces as they are; `sv2v`, which makes the ASIC's plain Verilog (see [Build flow](BuildFlow.md#makefiles)), inlines each into the modules that use it. They carry no logic.
 
 </div>
 
@@ -24,7 +24,7 @@ Interfaces are converted by `sv2v` (see [Build flow](BuildFlow.md#makefiles)), w
 
 - **Interface ports:** `PioEngine`, `PioExecute`, `PioBlock`, `PioConfigRegs` and `PioPinUpdate` take the interfaces above, so their port lists are short. `PioPinUpdate` takes the pin mapping as `PioPinCfgIf.user` and the writers' requests as `PinWriteIf.target`.
 - **Plain-port helpers:** the other small combinational modules below `PioExecute` (`PioOperands`, `PioFifo`, ...) keep plain ports.
-- **PioPads** keeps plain ports (`pad`, `oeInvert`, `pinsOut`, `pinsDir`, `pinsIn`) because it has an `inout`. `sv2v` inlines a module with an interface port into its parent and then turns an `inout` into a one-way connection, which would stop the pad level (and the pull-up) from reaching `pinsIn`. The parent connects the members of its `PioPinsIf` to the pads, so the `pads` modport is unused.
+- **PioPads** keeps plain ports (`pad`, `oeInvert`, `pinsOut`, `pinsDir`, `pinsIn`) because it has an `inout`. `sv2v` (the ASIC's `src/`) inlines a module with an interface port into its parent and then turns an `inout` into a one-way connection, which would stop the pad level (and the pull-up) from reaching `pinsIn`. The parent connects the members of its `PioPinsIf` to the pads, so the `pads` modport is unused.
 
 <details class="detail" data-level="1"><summary>sv2v and interface ports</summary><div class="detailBody">
 

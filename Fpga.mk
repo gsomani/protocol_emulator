@@ -15,7 +15,8 @@ PACK_DEV ?= GW2A-18
 BOARD    ?= tangprimer20k
 FREQ_MHZ ?= 27
 
-# src may list several files; verilogFlags passes extra yosys read_verilog flags (-I, -D)
+# src may list several files; verilogFlags passes extra yosys read flags (-I, -D). SystemVerilog sources (any .sv in
+# src) are read by the yosys-slang plugin (read_slang, elaborated from $(top)), plain Verilog by read_verilog.
 src      ?= $(top).v
 verilogFlags ?=
 cst      ?= $(top).cst
@@ -27,10 +28,11 @@ bitstream = $(buildDir)/$(top).fs
 
 all: pack
 
-# Step 1: synthesis (Yosys): Verilog -> netlist JSON
+# Step 1: synthesis (Yosys): SystemVerilog or Verilog -> netlist JSON
 synth: $(synthOut)
 $(synthOut): $(src) | $(buildDir)
-	$(fpgaEnv) yosys -q -p "read_verilog $(verilogFlags) $(src); synth_gowin -top $(top) -json $@"
+	$(fpgaEnv) yosys -q $(if $(filter %.sv,$(src)),-m slang -p "read_slang $(verilogFlags) --top $(top) $(src)",-p "read_verilog $(verilogFlags) $(src)") \
+	    -p "synth_gowin -top $(top) -json $@"
 
 # Step 2: place and route (nextpnr-himbaechel): netlist -> routed JSON
 pnr: $(pnrOut)

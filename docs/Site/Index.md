@@ -183,7 +183,7 @@ The USB tools are explained with [the USB programs](PioPrograms.md#usb): [NRZI a
 
 ## Quick start {#quickStart}
 
-Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build) (yosys, nextpnr-himbaechel, gowin_pack, openFPGALoader, sv2v), Verilator (simulations, timing diagrams and lint), Rust, and for the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset the build uses `~/oss-cad-suite`.
+Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build) (yosys with the yosys-slang plugin, nextpnr-himbaechel, gowin_pack, openFPGALoader), sv2v for the ASIC sources, Verilator (simulations, timing diagrams and lint), Rust, and for the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset the build uses `~/oss-cad-suite`.
 
 <pre class="plain">make sim                               # simulate everything, no hardware needed
 make                                   # synth + place&amp;route + bitstream -&gt; Build/PioLoadTop.fs

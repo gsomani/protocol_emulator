@@ -16,8 +16,8 @@ Everything starts from a `.pio` file. This page follows it through the assembler
 <div class="lane"><div class="node sw"><b>Pico/src/PioPrograms/Name.pio</b></div><span class="arrow">→</span><div class="node sw"><b>Tools/PioToHex</b><small>pio-parser</small></div>
 <span class="arrow">→</span><div class="node gen"><b>Build/Name.hex</b><small>one instruction per line</small></div>
 <div class="node gen"><b>Build/Name.json</b><small>wrap, side-set, origin, relativeJumps</small></div></div>
-<div class="lane"><div class="node hw"><b>Fpga/**/*.sv</b></div><span class="arrow">→</span><div class="node sw"><b>sv2v</b></div><span class="arrow">→</span><div class="node gen"><b>Build/Sv/**/*.v</b><small>Verilog-2005</small></div>
-<span class="arrow">→</span><div class="node sw"><b>yosys</b><small>synth_gowin</small></div><span class="arrow">→</span><div class="node sw"><b>nextpnr-himbaechel</b></div><span class="arrow">→</span><div class="node sw"><b>gowin_pack</b></div><span class="arrow">→</span><div class="node gen"><b>Build/Top.fs</b></div><span class="arrow">→</span><div class="node sw"><b>openFPGALoader</b></div></div>
+<div class="lane"><div class="node hw"><b>Fpga/**/*.sv</b></div>
+<span class="arrow">→</span><div class="node sw"><b>yosys</b><small>read_slang, synth_gowin</small></div><span class="arrow">→</span><div class="node sw"><b>nextpnr-himbaechel</b></div><span class="arrow">→</span><div class="node sw"><b>gowin_pack</b></div><span class="arrow">→</span><div class="node gen"><b>Build/Top.fs</b></div><span class="arrow">→</span><div class="node sw"><b>openFPGALoader</b></div></div>
 </div>
 
 ## PioToHex: the assembler front end {#pioToHex}
@@ -53,11 +53,11 @@ Program-dependent settings (`.wrap_target`, `.wrap`, `.side_set`) come from the 
 
 #### Makefile
 
-Top-level settings (`top`, `pioNames`, `src`, `cst`), the `sv2v` rule, every simulation target and the frame files used by end-to-end tests. The bitstream holds no program, so editing a `.pio` file only re-assembles it; synthesis does not run again.
+Top-level settings (`top`, `pioNames`, `src`, `cst`), the `sv2v` rule (for the ASIC's `src/`), every simulation target and the frame files used by end-to-end tests. The bitstream holds no program, so editing a `.pio` file only re-assembles it; synthesis does not run again.
 
-<div class="why"><b class="whyTitle">Why SystemVerilog is converted to Verilog-2005</b>
+<div class="why"><b class="whyTitle">Why yosys reads the SystemVerilog through yosys-slang</b>
 
-The source uses interfaces, structs and enums for readability. yosys gets plain Verilog from `sv2v` while Verilator simulates the SystemVerilog directly; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged. `sv2v` cannot convert a module with an interface port on its own, so the Makefile hands it those modules together with their interfaces.
+The source uses interfaces, structs, enums and packages for readability. yosys's own `read_verilog -sv` stops at package imports, so the FPGA build reads the sources with the yosys-slang plugin (`read_slang`, part of the oss-cad-suite), and Verilator simulates the same files; the engine uses no vendor primitives, so the same sources simulate and synthesise unchanged. Only the Tiny Tapeout flow still gets plain Verilog, from `sv2v` (`make asicSrc`).
 
 </div>
 
@@ -83,7 +83,7 @@ Generic flow: `synth`, `pnr`, `pack`, `prog`, `flash`, `clean`, that is yosys `s
 
 <details class="detail" data-level="1"><summary>Why sv2v?</summary><div class="detailBody">
 
-All hand-written hardware is SystemVerilog (interfaces, `logic`, `always_ff`, enums). yosys only takes Verilog-2005 reliably, so `make sv2v` converts each file with `sv2v` into `Build/Sv/` (same sub-path, `.v` extension). Only that generated Verilog is synthesised, and it must not be edited. The simulations and the timing diagrams do not use it: they compile the SystemVerilog with Verilator.
+All hand-written hardware is SystemVerilog (interfaces, `logic`, `always_ff`, enums). The Tiny Tapeout flow reads plain Verilog from `src/`, so `make sv2v` converts each file with `sv2v` into `Build/Sv/` (same sub-path, `.v` extension) and `make asicSrc` copies the ASIC design's files into `src/`; they must not be edited. The FPGA build, the simulations and the timing diagrams do not use them: yosys reads the SystemVerilog with yosys-slang, Verilator compiles it directly.
 
 Modules with an interface port (such as `FooIf.modport name`) cannot be converted alone: `sv2v` inlines the interface into the module that instantiates it. The Makefile therefore gives every conversion the interface and package files (`svSupport`: `Fpga/Interfaces/*.sv` plus the modules with interface ports) as extra inputs; their own `.v` outputs are empty. `sv2v` also prints a note when such a module produces no output; the Makefile prints one `sv2v <file>` line per conversion, filters that note out and shows any real error and deletes the failed output. It also drops `` `timescale ``, so simulations compile a generated `Build/Sv/Timescale.v` (1 ns / 1 ps) first.
 
@@ -95,13 +95,13 @@ Modules with an interface port (such as `FooIf.modport name`) cannot be converte
 
 <snip from="^pioHex:" src="Pio.mk" title="Assembling programs (grouped target)" to="^\ttouch|^\t@touch"></snip>
 
-To lint the SystemVerilog itself, which is stricter than what `sv2v` accepts: `make lint` (Verilator), or by hand `slang --ignore-unknown-modules --timescale 1ns/1ps -I Fpga/Sim <files>` or `verilator --lint-only`.
+To lint the SystemVerilog itself: `make lint` (Verilator), or by hand `slang --ignore-unknown-modules --timescale 1ns/1ps -I Fpga/Sim <files>` or `verilator --lint-only`.
 
 ## Source conventions {#sourceConventions}
 
 - **One module per file**, named like the file (UpperCamelCase), under 250 lines; a module is split rather than let a file grow past that. The testbench wrappers (`Fpga/Sim/*Dut.sv`) are SystemVerilog too; the testbenches and device models are C++.
 - **Related signals travel in interfaces** (`Fpga/Interfaces/`, one per file, named `...If`). A module port is `FooIf.modport name`, and the modport gives the direction (`FrameIf.parser` drives, `FrameIf.sink` reads). `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take interfaces, so their port lists are short; the small combinational helpers below `PioExecute` (`PioOperands`, `PioFifo`, `PioPinMerge`, ...) keep plain ports. See [Interfaces](Interfaces.md) for each one and for why `PioPads` keeps plain ports. One interface is not listed there: `PinWriteIf` carries one pin vector's update requests (the OUT/MOV, SET and side-set enables and data, and `sideCount`) from `PioExecute` to `PioPinUpdate`, one instance for the pin levels and one for the directions; `PioPinUpdate` takes the bases and counts from `PioPinCfgIf`.
-- **Shared constants live in packages**, passed to every `sv2v` conversion like the interfaces. `HostProtocolPkg` holds the frame format (magic bytes, frame types, header size, status codes) for `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`, and `Tools/PioFrame.py` holds the same values. `PioStatePkg` holds `pioState_t`, the registers of one state machine as one struct (`PioEngine` holds `st`, `PioExecute` computes `nst`; the reset value is all zero but `osrCount` = 32).
+- **Shared constants live in packages**, passed to every tool (and every `sv2v` conversion) with the interfaces. `HostProtocolPkg` holds the frame format (magic bytes, frame types, header size, status codes) for `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`, and `Tools/PioFrame.py` holds the same values. `PioStatePkg` holds `pioState_t`, the registers of one state machine as one struct (`PioEngine` holds `st`, `PioExecute` computes `nst`; the reset value is all zero but `osrCount` = 32).
 - **Fields are named, not binary.** `PioIsaPkg` has enums for the opcode, JMP condition, WAIT source, IN/MOV source, OUT/MOV/SET destination and MOV operation, and `PioExecute`, `PioOperands` and `PioSourceMux` `case` on them. The load frame's configuration byte numbers are the `cfgReg_t` enum in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`, `HostUartRx`) uses a `state_t` enum.
 - **The testbenches set the interfaces from C++.** They write the program into a `PioBlock` (`PioBlockBench.h`) and set its configuration interfaces directly ([PioEngineTb](Testing.md#engineTests)).
 

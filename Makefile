@@ -17,7 +17,7 @@
 # Tuning (command line or edit below), e.g.:
 #   make pioNames="UartTx UartRx Other"   (each Pico/src/PioPrograms/<Name>.pio)
 #   make FREQ_MHZ=27 top=PioLoadTop
-#   make src="$(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc) ..."
+#   make src="$(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv) ..."
 
 buildDir     ?= Build
 top          ?= PioLoadTop
@@ -29,10 +29,10 @@ include Pio.mk
 
 # All hand-written hardware is SystemVerilog (Fpga/**/*.sv; the interfaces are in
 # Fpga/Interfaces together with the HostProtocolPkg package). sv2v converts each
-# file to plain Verilog-2005 under Build/Sv/ (same sub-path, .v extension); only
-# that generated Verilog is synthesised (yosys), never edit it. The simulations (make sim)
-# and the timing diagrams compile the SystemVerilog directly with Verilator. svOut maps
-# source paths to their generated files.
+# file to plain Verilog-2005 under Build/Sv/ (same sub-path, .v extension), never edit it;
+# make asicSrc copies the ASIC design's into src/. The FPGA build reads the SystemVerilog
+# itself (yosys-slang, see Fpga.mk), as do the simulations and the timing diagrams
+# (Verilator) and the formal runs. svOut maps source paths to their generated files.
 svOut        = $(patsubst Fpga/%.sv,$(buildDir)/Sv/%.v,$(1))
 svIfaces     := $(wildcard Fpga/Interfaces/*.sv)
 # only the design: the testbench wrappers and models (Fpga/Sim) are not converted, Verilator reads them directly
@@ -45,7 +45,7 @@ svIfaceMods  := $(shell grep -lE 'If\.[a-z][A-Za-z]* +[a-z]' $(svSrc))
 
 pioEngineSv  := $(wildcard Fpga/Pio/*.sv)
 pioEngineSrc := $(call svOut,$(pioEngineSv))
-src          ?= $(call svOut,Fpga/PioLoadTop.sv) $(pioEngineSrc)
+src          ?= $(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv)
 include Fpga.mk
 
 # Files every conversion needs besides its own: interfaces, the package, and the modules with interface ports.

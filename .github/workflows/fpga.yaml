@@ -12,11 +12,10 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
-      - name: oss-cad-suite (Verilator on the PATH) and sv2v
+      - name: oss-cad-suite (Verilator on the PATH)
         uses: ./.github/actions/OssCadSuite
         with:
           path: 'true'
-          sv2v: 'true'
 
       - name: Simulate
         run: make -j4 sim
@@ -30,10 +29,8 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v7
 
-      - name: oss-cad-suite and sv2v
+      - name: oss-cad-suite (yosys with the slang plugin, nextpnr, gowin_pack)
         uses: ./.github/actions/OssCadSuite
-        with:
-          sv2v: 'true'
 
       - name: Build the bitstream
         run: make
