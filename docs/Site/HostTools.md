@@ -14,7 +14,7 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 
 | File | Role | Depends on |
 |---|---|---|
-| `PioFrame.py` | Builds and parses host-link frames, checksum, divider encoding, the 26 configuration bytes | — |
+| `PioFrame.py` | Builds and parses host-link frames, checksum, divider encoding, the 43 configuration bytes | — |
 | `PioLink.py` | Serial link: send frames, wait for acknowledgements, collect RX words | `PioFrame` |
 | `PioLoad.py` | Assemble a `.pio` and load it with its settings | `PioFrame`, `PioLink`, `PioToHex` |
 | `PioSpi.py` | SPI transfers and the T4 loopback | `PioFrame`, `PioLink` |
@@ -25,6 +25,7 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 | `PioJtag.py` | JTAG master: Test-Logic-Reset, instruction and data register scans, IDCODE and SWD-to-JTAG out of one primitive | `PioFrame`, `PioLink` |
 | `PioUsb.py` | USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and `enumerate`; `UsbDeviceModel.py` is the device it is tested against | `PioFrame`, `PioLink` |
 | `PioUsbNrzi.py` | USB host for the NRZI programs: the words of `UsbHostNrzi.pio`, `UsbHostRx.pio`, `UsbHostNrziRx.pio` and `UsbHostNrziCrc.pio`, and `PioUsb.UsbHost` rebuilt for each, so the same enumeration runs on all of them | `PioUsb`, `PioFrame`, `PioLink` |
+| `PioUart.py` | UART through the loaded engine: load the receiver (`UartRx.pio`, pad 0) or the transmitter (`UartTx.pio`, pad 1), receive and send bytes; one on each engine makes a full-duplex UART. `UartPicoCheck.py` runs it against the Pico, both directions and `--duplex` ([T1](HardwareTests.md#hwT1)) | `PioFrame`, `PioLink` |
 | `CrcHwCheck.py` | Checks the engine's CRC unit and XOR instruction against the reference model `PioCrcModel.py`, on the board or as a simulation script | `PioCrcModel`, `PioFrame` |
 | `SwdCapture.py` | Decodes an SWD capture (from the Pico's `SwdCapture` firmware, a VCD or a CSV) into requests, acknowledges and data | — |
 | `Ps2PicoCheck.py`, `SwdPicoCheck.py` | Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8) | `PioPs2`, `PioSwd` |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generates the timing diagrams of the documentation website from the simulation.
 
-  python3 Tools/PioTimingFigures.py [figure ...]     writes Site/Src/Figures/<Name>.html and Facts.json
+  python3 Tools/PioTimingFigures.py [figure ...]     writes docs/Site/Figures/<Name>.html and Facts.json
   python3 Tools/PioTimingFigures.py --check          regenerates in memory and fails if a committed figure is stale
 
 The diagrams are not drawn by hand. The script runs the existing testbenches (compiled with
@@ -30,7 +30,7 @@ from PioUsb import BIT_CYCLES as USB_BIT, J, K, SE0, SE1       # USB_BIT: PIO cy
 
 root = Path(__file__).resolve().parent.parent
 buildDir = root / "Build"
-outDir = root / "Site" / "Src" / "Figures"
+outDir = root / "docs" / "Site" / "Figures"
 workDir = buildDir / "Timing"
 oss = Path.home() / "oss-cad-suite" / "environment"
 
@@ -380,7 +380,7 @@ def writeFigure(name, html):
         return
     outDir.mkdir(parents=True, exist_ok=True)
     path.write_text(html)
-    print(f"wrote Site/Src/Figures/{name}.html")
+    print(f"wrote docs/Site/Figures/{name}.html")
 
 
 def plural(n, word):
@@ -1515,7 +1515,7 @@ def main():
         print("timing figures are up to date")
     elif not wanted:
         (outDir / "Facts.json").write_text(json.dumps(facts, indent=1, sort_keys=True) + "\n")
-        print("wrote Site/Src/Figures/Facts.json")
+        print("wrote docs/Site/Figures/Facts.json")
 
 
 if __name__ == "__main__":

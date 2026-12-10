@@ -111,7 +111,7 @@ Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FP
 
 </div>
 
-<include src="Site/Src/Figures/TickDelayTiming.html"></include>
+<include src="docs/Site/Figures/TickDelayTiming.html"></include>
 
 <figure class="diagram">
 <include src="docs/Site/Diagrams/ClockDividerSteadyState.svg"></include>
@@ -138,7 +138,7 @@ The pins are asynchronous to the FPGA clock. Two flops give a metastable first s
 
 </div>
 
-<include src="Site/Src/Figures/SyncTiming.html"></include>
+<include src="docs/Site/Figures/SyncTiming.html"></include>
 
 <snip from="^module" src="Fpga/Pio/PioInputSync.sv" title="Source"></snip>
 
@@ -207,7 +207,7 @@ WAIT stalls until its condition holds. Sources: absolute GPIO, an `inBase`-relat
 <figcaption><code>IN</code> with autopush. A full RX FIFO stalls the instruction <em>before</em> it shifts; silicon shifts first, but the word that is pushed is the same.</figcaption>
 </figure>
 
-<include src="Site/Src/Figures/StallTiming.html"></include>
+<include src="docs/Site/Figures/StallTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>IN and OUT: shifting, autopush, autopull</summary><div class="detailBody">
 

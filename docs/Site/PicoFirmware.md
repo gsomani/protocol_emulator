@@ -164,4 +164,4 @@ A summary line appears once a second, for example `PioUartVsHwUart: PASS rounds=
 
 <snip from="^BIN" src="Pico/Makefile" title="Pico/Makefile"></snip>
 
-The crate has its own `Pico/README.md`. Two longer cycle-by-cycle explanations of the UART programs live in `Pico/Docs/PioUartExplained.md` and `PioUartRxExplained.md`.
+The crate has its own `Pico/README.md`. The UART programs are walked through cycle by cycle in [UartTx.pio](PioPrograms.md#uartTx) and [UartRx.pio](PioPrograms.md#uartRx).

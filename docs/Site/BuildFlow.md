@@ -121,7 +121,7 @@ To lint the SystemVerilog itself, which is stricter than what `sv2v` accepts: `m
 | `make clean` | Delete `Build/` (everything generated) |
 | `make picoBuild` / `picoFlash` `BIN=Name` | Pico firmware |
 | `make docSite` | Rebuild this website from its Markdown pages in `docs/Site/` with `Tools/BuildSite.py` (the Markdown renderer goes in `Build/DocSite/venv` on first use) |
-| `make timingFigures` | Regenerate the timing diagrams from the simulation (`Tools/PioTimingFigures.py`, written to `Site/Src/Figures/`). Compiles the testbenches with Verilator (tracing on) itself and is only needed when the RTL or a program changes |
+| `make timingFigures` | Regenerate the timing diagrams from the simulation (`Tools/PioTimingFigures.py`, written to `docs/Site/Figures/`). Compiles the testbenches with Verilator (tracing on) itself and is only needed when the RTL or a program changes |
 | `make timingCheck` | Fail if the committed timing diagrams or their numbers no longer match the simulation |
 
 ## Useful overrides {#overrides}

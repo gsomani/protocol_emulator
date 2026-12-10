@@ -65,7 +65,7 @@ The protocol is stop-and-wait: send a frame, read its acknowledgement, then send
 <figcaption>A typical session. Every host frame is acknowledged, and an acknowledgement always goes out before RX data.</figcaption>
 </figure>
 
-<include src="Site/Src/Figures/SessionTiming.html"></include>
+<include src="docs/Site/Figures/SessionTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>Status codes</summary><div class="detailBody">
 
@@ -124,7 +124,7 @@ The sections below follow this chain, in the order a byte travels: receive, pars
 <figcaption><code>HostUartRx</code> state machine. Orange paths are the error exits.</figcaption>
 </figure>
 
-<include src="Site/Src/Figures/HostUartRxTiming.html"></include>
+<include src="docs/Site/Figures/HostUartRxTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>State machine</summary><div class="detailBody">
 

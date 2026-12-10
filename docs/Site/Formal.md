@@ -85,6 +85,8 @@ Two equivalence checks (EQY) cover the steps between the code that is proved and
 
 Synthesis re-encodes two state machines one-hot (`core.responder.state`, `core.uart.state`). The `[recode]` sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (`Formal/FsmStateSanitize.v`), since a partition sees the state register as a free input. Flip-flops that synthesis removed as constant (the pad synchronisers the ASIC ties low, and three registers without a reset that are only ever written one value) are removed from the RTL side too, and a flip-flop that drives an output port is matched by the port's name. The netlist is only as recent as the last GDS run: after a change under `src/` is pushed and the `gds` workflow (which runs on every push) has finished, run `make gdsNetlist formalNetlist`. The quicker `synth` workflow, also on every push, synthesises and places the design in minutes and runs the cocotb tests on the synthesised netlist at gate level.
 
+The netlist is only as recent as the last GDS run. For a quicker check, `make asicSynth formalSynth` synthesises the current `src/` locally the way the workflow does and checks that netlist; it covers synthesis only, not place and route ([the ASIC's build and checks](TopLevel.md#asicTop)).
+
 <snip src="Formal/AsicNetlist.eqy" title="AsicNetlist.eqy"></snip>
 
 ## Assumptions and limits {#formalAssumptions}

@@ -52,7 +52,6 @@ Makefile                  `make build` / `make flash`
 memory.x                  RP2350 flash/RAM layout + boot-block sections
 build.rs                  makes memory.x visible to the linker
 .cargo/config.toml        target, defmt log level, `cargo run` flashing via picotool
-Docs/PioUartExplained.md  how the PIO UART works, cycle by cycle
 ```
 
 Naming follows the org convention: camelCase functions and variables,
@@ -105,7 +104,7 @@ instead, change the runner to `probe-rs run --chip RP235x`.
   the state machine transmits on its own with no CPU involvement.
 
 For the cycle-by-cycle walkthrough and the clock divider maths, see
-[Docs/PioUartExplained.md](Docs/PioUartExplained.md).
+[docs/Site/PioPrograms.md#uartTx](../docs/Site/PioPrograms.md#uartTx).
 
 ## Reading results over USB
 

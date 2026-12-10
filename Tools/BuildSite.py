@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Builds the documentation website in Site/ from the Markdown pages in docs/Site/.
 
-  Build/DocSite/venv/bin/python Tools/BuildSite.py     writes Site/<Page>.html and Site/Assets/SearchIndex.js
-  (make docSite creates that venv, with markdown-it-py and mdit-py-plugins)
+  Build/DocSite/venv/bin/python Tools/BuildSite.py     writes Site/: <Page>.html, and in Assets/ the search index and a
+                                                        copy of docs/Site/Assets/ (the stylesheet and script)
+  (make docSite creates that venv with the packages pinned in Tools/SiteRequirements.txt)
 
 Content and layout are separate: each page is docs/Site/<Page>.md, and the page frame (top bar,
 sidebar, table of contents, pager) is the layout below. A page starts with front matter:
@@ -36,11 +37,11 @@ documentation cannot drift from the code:
   title  summary text of the collapsible
   open   (flag) start expanded
 
-  <include src="Site/Src/Figures/UartTxTiming.html"></include>
+  <include src="docs/Site/Figures/UartTxTiming.html"></include>
       inserts a file as it is, path relative to the repository root: a timing diagram made from the
-      simulation by Tools/PioTimingFigures.py (Site/Src/Figures/), or a drawn diagram (docs/Site/Diagrams/*.svg)
+      simulation by Tools/PioTimingFigures.py (docs/Site/Figures/), or a drawn diagram (docs/Site/Diagrams/*.svg)
   {{uartRx.firstSample}}
-      a number measured in that simulation (Site/Src/Figures/Facts.json); an unknown name stops the build
+      a number measured in that simulation (docs/Site/Figures/Facts.json); an unknown name stops the build
   {{info.project.clockMHz}}  {{info.pinout.uo[1]}}  {{config.CLOCK_PERIOD}}
       a Tiny Tapeout project setting from info.yaml (info.<path>, plus info.project.clockMHz, and
       info.pinoutTable: the named pins as an HTML table, for a raw HTML block) or a LibreLane
@@ -48,13 +49,14 @@ documentation cannot drift from the code:
 
 A directive whose file or pattern is not found, or a link to a page or #anchor of the site that does not
 exist, stops the build, so a renamed file or module is
-noticed immediately. Everything is static: open Site/Index.html in a browser. The built pages are not
-committed (.gitignore); the site workflow builds them on every push.
+noticed immediately. Everything is static: open Site/Index.html in a browser. Site/ is entirely
+generated and not committed (.gitignore); the site workflow builds it on every push.
 """
 
 import html
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -77,7 +79,7 @@ directivePattern = re.compile(r"^[ \t]*(<(snip|include)\s[^>]*></\2>)[ \t]*$", r
 placeholderPattern = re.compile(r'<div data-directive="(\d+)"></div>')
 frontMatterPattern = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
 headingIdPattern = re.compile(r"\s*\{#([\w-]+)\}\s*$")
-factsPath = root / "Site" / "Src" / "Figures" / "Facts.json"
+factsPath = pageDir / "Figures" / "Facts.json"
 
 
 def flatten(prefix, value, into):
@@ -164,7 +166,7 @@ def renderMarkdown(text, pageNames):
 def renderFact(match, pageName):
     key = match.group(1)
     if key not in facts:
-        sys.exit(f"{pageName}: unknown fact {{{{{key}}}}} (see Site/Src/Figures/Facts.json, info.yaml, src/config.json)")
+        sys.exit(f"{pageName}: unknown fact {{{{{key}}}}} (see docs/Site/Figures/Facts.json, info.yaml, src/config.json)")
     return f"{facts[key]:g}" if isinstance(facts[key], float) else str(facts[key])
 
 
@@ -322,6 +324,8 @@ def main():
         fragment = factPattern.sub(lambda m, name=name: renderFact(m, name), fragment)     # before snippets: code may contain {{
         fragments[name] = snipPattern.sub(lambda m, name=name: renderSnippet(m, name), fragment)
     checkLinks(fragments)
+    shutil.rmtree(outDir, ignore_errors=True)                         # nothing stale: a removed page goes away too
+    shutil.copytree(pageDir / "Assets", outDir / "Assets")
     searchIndex = []
     for position, (name, title, _, _) in enumerate(pages):
         fragment = fragments[name]

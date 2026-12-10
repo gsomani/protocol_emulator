@@ -53,21 +53,49 @@ The engine implements all of them: see [PioExecute](Engine.md#execute).
 
 Idles high, blocks on `pull` until the CPU pushes a byte, then sends start bit, eight data bits and stop bit, each exactly {{uartTx.bitCycles}} cycles.
 
-<include src="Site/Src/Figures/UartTxTiming.html"></include>
+<include src="docs/Site/Figures/UartTxTiming.html"></include>
 
-<details class="detail" data-level="1"><summary>Cycle accounting</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>Cycle-by-cycle walkthrough</summary><div class="detailBody">
 
-1. `pull block` stalls with the line high until a word arrives in the TX FIFO.
+An 8N1 frame on the wire, data least-significant bit first. At 115200 baud one bit lasts 1/115200 = 8.68 µs.
+
+<pre class="plain">idle (high) | start (0) | d0 d1 d2 d3 d4 d5 d6 d7 | stop (1) | idle (high)</pre>
+
+The program is the listing below (`UartTx.pio`). Each instruction takes 1 cycle plus its `[delay]`:
+
+1. `pull block` stalls with the line high until a word arrives in the TX FIFO, then moves it to the OSR.
 2. `set pins, 0 [6]` drives the start bit low. It costs 1 cycle plus 6 delay = 7 cycles.
 3. `set x, 7` takes the 8th cycle of the start bit and loads the bit counter. It does not touch the pin, so the line stays low.
 4. `out pins, 1 [6]` shifts the next OSR bit (LSB first) to the pin for 7 cycles, then `jmp x--` adds the 8th. The loop runs 8 times (X = 7 down to 0).
-5. `set pins, 1 [6]` drives the stop bit for 7 cycles. The 8th comes from the next `pull` after the wrap, so back-to-back bytes keep exact timing.
+5. `set pins, 1 [6]` drives the stop bit for 7 cycles. `.wrap` jumps back to `pull block`.
 
-The clock divider is `sysclk / (8 * baud)`. At 27 MHz and 115200 baud this is 29.296875 = 29 + 76/256, exact in the 16.8 fixed point format.
+| Bit | Instructions | Cycles |
+|---|---|---|
+| Start bit | `set pins, 0 [6]` + `set x, 7` | 7 + 1 = 8 |
+| Data bit | `out pins, 1 [6]` + `jmp x-- bitLoop` | 7 + 1 = 8, eight times |
+| Stop bit | `set pins, 1 [6]` + the `pull` after the wrap | 7 + 1 = 8 |
 
-Settings: `set pins` and `out pins` both map to the TX pin; OUT shifts right and autopull is off (the program does its own `pull block`).
+The wrap from the last instruction back to `pull block` costs no cycle; the `pull` that follows takes one cycle, which completes the stop bit, so back-to-back bytes keep exact timing. While the FIFO is empty the `pull` blocks and the pin stays high (idle) until the next byte arrives. A byte pushed while the stop bit is still being sent follows it with no gap.
 
-A longer cycle-by-cycle explanation with a timing table lives in `Pico/Docs/PioUartExplained.md`.
+The clock divider is `sysclk / (8 * baud)`. It is a 16.8 fixed-point number (8 fractional bits), so the Pico code computes `sysclk * 256 / (8 * baud)`. At 27 MHz and 115200 baud this is 29.296875 = 29 + 76/256, exact in the 16.8 format. At the Pico 2's 150 MHz system clock it is about 162.76; the fractional part keeps the baud rate within a small fraction of a percent. `CYCLES_PER_BIT` (8) in `CustomPioUartTx.rs` must be changed together with the delays in the `.pio` file.
+
+Settings in `CustomPioUartTx::new` (the same settings go to the FPGA in the load frame, see [how a program is set up in Rust](PicoFirmware.md#pioSetup)):
+
+| Setting | Why |
+|---|---|
+| `set_set_pins` and `set_out_pins` = the TX pin | `set pins` (start and stop bits) and `out pins` (data bits) must drive the same pin |
+| `shift_out.direction = Right` | the OSR shifts out LSB first, as UART requires |
+| `shift_out.auto_fill = false` | autopull off: the program pulls with its own `pull block` |
+| `fifo_join = TxOnly` | merges the RX FIFO into the TX FIFO: 8 entries instead of 4 (Pico only) |
+| `set_pins(High)` and `set_pin_dirs(Out)` | the pin is high and an output before the program starts, so there is no false start bit |
+
+Using it (from `PioUartCustom`, on GP2):
+
+<snip src="Pico/src/bin/PioUartCustom.rs" from="let Pio \{" to="pioUart.write" title="PioUartCustom.rs: creating and using CustomPioUartTx" open></snip>
+
+`write` waits only while the 8-entry FIFO is full. It returns when the bytes are queued, not when they have left the pin.
+
+To compare with the hardware UART, run `PioUartCustom` (or `UartCompare` for embassy's stock PIO UART) and capture GP0 and GP2 together ([T3](HardwareTests.md#hwT3)). The frames should look identical: same start bit, same bit timing, same stop bit. Small differences in the bit period come from the different clock dividers (the hardware UART has its own).
 
 </div></details>
 
@@ -77,15 +105,44 @@ A longer cycle-by-cycle explanation with a timing table lives in `Pico/Docs/PioU
 
 Waits for the start bit, jumps to the middle of bit 0, samples one bit per {{uartRx.bitCycles}} cycles, then checks the stop bit. A low stop bit raises IRQ flag `4 + SM` and the byte is dropped.
 
-<include src="Site/Src/Figures/UartRxTiming.html"></include>
+<include src="docs/Site/Figures/UartRxTiming.html"></include>
 
-<details class="detail" data-level="1"><summary>Why 11 cycles to the first sample?</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>Cycle-by-cycle walkthrough: why 11 cycles to the first sample?</summary><div class="detailBody">
 
-Let cycle 0 be the cycle in which `wait 0 pin 0` first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). `set x, 7 [10]` takes 1 + 10 = {{uartRx.setLength}} cycles. The first `in pins, 1` therefore runs at cycle {{uartRx.firstSample}}, which is **{{uartRx.firstSampleBits}} bit times** after the engine saw the edge: the middle of data bit 0. Each following `in` (1 cycle) plus `jmp x-- bitLoop [6]` (7 cycles) takes {{uartRx.bitCycles}} cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent.
+The program is the listing below (`UartRx.pio`). Every bit lasts {{uartRx.bitCycles}} PIO cycles, so the state machine clock is `sysclk / (8 * baud)`, the same divider as the transmitter.
 
-After the 8th bit, `jmp pin goodStop` checks the stop bit through the jmp pin. On a framing error `irq 4 rel` sets a sticky flag, `wait 1 pin 0` waits for the line to go idle and the program restarts without pushing. `jmp pin` runs at cycle {{uartRx.stopCheck}}, {{uartRx.stopCheckBits}} bit times in (the middle of the stop bit). `push` on the good path has no delay, so the next `wait 0 pin 0` is already armed even if the sender's clock is slightly fast.
+Let cycle 0 be the cycle in which `wait 0 pin 0` first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). `set x, 7 [10]` takes 1 + 10 = {{uartRx.setLength}} cycles. The first `in pins, 1` therefore runs at cycle {{uartRx.firstSample}}, which is **{{uartRx.firstSampleBits}} bit times** after the engine saw the edge: the middle of data bit 0. Each following `in` (1 cycle) plus `jmp x-- bitLoop [6]` (7 cycles) takes {{uartRx.bitCycles}} cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent between sender and receiver.
 
-Settings: `in pins`, `wait ... pin` and `jmp pin` all map to the RX pin; IN shifts right and autopush is off (the program pushes only after a good stop bit). With shift right, the received byte ends in ISR bits 31:24: software reads the RX word and shifts it right by 24. See `Pico/Docs/PioUartRxExplained.md`.
+| Cycle | Event |
+|---|---|
+| 0 | `wait 0 pin 0` sees the line low |
+| 1 to 11 | `set x, 7 [10]`: 1 cycle + 10 delay |
+| {{uartRx.firstSample}} | first `in pins, 1`: {{uartRx.firstSampleBits}} bit times in, the middle of data bit 0 |
+| 12 + 8k | `in` for data bit k (`in` 1 cycle + `jmp x-- bitLoop [6]` 7 cycles = 8) |
+| {{uartRx.stopCheck}} | `jmp pin goodStop`: {{uartRx.stopCheckBits}} bit times in, the middle of the stop bit |
+| 77 | `push` (good stop bit) or `irq 4 rel` (the error path) |
+
+After the 8th bit, `jmp pin goodStop` checks the stop bit through the jmp pin. `push` on the good path has no delay: that leaves slack, so the next `wait 0 pin 0` is already armed when the next start bit arrives even if the sender's clock is slightly fast.
+
+**Framing errors.** If the stop bit is low, `jmp pin` falls through to `irq 4 rel`, which sets the sticky PIO flag `4 + state machine number`; `wait 1 pin 0` then waits for the line to return to idle and `jmp start` restarts without pushing the bad byte. A break (line held low) is handled the same way, so it does not produce a stream of zero bytes.
+
+**The FIFO word.** UART sends the least significant bit first. The ISR shifts **right**, so each new bit enters at bit 31 and earlier bits move down. After 8 bits the first bit received (d0) is at bit 24 and the last (d7) at bit 31: the byte is in bits **31:24** of the word pushed to the RX FIFO, and software shifts it right by 24 (`CustomPioUartRx::read()` returns `word >> 24`). `push` is explicit (autopush off, the program pushes only after a good stop bit), so the ISR is cleared on every push.
+
+Settings in `CustomPioUartRx::new` (see [how a program is set up in Rust](PicoFirmware.md#pioSetup)):
+
+| Setting | Why |
+|---|---|
+| `pio_file!` + `load_program` | assembles `UartRx.pio` at compile time and places it in instruction memory |
+| `set_pull(Pull::Up)` on the RX pin | an unconnected line reads as idle (high) |
+| `set_in_pins` = the RX pin | pin 0 of `in pins` and `wait ... pin` |
+| `set_jmp_pin` = the RX pin | the pin `jmp pin` tests (the stop bit) |
+| `shift_in`: `direction = Right`, `auto_fill = false`, `threshold = 32` | LSB first, byte in bits 31:24, explicit `push` |
+| `fifo_join = RxOnly` | an 8-deep RX FIFO (Pico only) |
+| `clock_divider_x256 = sysclk * 256 / (8 * baud)` | 8 cycles per bit, 16.8 fixed point |
+
+`read()` awaits the RX FIFO and returns the top byte.
+
+**Testing.** On the Pico, `PioUartVsHwUart` feeds `CustomPioUartTx` (GP2) into the Pico's UART0 and checks the echo on `CustomPioUartRx` (GP3), with two jumpers ([T2](HardwareTests.md#hwT2)). The engine runs this same program in `make sim`: [PioEngineTb](Testing.md#engineTests) (`runUartLoop`, `runFrameErr`) and `PioUartTb` ([UART host link tests](Testing.md#linkTests)).
 
 </div></details>
 
@@ -115,9 +172,9 @@ Data changes on the rising edge; the slave samples on the falling edge. Three in
 
 </div>
 
-<include src="Site/Src/Figures/SpiMode0Timing.html"></include>
+<include src="docs/Site/Figures/SpiMode0Timing.html"></include>
 
-<include src="Site/Src/Figures/SpiMode1Timing.html"></include>
+<include src="docs/Site/Figures/SpiMode1Timing.html"></include>
 
 <snip src="Pico/src/PioPrograms/SpiCpha0.pio" title="SpiCpha0.pio"></snip>
 
@@ -143,9 +200,9 @@ It needed three things from the engine and the pads that a UART or SPI program d
 
 Side-set on the direction (`.side_set 1 opt pindirs`), `wait 1 pin, 1` on SCL for clock stretching, `jmp pin` on SDA for the acknowledge and `irq wait 0 rel` on an unexpected NAK already ran on the engine.
 
-<include src="Site/Src/Figures/I2cOverviewTiming.html"></include>
+<include src="docs/Site/Figures/I2cOverviewTiming.html"></include>
 
-<include src="Site/Src/Figures/I2cBitTiming.html"></include>
+<include src="docs/Site/Figures/I2cBitTiming.html"></include>
 
 ### Record format {#i2cWord}
 
@@ -217,7 +274,7 @@ There is one state machine, so receive and send share one program in the 32-word
 - **Start-up:** the program first waits for 64 µs of continuous idle clock (`jmp pin` and `jmp x--`), longer than the high phase of a bit (at most about 50 µs), so it joins a frame boundary and not the middle of a frame. It does no further re-synchronisation: a spurious clock pulse shifts every later frame, and a reload is the recovery (as with the SPI slave in [T6](HardwareTests.md#hwT6)).
 - **Loading while a device is attached:** before the [pad release](TopLevel.md#pioPads) a load drove the lines low; with it, the lines stay released until the program runs.
 
-<include src="Site/Src/Figures/Ps2SendTiming.html"></include>
+<include src="docs/Site/Figures/Ps2SendTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>Numbers and the 5 V warning</summary><div class="detailBody">
 
@@ -251,7 +308,7 @@ The pads are push-pull (no output-enable inversion). SWCLK is the side-set pin (
 
 How [PioSwd.py](HostTools.md#pioSwd) builds a transaction, the mode-select sequences and the RP2040 and RP2350 specifics out of the two primitives is on the host tools page. In simulation the target is `Fpga/Sim/SwdTargetModel.h`, a multidrop debug port with SW-DP v2 behaviour ([models](Testing.md#models)).
 
-<include src="Site/Src/Figures/SwdRequestTiming.html"></include>
+<include src="docs/Site/Figures/SwdRequestTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>SwdCapture.pio: a logic analyser for the same bus (Pico only)</summary><div class="detailBody">
 
@@ -285,7 +342,7 @@ JTAG (IEEE 1149.1) is a synchronous four-wire protocol: TCK, TMS and TDI from th
 
 TCK is the side-set pin (pad 0), TDI and TMS the OUT pins (pads 1 and 2), TDO the IN pin (pad 3); the pads are push-pull. A clock takes {{jtag.bitCycles}} PIO cycles (4 + 4 + the `jmp`), so `--clkDiv 2` at 27 MHz gives a {{jtag.clockMHz}} MHz TCK. TDI and TMS change while TCK goes low and the target samples them on the rising edge; TDO is sampled in the last cycles of the low phase, just before the rising edge, as OpenOCD does, so a target that changes TDO on the falling edge, as the standard says, has settled, even with the input synchroniser's two cycles of latency. TCK stays high and still while the program waits for the host.
 
-<include src="Site/Src/Figures/JtagScanTiming.html"></include>
+<include src="docs/Site/Figures/JtagScanTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>What PioJtag.py builds from the primitive</summary><div class="detailBody">
 
@@ -310,7 +367,7 @@ Low-speed USB is 1.5 Mbps on a differential pair. The idle state is J (D+ low, D
 - The **receiver** waits for D+ to go high (the K that starts the device's SYNC), samples from the middle of that bit every {{usb.bitCycles}} cycles and pushes words of 16 symbols (autopush 32), as many as the command says; the rest of the last word is idle J. On a time-out it pushes one word of 16 SE1 symbols (`ffffffff`), which a device cannot send. The sampling point is not critical: the testbench passes with the first sample anywhere in the first bit and fails when it lands in the next one (delays 0 to 12 pass, 16 and 20 fail; the program uses `nop [5]`).
 - The **bus reset** is SE0 for 12 ms, made by starving the sender: it is told to send 7 words, given one of SE0, and holds the last symbol it drove until the other 6 arrive.
 
-<include src="Site/Src/Figures/UsbTokenTiming.html"></include>
+<include src="docs/Site/Figures/UsbTokenTiming.html"></include>
 
 <div class="why"><b class="whyTitle">Why the padding is in front of the packet</b>
 
@@ -318,7 +375,7 @@ A word is always sent whole, so a packet of 35 symbols goes out in three words o
 
 </div>
 
-<include src="Site/Src/Figures/UsbAnswerTiming.html"></include>
+<include src="docs/Site/Figures/UsbAnswerTiming.html"></include>
 
 <details class="detail" data-level="1"><summary>Limits, stated plainly</summary><div class="detailBody">
 

@@ -19,5 +19,4 @@ abc.history
 __pycache__/
 Formal/*/
 # the documentation website is built from docs/Site/ (make docSite), not committed
-Site/*.html
-Site/Assets/SearchIndex.js
+/Site/

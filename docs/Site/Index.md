@@ -97,8 +97,8 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | `Tools/` | Python host tools and the Rust assembler front end `PioToHex` | [Host tools](HostTools.md), [Build flow](BuildFlow.md) |
 | `Pico/` | Rust/embassy firmware for the Pico 2 | [Pico firmware](PicoFirmware.md) |
 | `Makefile`, `Pio.mk`, `Fpga.mk` | Build, simulate, program | [Build flow](BuildFlow.md) |
-| `docs/Site/`, `docs/Site/Diagrams/` | The documentation: the pages of this site in Markdown and its drawn diagrams (SVG). `Tools/BuildSite.py` (`make docSite`) builds them into `Site/` | [Make targets](BuildFlow.md#targets) |
-| `Site/` | This website as built HTML, with the timing diagrams made from the simulation in `Site/Src/Figures/` | — |
+| `docs/Site/` | The documentation: the pages of this site in Markdown, `Diagrams/` (drawn, SVG), `Figures/` (timing diagrams from the simulation) and `Assets/` (stylesheet and script). `Tools/BuildSite.py` (`make docSite`) builds them into `Site/` | [Make targets](BuildFlow.md#targets) |
+| `Site/` | This website as built HTML (`make docSite`; generated, not committed). Its sources are in `docs/Site/`: the pages, `Diagrams/` (drawn), `Figures/` (timing diagrams made from the simulation) and `Assets/` (stylesheet and script) | — |
 | `src/`, `test/`, `info.yaml` | Tiny Tapeout ASIC: `src/` is the sv2v output of `Fpga/` (`tt_um_pioEmulator`, `make asicSrc`), `test/` its cocotb test | — |
 
 <details class="detail" data-level="1"><summary>Every folder and file, one line each</summary><div class="detailBody">
@@ -169,8 +169,9 @@ Tools/BuildSite.py       builds the documentation website in Site/ from the Mark
 Tools/PioTimingFigures.py  makes the website's timing diagrams from the simulation (make timingFigures)
 Tools/AsicSources.py     copies the sv2v output of the ASIC design into src/ and keeps info.yaml's source_files in step (make asicSrc)
 Tools/AsicFrames.py      the frames the ASIC testbench sends;  AsicSynth.sh: ASIC synthesis the way the gds workflow runs it
-docs/Site/               the pages of this website (Markdown); Diagrams/ holds the drawn diagrams (SVG)
-Site/                    this website, built
+docs/Site/               the pages of this website (Markdown); Diagrams/ the drawn diagrams (SVG), Figures/ the timing
+                         diagrams from the simulation (make timingFigures), Assets/ the stylesheet and script
+Site/                    this website, built by make docSite (not committed)
 src/, test/, info.yaml   Tiny Tapeout ASIC project (separate from the FPGA flow)
 Build/                   generated, git-ignored
 ```

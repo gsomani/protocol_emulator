@@ -382,10 +382,9 @@ loadTopFlash: flash
 # The built pages are not committed (.gitignore); the site workflow builds them on every push.
 # The Markdown renderer lives in its own venv (Build/DocSite/venv), made on first use.
 docVenv := Build/DocSite/venv
-docPackages := markdown-it-py==4.3.0 mdit-py-plugins==0.7.0 PyYAML==6.0.3
-$(docVenv)/.installed: Makefile          # reinstalls when docPackages changes
+$(docVenv)/.installed: Tools/SiteRequirements.txt          # reinstalls when the pinned packages change
 	python3 -m venv $(docVenv)
-	$(docVenv)/bin/pip install -q $(docPackages)
+	$(docVenv)/bin/pip install -q --disable-pip-version-check -r $<
 	touch $@
 .PHONY: docSite
 docSite: $(docVenv)/.installed
@@ -393,7 +392,7 @@ docSite: $(docVenv)/.installed
 
 # The timing diagrams of the website are made from the simulation: the script builds the
 # testbenches with Verilator (tracing on) and reads their waveforms. It needs the assembled programs
-# and the frame files the testbenches read. The result, Site/Src/Figures/, is committed, so
+# and the frame files the testbenches read. The result, docs/Site/Figures/, is committed, so
 # docSite does not need this.
 figureSrc := $(pioPrograms) $(loaderFrames)
 .PHONY: timingFigures timingCheck

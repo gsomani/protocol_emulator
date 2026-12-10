@@ -1,0 +1,4 @@
+# Python packages of the documentation build (Tools/BuildSite.py); make docSite installs them in Build/DocSite/venv
+markdown-it-py==4.3.0
+mdit-py-plugins==0.7.0
+PyYAML==6.0.3
