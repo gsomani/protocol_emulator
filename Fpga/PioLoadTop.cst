@@ -29,9 +29,9 @@ IO_PORT "pad[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_PORT "pad[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_PORT "pad[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_PORT "pad[4]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
-// PMOD J6 pins 7-8: the 10BASE-T PHY's clock probe for now (EthernetClockProbe), its TX pair later.
-// Bank 7 is 3.3 V: the probe's high level measured 3.4 V on 2026-12-10.
-IO_LOC "clockProbe[0]" B13;   // J6 pin 7 (RGB_LCD_B2, IOL8A, bank 7)  120 MHz / 2^27, 0.89 Hz
-IO_LOC "clockProbe[1]" A14;   // J6 pin 8 (RGB_LCD_B3, IOL8B, bank 7)  120 MHz / 16, 7.5 MHz
-IO_PORT "clockProbe[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
-IO_PORT "clockProbe[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+// PMOD J6 pins 7-8: the 10BASE-T transmit pair (EthernetTX), each through a series resistor to TD+ / TD-.
+// Bank 7 is 3.3 V: measured 3.4 V on 2026-12-10. DRIVE=24: the most an LVCMOS33 pad gives (the pair needs ~15 mA).
+IO_LOC "plusTD" B13;    // J6 pin 7 (RGB_LCD_B2, IOL8A, bank 7)  TD+
+IO_LOC "minusTD" A14;   // J6 pin 8 (RGB_LCD_B3, IOL8B, bank 7)  TD-
+IO_PORT "plusTD" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24;
+IO_PORT "minusTD" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=24;

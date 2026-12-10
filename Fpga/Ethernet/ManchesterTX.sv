@@ -30,20 +30,37 @@ module ManchesterTX #(
     output logic       levelLine,                 // 1 = positive (TD+ above TD-), 0 = negative
     output logic       busy                       // a frame or its TP_IDL is on the line
 );
-    localparam int CLOCKS_PER_BIT    = 2 * CLOCKS_PER_HALF_BIT;
-    localparam int CLOCKS_PER_NIBBLE = 4 * CLOCKS_PER_BIT;
-    localparam int PHASE_BITS        = $clog2(CLOCKS_PER_NIBBLE);
-    localparam int IDLE_BITS         = $clog2(START_OF_IDLE_CLOCKS + 1);
+    localparam int HALF_BITS = $clog2(CLOCKS_PER_HALF_BIT);
+    localparam int IDLE_BITS = $clog2(START_OF_IDLE_CLOCKS + 1);
 
-    // where we are in the nibble period: free running, like TX_CLK
-    logic [PHASE_BITS-1:0] phase;
-    logic                  lastPhase;
-    assign lastPhase = phase == PHASE_BITS'(CLOCKS_PER_NIBBLE - 1);
+    // where we are in the nibble period, free running like TX_CLK: the clock in the half-bit, the half, the bit.
+    // Three counters rather than one divided by 12 (the bit and half from a division made the longest path at 120 MHz).
+    logic [HALF_BITS-1:0] halfClock;
+    logic                 secondHalf;
+    logic [1:0]           bitIndex;
+    logic                 endOfHalf, lastPhase;
+    assign endOfHalf = halfClock == HALF_BITS'(CLOCKS_PER_HALF_BIT - 1);
+    assign lastPhase = endOfHalf && secondHalf && bitIndex == 2'd3;
     always_ff @(posedge clk) begin
-        if (!rstN || lastPhase) phase <= '0;
-        else                    phase <= phase + 1'b1;
+        if (!rstN) begin
+            halfClock  <= '0;
+            secondHalf <= 1'b0;
+            bitIndex   <= '0;
+        end else if (endOfHalf) begin
+            halfClock  <= '0;
+            secondHalf <= !secondHalf;
+            if (secondHalf) bitIndex <= bitIndex + 1'b1;
+        end else begin
+            halfClock  <= halfClock + 1'b1;
+        end
     end
-    assign clockTX = phase < PHASE_BITS'(CLOCKS_PER_NIBBLE / 2);
+    // TX_CLK goes to another clock domain (the MAC's synchroniser), so it comes straight from a flop: a compare of
+    // the counters could glitch while they change. High for bits 0 and 1 of the period (24 clocks), low for 2 and 3.
+    // At the end of bit 3 or 0 the next bit is 0 or 1 (high); at the end of bit 1 or 2 it is 2 or 3 (low).
+    always_ff @(posedge clk) begin
+        if (!rstN)                        clockTX <= 1'b1;
+        else if (endOfHalf && secondHalf) clockTX <= bitIndex[1] == bitIndex[0];
+    end
 
     // the MAC's signals, into this domain (settled long before they are taken at lastPhase)
     logic [4:0] syncA, syncB;
@@ -72,14 +89,6 @@ module ManchesterTX #(
         end else if (idleCount != '0) begin
             idleCount <= idleCount - 1'b1;
         end
-    end
-
-    // the bit and the half of it that this clock is in
-    logic [1:0] bitIndex;
-    logic       secondHalf;
-    always_comb begin
-        bitIndex   = 2'(phase / PHASE_BITS'(CLOCKS_PER_BIT));
-        secondHalf = (phase % PHASE_BITS'(CLOCKS_PER_BIT)) >= PHASE_BITS'(CLOCKS_PER_HALF_BIT);
     end
 
     always_comb begin

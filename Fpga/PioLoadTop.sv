@@ -9,7 +9,10 @@
 // LEDs (lit = on): led2 = a program is running, led3 = last load/frame was
 // rejected (until the next good load), led4 = UART framing error seen,
 // led5 = serial activity. Key 2 restarts everything.
-// clockProbe (PMOD J6 pins 7 and 8): the 120 MHz clock of the coming 10BASE-T PHY, divided down (EthernetClockProbe).
+// 10BASE-T transmitter (EthernetTX, 120 MHz) on PMOD J6 pins 7 and 8: TD+ and TD-, each through a series
+// resistor to the magnetics. Its MAC side (MII) is on engine pins above the pads, which only engine 0 drives:
+//   pins 8-11 = TXD[3:0], pin 12 = TX_EN (outputs: they count only where the pin direction is set),
+//   pin 13 = TX_CLK (input). With no Ethernet program loaded the transmitter sends only link pulses.
 `default_nettype none
 
 module PioLoadTop #(
@@ -21,8 +24,14 @@ module PioLoadTop #(
     output logic       uartTx,     // to BL702 USB-UART bridge
     inout  wire  [4:0] pad,        // PMOD J5 pins 5..9
     output logic [3:0] ledN,       // led2..led5, active low
-    output logic [1:0] clockProbe  // PMOD J6 pin 7 = 120 MHz / 2^27 (0.89 Hz), pin 8 = 120 MHz / 16 (7.5 MHz)
+    output logic       plusTD,     // PMOD J6 pin 7: 10BASE-T TD+ (through a series resistor)
+    output logic       minusTD     // PMOD J6 pin 8: 10BASE-T TD-
 );
+    // the engine pins of the MII (above the pads)
+    localparam int MII_TXD_PIN       = 8;       // TXD[3:0] on pins 8-11
+    localparam int MII_TX_EN_PIN     = 12;
+    localparam int MII_TX_CLOCK_PIN  = 13;
+
     // reset: a few clocks after configuration, and while the key is down
     logic [3:0] porCnt = 0;
     logic       keySync0 = 1'b1, keySync = 1'b1;
@@ -45,8 +54,16 @@ module PioLoadTop #(
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
 
+    logic [31:0] padsIn;
     PioPads #(.N_PADS(5)) pads (
-        .pad(pad), .enable(run), .oeInvert(padOeInvert[4:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
+        .pad(pad), .enable(run), .oeInvert(padOeInvert[4:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(padsIn));
+
+    // the engines read the pads and, above them, the PHY's MII outputs
+    logic clockTX;
+    always_comb begin
+        pins.pinsIn                   = padsIn;
+        pins.pinsIn[MII_TX_CLOCK_PIN] = clockTX;
+    end
 
     // status LEDs
     logic rejected = 1'b0, uartError = 1'b0, activity;
@@ -65,8 +82,25 @@ module PioLoadTop #(
 
     assign ledN = ~{activity, uartError, rejected, run};
 
-    // the 120 MHz domain of the 10BASE-T PHY; for now only a probe of its clock
+    // MII TXD and TX_EN from engine 0's pins. A pin counts only while the engine runs and its direction is set, so a
+    // program of another protocol cannot start a frame. They leave this domain from flops (no glitch for the PHY's
+    // synchroniser to catch).
+    logic       enableTX;
+    logic [3:0] dataTX;
+    always_ff @(posedge clk) begin
+        if (!rstN) begin
+            enableTX <= 1'b0;
+            dataTX   <= '0;
+        end else begin
+            enableTX <= run && pins.pinsDir[MII_TX_EN_PIN] && pins.pinsOut[MII_TX_EN_PIN];
+            dataTX   <= pins.pinsOut[MII_TXD_PIN +: 4];
+        end
+    end
+
+    // the 10BASE-T transmitter in the 120 MHz domain
     logic clk120, rst120N;
     EthernetPLL pll (.clk27(clk), .rstN(rstN), .clk120(clk120), .rst120N(rst120N));
-    EthernetClockProbe probe (.clk120(clk120), .rst120N(rst120N), .slow(clockProbe[0]), .fast(clockProbe[1]));
+    EthernetTX ethernetTX (
+        .clk(clk120), .rstN(rst120N), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(),
+        .plusTD(plusTD), .minusTD(minusTD));
 endmodule

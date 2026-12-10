@@ -36,7 +36,7 @@ Each layer holds one kind of concern. `PioLoadTop` holds what belongs to this bo
 | 2 | 7 | N9 | MISO |
 | 3, 4 | 8, 9 | N7, N6 | free |
 
-J5 pins 10–12 are in bank 7 and are not used. The pin reference does not state bank 7's VCCIO; it was measured at 3.3 V (3.4 V on a meter, 2026-12-10) on the `clockProbe` pins. J5 pins 1–2 are +3V3 (never connect them) and 3–4 are GND. J5 is shared with the RGB LCD connector, so leave the LCD unplugged. The pads have the FPGA pull-up enabled and are 3.3 V only.
+J5 pins 10–12 are in bank 7 and are not used. The pin reference does not state bank 7's VCCIO; it was measured at 3.3 V (3.4 V on a meter, 2026-12-10) on J6 pins 7 and 8 (now the 10BASE-T transmit pair). J5 pins 1–2 are +3V3 (never connect them) and 3–4 are GND. J5 is shared with the RGB LCD connector, so leave the LCD unplugged. The pads have the FPGA pull-up enabled and are 3.3 V only.
 
 | LED (lit) | Meaning |
 |---|---|
@@ -57,9 +57,19 @@ All ports of `PioLoadTop` and their constraints (`Fpga/PioLoadTop.cst`):
 | `uartTx` | M11 | to the BL702 UART bridge |
 | `uartRx` | T13 | from the BL702 UART bridge (pull-up) |
 | `pad[0]` … `pad[4]` | L9 N8 N9 N7 N6 | PMOD J5 pins 5 to 9, LVCMOS33, pull-up |
-| `clockProbe[1:0]` | B13 A14 | PMOD J6 pins 7 and 8: the 120 MHz clock of the coming 10BASE-T PHY divided by 2<sup>27</sup> (0.89 Hz) and by 16 (7.5 MHz); bank 7, 3.3 V |
+| `plusTD`, `minusTD` | B13 A14 | PMOD J6 pins 7 and 8: the 10BASE-T transmit pair (TD+, TD−), each through a series resistor to the magnetics; LVCMOS33, `DRIVE=24`; bank 7, 3.3 V |
 
-**The 120 MHz clock (step 0 of 10BASE-T).** `EthernetPLL` (`Fpga/Ethernet/EthernetPLL.sv`) makes 120 MHz from the 27 MHz oscillator with the GW2A's `rPLL` (27 × 40 / 9: 3 MHz phase detector, 960 MHz VCO), with a reset synchronised to that clock that waits for the lock. It is the clock the 10BASE-T PHY will run on: 6 clocks per Manchester half-bit. For now only `EthernetClockProbe` runs on it and puts two divided copies on `clockProbe`, to check the PLL on the board. On the board (2026-12-10, logic analyser) the slow probe toggled every 0.55929 s (2<sup>26</sup> / 120 MHz = 0.55924 s) and the fast one ran at 7.4993 MHz: 120 MHz, with the board's crystal and the analyser's about 90 ppm apart. The engines and the host link stay on 27 MHz. `Fpga/PioLoadTop.sdc` constrains `clk120` to 120 MHz (nextpnr does not derive a PLL's output frequency), and `Fpga/Gowin/GowinCells.sv` declares `rPLL` for yosys-slang, which needs a SystemVerilog declaration of a primitive that takes parameters.
+**The 10BASE-T transmitter.** `EthernetPLL` (`Fpga/Ethernet/EthernetPLL.sv`) makes 120 MHz from the 27 MHz oscillator with the GW2A's `rPLL` (27 × 40 / 9: 3 MHz phase detector, 960 MHz VCO), with a reset synchronised to that clock that waits for the lock. `EthernetTX` runs on it (6 clocks per Manchester half-bit) and drives `plusTD` and `minusTD`: link pulses every 16 ms while idle, and the frames a MAC program on engine 0 sends. The engines and the host link stay on 27 MHz. On the board (2026-12-10, logic analyser), with a probe on these pins before the transmitter replaced it, the clock divided by 2<sup>26</sup> toggled every 0.55929 s (2<sup>26</sup> / 120 MHz = 0.55924 s) and divided by 16 ran at 7.4993 MHz: 120 MHz, with the board's crystal and the analyser's about 90 ppm apart. `Fpga/PioLoadTop.sdc` constrains `clk120` to 120 MHz (nextpnr does not derive a PLL's output frequency), and `Fpga/Gowin/GowinCells.sv` declares `rPLL` for yosys-slang, which needs a SystemVerilog declaration of a primitive that takes parameters.
+
+The MAC side of the transmitter is the transmit half of MII, on engine pins above the pads (which only engine 0 drives; the pads are pins 0–4):
+
+| Engine pin | MII signal | Direction (engine) | Notes |
+|---|---|---|---|
+| 8–11 | TXD[3:0] | out | bit 0 of a nibble goes on the line first |
+| 12 | TX_EN | out | counts only while the engine runs and the pin's direction is set, so a program of another protocol cannot start a frame |
+| 13 | TX_CLK | in | 2.5 MHz from the PHY; the engine changes TXD and TX_EN after it rises, the PHY takes them about 390 ns after the rise |
+
+TXD and TX_EN leave the 27 MHz domain from flops and TX_CLK leaves the 120 MHz domain from a flop, so neither synchroniser can catch a glitch.
 
 The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5 and J6 are 2×6 sockets with pins 1–2 = +3V3 (an output, never connect it), pins 3–4 = GND, and pins 5–12 carrying the signals listed in `TangPrimer20KDock.cst`. Those nets are shared with the 40-pin LCD connector J7, which is why the LCD must stay unplugged. The schematic does not state bank voltages: bank 3 (where L9 and N8 live) also carries other 3.3 V peripherals and the pins are constrained `LVCMOS33`, but measure or confirm the VCCIO of your board revision before connecting a 3.3 V Pico. The key pin T3 is in a 1.5 V bank, hence `LVCMOS15`.
 
