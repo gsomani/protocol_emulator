@@ -12,15 +12,13 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 2 | Transmitter in the bitstream on PMOD J6 (B13 TD+, A14 TD−); link pulses 16.0014 ms apart on the analyser | 79c1ad8 |
 | 3 | Receiver RTL and bench (`EthernetRX`: ManchesterRX, MIIRXAlign; `EthernetRXTb`) | e7360ad |
 | 3 | Receive pair on two ordinary inputs (`PairInput`, C12 RD+, B12 RD−); levels and hold checked on the board | c8ed15d, 9df89f8 |
+| 4 | Formal round trip (`Formal/EthernetLoop.sby`, `bmc`, 700 clocks, abc `bmc3`, in `make formal`): every nibble out in order with RX_DV, 99 + 48 k clocks, one end rise, nothing else; needs ≥ 6 preamble nibbles | 563a316 |
 
 MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14–17, RX_DV 18, RX_CLK 19, CRS 20.
 `probeRX` on B14 (J6 pin 9) shows the receive line as one bit.
 
 ## Remaining steps
 
-4. **Formal round trip.** Connect `EthernetTX`'s pads to `EthernetRX`'s inputs and prove (SymbiYosys, as in
-   `Formal/`) that every nibble sent comes out of the receiver in order, with RX_DV framing it, and nothing else. Ideal
-   timing (no jitter) and a bounded depth long enough for a short frame.
 5. **EthMacTX.pio and a Python frame tool.** The MAC program drives TXD/TX_EN on TX_CLK: preamble (7 × 55), SFD (D5),
    the frame, FCS. The tool (in `Tools/`) builds the frame bytes, computes the CRC-32 FCS, and turns them into the
    data the engine sends. Check in simulation (`PioLoadTopTb` with the PHY) and on the analyser.
@@ -53,6 +51,11 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 
 ## Open points
 
+- **Preamble margin.** The formal round trip (step 4) shows the receiver needs 6 nibbles of `5` before the `D`, not
+  5: a frame right after a link pulse (or another frame's start of idle) loses a bit, because `PairInput` holds the
+  line high and the first edge is a bit boundary. A real frame has 15, so 9 to spare with ideal timing; with jitter
+  each lost or rejected preamble bit comes off that (`EthernetRXTb` with a 24-bit preamble: ±8 ns). The `cover`
+  task (about 20 minutes) is not in `make formal`.
 - **The GW2A's differential input does not work with apicula.** On the board, both `ELVDS_IBUF` (C12/B12) and
   `TLVDS_IBUF` (D14/E15, a true pair) read 0 whatever RD− did. Worth confirming with Gowin's IDE (to tell a toolchain
   fault from a board or bank one) and reporting to apicula. If it can be made to work, it would let long cables work.
