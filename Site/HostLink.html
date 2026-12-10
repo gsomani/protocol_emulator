@@ -259,7 +259,7 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <tr><td><code>ST_WAIT_HIGH</code></td><td>After a framing error, wait until the line is idle</td></tr>
 </table>
 <p><code>CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = 234</code> at 27 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.</p></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartRx.sv &middot; lines 13-92 (80)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="13">module HostUartRx #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartRx.sv &middot; lines 13-94 (82)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="13">module HostUartRx #(
     parameter int CLK_HZ = 27_000_000,
     parameter int BAUD   = 115_200
 ) (
@@ -288,6 +288,8 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
         if (!rstN) begin
             state   &lt;= ST_IDLE;
+            cnt     &lt;= &#x27;0;                  // reset so gate-level sim cannot leak X into the
+            bitIdx  &lt;= &#x27;0;                  // re-encoded state bits via `cnt == &#x27;0`
             rxSync0 &lt;= 1&#x27;b1;
             rxSync  &lt;= 1&#x27;b1;
         end else begin
@@ -358,7 +360,7 @@ endmodule</code></pre></div></details>
 </svg>
 <figcaption>Sending <code>A5</code>: a start bit, the data LSB first, and a stop bit, ten bit times in all. <code>periodsLeft</code> counts down 10 &#8230; 1 and <code>ready</code> stays low until it reaches 0. The next byte can start in the clock after.</figcaption>
 </figure>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartTx.sv &middot; lines 7-47 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module HostUartTx #(
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Source</span><span class="snipMeta">Fpga/Pio/HostUartTx.sv &middot; lines 7-49 (43)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="sv" data-start="7">module HostUartTx #(
     parameter int CLK_HZ = 27_000_000,
     parameter int BAUD   = 115_200
 ) (
@@ -380,6 +382,8 @@ endmodule</code></pre></div></details>
         if (!rstN) begin
             tx          &lt;= 1&#x27;b1;
             periodsLeft &lt;= 0;
+            cnt         &lt;= &#x27;0;                      // reset so gate-level sim cannot leak X into
+            shift       &lt;= &#x27;1;                      // periodsLeft/tx through the netlist&#x27;s muxes
         end else if (bytes.ready) begin
             if (bytes.valid) begin
                 tx          &lt;= 1&#x27;b0;                 // start bit

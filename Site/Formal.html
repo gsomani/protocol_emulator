@@ -1651,8 +1651,8 @@ endmodule</code></pre></div></details>
 
 <h2 id="formalEquiv">From the SystemVerilog to the chip</h2>
 <p>Two equivalence checks (EQY) cover the steps between the code that is proved and simulated and the chip. <code>Formal/AsicSrc.eqy</code> proves <code>src/</code>, the sv2v output the GDS flow reads, equivalent to <code>Fpga/</code>. <code>Formal/AsicNetlist.eqy</code> proves the routed gate-level netlist of a GDS run equivalent to that run's <code>src/</code>, with the cells' logic taken from the PDK's Liberty file; the flow's own LVS then ties the layout to that netlist. Both pair every flip-flop by name, so each partition is the logic in front of one flip-flop and a pass is an unbounded proof.</p>
-<p>Synthesis re-encodes two state machines one-hot (<code>core.responder.state</code>, <code>core.uart.state</code>). The <code>[recode]</code> sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (<code>Formal/FsmStateSanitize.v</code>), since a partition sees the state register as a free input. Flip-flops that synthesis removed as constant (the pad synchronisers the ASIC ties low, and three registers without a reset that are only ever written one value) are removed from the RTL side too, and a flip-flop that drives an output port is matched by the port's name. The netlist is only as recent as the last GDS run: after a change under <code>src/</code>, run the <code>gds</code> workflow, then <code>make gdsNetlist formalNetlist</code>.</p>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">AsicNetlist.eqy</span><span class="snipMeta">Formal/AsicNetlist.eqy &middot; lines 1-236 (236)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1"># Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run&#x27;s
+<p>Synthesis re-encodes two state machines one-hot (<code>core.responder.state</code>, <code>core.uart.state</code>). The <code>[recode]</code> sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (<code>Formal/FsmStateSanitize.v</code>), since a partition sees the state register as a free input. Flip-flops that synthesis removed as constant (the pad synchronisers the ASIC ties low, and three registers without a reset that are only ever written one value) are removed from the RTL side too, and a flip-flop that drives an output port is matched by the port's name. The netlist is only as recent as the last GDS run: after a change under <code>src/</code> is pushed and the <code>gds</code> workflow (which runs on every push) has finished, run <code>make gdsNetlist formalNetlist</code>. The quicker <code>synth</code> workflow, also on every push, synthesises and places the design in minutes and runs the cocotb tests on the synthesised netlist at gate level.</p>
+<details class="snippet" data-level="2"><summary><span class="snipTitle">AsicNetlist.eqy</span><span class="snipMeta">Formal/AsicNetlist.eqy &middot; lines 1-242 (242)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="txt" data-start="1"># Equivalence of the synthesised netlist that the Tiny Tapeout GDS flow (LibreLane) hardened against the sources it read: a GDS run&#x27;s
 # tt_submission artifact holds both (src/*.v, the sv2v output, and tt_submission/tt_um_pioEmulator.v, the routed gate-level netlist).
 # With Formal/AsicSrc.eqy (Fpga/ against src/) this closes the chain from the SystemVerilog to the cells on the chip.
 # Run: make formalNetlist   (make gdsNetlist first fetches the artifact of the latest successful gds workflow run into Build/Gds/)
@@ -1816,31 +1816,37 @@ opt_clean
 # the flow ties every flip-flop&#x27;s asynchronous reset high (the design resets synchronously): the constant removes the reset
 opt -purge
 simplemap t:$*dff*
-# frameType[7:2] as on the RTL side (the netlist has no [4]): a routed netlist keeps the flip-flops and reads them, each proved here to
-# stay 0 once 0 on the netlist&#x27;s own logic, then tied; a netlist whose synthesis tied their inputs has none left after opt -purge, and
-# gets the wire, tied to 0 (setundef -undriven only touches a wire nothing drives)
+# frameType[7:2] and payloadTotal[8] as on the RTL side (the netlist has no frameType[4]): a routed netlist keeps the flip-flops and
+# reads them, each proved here to stay 0 once 0 on the netlist&#x27;s own logic, then tied; a netlist whose synthesis tied their inputs has
+# none left after opt -purge, and gets the wire, tied to 0 (setundef -undriven only touches a wire nothing drives). Left as a flip-flop,
+# payloadTotal[8] would start at 1 in an induction step while the RTL&#x27;s is tied: yosys 0.71&#x27;s netlist reads it in parser.state&#x27;s logic
 cd tt_um_pioEmulator
 add -wire \core.frame.frameType[2] 1
 add -wire \core.frame.frameType[3] 1
 add -wire \core.frame.frameType[5] 1
 add -wire \core.frame.frameType[6] 1
 add -wire \core.frame.frameType[7] 1
+add -wire \core.parser.payloadTotal[8] 1
 setundef -undriven -zero w:core.frame.frameType?2? w:core.frame.frameType?3? w:core.frame.frameType?5? w:core.frame.frameType?6? w:core.frame.frameType?7?
+setundef -undriven -zero w:core.parser.payloadTotal?8?
 sat -seq 2 -set-at 1 \core.frame.frameType[2] 0 -prove \core.frame.frameType[2] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[3] 0 -prove \core.frame.frameType[3] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[5] 0 -prove \core.frame.frameType[5] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[6] 0 -prove \core.frame.frameType[6] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[7] 0 -prove \core.frame.frameType[7] 0 -verify
+sat -seq 2 -set-at 1 \core.parser.payloadTotal[8] 0 -prove \core.parser.payloadTotal[8] 0 -verify
 delete w:core.frame.frameType?2? %x:+[Q] w:core.frame.frameType?2? %d
 delete w:core.frame.frameType?3? %x:+[Q] w:core.frame.frameType?3? %d
 delete w:core.frame.frameType?5? %x:+[Q] w:core.frame.frameType?5? %d
 delete w:core.frame.frameType?6? %x:+[Q] w:core.frame.frameType?6? %d
 delete w:core.frame.frameType?7? %x:+[Q] w:core.frame.frameType?7? %d
+delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
 connect -set \core.frame.frameType[2] 1&#x27;0
 connect -set \core.frame.frameType[3] 1&#x27;0
 connect -set \core.frame.frameType[5] 1&#x27;0
 connect -set \core.frame.frameType[6] 1&#x27;0
 connect -set \core.frame.frameType[7] 1&#x27;0
+connect -set \core.parser.payloadTotal[8] 1&#x27;0
 cd ..
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d

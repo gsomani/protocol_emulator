@@ -183,7 +183,7 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 <p>The Pico answers at address 0x50 like a small register EEPROM. <code>write [reg, data...]</code> stores data from <code>reg</code> with the pointer advancing. <code>write [reg], restart, read n</code> returns n registers. Register <i>i</i> starts as <code>(7 i + 3) mod 256</code>, the same file <code>I2cSlaveModel</code> has in simulation. Internal pull-ups are weak; for a bus faster than about 20 kHz fit 4.7 k&Omega; pull-ups to 3.3 V on both lines.</p></div></details>
 
 <h2 id="shared">Shared helpers</h2>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-88 (88)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
+<details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-67 (67)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
 //!
 //! Pin map (Pico 2):
 //!
@@ -218,37 +218,17 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
 
 use embassy_rp::bind_interrupts;
 use embassy_rp::i2c::InterruptHandler as I2cInterruptHandler;
-use embassy_rp::peripherals::{I2C0, I2C1, PIO0, USB};
+use embassy_rp::peripherals::{I2C1, PIO0, USB};
 use embassy_rp::pio::InterruptHandler;
+
+/// How often the emulators print their report line over USB serial, in milliseconds (five times a second).
+pub const REPORT_INTERVAL_MS: u64 = 200;
 
 /// Baud rate used by every UART in this project.
 pub const BAUD_RATE: u32 = 115_200;
 
-/// Test payload: 0x41 then 0x55. 0x55 is `01010101`, so it shows up as a clean
-/// alternating waveform on a scope or logic analyser.
-pub const TEST_MESSAGE: &amp;[u8] = b&quot;AU&quot;;
-
-/// Bytes per test round: `A`, `U`, then a rotating printable character and its
-/// mirror image in the printable range (0x20 is paired with 0x7E, and so on).
-pub const TEST_FRAME_LEN: usize = 4;
-
-/// First and last printable ASCII characters (space and `~`).
-const PRINTABLE_FIRST: u8 = 0x20;
-const PRINTABLE_LAST: u8 = 0x7E;
-const PRINTABLE_COUNT: u32 = (PRINTABLE_LAST - PRINTABLE_FIRST) as u32 + 1;
-
-/// Builds the test payload for `round`. Every byte is printable ASCII, so the
-/// traffic reads cleanly in a serial terminal; over 95 rounds every
-/// printable character crosses the link as both the rotating and the mirrored byte.
-pub fn testFrame(round: u32) -&gt; [u8; TEST_FRAME_LEN] {
-    let offset = (round % PRINTABLE_COUNT) as u8;
-    [
-        TEST_MESSAGE[0],
-        TEST_MESSAGE[1],
-        PRINTABLE_FIRST + offset,
-        PRINTABLE_LAST - offset,
-    ]
-}
+/// The test payload and frames, kept with their checker in `UartFrames` (which is tested on the host).
+pub use crate::UartFrames::{testFrame, TEST_FRAME_LEN, TEST_MESSAGE};
 
 /// How long a receiver waits for one byte before the round counts as failed.
 /// A byte takes about 87 us at 115200 baud; this leaves a wide margin.
@@ -263,10 +243,9 @@ pub const SEND_INTERVAL_MS: u64 = 10;
 pub const ROUND_INTERVAL_MS: u64 = 100;
 
 bind_interrupts!(
-    /// Interrupt bindings required by the PIO0, I2C0, I2C1 and USB drivers.
+    /// Interrupt bindings required by the PIO0, I2C1 and USB drivers.
     pub struct Irqs {
         PIO0_IRQ_0 =&gt; InterruptHandler&lt;PIO0&gt;;
-        I2C0_IRQ =&gt; I2cInterruptHandler&lt;I2C0&gt;;
         I2C1_IRQ =&gt; I2cInterruptHandler&lt;I2C1&gt;;
         USBCTRL_IRQ =&gt; embassy_rp::usb::InterruptHandler&lt;USB&gt;;
     }
@@ -379,7 +358,7 @@ impl RoundStats {
         );
     }
 }</code></pre></div></details>
-<details class="snippet" data-level="2"><summary><span class="snipTitle">StatusLed.rs</span><span class="snipMeta">Pico/src/StatusLed.rs &middot; lines 1-47 (47)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Pass/fail indicator on the onboard LED (GP25 on a Pico 2).
+<details class="snippet" data-level="2"><summary><span class="snipTitle">StatusLed.rs</span><span class="snipMeta">Pico/src/StatusLed.rs &middot; lines 1-42 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Pass/fail indicator on the onboard LED (GP25 on a Pico 2).
 //!
 //! * off: no round has finished yet
 //! * steady on: every round so far passed
@@ -419,11 +398,6 @@ impl&lt;&#x27;d&gt; StatusLed&lt;&#x27;d&gt; {
             true
         };
         self.led.set_level(if on { Level::High } else { Level::Low });
-    }
-
-    /// True once any round has failed.
-    pub fn hasFailed(&amp;self) -&gt; bool {
-        self.failed
     }
 }</code></pre></div></details>
 

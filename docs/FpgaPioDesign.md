@@ -483,7 +483,7 @@ The tests T1 to T15 (wiring, expected results, the Pico firmware each one uses) 
   `HostUartRx`/`HostUartTx` (921600 baud is about 3 % off with an integer divide).
 * T4 passed on the board with a loopback jumper only; no real SPI device and no
   logic-analyser capture of SCK yet.
-* The Tiny Tapeout ASIC top level `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`, 8x4 tiles) is simulated only; synthesised area is 0.46 mm² (yosys, `sg13cmos5l` typical corner), no GDS run yet.
+* The Tiny Tapeout ASIC top level `tt_um_pioEmulator` (`Fpga/PioAsicTop.sv`, 8x4 tiles) has not been fabricated: it is checked in simulation (RTL and gate level) and its GDS builds in CI (the `gds` workflow passes); the DRC precheck runs only by hand. The synthesised area is in the `synth` workflow's summary.
 * **Program memory in SRAM macros (`PROG_SRAM`, off by default):** each engine's 64 x 16 program RAM is 83,005 um² as flops (yosys, `sg13cmos5l`
   typical corner; 1,024 flops) and the IHP macro `RM_IHPSG13_1P_64x16_c2` is 15,240 um², about 135,000 um² (29 %) less for the two engines.
   The macro has one port and a registered read, so `PioEngine` asks for the address of the *next* instruction (`nst.pc`; 0 while stopped) and

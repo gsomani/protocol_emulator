@@ -79,8 +79,8 @@ run's `src/`, with the cells' logic read from the PDK's Liberty file (the layout
 Both match every flip-flop by name, so a pass is unbounded. Synthesis re-encodes two state machines one-hot
 (`core.responder.state`, `core.uart.state`); the `[recode]` sections map them back, from the table in the synthesis log,
 and on the RTL side the codes those machines never take are don't-care (`Formal/FsmStateSanitize.v`).
-The netlist is only as recent as the last GDS run: after a change under `src/`, run the `gds` workflow, then
-`make gdsNetlist formalNetlist`. For a quicker check, `make asicSynth formalSynth` synthesises the current `src/` locally
+The netlist is only as recent as the last GDS run: after a change under `src/` is pushed and the `gds` workflow has
+finished, run `make gdsNetlist formalNetlist`. For a quicker check, `make asicSynth formalSynth` synthesises the current `src/` locally
 the way the workflow does (`Tools/AsicSynth.sh`: Python 3.11, tt-support-tools `main`, LibreLane `3.1.0rc1`) and checks
 that netlist; it covers synthesis only, not the buffers and resizing of place and route. Locally the script takes yosys
 0.71 from PyPI (`pyosys`, the version in LibreLane's container image) and the PDK installed in `~/.ciel`, so nothing big
@@ -90,7 +90,18 @@ carries on through floorplan, PDN, global placement, the resizer's repair and de
 (`LIBRELANE_TO=OpenROAD.DetailedPlacement`, a few minutes more), so a design that no longer fits the tile fails on push
 rather than hours into a GDS run. It uploads the synthesised netlist as the `synth_netlist` artifact, with the placement's
 metrics (utilisation, setup slack after global placement) in `tt_submission/stats/metrics.json` and the run's summary.
-CTS, routing, signoff and the GDS itself stay with the manual `gds` workflow.
+The cocotb tests in `test/` then run on that netlist at gate level (`GATES=yes`, the PDK's cell models, the iverilog build
+the `gds` workflow's `gl_test` uses), with the results and waveform in the `synth_gl_test_results` artifact: the gate-level
+X behaviour shows up in minutes rather than after a GDS run. If a step after synthesis fails (placement, say), the
+netlist is still uploaded and tested, and the workflow fails with LibreLane's status. CTS, routing, signoff and the GDS
+itself stay with the `gds` workflow.
+
+The `gds` workflow runs on every push too (about three hours; a newer push cancels the run in progress on the same branch,
+but never one started by hand). Its `precheck` job (DRC, about four to five hours) runs only when the workflow is started
+by hand. Two settings in `src/config.json` came out of these runs: `EXTRA_EXCLUDED_CELLS` keeps the IO pad cells
+(`sg13cmos5l_IOPad*`) out of synthesis and place and route, since LibreLane hands the pad library to synthesis and ABC
+used pad cells as buffers, which placement then could not place (GRT-0010); and the resizer's hold slack margins are
+0.2 ns (placement) and 0.1 ns (global routing), which cleared two hold violations at the fast corner.
 
 Found by these proofs and fixed: the clock divider's long period wrapped to one clock at `clkDivInt` 65535 with a
 fraction (`divPeriod` is now 17 bits); an `out exec` / `mov exec` applied its own delay before the executed instruction
@@ -111,7 +122,7 @@ make asicTest         # the cocotb test of the Tiny Tapeout CI (test/test.py; Py
 ```
 
 Run `make asicSrc` after changing anything under `Fpga/`: `src/` is what the GDS workflow reads. The hardening runs
-in GitHub Actions (workflow `gds`, started by hand); [Tiny Tapeout's guide](https://www.tinytapeout.com/guides/local-hardening/)
+in GitHub Actions (workflow `gds`, on every push; its DRC `precheck` only when started by hand); [Tiny Tapeout's guide](https://www.tinytapeout.com/guides/local-hardening/)
 describes a local run.
 
 ## Documentation
