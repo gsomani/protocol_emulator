@@ -10,8 +10,10 @@ PROJECT_SOURCES = $(shell sed -n 's/^    - "\(.*\.sv\)"$$/\1/p' $(PWD)/../info.y
 
 ifneq ($(GATES),yes)
 
-# RTL simulation: Verilator, as Icarus Verilog does not read the interfaces and packages of the sources
-SIM ?= verilator
+# RTL simulation: Verilator, as Icarus Verilog does not read the interfaces and packages of the sources. Not for `make clean`:
+# cocotb's simulator makefile stops when its simulator is missing, and the gate-level runs (the synth workflow, tt-gds-action's
+# gl_test) call `make clean` without GATES=yes where only Icarus Verilog is installed
+SIM ?= $(if $(filter clean,$(MAKECMDGOALS)),icarus,verilator)
 SIM_BUILD				= sim_build/rtl
 VERILOG_SOURCES += $(addprefix $(SRC_DIR)/,$(PROJECT_SOURCES))
 # --timing for the testbench's delays; the waveform as an FST file (tb.v's $$dumpfile), as Icarus writes it; the sources are linted
