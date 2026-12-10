@@ -119,6 +119,8 @@ src/                     the design both targets share (Tiny Tapeout reads this 
 Fpga/                    the FPGA board only, and the testbenches
   PioLoadTop.sv/.cst     board top level for the UART-programmed engine
   PioPads.sv             its pad cells (tri-state, read back)
+  Ethernet/              the 10BASE-T PHY at 120 MHz: EthernetPLL, EthernetTX (ManchesterTX, NLPGen, TXDriver)
+  Gowin/GowinCells.sv    Gowin primitives declared for yosys-slang (synthesis only)
   Lint/Lint.vlt          Verilator lint waivers (make lint)
   Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
     ClockBench.h         time and clock handling shared by the C++ testbenches (checks, optional waveform)
@@ -129,6 +131,7 @@ Fpga/                    the FPGA board only, and the testbenches
     PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioCrcHwTb, PioAsicTb, PioLoadTopTb
                          UART link testbenches, up to the board top level (PioUsbCrcTb is PioUsbNrziTb.cpp built with USB_CRC);
                          make loaderSim also builds each link testbench a second time as <Name>SramTb (PROG_SRAM=1)
+    EthernetTXTb         the 10BASE-T transmitter (Fpga/Ethernet/EthernetTX) at 120 MHz; ManchesterLineCheck.h decodes its pads
     PioLoadCoreDut.sv    the one top level of the protocol testbenches: PioLoadCore + PioPads, pads and pulls set per testbench (Makefile)
     PioPicoTargetDut.sv  top level of the testbenches that run the Pico-only emulator programs (PioJtagTapPioTb, PioSwdTargetPioTb)
     PioAsicDut.sv        top level of the ASIC testbench
