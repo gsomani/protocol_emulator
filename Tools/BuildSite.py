@@ -48,7 +48,8 @@ documentation cannot drift from the code:
 
 A directive whose file or pattern is not found, or a link to a page or #anchor of the site that does not
 exist, stops the build, so a renamed file or module is
-noticed immediately. Everything is static: open Site/Index.html in a browser.
+noticed immediately. Everything is static: open Site/Index.html in a browser. The built pages are not
+committed (.gitignore); the site workflow builds them on every push.
 """
 
 import html

@@ -379,6 +379,7 @@ loadTopProg: prog
 loadTopFlash: flash
 
 # Documentation website: docs/Site/*.md (Markdown, with code snippets taken from the sources) -> Site/*.html.
+# The built pages are not committed (.gitignore); the site workflow builds them on every push.
 # The Markdown renderer lives in its own venv (Build/DocSite/venv), made on first use.
 docVenv := Build/DocSite/venv
 docPackages := markdown-it-py==4.3.0 mdit-py-plugins==0.7.0 PyYAML==6.0.3
@@ -389,12 +390,6 @@ $(docVenv)/.installed: Makefile          # reinstalls when docPackages changes
 .PHONY: docSite
 docSite: $(docVenv)/.installed
 	$(docVenv)/bin/python Tools/BuildSite.py
-
-# Fails when the committed Site/ is not what docs/Site/ builds (the site workflow runs it on every push).
-.PHONY: docSiteCheck
-docSiteCheck: docSite
-	@if [ -n "$$(git status --porcelain -- Site)" ]; then git status --short -- Site; \
-	    echo "Site/ does not match docs/Site/: run make docSite and commit Site/" >&2; exit 1; fi
 
 # The timing diagrams of the website are made from the simulation: the script builds the
 # testbenches with Verilator (tracing on) and reads their waveforms. It needs the assembled programs

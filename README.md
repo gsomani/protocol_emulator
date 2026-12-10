@@ -127,13 +127,12 @@ describes a local run.
 
 ## Documentation
 
-* [Site/Index.html](Site/Index.html): the documentation website (open it in a browser; collapsible walkthroughs and source for
-  every module; its pages are written in Markdown in [docs/Site/](docs/Site/Index.md) and `make docSite` builds them into `Site/` (the `site` workflow
-  fails on push when the committed `Site/` is stale; `make docSiteCheck` runs the same check locally);
-  the timing diagrams come from the simulation, `make timingFigures`)
+* [docs/Site/](docs/Site/Index.md): the documentation, as Markdown pages (readable here on GitHub): design, the engine,
+  the protocol programs, the host link, the tests and [the hardware test plan](docs/Site/HardwareTests.md). `make docSite` builds
+  them into a website, `Site/Index.html` (open it in a browser; collapsible walkthroughs and source for every module).
+  The built pages are not committed: the `site` workflow builds them on every push, fails on a broken code snippet, link
+  or value, and uploads the site as an artifact. The timing diagrams come from the simulation, `make timingFigures`
 * [docs/info.md](docs/info.md): the Tiny Tapeout datasheet text
-* [docs/Site/](docs/Site/Index.md): the same pages as Markdown (readable here on GitHub): design, the engine, the protocol
-  programs, the host link, the tests and [the hardware test plan](docs/Site/HardwareTests.md)
 * [Pico/README.md](Pico/README.md): the Pico firmware
 * [Pico/Docs/PioUartExplained.md](Pico/Docs/PioUartExplained.md),
   [Pico/Docs/PioUartRxExplained.md](Pico/Docs/PioUartRxExplained.md): cycle-by-cycle walkthroughs of the UART programs

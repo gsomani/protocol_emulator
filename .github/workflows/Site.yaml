@@ -1,8 +1,8 @@
 name: site
 
-# The documentation website, on every push: builds Site/*.html from the Markdown pages in docs/Site/ (make docSite) and fails
-# when the committed Site/ differs from that build, so a page edited without rebuilding, or a renamed file or pattern that a
-# code snippet points at, is caught. The built site is uploaded either way.
+# The documentation website, on every push: builds Site/*.html from the Markdown pages in docs/Site/ (make docSite). The build
+# fails on a code snippet whose file or pattern is gone, a link to a page or anchor that does not exist, or an unknown {{value}}.
+# The built pages are not committed; they are uploaded as the `site` artifact.
 on:
   push:
   workflow_dispatch:
@@ -19,15 +19,10 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Build the site and check it against the committed Site/
-        run: make docSiteCheck
-
-      - name: Show what is out of date
-        if: failure()
-        run: git diff --stat -- Site
+      - name: Build the site
+        run: make docSite
 
       - name: Upload the built site
-        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: site
