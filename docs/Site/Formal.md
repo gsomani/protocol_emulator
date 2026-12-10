@@ -1,0 +1,103 @@
+---
+title: Formal proofs
+group: Verification
+order: 12
+---
+
+{.lead}
+Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 35 SymbiYosys tasks in about 5 minutes; most are unbounded proofs. Two equivalence checks (`make formalSrc`, `make formalNetlist`) link the SystemVerilog to the cells on the chip.
+
+{.crumb}
+**Level 1 · System.** Beside [the simulation tests](Testing.md): the FIFO, the clock divider, the whole instruction set, the SRAM program memory and both sides of the host link, each against a reference model or a set of properties.
+
+## Overview {#formalOverview}
+
+<div class="flow">
+<div class="node sw"><b>make formal</b></div><span class="arrow">→</span>
+<div class="node sw"><b>PioFifo</b><small>8 tasks</small></div>
+<div class="node sw"><b>PioClockDivider</b><small>3 tasks</small></div>
+<div class="node sw"><b>PioExecute</b><small>11 tasks</small></div>
+<div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
+<div class="node sw"><b>HostLink</b><small>3 tasks</small></div>
+<div class="node sw"><b>HostTx</b><small>8 tasks</small></div>
+</div>
+
+Each checker is a SystemVerilog module in `Formal/` (`<Name>Formal.sv`) with a SymbiYosys file beside it (`<Name>.sby`) that lists its tasks; results and logs go to `Build/Formal/`. Three kinds of task:
+
+| Task | What it shows |
+|---|---|
+| `prove` | The property holds for ever (k-induction). The checker states the invariants that make the induction go through. |
+| `bmc` | The property holds for the first N clocks after reset. A failure gives a readable trace. |
+| `cover` | The interesting cases are reachable, so a proof is not vacuous (an assumption that ruled everything out would make any assertion pass). |
+
+The checkers read the design with the oss-cad-suite's yosys-slang frontend (`read_slang`). It takes the [interfaces](Interfaces.md) as they are written and lets a checker read the design's internal signals by hierarchical reference (`dut.wrPtr`), so nothing in `Fpga/` is there only for the proofs.
+
+<snip from="^# Formal: SymbiYosys" src="Makefile" title="The formal rule in the Makefile" to="^\tdone"></snip>
+
+<div class="why"><b class="whyTitle">Why proofs as well as simulations</b>
+
+A testbench checks the cases someone thought of. The three bugs the proofs found were all outside them: a clock divider of 65535 with a fraction (a 16-bit register wrapped to 0, so a period lasted one clock instead of 65536), an `out exec` with a delay, and an EXEC'd instruction that was itself an EXEC. Every simulation passed with all three in the design. All three are fixed.
+
+</div>
+
+## What each checker proves {#formalCheckers}
+
+| Checker | What is proved | Bound |
+|---|---|---|
+| `PioFifo` | [PioFifo](Engine.md) against a reference model: the level and full/empty always match, and an arbitrary tracked word comes out in order with its data (bypass, look-ahead read, pointer wrap) | unbounded at depths 4 and 8 and in the block-RAM branch; 16 clocks at 2, 4, 8 |
+| `PioClockDivider` | `tick` equals a phase-accumulator reference on every clock (the k-th tick comes `k × int + floor((k − 1) × frac / 256)` clocks after enable), for every setting from 1 to 65535.996 | unbounded |
+| `PioExecute` | The instruction set: `PioExecute` and its two `PioPinUpdate` against `PioIsaSpec.sv`, a reference written from the RP2040/RP2350 datasheets and the engine's documented differences. One step from any state, instruction and setting, so a complete proof for every program; the state invariants it assumes are shown to be kept | complete (the logic has no registers) |
+| `PioProgSram` | A `PioBlock` with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock | unbounded |
+| `HostLink` | [FrameParser](HostLink.md) against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; `DataPush` pushes a frame whole or not at all, one `done` per frame with the right status, never into a full FIFO | unbounded |
+| `HostTx` | [HostResponder](HostLink.md) against a reader of the frames it sends, for any byte sink: only whole, well-formed frames with a correct checksum; each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement goes next; data alternates between the engines when both have words; a byte on offer stays until taken. `HostUartTx`: the line is the 8N1 waveform of each byte, `ready` exactly when idle | unbounded (the UART at the ASIC's 43 clocks per bit, and at 2 and 3) |
+
+## The instruction set in one step {#formalIsa}
+
+`PioExecute` is the engine's whole next-state logic and holds no registers: the state lives in `PioEngine`. So a check with every input free (the state, the instruction word, every setting, the pins, the FIFO status and the IRQ flags) that compares one step of the design with one step of the reference covers every reachable state and every program at once. The reference uses the datasheet's raw encodings rather than `PioIsaPkg`'s names, and bit loops rather than the design's masks and rotators, so that a mistake in one is unlikely to be repeated in the other.
+
+<snip src="Formal/PioIsaSpec.sv" title="PioIsaSpec.sv: what the reference assumes" until="^`default_nettype"></snip>
+
+<snip from="^module" src="Formal/PioIsaSpec.sv" title="PioIsaSpec.sv: the reference model"></snip>
+
+<snip src="Formal/PioExecuteFormal.sv" title="PioExecuteFormal.sv: the harness, the assumptions and the comparison"></snip>
+
+## The SRAM program memory {#formalMiter}
+
+On the ASIC the program can sit in an IHP SRAM macro, which reads one clock late, so the engine asks for the next instruction a clock early (`PROG_SRAM`). The miter runs a block with each memory side by side on the same inputs. Its invariants say the two engines' registers are equal and that the SRAM's output register holds the word at the pc while the engine runs. The vendor's behavioural model is used as it is, copied by `make formal` to `Build/Formal/Sram/` without `` `celldefine `` (slang keeps a cell's boundary, so the checker could not look inside it).
+
+<snip src="Formal/PioProgSramFormal.sv" title="PioProgSramFormal.sv"></snip>
+
+## The other checkers {#formalOthers}
+
+<snip src="Formal/PioFifoFormal.sv" title="PioFifoFormal.sv: FIFO scoreboard and induction invariants"></snip>
+
+<snip src="Formal/PioClockDividerFormal.sv" title="PioClockDividerFormal.sv: the phase-accumulator reference"></snip>
+
+<snip src="Formal/HostLinkFormal.sv" title="HostLinkFormal.sv: frame-format model, loader and data-push properties"></snip>
+
+<snip src="Formal/HostTxFormal.sv" title="HostTxFormal.sv: the frame reader, the order properties and the responder's invariants"></snip>
+
+<snip src="Formal/HostUartTxFormal.sv" title="HostUartTxFormal.sv: the 8N1 waveform reference"></snip>
+
+## From the SystemVerilog to the chip {#formalEquiv}
+
+Two equivalence checks (EQY) cover the steps between the code that is proved and simulated and the chip. `Formal/AsicSrc.eqy` proves `src/`, the sv2v output the GDS flow reads, equivalent to `Fpga/`. `Formal/AsicNetlist.eqy` proves the routed gate-level netlist of a GDS run equivalent to that run's `src/`, with the cells' logic taken from the PDK's Liberty file; the flow's own LVS then ties the layout to that netlist. Both pair every flip-flop by name, so each partition is the logic in front of one flip-flop and a pass is an unbounded proof.
+
+Synthesis re-encodes two state machines one-hot (`core.responder.state`, `core.uart.state`). The `[recode]` sections map them back with the table from the synthesis log, and on the RTL side the codes those machines never take are made don't-care (`Formal/FsmStateSanitize.v`), since a partition sees the state register as a free input. Flip-flops that synthesis removed as constant (the pad synchronisers the ASIC ties low, and three registers without a reset that are only ever written one value) are removed from the RTL side too, and a flip-flop that drives an output port is matched by the port's name. The netlist is only as recent as the last GDS run: after a change under `src/` is pushed and the `gds` workflow (which runs on every push) has finished, run `make gdsNetlist formalNetlist`. The quicker `synth` workflow, also on every push, synthesises and places the design in minutes and runs the cocotb tests on the synthesised netlist at gate level.
+
+<snip src="Formal/AsicNetlist.eqy" title="AsicNetlist.eqy"></snip>
+
+## Assumptions and limits {#formalAssumptions}
+
+- The settings are valid and are held while the engine runs: side-set count up to 5 (at least 1 when optional), SET count up to 5, OUT count up to 32, STATUS source 0 to 2. The host tools write only such settings. The loader does not check them: a side-set count of 6 or 7 makes `PioDecode` select a bit that does not exist, so side-set is then undefined.
+- The program is written only while the engine is stopped, which `ProgramLoader` guarantees (proved in `HostLink`).
+- A new acknowledgement is requested only when none is waiting: the host waits for each one, and `HostResponder` holds one request while another frame goes out (a second would overwrite it).
+- Host bytes arrive at least 2 clocks apart; the UART gives hundreds. With back-to-back bytes the last program word would be written in the very clock before the engine starts, too late for the SRAM.
+- Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame. A load frame keeps its real 43 setting bytes and up to 64 words.
+- Two slow bounded tasks pass but are not in `make formal`: `PioProgSram` `bmc` (20 clocks, about 35 minutes) and `HostLink` `deep` (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes).
+
+<details class="detail" data-level="1"><summary>Running one task by hand</summary><div class="detailBody">
+
+From `Formal/`: `sby -f -d ../Build/Formal/PioExecute_op3 PioExecute.sby op3`. A failing `bmc` or basecase leaves a trace in `engine_0/trace.vcd`; a failing induction step leaves `trace_induct.vcd`, a state that satisfies the invariants but breaks a property one step later (either a bug or a missing invariant). The SRAM tasks need the copied macro model first: `make Build/Formal/Sram/RM_IHPSG13_1P_64x16_c2.v Build/Formal/Sram/RM_IHPSG13_1P_core_behavioral.v`.
+
+</div></details>

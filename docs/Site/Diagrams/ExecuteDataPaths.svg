@@ -1,0 +1,39 @@
+<svg aria-label="What PioExecute does on each clock" role="img" viewbox="0 0 700 470">
+<defs><marker id="arrTick" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path class="dHead" d="M0 0L10 5L0 10z"></path></marker></defs>
+<polygon class="dDecision" points="200,15 300,50 200,85 100,50"></polygon>
+<text class="dText dMid" x="200" y="55">tick ?</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="300" x2="398" y1="50" y2="50"></line>
+<text class="dLabel" x="330" y="44">no</text>
+<rect class="dBox" height="40" rx="8" width="230" x="400" y="30"></rect>
+<text class="dText dMid" x="515" y="55">hold: nst = st</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="200" x2="200" y1="85" y2="113"></line>
+<text class="dLabel" x="208" y="102">yes</text>
+<polygon class="dDecision" points="200,115 310,150 200,185 90,150"></polygon>
+<text class="dText dMid" x="200" y="155">delayCnt ≠ 0 ?</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="310" x2="398" y1="150" y2="150"></line>
+<text class="dLabel" x="330" y="144">yes</text>
+<rect class="dBox" height="50" rx="8" width="230" x="400" y="125"></rect>
+<text class="dText dMid" x="515" y="148">count down</text><text class="dSub dMid" x="515" y="164">delayCnt − 1, nothing else</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="200" x2="200" y1="185" y2="213"></line>
+<text class="dLabel" x="208" y="203">no</text>
+<rect class="dBox" height="60" rx="8" width="260" x="70" y="215"></rect>
+<text class="dText dMid" x="200" y="238">execute the instruction</text>
+<text class="dSub dMid" x="200" y="254">cur = execValid ? execInstr : instr</text>
+<text class="dSub dMid" x="200" y="268">case on cur[15:13]; side-set applies now</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="200" x2="200" y1="275" y2="303"></line>
+<polygon class="dDecision" points="200,305 290,340 200,375 110,340"></polygon>
+<text class="dText dMid" x="200" y="345">stall ?</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="290" x2="398" y1="340" y2="340"></line>
+<text class="dLabel" x="330" y="334">yes</text>
+<rect class="dBox" height="80" rx="8" width="230" x="400" y="300"></rect>
+<text class="dText dMid" x="515" y="322">stalled</text>
+<text class="dSub dMid" x="515" y="340">WAIT not met, FIFO empty or full</text>
+<text class="dSub dMid" x="515" y="356">pc kept, the same instruction</text>
+<text class="dSub dMid" x="515" y="370">is retried on the next tick</text>
+<line class="dLine" marker-end="url(#arrTick)" x1="200" x2="200" y1="375" y2="403"></line>
+<text class="dLabel" x="208" y="393">no</text>
+<rect class="dBox" height="55" rx="8" width="300" x="50" y="405"></rect>
+<text class="dText dMid" x="200" y="427">advance</text>
+<text class="dSub dMid" x="200" y="443">load delay, clear execValid, pc = jump target,</text>
+<text class="dSub dMid" x="200" y="455">wrap, or pc + 1</text>
+</svg>

@@ -1,10 +1,30 @@
 #!/usr/bin/env python3
-"""Builds the documentation website in Site/ from the page sources in Site/Src/.
+"""Builds the documentation website in Site/ from the Markdown pages in docs/Site/.
 
-  python3 Tools/BuildSite.py            writes Site/<Page>.html and Site/Assets/SearchIndex.js
+  Build/DocSite/venv/bin/python Tools/BuildSite.py     writes Site/<Page>.html and Site/Assets/SearchIndex.js
+  (make docSite creates that venv, with markdown-it-py and mdit-py-plugins)
 
-A page source is an HTML fragment. Besides plain HTML it may contain snippet directives that
-pull code straight from the repository, so the documentation cannot drift from the code:
+Content and layout are separate: each page is docs/Site/<Page>.md, and the page frame (top bar,
+sidebar, table of contents, pager) is the layout below. A page starts with front matter:
+
+  ---
+  title: The PIO engine          heading and sidebar entry
+  group: Hardware, top down      sidebar group (groups appear in the order of their first page)
+  order: 7                       position in the sidebar and in the previous/next links
+  ---
+
+The body is CommonMark with pipe tables, plus:
+
+  ## Heading {#anchorId}         an h2/h3 with that id (headings feed the table of contents and the search)
+  {.lead}                        on the line before a block: CSS classes for it (mdit-py-plugins attrs_block)
+  [link](Engine.md#anchor)       a link to another page; written as .md so it also works on GitHub
+  raw HTML                       for what Markdown has no syntax for: the collapsible levels
+                                 (<details class="detail" data-level="1">), call-out boxes, flow
+                                 diagrams, figures. Markdown inside an HTML block needs blank lines
+                                 around it, as in CommonMark.
+
+and directives, each on a line of its own, that pull content from the repository, so the
+documentation cannot drift from the code:
 
   <snip src="Fpga/Pio/PioFifo.sv" title="Full source"></snip>
   <snip src="Fpga/Pio/PioFifo.sv" from="^module" to="^\\);" title="Ports"></snip>
@@ -16,9 +36,9 @@ pull code straight from the repository, so the documentation cannot drift from t
   title  summary text of the collapsible
   open   (flag) start expanded
 
-  <include src="Figures/UartTxTiming.html"></include>
-      inserts a generated fragment from Site/Src (the timing diagrams, made from the simulation
-      by Tools/PioTimingFigures.py)
+  <include src="Site/Src/Figures/UartTxTiming.html"></include>
+      inserts a file as it is, path relative to the repository root: a timing diagram made from the
+      simulation by Tools/PioTimingFigures.py (Site/Src/Figures/), or a drawn diagram (docs/Site/Diagrams/*.svg)
   {{uartRx.firstSample}}
       a number measured in that simulation (Site/Src/Figures/Facts.json); an unknown name stops the build
 
@@ -32,25 +52,12 @@ import re
 import sys
 from pathlib import Path
 
-root = Path(__file__).resolve().parent.parent
-srcDir = root / "Site" / "Src"
-outDir = root / "Site"
+from markdown_it import MarkdownIt
+from mdit_py_plugins.attrs import attrs_block_plugin
 
-# (file name without extension, sidebar title, group)
-pages = [
-    ("Index", "Overview", "Start"),
-    ("Design", "Design and reasoning", "Start"),
-    ("PioPrograms", "PIO programs", "What runs"),
-    ("BuildFlow", "Build flow", "What runs"),
-    ("TopLevel", "Board top level", "Hardware, top down"),
-    ("HostLink", "UART host link", "Hardware, top down"),
-    ("Engine", "The PIO engine", "Hardware, top down"),
-    ("Interfaces", "SystemVerilog interfaces", "Hardware, top down"),
-    ("HostTools", "Host tools (Python)", "Software"),
-    ("PicoFirmware", "Pico firmware", "Software"),
-    ("Testing", "Tests", "Verification"),
-    ("Formal", "Formal proofs", "Verification"),
-]
+root = Path(__file__).resolve().parent.parent
+pageDir = root / "docs" / "Site"
+outDir = root / "Site"
 
 languages = {".sv": "sv", ".svh": "sv", ".v": "sv", ".rs": "rust", ".py": "py", ".pio": "pio",
              ".mk": "make", ".toml": "make", ".md": "md"}
@@ -59,8 +66,65 @@ snipPattern = re.compile(r"<snip\s+([^>]*?)\s*></snip>", re.DOTALL)
 attrPattern = re.compile(r'(\w+)(?:="([^"]*)")?')
 includePattern = re.compile(r'<include\s+src="([^"]+)"\s*></include>')
 factPattern = re.compile(r"\{\{([\w.]+)\}\}")
-factsPath = srcDir / "Figures" / "Facts.json"
+directivePattern = re.compile(r"^[ \t]*(<(snip|include)\s[^>]*></\2>)[ \t]*$", re.MULTILINE)
+placeholderPattern = re.compile(r'<div data-directive="(\d+)"></div>')
+frontMatterPattern = re.compile(r"\A---\n(.*?)\n---\n", re.DOTALL)
+headingIdPattern = re.compile(r"\s*\{#([\w-]+)\}\s*$")
+factsPath = root / "Site" / "Src" / "Figures" / "Facts.json"
 facts = json.loads(factsPath.read_text()) if factsPath.is_file() else {}
+
+
+def readPages():
+    """[(name, title, group, markdown body)] in sidebar order, from the front matter of docs/Site/*.md."""
+    found = []
+    for path in pageDir.glob("*.md"):
+        text = path.read_text()
+        match = frontMatterPattern.match(text)
+        if not match:
+            sys.exit(f"{path.relative_to(root)}: no front matter (--- title / group / order ---)")
+        meta = dict(line.split(":", 1) for line in match.group(1).splitlines() if line.strip())
+        meta = {k.strip(): v.strip() for k, v in meta.items()}
+        missing = {"title", "group", "order"} - meta.keys()
+        if missing:
+            sys.exit(f"{path.relative_to(root)}: front matter lacks {', '.join(sorted(missing))}")
+        found.append((int(meta["order"]), path.stem, meta["title"], meta["group"], text[match.end():]))
+    orders = [f[0] for f in found]
+    if len(set(orders)) != len(orders):
+        sys.exit(f"docs/Site: two pages share an order number ({sorted(orders)})")
+    return [f[1:] for f in sorted(found)]
+
+
+def headingIds(md):
+    """`## Title {#id}`: move the trailing {#id} of a heading into its id attribute."""
+    def rule(state):
+        tokens = state.tokens
+        for i, token in enumerate(tokens):
+            if token.type == "heading_open" and tokens[i + 1].type == "inline":
+                inline = tokens[i + 1]
+                match = headingIdPattern.search(inline.content)
+                if match:
+                    token.attrSet("id", match.group(1))
+                    inline.content = inline.content[:match.start()]
+                    last = inline.children[-1]
+                    last.content = headingIdPattern.sub("", last.content)
+    md.core.ruler.push("headingIds", rule)
+
+
+markdown = MarkdownIt("commonmark", {"html": True}).enable("table").use(attrs_block_plugin).use(headingIds)
+
+
+def renderMarkdown(text, pageNames):
+    """Markdown to HTML. Directives are set aside first (their output must not be read as Markdown) and
+    links to other pages' .md files become links to their .html."""
+    directives = []
+
+    def setAside(match):
+        directives.append(match.group(1))
+        return f'<div data-directive="{len(directives) - 1}"></div>'
+    body = markdown.render(directivePattern.sub(setAside, text))
+    body = placeholderPattern.sub(lambda m: directives[int(m.group(1))], body)
+    return re.sub(r'href="(\w+)\.md(#[^"]*)?"',
+                  lambda m: f'href="{m.group(1)}.html{m.group(2) or ""}"' if m.group(1) in pageNames else m.group(0), body)
 
 
 def renderFact(match, pageName):
@@ -71,9 +135,10 @@ def renderFact(match, pageName):
 
 
 def renderInclude(match, pageName):
-    path = srcDir / match.group(1)
+    path = root / match.group(1)
     if not path.is_file():
-        sys.exit(f"{pageName}: included file not found: {match.group(1)} (run Tools/PioTimingFigures.py)")
+        hint = " (run Tools/PioTimingFigures.py)" if "Figures/" in match.group(1) else ""
+        sys.exit(f"{pageName}: included file not found: {match.group(1)}{hint}")
     return path.read_text()
 
 
@@ -129,9 +194,9 @@ def buildSearchEntries(pageName, pageTitle, fragment):
     return entries
 
 
-def buildNav(current):
+def buildNav(pages, current):
     out, group = [], None
-    for name, title, grp in pages:
+    for name, title, grp, _ in pages:
         if grp != group:
             if group is not None:
                 out.append("</ul>")
@@ -193,12 +258,12 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 
 
 def main():
+    pages = readPages()
+    pageNames = {p[0] for p in pages}
     searchIndex = []
-    for position, (name, title, _) in enumerate(pages):
-        source = srcDir / f"{name}.html"
-        if not source.is_file():
-            sys.exit(f"missing page source {source}")
-        fragment = includePattern.sub(lambda m, name=name: renderInclude(m, name), source.read_text())
+    for position, (name, title, _, text) in enumerate(pages):
+        fragment = renderMarkdown(text, pageNames)
+        fragment = includePattern.sub(lambda m, name=name: renderInclude(m, name), fragment)
         fragment = factPattern.sub(lambda m, name=name: renderFact(m, name), fragment)     # before snippets: code may contain {{
         fragment = snipPattern.sub(lambda m, name=name: renderSnippet(m, name), fragment)
         prev = nxt = ""
@@ -208,7 +273,7 @@ def main():
         if position + 1 < len(pages):
             n = pages[position + 1]
             nxt = f'<a class="pagerNext" href="{n[0]}.html"><small>Next</small>{html.escape(n[1])}</a>'
-        page = layout.format(title=html.escape(title), nav=buildNav(name), body=fragment,
+        page = layout.format(title=html.escape(title), nav=buildNav(pages, name), body=fragment,
                              toc=buildToc(fragment), prev=prev, next=nxt)
         (outDir / f"{name}.html").write_text(page)
         searchIndex += buildSearchEntries(name, title, fragment)

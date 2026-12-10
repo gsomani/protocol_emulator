@@ -1,0 +1,25 @@
+<svg aria-label="FrameParser state machine" role="img" viewbox="0 0 900 290">
+<defs><marker id="arrFp" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path class="dHead" d="M0 0L10 5L0 10z"></path></marker><marker id="arrFpBad" markerheight="7" markerwidth="7" orient="auto-start-reverse" refx="9" refy="5" viewbox="0 0 10 10"><path class="dHead bad" d="M0 0L10 5L0 10z"></path></marker></defs>
+<rect class="dState" height="50" rx="10" width="100" x="25" y="60"></rect><text class="dText dMid" x="75" y="82">ST_MAGIC0</text><text class="dSub dMid" x="75" y="98">hunt A5</text>
+<rect class="dState" height="50" rx="10" width="100" x="175" y="60"></rect><text class="dText dMid" x="225" y="82">ST_MAGIC1</text><text class="dSub dMid" x="225" y="98">expect 5A</text>
+<rect class="dState" height="50" rx="10" width="100" x="325" y="60"></rect><text class="dText dMid" x="375" y="82">ST_TYPE</text><text class="dSub dMid" x="375" y="98">01 or 02</text>
+<rect class="dState" height="50" rx="10" width="100" x="475" y="60"></rect><text class="dText dMid" x="525" y="82">ST_LEN</text><text class="dSub dMid" x="525" y="98">1..32 or 1..8</text>
+<rect class="dState" height="50" rx="10" width="100" x="625" y="60"></rect><text class="dText dMid" x="675" y="82">ST_PAYLOAD</text><text class="dSub dMid" x="675" y="98">payload bytes</text>
+<rect class="dState" height="50" rx="10" width="100" x="775" y="60"></rect><text class="dText dMid" x="825" y="82">ST_SUM</text><text class="dSub dMid" x="825" y="98">sum == 0</text>
+<line class="dLine" marker-end="url(#arrFp)" x1="125" x2="173" y1="85" y2="85"></line><text class="dLabel dMid" x="149" y="78">A5</text>
+<line class="dLine" marker-end="url(#arrFp)" x1="275" x2="323" y1="85" y2="85"></line><text class="dLabel dMid" x="299" y="78">5A</text>
+<line class="dLine" marker-end="url(#arrFp)" x1="425" x2="473" y1="85" y2="85"></line><text class="dLabel dMid" x="449" y="78">01/02</text>
+<line class="dLine" marker-end="url(#arrFp)" x1="575" x2="623" y1="85" y2="85"></line><text class="dLabel dMid" x="599" y="78">len ok</text>
+<line class="dLine" marker-end="url(#arrFp)" x1="725" x2="773" y1="85" y2="85"></line><text class="dLabel dMid" x="749" y="78">last</text>
+<path class="dLine" d="M205 60 C205 20 245 20 245 60" marker-end="url(#arrFp)"></path><text class="dLabel dMid" x="225" y="15">A5 again</text>
+<path class="dLine" d="M655 60 C655 20 695 20 695 60" marker-end="url(#arrFp)"></path><text class="dLabel dMid" x="675" y="15">each byte</text>
+<path class="dLine bad" d="M190 110 C190 140 110 140 110 110" marker-end="url(#arrFpBad)"></path>
+<text class="dLabel bad dMid" x="150" y="126">not 5A</text>
+<path class="dLine bad" d="M340 110 C340 175 90 175 90 110" marker-end="url(#arrFpBad)"></path>
+<text class="dLabel bad dMid" x="215" y="172">bad type: status 2</text>
+<path class="dLine bad" d="M490 110 C490 215 70 215 70 110" marker-end="url(#arrFpBad)"></path>
+<text class="dLabel bad dMid" x="280" y="200">bad length: status 3</text>
+<path class="dLine" d="M790 110 C790 255 50 255 50 110" marker-end="url(#arrFp)"></path>
+<text class="dLabel dMid" x="420" y="231">endOk, or endBad with status 1 (bad checksum)</text>
+<text class="dLabel bad dMid" x="450" y="282">any state except ST_MAGIC0: no byte for TIMEOUT_CLKS goes back to ST_MAGIC0 with status 4</text>
+</svg>

@@ -49,32 +49,102 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Host tools (Python)</h1>
 <p class="lead">Python tools (pyserial only) assemble programs, build frames, drive the link and run the protocol tests from the laptop.</p>
-<p class="crumb"><b>Level 1 &middot; System.</b> The laptop side of the <a href="HostLink.html#protocol">frame protocol</a>. The tool map below goes from frame building up to the command-line tools.</p>
-
+<p class="crumb"><strong>Level 1 · System.</strong> The laptop side of the <a href="HostLink.html#protocol">frame protocol</a>. The tool map below goes from frame building up to the command-line tools.</p>
 <h2 id="toolMap">Tool map</h2>
 <table>
-<tr><th>File</th><th>Role</th><th>Depends on</th></tr>
-<tr><td><code>PioFrame.py</code></td><td>Builds and parses host-link frames, checksum, divider encoding, the 26 configuration bytes</td><td>&mdash;</td></tr>
-<tr><td><code>PioLink.py</code></td><td>Serial link: send frames, wait for acknowledgements, collect RX words</td><td><code>PioFrame</code></td></tr>
-<tr><td><code>PioLoad.py</code></td><td>Assemble a <code>.pio</code> and load it with its settings</td><td><code>PioFrame</code>, <code>PioLink</code>, <code>PioToHex</code></td></tr>
-<tr><td><code>PioSpi.py</code></td><td>SPI transfers and the T4 loopback</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
-<tr><td><code>PioI2c.py</code></td><td>I2C command line: write, read, writeread, probe, roundtrip</td><td><code>I2cTransaction</code></td></tr>
-<tr><td><code>I2cTransaction.py</code></td><td>Builds I2C transactions as FIFO words and runs them</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
-<tr><td><code>PioPs2.py</code></td><td>PS/2 host: send a byte, receive frames, decode and check parity and stop bits</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
-<tr><td><code>PioSwd.py</code></td><td>SWD master: builds line reset, JTAG-to-SWD, dormant wake-up, TARGETSEL and register reads and writes out of two primitives</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
-<tr><td><code>PioJtag.py</code></td><td>JTAG master: Test-Logic-Reset, instruction and data register scans, IDCODE and SWD-to-JTAG out of one primitive</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
-<tr><td><code>PioUsb.py</code></td><td>USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and <code>enumerate</code>; <code>UsbDeviceModel.py</code> is the device it is tested against</td><td><code>PioFrame</code>, <code>PioLink</code></td></tr>
-<tr><td><code>SwdCapture.py</code></td><td>Decodes an SWD capture (from the Pico's <code>SwdCapture</code> firmware, a VCD or a CSV) into requests, acknowledges and data</td><td>&mdash;</td></tr>
-<tr><td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td><td>Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8)</td><td><code>PioPs2</code>, <code>PioSwd</code></td></tr>
-<tr><td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td><td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T9), the USB host against the Pico as a low-speed device (T11)</td><td><code>PioJtag</code>, <code>PioUsb</code></td></tr>
-<tr><td><code>SpiPicoCheck.py</code></td><td>Checks both directions of SPI against the Pico as a slave</td><td><code>PioSpi</code></td></tr>
-<tr><td><code>FontToHex.py</code></td><td>PSF console font to <code>Font8x16.hex</code></td><td>&mdash;</td></tr>
-<tr><td><code>*Test.py</code></td><td>Unit tests of the above</td><td>&mdash;</td></tr>
+<thead>
+<tr>
+<th>File</th>
+<th>Role</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PioFrame.py</code></td>
+<td>Builds and parses host-link frames, checksum, divider encoding, the 26 configuration bytes</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>PioLink.py</code></td>
+<td>Serial link: send frames, wait for acknowledgements, collect RX words</td>
+<td><code>PioFrame</code></td>
+</tr>
+<tr>
+<td><code>PioLoad.py</code></td>
+<td>Assemble a <code>.pio</code> and load it with its settings</td>
+<td><code>PioFrame</code>, <code>PioLink</code>, <code>PioToHex</code></td>
+</tr>
+<tr>
+<td><code>PioSpi.py</code></td>
+<td>SPI transfers and the T4 loopback</td>
+<td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>PioI2c.py</code></td>
+<td>I2C command line: write, read, writeread, probe, roundtrip</td>
+<td><code>I2cTransaction</code></td>
+</tr>
+<tr>
+<td><code>I2cTransaction.py</code></td>
+<td>Builds I2C transactions as FIFO words and runs them</td>
+<td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>PioPs2.py</code></td>
+<td>PS/2 host: send a byte, receive frames, decode and check parity and stop bits</td>
+<td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>PioSwd.py</code></td>
+<td>SWD master: builds line reset, JTAG-to-SWD, dormant wake-up, TARGETSEL and register reads and writes out of two primitives</td>
+<td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>PioJtag.py</code></td>
+<td>JTAG master: Test-Logic-Reset, instruction and data register scans, IDCODE and SWD-to-JTAG out of one primitive</td>
+<td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>PioUsb.py</code></td>
+<td>USB low-speed host: SYNC, NRZI, bit stuffing, CRC5 and CRC16, EOP, SETUP/IN/OUT/ACK transactions and <code>enumerate</code>; <code>UsbDeviceModel.py</code> is the device it is tested against</td>
+<td><code>PioFrame</code>, <code>PioLink</code></td>
+</tr>
+<tr>
+<td><code>SwdCapture.py</code></td>
+<td>Decodes an SWD capture (from the Pico's <code>SwdCapture</code> firmware, a VCD or a CSV) into requests, acknowledges and data</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>Ps2PicoCheck.py</code>, <code>SwdPicoCheck.py</code></td>
+<td>Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8)</td>
+<td><code>PioPs2</code>, <code>PioSwd</code></td>
+</tr>
+<tr>
+<td><code>JtagDueCheck.py</code>, <code>JtagPicoCheck.py</code>, <code>UsbPicoCheck.py</code></td>
+<td>Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T9), the USB host against the Pico as a low-speed device (T11)</td>
+<td><code>PioJtag</code>, <code>PioUsb</code></td>
+</tr>
+<tr>
+<td><code>SpiPicoCheck.py</code></td>
+<td>Checks both directions of SPI against the Pico as a slave</td>
+<td><code>PioSpi</code></td>
+</tr>
+<tr>
+<td><code>FontToHex.py</code></td>
+<td>PSF console font to <code>Font8x16.hex</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>*Test.py</code></td>
+<td>Unit tests of the above</td>
+<td>—</td>
+</tr>
+</tbody>
 </table>
-
 <div class="why"><b class="whyTitle">Why the layers are separate files</b>
-<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C, PS/2, SWD) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p></div>
-
+<p><code>PioFrame</code> only builds and parses frames, <code>PioLink</code> only moves them over the serial port, and the protocol tools (SPI, I2C, PS/2, SWD) sit on top. That keeps the frame format in one place for the tools and for their unit tests, and the link testable without a board.</p>
+</div>
 <h2 id="pioFrame">PioFrame.py: the frame builder</h2>
 <p>Single source of truth for the byte layout on the Python side. It is deliberately independent of the SystemVerilog testbenches' hand-built frames, so a layout or byte-order mismatch fails the end-to-end simulation.</p>
 <details class="detail" data-level="1"><summary>Building a load frame</summary><div class="detailBody">
@@ -85,7 +155,8 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
 <li><code>configBytes</code> produces the 26 bytes in <code>PioConfigRegs</code> order. A threshold of 32 is encoded as 0, and a threshold of 0 means the feature is off.</li>
 <li><code>buildFrame</code> prepends <code>A5 5A 01 len</code>, appends the words (little endian) and the checksum <code>(-sum(body)) &amp; 0xFF</code>. It rejects programs that need an origin other than 0, because the loader writes at address 0.</li>
 </ol>
-<p><code>buildDataFrame(words)</code> does the same for type <code>02</code>. <code>parseResponses(data)</code> decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.</p></div></details>
+<p><code>buildDataFrame(words)</code> does the same for type <code>02</code>. <code>parseResponses(data)</code> decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.</p>
+</div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">configBytes</span><span class="snipMeta">Tools/PioFrame.py &middot; lines 121-159 (39)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="121">def configBytes(meta, cfg):
     &quot;&quot;&quot;The 43 configuration bytes, in the order of PioConfigRegs.&quot;&quot;&quot;
     divInt, divFrac = encodeClkDiv(cfg.clkDiv)
@@ -384,7 +455,6 @@ def parseResponses(data):
             int.from_bytes(body[4 * k:4 * k + 4], &quot;little&quot;) for k in range(count)]
         frames.append((kind, payload))
         i += size</code></pre></div></details>
-
 <h2 id="pioLink">PioLink.py: the serial link</h2>
 <p><code>Link</code> wraps a pyserial port (or any object with <code>read</code> and <code>write</code>, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost. <code>Link</code> is a context manager (<code>with Link.open(port, baud) as link:</code>), so the port is closed even when a tool fails; the tools use it that way. The unit test checks the port is closed on an error.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Full source</span><span class="snipMeta">Tools/PioLink.py &middot; lines 1-118 (118)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="1">&quot;&quot;&quot;Serial link to the FPGA loader: sends frames, reads acknowledgements and data.&quot;&quot;&quot;
@@ -505,7 +575,6 @@ class Link:
             words += take
             self.rxWords[engine] = self.rxWords[engine][len(take):]
         return words</code></pre></div></details>
-
 <h2 id="pioLoad">PioLoad.py: load a program</h2>
 <pre class="plain">PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 \
            --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
@@ -629,7 +698,6 @@ def main():
 
 if __name__ == &quot;__main__&quot;:
     sys.exit(main())</code></pre></div></details>
-
 <h2 id="pioSpi">PioSpi.py: SPI transfers</h2>
 <p>The SPI programs shift 8-bit frames MSB first with autopush/autopull at 8 bits, so a byte is sent as a left-justified word (<code>byte &lt;&lt; 24</code>) and returns in the low 8 bits of an RX word. Each step sends at most 8 bytes (the FIFO depth) and waits for the acknowledgement. <code>loopback</code> wires MOSI to MISO and requires every byte to come back.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Word packing and transfer</span><span class="snipMeta">Tools/PioSpi.py &middot; lines 23-38 (16)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="23">def toWords(data, justify):
@@ -648,16 +716,16 @@ def transfer(link, data, justify):
 
 
 def runXfer(args):</code></pre></div></details>
-
 <h2 id="i2cTransaction">I2cTransaction.py: building I2C bus traffic</h2>
-<p>I2C is built entirely on the host. A <code>Transaction</code> collects FIFO words: start, address, data bytes, repeated start and stop, then an <b>end marker</b>. Each word is a 16-bit record left-justified in the FIFO word (<code>record &lt;&lt; 16</code>).</p>
+<p>I2C is built entirely on the host. A <code>Transaction</code> collects FIFO words: start, address, data bytes, repeated start and stop, then an <strong>end marker</strong>. Each word is a 16-bit record left-justified in the FIFO word (<code>record &lt;&lt; 16</code>).</p>
 <details class="detail" data-level="1"><summary>Start, stop and the end marker</summary><div class="detailBody">
 <ul>
-<li><b>Start, stop and repeated start</b> are four <code>set pindirs</code> instructions that drive SCL (side-set) and SDA, each with a delay of 7. They travel as instruction words after a record whose <code>Instr</code> field is <code>n</code>.</li>
-<li><b>Every byte on the bus echoes back</b> as one RX word (autopush 8), so a write returns its own bytes as seen on SDA. <code>run()</code> compares them with what was sent and reports bus errors.</li>
-<li><b>NAK detection:</b> the echo of an address byte arrives before the ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd <code>in null, 8</code> that pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means "no acknowledge".</li>
-<li><b>FIFO-sized chunks:</b> <code>sendWords</code> sends 8 words at a time and retries on status 6 (FIFO full) until the engine has consumed some.</li>
-</ul></div></details>
+<li><strong>Start, stop and repeated start</strong> are four <code>set pindirs</code> instructions that drive SCL (side-set) and SDA, each with a delay of 7. They travel as instruction words after a record whose <code>Instr</code> field is <code>n</code>.</li>
+<li><strong>Every byte on the bus echoes back</strong> as one RX word (autopush 8), so a write returns its own bytes as seen on SDA. <code>run()</code> compares them with what was sent and reports bus errors.</li>
+<li><strong>NAK detection:</strong> the echo of an address byte arrives before the ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd <code>in null, 8</code> that pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means &quot;no acknowledge&quot;.</li>
+<li><strong>FIFO-sized chunks:</strong> <code>sendWords</code> sends 8 words at a time and retries on status 6 (FIFO full) until the engine has consumed some.</li>
+</ul>
+</div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Word builders</span><span class="snipMeta">Tools/I2cTransaction.py &middot; lines 33-74 (42)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="33">def toWord(record):
     &quot;&quot;&quot;A 16-bit record as the FIFO word the program expects (left-justified).&quot;&quot;&quot;
     return record &lt;&lt; 16
@@ -778,8 +846,6 @@ PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ... # write random bytes, read
 
 
 def writeDryRun(transaction, prefix):</code></pre></div></details>
-
-
 <h2 id="spiPicoCheck">SpiPicoCheck.py</h2>
 <p>The Pico is an SPI slave that returns a counter (<code>80 81 82 ...</code>) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.</p>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">The two checks</span><span class="snipMeta">Tools/SpiPicoCheck.py &middot; lines 48-70 (23)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="py" data-start="48">def firstCounterBreak(miso, chunk=DEFAULT_DATA_WORDS):
@@ -805,7 +871,6 @@ def checkMosi(sent, countBefore, countAfter, last):
 
 
 class PicoLog(PicoSerial):</code></pre></div></details>
-
 <h2 id="pioPs2">PioPs2.py: a PS/2 host</h2>
 <p>The word layouts of <code>Ps2.pio</code> (the send word with its parity bit, the 11-bit frame at bits 31:21) are in one place, and the tool decodes a frame back into its start, data, parity and stop bits so a bad parity is reported and not hidden.</p>
 <pre class="plain">PioPs2.py send FF --expect 2 --port /dev/ttyUSB1   # reset the keyboard, expect FA AA
@@ -853,7 +918,6 @@ def checkFrame(frame):
 
 
 def sendByte(link, byte, badParity=False, timeout=2.0):</code></pre></div></details>
-
 <h2 id="pioSwd">PioSwd.py: an SWD master</h2>
 <p>Because the program only shifts bits, everything about SWD is here: the request packet and its parity, the sequences that bring a debug port to SWD mode, and the retry on WAIT. <code>exchange</code> runs one group of primitives and returns the words that came back; <code>readRegister</code> and <code>writeRegister</code> do the request/acknowledge exchange and then, only after OK, the data exchange.</p>
 <pre class="plain">PioSwd.py dpidr --port /dev/ttyUSB1                  # read the IDCODE

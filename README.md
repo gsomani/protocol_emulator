@@ -128,7 +128,8 @@ describes a local run.
 ## Documentation
 
 * [Site/Index.html](Site/Index.html): the documentation website (open it in a browser; collapsible walkthroughs and source for
-  every module; `make docSite` rebuilds it; the timing diagrams come from the simulation, `make timingFigures`)
+  every module; its pages are written in Markdown in [docs/Site/](docs/Site/Index.md) and `make docSite` builds them into `Site/`;
+  the timing diagrams come from the simulation, `make timingFigures`)
 * [docs/info.md](docs/info.md): the Tiny Tapeout datasheet text
 * [docs/FpgaPioDesign.md](docs/FpgaPioDesign.md): full design, implementation, tests
 * [docs/PioEngine.md](docs/PioEngine.md): the engine and the protocol programs

@@ -49,46 +49,119 @@ if (window.siteTheme) document.documentElement.dataset.theme = window.siteTheme;
   <main class="content">
     <h1>Pico firmware</h1>
 <p class="lead">Rust firmware (embassy, bare metal) for the Raspberry Pi Pico 2. It runs the same <code>.pio</code> programs on the Pico's hardware PIO and acts as the test partner for the FPGA.</p>
-<p class="crumb"><b>Level 1 &middot; System.</b> The reference side of <a href="Design.html#goals">the design goals</a>. Wiring first, then each binary.</p>
-
+<p class="crumb"><strong>Level 1 · System.</strong> The reference side of <a href="Design.html#goals">the design goals</a>. Wiring first, then each binary.</p>
 <h2 id="wiring">Wiring</h2>
 <table>
-<tr><th>Signal</th><th>GPIO</th><th>Pin</th></tr>
-<tr><td>Hardware UART0 TX</td><td>GP0</td><td>1</td></tr>
-<tr><td>Hardware UART0 RX</td><td>GP1</td><td>2</td></tr>
-<tr><td>PIO UART TX</td><td>GP2</td><td>4</td></tr>
-<tr><td>PIO UART RX</td><td>GP3</td><td>5</td></tr>
-<tr><td>Status LED</td><td>GP25</td><td>onboard (Pico 2, not 2 W)</td></tr>
+<thead>
+<tr>
+<th>Signal</th>
+<th>GPIO</th>
+<th>Pin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hardware UART0 TX</td>
+<td>GP0</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Hardware UART0 RX</td>
+<td>GP1</td>
+<td>2</td>
+</tr>
+<tr>
+<td>PIO UART TX</td>
+<td>GP2</td>
+<td>4</td>
+</tr>
+<tr>
+<td>PIO UART RX</td>
+<td>GP3</td>
+<td>5</td>
+</tr>
+<tr>
+<td>Status LED</td>
+<td>GP25</td>
+<td>onboard (Pico 2, not 2 W)</td>
+</tr>
+</tbody>
 </table>
-<div class="callout warn"><p>To link the Pico to the FPGA, use the shared wires of section 10.13 of <code>docs/HardwareTests.md</code> (GP16, GP18, GP19 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p></div>
-
+<div class="callout warn">
+<p>To link the Pico to the FPGA, use the shared wires of section 10.13 of <code>docs/HardwareTests.md</code> (GP16, GP18, GP19 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 <em>outputs</em>: never connect them.</p>
+</div>
 <div class="why"><b class="whyTitle">Why the Pico is in the project at all</b>
-<p>It is the ground truth. The same <code>.pio</code> files run on its hardware PIO, so when the FPGA and the Pico disagree the FPGA is wrong. It also acts as the partner in the hardware tests: a PIO UART peer, an SPI slave and an I2C slave.</p></div>
-
+<p>It is the ground truth. The same <code>.pio</code> files run on its hardware PIO, so when the FPGA and the Pico disagree the FPGA is wrong. It also acts as the partner in the hardware tests: a PIO UART peer, an SPI slave and an I2C slave.</p>
+</div>
 <h2 id="layout">Crate layout</h2>
 <div class="cards">
-  <div class="card"><h4>Board.rs</h4><p>Baud rate (115200), test payload, timing constants and the PIO0 interrupt binding shared by every binary.</p>
+<div class="card">
+<h4>Board.rs</h4>
+<p>Baud rate (115200), test payload, timing constants and the PIO0 interrupt binding shared by every binary.</p>
 </div>
-  <div class="card"><h4>HwUart.rs</h4><p><code>newHwUart()</code>: blocking UART0 on GP0/GP1 at the shared baud rate.</p></div>
-  <div class="card"><h4>CustomPioUartTx.rs</h4><p>Loads <code>UartTx.pio</code>, configures the state machine, <code>write()</code> queues bytes.</p></div>
-  <div class="card"><h4>CustomPioUartRx.rs</h4><p>Loads <code>UartRx.pio</code>, pin pull-up, <code>read()</code> returns <code>word &gt;&gt; 24</code>.</p></div>
-  <div class="card"><h4>UsbLog.rs</h4><p>USB CDC serial output with <code>usbPrintln!</code>. Non-blocking: dropped when no terminal is open.</p></div>
-  <div class="card"><h4>RoundStats.rs, StatusLed.rs</h4><p>Pass/fail counters with a once-a-second summary, and the LED indicator (steady = pass, blinking = a failure).</p></div>
+<div class="card">
+<h4>HwUart.rs</h4>
+<p><code>newHwUart()</code>: blocking UART0 on GP0/GP1 at the shared baud rate.</p>
 </div>
-
+<div class="card">
+<h4>CustomPioUartTx.rs</h4>
+<p>Loads <code>UartTx.pio</code>, configures the state machine, <code>write()</code> queues bytes.</p>
+</div>
+<div class="card">
+<h4>CustomPioUartRx.rs</h4>
+<p>Loads <code>UartRx.pio</code>, pin pull-up, <code>read()</code> returns <code>word &gt;&gt; 24</code>.</p>
+</div>
+<div class="card">
+<h4>UsbLog.rs</h4>
+<p>USB CDC serial output with <code>usbPrintln!</code>. Non-blocking: dropped when no terminal is open.</p>
+</div>
+<div class="card">
+<h4>RoundStats.rs, StatusLed.rs</h4>
+<p>Pass/fail counters with a once-a-second summary, and the LED indicator (steady = pass, blinking = a failure).</p>
+</div>
+</div>
 <h2 id="pioSetup">How a PIO program is set up in Rust</h2>
 <p>The key line is <code>pio_file!</code>, which assembles the <code>.pio</code> file at compile time with the same parser as the FPGA flow. The rest mirrors exactly the settings that the FPGA receives in a load frame (<a href="HostLink.html#configRegs">the 26 configuration bytes</a>).</p>
 <details class="detail" data-level="1"><summary>Mapping from embassy <code>Config</code> to FPGA settings</summary><div class="detailBody">
 <table>
-<tr><th>Pico (embassy)</th><th>FPGA (<code>PioEngine</code> / config byte)</th></tr>
-<tr><td><code>clock_divider_x256</code></td><td><code>clkDivInt</code> and <code>clkDivFrac</code> (<code>int &lt;&lt; 8 | frac</code>)</td></tr>
-<tr><td><code>use_program</code>, wrap, side-set</td><td><code>wrapBottom</code>, <code>wrapTop</code>, <code>sideSet*</code> from <code>.json</code></td></tr>
-<tr><td><code>set_in_pins</code>, <code>set_out_pins</code>, <code>set_set_pins</code>, <code>set_jmp_pin</code></td><td><code>inBase</code>, <code>outBase/outCount</code>, <code>setBase/setCount</code>, <code>jmpPin</code></td></tr>
-<tr><td><code>shift_in</code>, <code>shift_out</code> (direction, auto_fill, threshold)</td><td><code>inShiftRight</code>, <code>outShiftRight</code>, <code>autoPush</code>, <code>autoPull</code>, thresholds</td></tr>
-<tr><td><code>fifo_join</code></td><td>Not supported: each FIFO has its own depth</td></tr>
-<tr><td><code>set_pins</code>, <code>set_pin_dirs</code></td><td><code>pinsOutInit</code>, <code>pinsDirInit</code></td></tr>
-<tr><td><code>set_enable</code></td><td><code>enable</code> (<code>run</code>)</td></tr>
-</table></div></details>
+<thead>
+<tr>
+<th>Pico (embassy)</th>
+<th>FPGA (<code>PioEngine</code> / config byte)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clock_divider_x256</code></td>
+<td><code>clkDivInt</code> and <code>clkDivFrac</code> (<code>int &lt;&lt; 8 | frac</code>)</td>
+</tr>
+<tr>
+<td><code>use_program</code>, wrap, side-set</td>
+<td><code>wrapBottom</code>, <code>wrapTop</code>, <code>sideSet*</code> from <code>.json</code></td>
+</tr>
+<tr>
+<td><code>set_in_pins</code>, <code>set_out_pins</code>, <code>set_set_pins</code>, <code>set_jmp_pin</code></td>
+<td><code>inBase</code>, <code>outBase/outCount</code>, <code>setBase/setCount</code>, <code>jmpPin</code></td>
+</tr>
+<tr>
+<td><code>shift_in</code>, <code>shift_out</code> (direction, auto_fill, threshold)</td>
+<td><code>inShiftRight</code>, <code>outShiftRight</code>, <code>autoPush</code>, <code>autoPull</code>, thresholds</td>
+</tr>
+<tr>
+<td><code>fifo_join</code></td>
+<td>Not supported: each FIFO has its own depth</td>
+</tr>
+<tr>
+<td><code>set_pins</code>, <code>set_pin_dirs</code></td>
+<td><code>pinsOutInit</code>, <code>pinsDirInit</code></td>
+</tr>
+<tr>
+<td><code>set_enable</code></td>
+<td><code>enable</code> (<code>run</code>)</td>
+</tr>
+</tbody>
+</table>
+</div></details>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">CustomPioUartTx: constants and setup</span><span class="snipMeta">Pico/src/CustomPioUartTx.rs &middot; lines 16-56 (41)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="16">const CYCLES_PER_BIT: u32 = 8;
 
 /// UART transmitter on one PIO state machine.
@@ -161,27 +234,65 @@ impl&lt;&#x27;d, PIO: Instance, const SM: usize&gt; CustomPioUartTx&lt;&#x27;d, 
         Self { sm }
     }</code></pre></div></details>
 <details class="detail" data-level="1"><summary>Why a divider of <code>sysclk * 256 / (8 * baud)</code>?</summary><div class="detailBody">
-<p>Each UART bit takes 8 PIO cycles, so the PIO clock must run at <code>8 &times; baud</code>. The divider is a 16.8 fixed-point number, hence the &times; 256. The FPGA computes the same value for its 27 MHz clock: 29 + 76/256.</p></div></details>
-
+<p>Each UART bit takes 8 PIO cycles, so the PIO clock must run at <code>8 × baud</code>. The divider is a 16.8 fixed-point number, hence the × 256. The FPGA computes the same value for its 27 MHz clock: 29 + 76/256.</p>
+</div></details>
 <h2 id="binaries">The example binaries</h2>
 <table>
-<tr><th>Binary</th><th>What it does</th></tr>
-<tr><td><code>PicoUart</code></td><td>Baseline: sends <code>AU</code> every 10 ms on hardware UART0 (GP0).</td></tr>
-<tr><td><code>UartCompare</code></td><td>Sends <code>AU</code> on UART0 and on embassy's stock <code>PioUartTx</code> (GP2) for waveform comparison.</td></tr>
-<tr><td><code>PioUartCustom</code></td><td>Sends <code>AU</code> on UART0 and on our own PIO program (GP2).</td></tr>
-<tr><td><code>PioUartVsHwUart</code></td><td>Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed.</td></tr>
-<tr><td><code>SpiSlaveCounter</code></td><td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T6).</td></tr>
-<tr><td><code>Ps2Device</code></td><td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T7).</td></tr>
-<tr><td><code>JtagTapPio</code></td><td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test T9): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td></tr>
-<tr><td><code>UsbDevicePio</code></td><td>A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test T11): <code>UsbDevice.pio</code> at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground.</td></tr>
-<tr><td><code>SwdCapture</code></td><td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test T8).</td></tr>
-<tr><td><code>I2cSlaveRegisters</code></td><td>I2C0 slave at 0x50 with a 256-byte register file (test T5).</td></tr>
+<thead>
+<tr>
+<th>Binary</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PicoUart</code></td>
+<td>Baseline: sends <code>AU</code> every 10 ms on hardware UART0 (GP0).</td>
+</tr>
+<tr>
+<td><code>UartCompare</code></td>
+<td>Sends <code>AU</code> on UART0 and on embassy's stock <code>PioUartTx</code> (GP2) for waveform comparison.</td>
+</tr>
+<tr>
+<td><code>PioUartCustom</code></td>
+<td>Sends <code>AU</code> on UART0 and on our own PIO program (GP2).</td>
+</tr>
+<tr>
+<td><code>PioUartVsHwUart</code></td>
+<td>Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed.</td>
+</tr>
+<tr>
+<td><code>SpiSlaveCounter</code></td>
+<td>SPI0 slave, mode 1; returns <code>80 81 82 ...</code> and reports received bytes (test T6).</td>
+</tr>
+<tr>
+<td><code>Ps2Device</code></td>
+<td>A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test T7).</td>
+</tr>
+<tr>
+<td><code>JtagTapPio</code></td>
+<td>A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test T9): <code>JtagTap.pio</code> on the pins, the TAP (IDCODE <code>1BA00477</code>, a scratch register, BYPASS) on core 1.</td>
+</tr>
+<tr>
+<td><code>UsbDevicePio</code></td>
+<td>A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test T11): <code>UsbDevice.pio</code> at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground.</td>
+</tr>
+<tr>
+<td><code>SwdCapture</code></td>
+<td>A logic analyser for SWCLK/SWDIO built on <code>SwdCapture.pio</code>; prints the samples as text for <code>Tools/SwdCapture.py</code> (used to debug test T8).</td>
+</tr>
+<tr>
+<td><code>I2cSlaveRegisters</code></td>
+<td>I2C0 slave at 0x50 with a 256-byte register file (test T5).</td>
+</tr>
+</tbody>
 </table>
 <details class="detail" data-level="1"><summary>SpiSlaveCounter and the missing chip select</summary><div class="detailBody">
-<p>The FPGA's SPI programs do not drive a chip select, and the Pico's PL022 in mode 0 needs CSn to go high between words, so the test uses <b>mode 1</b> with CSn held low (its internal pull-down). Without a chip select the slave knows byte boundaries only by counting clock edges, so a stray edge would misalign everything after it. An idle gap stands in for CS: when SCK has not moved for 2 ms the peripheral is reset and the counter restarts at <code>0x80</code>. A burst therefore must not pause longer than 2 ms between clock edges.</p></div></details>
+<p>The FPGA's SPI programs do not drive a chip select, and the Pico's PL022 in mode 0 needs CSn to go high between words, so the test uses <strong>mode 1</strong> with CSn held low (its internal pull-down). Without a chip select the slave knows byte boundaries only by counting clock edges, so a stray edge would misalign everything after it. An idle gap stands in for CS: when SCK has not moved for 2 ms the peripheral is reset and the counter restarts at <code>0x80</code>. A burst therefore must not pause longer than 2 ms between clock edges.</p>
+</div></details>
 <details class="detail" data-level="1"><summary>I2cSlaveRegisters</summary><div class="detailBody">
-<p>The Pico answers at address 0x50 like a small register EEPROM. <code>write [reg, data...]</code> stores data from <code>reg</code> with the pointer advancing. <code>write [reg], restart, read n</code> returns n registers. Register <i>i</i> starts as <code>(7 i + 3) mod 256</code>, the same file <code>I2cSlaveModel</code> has in simulation. Internal pull-ups are weak; for a bus faster than about 20 kHz fit 4.7 k&Omega; pull-ups to 3.3 V on both lines.</p></div></details>
-
+<p>The Pico answers at address 0x50 like a small register EEPROM. <code>write [reg, data...]</code> stores data from <code>reg</code> with the pointer advancing. <code>write [reg], restart, read n</code> returns n registers. Register <i>i</i> starts as <code>(7 i + 3) mod 256</code>, the same file <code>I2cSlaveModel</code> has in simulation. Internal pull-ups are weak; for a bus faster than about 20 kHz fit 4.7 kΩ pull-ups to 3.3 V on both lines.</p>
+</div></details>
 <h2 id="shared">Shared helpers</h2>
 <details class="snippet" data-level="2"><summary><span class="snipTitle">Board.rs</span><span class="snipMeta">Pico/src/Board.rs &middot; lines 1-67 (67)</span></summary><div class="codeWrap"><button class="copyButton" type="button">Copy</button><pre><code data-lang="rust" data-start="1">//! Constants and interrupt bindings shared by all binaries.
 //!
@@ -400,7 +511,6 @@ impl&lt;&#x27;d&gt; StatusLed&lt;&#x27;d&gt; {
         self.led.set_level(if on { Level::High } else { Level::Low });
     }
 }</code></pre></div></details>
-
 <h2 id="build">Build and flash</h2>
 <pre class="plain">make picoBuild BIN=PioUartVsHwUart     # from the repository root
 make picoFlash BIN=PioUartVsHwUart     # hold BOOTSEL while plugging in USB

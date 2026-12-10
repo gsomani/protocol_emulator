@@ -378,10 +378,17 @@ loadTop: all
 loadTopProg: prog
 loadTopFlash: flash
 
-# Documentation website: Site/Src/*.html (with code snippets taken from the sources) -> Site/*.html
+# Documentation website: docs/Site/*.md (Markdown, with code snippets taken from the sources) -> Site/*.html.
+# The Markdown renderer lives in its own venv (Build/DocSite/venv), made on first use.
+docVenv := Build/DocSite/venv
+docPackages := markdown-it-py==4.3.0 mdit-py-plugins==0.7.0
+$(docVenv)/.installed:
+	python3 -m venv $(docVenv)
+	$(docVenv)/bin/pip install -q $(docPackages)
+	touch $@
 .PHONY: docSite
-docSite:
-	python3 Tools/BuildSite.py
+docSite: $(docVenv)/.installed
+	$(docVenv)/bin/python Tools/BuildSite.py
 
 # The timing diagrams of the website are made from the simulation: the script builds the
 # testbenches with Verilator (tracing on) and reads their waveforms. It needs the assembled programs
