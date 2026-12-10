@@ -17,7 +17,7 @@ module PioLoadTopDut (
     assign pad3   = pad[3];
 
     PioLoadTop #(.LED_STRETCH_BITS(12)) dut (
-        .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx), .pad(pad), .ledN(ledN));
+        .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx), .pad(pad), .ledN(ledN), .clockProbe());
 
     assign uartFrameError = 1'b0;           // the LED shows it; the testbench checks ledN[2]
 endmodule

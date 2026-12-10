@@ -20,6 +20,8 @@ FREQ_MHZ ?= 27
 src      ?= $(top).v
 verilogFlags ?=
 cst      ?= $(top).cst
+# optional SDC clock constraints, for clocks --freq does not cover (PLL outputs); used when the file exists
+sdc      ?= $(wildcard $(basename $(cst)).sdc)
 synthOut = $(buildDir)/$(top).json
 pnrOut   = $(buildDir)/$(top)Pnr.json
 bitstream = $(buildDir)/$(top).fs
@@ -36,10 +38,10 @@ $(synthOut): $(src) | $(buildDir)
 
 # Step 2: place and route (nextpnr-himbaechel): netlist -> routed JSON
 pnr: $(pnrOut)
-$(pnrOut): $(synthOut) $(cst)
+$(pnrOut): $(synthOut) $(cst) $(sdc)
 	$(fpgaEnv) nextpnr-himbaechel --json $< --write $@ \
 		--device $(DEVICE) \
-		--vopt family=$(FAMILY) --vopt cst=$(cst) \
+		--vopt family=$(FAMILY) --vopt cst=$(cst) $(if $(sdc),--sdc $(sdc)) \
 		--freq $(FREQ_MHZ)
 
 # Step 3: bitstream (gowin_pack): routed JSON -> .fs

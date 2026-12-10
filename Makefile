@@ -35,12 +35,14 @@ include Pio.mk
 # ASIC) and Verilator (the simulations, the timing diagrams and lint).
 svIfaces     := $(wildcard src/Interfaces/*.sv)
 # only the design: the testbench wrappers and models (Fpga/Sim) are not synthesised
-svSrc        := $(wildcard src/*.sv src/Pio/*.sv Fpga/*.sv)
+svSrc        := $(wildcard src/*.sv src/Pio/*.sv Fpga/*.sv Fpga/Ethernet/*.sv)
 
 # the engine and the host link, with the FPGA's pad cells (the testbenches of the pins use them; the ASIC leaves them out)
 pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
+ethernetSv   := $(wildcard Fpga/Ethernet/*.sv)               # the 10BASE-T PHY (FPGA only: the ASIC's 5 MHz is too slow)
+gowinCellsSv := Fpga/Gowin/GowinCells.sv                     # vendor primitives (rPLL) declared for yosys-slang; synthesis only
 asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
-src          ?= $(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv)
+src          ?= $(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)
 include Fpga.mk
 
 # ---- Simulation (Verilator) ----
@@ -326,7 +328,7 @@ vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model witho
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
 top_PioLoadTopTb     := PioLoadTopDut
-src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv)
+src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
 # FIFOs of 16 words for the CRC blocks 11 to 15); the testbench writes the programs (Build/<Name>.hex and .json)
 engineSlotsSmIds  := 64'h104000
