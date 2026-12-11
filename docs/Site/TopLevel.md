@@ -175,6 +175,7 @@ On a Pico the state machines of a PIO block share the eight IRQ flags: `irq set`
 - A flag that is set and cleared in the same clock ends up set, so a signal is not lost to a simultaneous consume.
 - A stopped engine writes nothing, but its copy still follows the one that runs.
 - Stopping or loading an engine does not clear the flags; only the reset does, as on silicon. A program that waits for a flag the other engine may have left set clears it first (`irq clear`).
+- The host sets flags too, with an [IRQ frame](HostLink.md#protocol) (type `03`): `PioLoadCore` adds its flags to what both engines are told to set (`irqExtSet`) in the clock the frame's checksum is found good.
 - A program that wants a flag of its own uses a relative index, `irq 4 rel`, which adds the engine number (0 or 1) to the low two bits, as `UartRx.pio` and `I2c.pio` do. An absolute index is the same flag in both engines.
 - A single `PioEngine` ties `irqExtSet` and `irqExtClr` to 0, leaves `irqSet` and `irqClr` open, and behaves as before.
 

@@ -76,6 +76,7 @@ module PioSlice #(
         .tx(txPort), .rx(rx), .irqFlags(), .irqClear(8'h00),
         .irqExtSet(irqExtSet), .irqExtClr(irqExtClr), .irqSet(irqSet), .irqClr(irqClr));
 
-    assign ackValid  = frame.endBad || frameOk || dataDone;
+    // a frame that sets IRQ flags (PioLoadCore sets them) is acknowledged by the engine it names, with status 0
+    assign ackValid  = frame.endBad || frameOk || dataDone || (frame.endOk && frame.frameType == TYPE_IRQ);
     assign ackStatus = frame.endBad ? frame.status : (dataDone ? dataStatus : 3'd0);
 endmodule

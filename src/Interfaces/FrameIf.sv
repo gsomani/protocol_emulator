@@ -5,7 +5,7 @@
 
 interface FrameIf;
     logic       frameStart;
-    logic [7:0] frameType;              // TYPE_LOAD or TYPE_DATA, without the engine bit
+    logic [7:0] frameType;              // TYPE_LOAD, TYPE_DATA or TYPE_IRQ, without the engine bit
     logic       engine;                 // which engine the frame is for
     logic [6:0] frameLen;               // words in the frame: 1 to 64
     logic       payloadValid;

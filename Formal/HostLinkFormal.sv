@@ -1,10 +1,11 @@
 // Formal check of the host link's receive side: FrameParser, and the ProgramLoader and DataPush that act on its frames, fed by a free
 // byte stream (anything a host or line noise can send).
 //
-// 1. FrameParser against a reference model of the frame format (A5 5A type len payload checksum, see FrameParser.sv), written from the
-//    format: every clock its events (frameStart, payloadValid with index and byte, endOk, endBad with the status code) are the ones the
-//    model predicts for the bytes so far, including a bad type, a bad length, a bad checksum and the time-out, and the frame fields
-//    (type, engine, length) are right and stay put while the frame lasts.
+// 1. FrameParser against a reference model of the frame format (A5 5A type len payload checksum, see FrameParser.sv; types 01 load,
+//    02 data, 03 IRQ flags, each + 10h for engine 1), written from the format: every clock its events (frameStart, payloadValid with
+//    index and byte, endOk, endBad with the status code) are the ones the model predicts for the bytes so far, including a bad type, a
+//    bad length, a bad checksum and the time-out, and the frame fields (type, engine, length) are right and stay put while the frame
+//    lasts.
 // 2. ProgramLoader: the settings and the program are written only while the engine is stopped, never in the clock before it starts (the
 //    SRAM program memory needs that clock to read word 0, Formal/PioProgSramFormal.sv); run rises only when a load frame ends well (with
 //    loadOk) and falls only when one starts; every byte lands where it belongs (scoreboard on one free word address and one setting).
@@ -109,8 +110,12 @@ module HostLinkFormal #(
     logic [8:0] eIdx;
     logic [7:0] eByte;
 
+    function automatic logic [7:0] maxLen(input logic [7:0] t);       // t without the engine bit
+        return (t == 8'h01) ? 8'(MAX_LOAD_WORDS) : (t == 8'h03) ? 8'd1 : 8'(MAX_DATA_WORDS);
+    endfunction
+
     function automatic logic typeOk(input logic [7:0] t);
-        return t == 8'h01 || t == 8'h02 || t == 8'h11 || t == 8'h12;
+        return t == 8'h01 || t == 8'h02 || t == 8'h03 || t == 8'h11 || t == 8'h12 || t == 8'h13;
     endfunction
 
     always_ff @(posedge clk) begin
@@ -133,8 +138,8 @@ module HostLinkFormal #(
                     2'd1:    hunt <= (byteData == 8'h5A) ? 2'd2 : (byteData == 8'hA5) ? 2'd1 : 2'd0;
                     default: hunt <= (byteData == 8'hA5) ? 2'd1 : 2'd0;
                 endcase
-            end else if (!lenSeen) begin                       // the length byte: 1 .. the most words of the type
-                if (byteData >= 8'd1 && byteData <= ((mType == 8'h01) ? 8'(MAX_LOAD_WORDS) : 8'(MAX_DATA_WORDS))) begin
+            end else if (!lenSeen) begin                       // the length byte: 1 .. the most words of the type (an IRQ frame: 1)
+                if (byteData >= 8'd1 && byteData <= maxLen(mType)) begin
                     lenSeen <= 1'b1;  mLen <= byteData;  mSum <= mSum + byteData;
                     mTotal  <= (mType == 8'h01) ? 9'(HEADER_BYTES) + 9'(2 * byteData) : 9'(4 * byteData);
                 end else begin
@@ -191,12 +196,12 @@ module HostLinkFormal #(
             if (ePayload) assert (inFrame && lenSeen && mCount != 0 && eIdx == mCount - 9'd1);
             if (eOk || eBad) assert (!inFrame);
             if (32'(parser.state) != 0) assert (32'(parser.idleCnt) == 32'(quiet) && 32'(quiet) <= TIMEOUT_CLKS);
-            if (inFrame) assert (parser.sum == mSum && (mType == 8'h01 || mType == 8'h02));
+            if (inFrame) assert (parser.sum == mSum && (mType == 8'h01 || mType == 8'h02 || mType == 8'h03));
             if (!inFrame && hunt == 2'd2) assert (parser.sum == 8'd0);         // cleared by the 5A
             if (inFrame && !lenSeen) assert (mCount == 9'd0);
             if (inFrame && lenSeen) begin
                 assert (parser.idx == mCount && parser.payloadTotal == mTotal && mCount <= mTotal);
-                assert (mLen >= 8'd1 && mLen <= ((mType == 8'h01) ? 8'(MAX_LOAD_WORDS) : 8'(MAX_DATA_WORDS)));
+                assert (mLen >= 8'd1 && mLen <= maxLen(mType));
                 assert (mTotal == ((mType == 8'h01) ? 9'(HEADER_BYTES) + 9'(2 * mLen) : 9'(4 * mLen)));
             end
         end
@@ -306,6 +311,7 @@ module HostLinkFormal #(
     always_comb begin
         cover (pastValid && eOk && mType == 8'h02);                              // a data frame ends well
         cover (pastValid && done && status == 3'd0 && wordsDone == 7'(MAX_DATA_WORDS - 1));   // and is pushed whole
+        cover (pastValid && eOk && mType == 8'h03);                              // an IRQ frame ends well
         cover (pastValid && eBad && eStatus == 3'd4);                            // a time-out
         cover (pastValid && eBad && eStatus == 3'd1);                            // a bad checksum
     end

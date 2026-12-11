@@ -8,9 +8,8 @@ import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from PioFrame import MAX_DATA_WORDS, parseDataFrame
+from PioFrame import MAX_DATA_WORDS, buildIrqFrame, parseDataFrame
 from PioEthernet import (
-    GO_LOAD_ARGS,
     MAC_TX_LOAD_ARGS,
     MAX_FRAME_BYTES,
     EthernetError,
@@ -100,15 +99,15 @@ class PioEthernetTest(unittest.TestCase):
         self.assertEqual([w for f in frames for w in parseDataFrame(f)], words)
         self.assertEqual({f[2] for f in frames}, {0x02})
 
-    def testGoIsOneWordForEngine1(self):
-        self.assertEqual(goFrame()[2], 0x12)
-        self.assertEqual(parseDataFrame(goFrame()), [0])
+    def testGoSetsIrqFlag0AndEngine0AcknowledgesIt(self):
+        self.assertEqual(goFrame(), buildIrqFrame(0x01, engine=0))
+        self.assertEqual(goFrame()[2:5], bytes([0x03, 0x01, 0x01]))
 
     def testSendPushesTheWordsThenTheGo(self):
         link = FakeLink()
         frame = simFrames()[1]
         sendFrame(link, frame)
-        self.assertEqual(link.engines, [0, 0, 1])
+        self.assertEqual(link.engines, [0, 0, 0])
         self.assertEqual([w for f in link.frames[:-1] for w in parseDataFrame(f)], macWords(frame))
         self.assertEqual(link.frames[-1], goFrame())
 
@@ -139,9 +138,8 @@ class PioEthernetTest(unittest.TestCase):
 
     def testMakefileUsesTheSameLoadSettings(self):
         makefile = (Path(__file__).resolve().parent.parent / "Makefile").read_text()
-        for name, expected in (("ethMacTXLoadArgs", MAC_TX_LOAD_ARGS), ("ethTXGoLoadArgs", GO_LOAD_ARGS)):
-            line = next(l for l in makefile.splitlines() if l.split(":=")[0].strip() == name)
-            self.assertEqual(line.split(":=", 1)[1].split(), expected.split(), name)
+        line = next(l for l in makefile.splitlines() if l.split(":=")[0].strip() == "ethMacTXLoadArgs")
+        self.assertEqual(line.split(":=", 1)[1].split(), MAC_TX_LOAD_ARGS.split())
 
     def testZlibResidue(self):
         frame = ethernetFrame(b"x" * 100)

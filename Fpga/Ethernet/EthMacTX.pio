@@ -2,8 +2,8 @@
 ; TX_EN in step with TX_CLK. Engine 0 only (the top level takes TXD and TX_EN from engine 0's pins).
 ;
 ; The host link (115200 baud) is about a hundred times slower than the line, so a frame is sent only once it is all
-; in the TX FIFO (512 words): the host pushes the frame, then a word to engine 1, whose program EthTXGo.pio sets IRQ
-; flag 0, which the two engines share. Tools/PioEthernet.py builds the words:
+; in the TX FIFO (512 words): the host pushes the frame, then sets IRQ flag 0 with an IRQ frame (type 03, see
+; docs/Site/HostLink.md). Tools/PioEthernet.py builds the words:
 ;   header: the number of nibbles - 1
 ;   then the line bytes (preamble 55 x 7, SFD D5, the frame, the FCS), four to a word, little endian: the low nibble
 ;   of each byte first, as MII sends it. The last word is padded; the padding is never sent (the next frame's `pull`
@@ -17,14 +17,18 @@
 ; next clock, and the top level's flop and the PHY's two flops add about 60 ns: about 250 ns in all, the nibble and
 ; TX_EN are well settled when the PHY takes them. A nibble period is 10.8 engine clocks and the loop is four
 ; instructions, two of them waits on TX_CLK, so it never falls behind.
+;
+; The header is pulled within a few clocks of the first data frame's arrival, and the go comes only after the last
+; one is acknowledged, milliseconds later, so clearing flag 0 after the pull cannot lose this frame's go.
 
 .program ethMacTX
 .side_set 1 opt
 
 .wrap_target
     pull block           side 0     ; header (and drop what is left of the last frame's last word)
+    irq clear 0                     ; forget a go that came before this frame (loads and resets of the engine keep the flags)
     out x, 32                       ; x = nibbles - 1; the OSR is now empty, so the first `out pins` autopulls
-    wait 1 irq 0                    ; the host says go (EthTXGo on engine 1); the wait clears the flag
+    wait 1 irq 0                    ; the host says go (an IRQ frame); the wait clears the flag
     wait 0 pin 0                    ; TX_CLK low, so the next rise starts a period
 nibble:
     wait 1 pin 0                    ; TX_CLK rose: a new nibble period

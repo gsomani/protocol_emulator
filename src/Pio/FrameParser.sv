@@ -1,10 +1,11 @@
 // Receives host frames from a byte stream and hands out their pieces:
 //   A5 5A  type  len  payload  checksum
-// The type is 01 or 02 for engine 0 and 11 or 12 for engine 1 (TYPE_ENGINE1 added); frame.engine says which, and
-// frame.frameType is the type without that bit.
+// The type is 01, 02 or 03 for engine 0 and 11, 12 or 13 for engine 1 (TYPE_ENGINE1 added); frame.engine says which,
+// and frame.frameType is the type without that bit.
 // type 01 = load program: len = 1..MAX_LOAD_WORDS instruction words, payload =
 //           43 configuration bytes (HEADER_BYTES) + 2 bytes per word;
-// type 02 = push data:    len = 1..MAX_DATA_WORDS words (up to 64), payload = 4 bytes per word.
+// type 02 = push data:    len = 1..MAX_DATA_WORDS words (up to 64), payload = 4 bytes per word;
+// type 03 = set IRQ flags: len = 1, payload = one word, its low byte the flags to set (bit n = flag n).
 // The checksum makes the sum of every byte from the type through the checksum
 // 0 modulo 256. Payload bytes are passed on as they arrive, before the checksum
 // is known; consumers must not act on them until endOk.
@@ -33,13 +34,16 @@ module FrameParser #(
     logic [8:0]  idx, payloadTotal;
     logic [7:0]  sum, sumNext;
     logic [$clog2(TIMEOUT_CLKS+1)-1:0] idleCnt;
-    logic        lenOk;
+    logic        lenOk, typeOk;
     logic [7:0]  baseType;               // the type byte without the engine bit, or the byte itself when it has other bits set
     assign baseType = (bytes.data & ~TYPE_ENGINE1) | ((bytes.data & 8'hE0) != 0 ? 8'h80 : 8'h00);
 
+    assign typeOk  = baseType == TYPE_LOAD || baseType == TYPE_DATA || baseType == TYPE_IRQ;
+
     assign sumNext = sum + bytes.data;
     assign lenOk   = (bytes.data >= 1) &&
-                     (bytes.data <= ((frame.frameType == TYPE_LOAD) ? 8'(MAX_LOAD_WORDS) : 8'(MAX_DATA_WORDS)));
+                     (bytes.data <= ((frame.frameType == TYPE_LOAD) ? 8'(MAX_LOAD_WORDS) :
+                                     (frame.frameType == TYPE_IRQ)  ? 8'd1 : 8'(MAX_DATA_WORDS)));
 
     always_ff @(posedge clk) begin
         frame.frameStart   <= 1'b0;
@@ -63,8 +67,8 @@ module FrameParser #(
                         state <= ST_MAGIC0;
                     end
                 ST_TYPE: begin
-                    frame.engine <= bytes.data[4] && (baseType == TYPE_LOAD || baseType == TYPE_DATA);   // a bad type is reported by engine 0
-                    if (baseType == TYPE_LOAD || baseType == TYPE_DATA) begin
+                    frame.engine <= bytes.data[4] && typeOk;   // a bad type is reported by engine 0
+                    if (typeOk) begin
                         frame.frameType  <= baseType;
                         frame.frameStart <= 1'b1;
                         sum        <= sumNext;

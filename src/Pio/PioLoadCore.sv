@@ -8,7 +8,9 @@
 // and a receiver on the other make a full-duplex port on the same pins. Engine 0 alone behaves as before.
 // The two engines also share the eight IRQ flags, as the state machines of a PIO block do: `irq set`, `irq clear` and `wait irq` of one engine
 // act on the flags the other one sees, so one can signal the other (a program that wants its own flag uses a relative index, `irq 4 rel`, which
-// adds the engine number to the low two bits). Set wins over clear when both happen in the same cycle.
+// adds the engine number to the low two bits). Set wins over clear when both happen in the same cycle. The host sets flags too, with a
+// frame of type 03 (or 13; either engine acknowledges it): a program can wait for the host's word to start something whose data is
+// already in its TX FIFO, such as an Ethernet frame (the host link is far slower than most protocols).
 
 // No protocol is built in. A load frame stops the engine, writes the program and
 // settings, and starts it when the checksum is good; data frames feed its TX
@@ -52,6 +54,14 @@ module PioLoadCore #(
         .clk(clk), .rstN(rstN), .bytes(rxBytes), .frame(frame));
     assign frameError = frame.endBad;
 
+    // ---------------------------------------------------------------- IRQ flags from the host
+    // the flags of a type-03 frame (the low byte of its word), set in both engines' copies in the clock its checksum is found good
+    import HostProtocolPkg::*;
+    logic [7:0] hostIrqMask, hostIrqSet;
+    always_ff @(posedge clk)
+        if (frame.payloadValid && frame.frameType == TYPE_IRQ && frame.payloadIdx == 9'd0) hostIrqMask <= frame.payloadByte;
+    assign hostIrqSet = (frame.endOk && frame.frameType == TYPE_IRQ) ? hostIrqMask : 8'h00;
+
     // ---------------------------------------------------------------- program loading
     // two engines behind the one serial link: each acts on the frames addressed to it (type + 10h for engine 1)
     PioPinsIf pins0 (), pins1 ();
@@ -60,14 +70,17 @@ module PioLoadCore #(
     logic       run0, run1, ok0, ok1, ackValid0, ackValid1;
     logic [2:0] ackStatus0, ackStatus1;
     logic [7:0] irqSet0, irqClr0, irqSet1, irqClr1;     // the IRQ flags are shared: each slice tells the other what it writes
+    logic [7:0] irqExtSet0, irqExtSet1;                 // what each slice is told to set: the other's sets and the host's
+    assign irqExtSet0 = irqSet1 | hostIrqSet;
+    assign irqExtSet1 = irqSet0 | hostIrqSet;
     PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) slice0 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins0), .rx(rxPort0), .padOeInvert(oeInvert0),
         .run(run0), .frameOk(ok0), .ackValid(ackValid0), .ackStatus(ackStatus0),
-        .irqExtSet(irqSet1), .irqExtClr(irqClr1), .irqSet(irqSet0), .irqClr(irqClr0));
+        .irqExtSet(irqExtSet0), .irqExtClr(irqClr1), .irqSet(irqSet0), .irqClr(irqClr0));
     PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) slice1 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins1), .rx(rxPort1), .padOeInvert(oeInvert1),
         .run(run1), .frameOk(ok1), .ackValid(ackValid1), .ackStatus(ackStatus1),
-        .irqExtSet(irqSet0), .irqExtClr(irqClr0), .irqSet(irqSet1), .irqClr(irqClr1));
+        .irqExtSet(irqExtSet1), .irqExtClr(irqClr0), .irqSet(irqSet1), .irqClr(irqClr1));
     assign run        = run0 || run1;
     assign frameOk    = ok0 || ok1;
 

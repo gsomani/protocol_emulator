@@ -1,6 +1,6 @@
 // The board top level PioLoadTop with the 10BASE-T PHY at its own 120 MHz (EthernetPLL with SIM_CLOCK_120): load the
-// transmit MAC (EthMacTX on engine 0) and its go (EthTXGo on engine 1) over the serial line, push the words of a frame,
-// and check that nothing goes on the line until the go, and then exactly that frame: the frames of
+// transmit MAC (EthMacTX on engine 0) over the serial line, push the words of a frame, and check that nothing goes on
+// the line until the go (a host-link frame that sets IRQ flag 0), and then exactly that frame: the frames of
 // Tools/PioEthernet.py script (Build/Frames/Eth_*), a short one and a long one of two data frames that ends in the
 // middle of a word. An independent decoder of the pads (ManchesterLineCheck.h) checks the line: every bit, the start
 // of idle, link pulses in between, no line errors.
@@ -92,8 +92,8 @@ int main(int argc, char **argv) {
 
     const std::vector<LineFrame> expected = readExpected("Build/Frames/Eth_frames.txt");
     t.check("frames in Eth_frames.txt", expected.size(), 2);
-    t.loadFrames({"EthMacTXLoad", "EthTXGoLoad", "Eth_go"});
-    enum { LOAD_MAC, LOAD_GO, GO, FIRST_DATA };
+    t.loadFrames({"EthMacTXLoad", "Eth_go", "Eth_go1"});
+    enum { LOAD_MAC, GO, GO_ENGINE1, FIRST_DATA };
     int dataFrames = 0;
     for (const LineFrame &f : expected) dataFrames += f.dataFrames;
     for (int k = 0; k < dataFrames; k++) t.readFrameFile(FIRST_DATA + k, "Build/Frames/Eth_" + std::to_string(k) + ".hex");
@@ -102,7 +102,8 @@ int main(int argc, char **argv) {
     t.dut.keyRstN = 1;
     t.clocks(40);
     t.sendSlot(LOAD_MAC, "load EthMacTX");
-    t.sendSlot(LOAD_GO, "load EthTXGo");
+    // a stray go before any frame: the flag stays set (nothing clears it), and EthMacTX must not take it for the first frame's go
+    t.sendSlot(GO, "stray go");
 
     int slot = FIRST_DATA;
     for (size_t n = 0; n < expected.size(); n++) {
@@ -113,7 +114,8 @@ int main(int argc, char **argv) {
         t.check("no frame before the go", t.line.frames.size(), before);
         t.check("TX_EN low before the go", t.dut.enableTX, 0);
 
-        t.sendSlot(GO, "go");
+        // the first frame's go names engine 0, the second's engine 1 (which runs nothing): the flags are shared
+        t.sendSlot(n == 0 ? GO : GO_ENGINE1, "go");
         for (int64_t c = 0; c < FRAME_WAIT && t.line.frames.size() == before; c++) t.clocks(1);
         t.check("one frame on the line", t.line.frames.size(), before + 1);
         if (t.line.frames.size() != before + 1) break;

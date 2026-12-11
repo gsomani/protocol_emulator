@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """10BASE-T frames through the FPGA's PHY (Fpga/Ethernet) and the transmit MAC on engine 0 (Fpga/Ethernet/EthMacTX.pio).
 
-  PioEthernet.py load --port /dev/ttyUSB1                       load EthMacTX on engine 0 and its go (EthTXGo) on engine 1
+  PioEthernet.py load --port /dev/ttyUSB1                       load EthMacTX on engine 0
   PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1            send one frame with this payload (hex; padded to 46 bytes)
   PioEthernet.py send 48656c6c6f --dst 001122334455 --type 0800 --port /dev/ttyUSB1
   PioEthernet.py send --raw ffffffffffff02...  --port ...       send these frame bytes as they are (the FCS is added)
@@ -13,8 +13,8 @@ nibble first. What the engine gets is a header word (the number of nibbles - 1) 
 word, little endian (macWords).
 
 The host link is about a hundred times slower than the line, so the MAC waits until the whole frame is in its TX FIFO
-(512 words: frames up to MAX_FRAME_BYTES): the tool pushes the words in data frames of up to 64, then one word to
-engine 1 (goFrame), whose program sets the IRQ flag that starts the MAC.
+(512 words: frames up to MAX_FRAME_BYTES): the tool pushes the words in data frames of up to 64, then sets IRQ flag 0
+with a host-link IRQ frame (goFrame), which starts the MAC. Engine 1 stays free (for the receiver).
 """
 
 import argparse
@@ -23,7 +23,7 @@ import sys
 import zlib
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import MAX_DATA_WORDS, buildDataFrame, buildIrqFrame, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 TOOLS = Path(__file__).resolve().parent
@@ -41,12 +41,12 @@ BROADCAST = bytes([0xFF] * 6)
 DEFAULT_SOURCE = bytes([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])     # locally administered, unicast
 DEFAULT_ETHER_TYPE = 0x88B5          # IEEE 802 local experimental EtherType
 
-MAC_ENGINE, GO_ENGINE = 0, 1
+MAC_ENGINE = 0
+GO_FLAGS = 0x01                     # IRQ flag 0: what EthMacTX waits for
 # PioLoad.py arguments (the Makefile has the same strings, PioEthernetTest.py checks that)
 # TXD = pins 8-11 (OUT), TX_EN = pin 12 (side-set), TX_CLK = pin 13 (IN base); full speed, autopull at 32
 MAC_TX_LOAD_ARGS = ("--clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 "
                     "--pinsOutInit 0x0 --pinsDirInit 0x1F00")
-GO_LOAD_ARGS = "--engine 1 --clkDiv 1 --pinsDirInit 0x0"
 
 
 class EthernetError(Exception):
@@ -106,8 +106,8 @@ def dataFrames(words):
 
 
 def goFrame():
-    """The data frame to engine 1 that starts the frame waiting in the MAC's FIFO."""
-    return buildDataFrame([0], GO_ENGINE)
+    """The IRQ frame that starts the frame waiting in the MAC's FIFO (sets flag 0; engine 0 acknowledges it)."""
+    return buildIrqFrame(GO_FLAGS, MAC_ENGINE)
 
 
 def parseLine(lineNibbles):
@@ -123,19 +123,18 @@ def parseLine(lineNibbles):
 
 
 def sendFrame(link, frameWithFcs, timeout=2.0):
-    """Pushes the frame's words to the MAC, then the go to engine 1."""
+    """Pushes the frame's words to the MAC, then the go."""
     for frame in dataFrames(macWords(frameWithFcs)):
         sendWithResend(link, frame, "Ethernet frame words", timeout, MAC_ENGINE)
-    sendWithResend(link, goFrame(), "Ethernet go", timeout, GO_ENGINE)
+    sendWithResend(link, goFrame(), "Ethernet go", timeout, MAC_ENGINE)
 
 
 def loadPrograms(port):
-    """Loads EthMacTX on engine 0 and EthTXGo on engine 1 with PioLoad.py; exits with its message on failure."""
-    for program, args in (("EthMacTX.pio", MAC_TX_LOAD_ARGS), ("EthTXGo.pio", GO_LOAD_ARGS)):
-        command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / program), "--port", port] + args.split()
-        result = subprocess.run(command, capture_output=True, text=True, check=False)
-        if result.returncode != 0:
-            sys.exit(f"loading {program} failed: {result.stderr.strip() or result.stdout.strip()}")
+    """Loads EthMacTX on engine 0 with PioLoad.py; exits with its message on failure."""
+    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / "EthMacTX.pio"), "--port", port] + MAC_TX_LOAD_ARGS.split()
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        sys.exit(f"loading EthMacTX.pio failed: {result.stderr.strip() or result.stdout.strip()}")
 
 
 # the frames of the simulation script (PioLoadTopEthernetTb.cpp): a short frame (padded to the minimum), and a long one
@@ -148,7 +147,8 @@ def simFrames():
 
 
 def writeScript(prefix):
-    """Writes <prefix><k>.hex, the data frames of every simulation frame in turn, <prefix>go.hex, the go frame, and
+    """Writes <prefix><k>.hex, the data frames of every simulation frame in turn, <prefix>go.hex, the go frame,
+    <prefix>go1.hex, the same IRQ frame addressed to engine 1 (the flags are shared, engine 1 acknowledges it), and
     <prefix>frames.txt, one line per frame: the number of its data frames and its nibbles on the line (hex digits)."""
     Path(prefix).parent.mkdir(parents=True, exist_ok=True)
     lines, k = [], 0
@@ -159,6 +159,7 @@ def writeScript(prefix):
             k += 1
         lines.append(f"{len(chunks)} {''.join(f'{n:x}' for n in nibbles(lineBytes(frame)))}\n")
     Path(f"{prefix}go.hex").write_text(frameToHex(goFrame()))
+    Path(f"{prefix}go1.hex").write_text(frameToHex(buildIrqFrame(GO_FLAGS, 1)))
     Path(f"{prefix}frames.txt").write_text("".join(lines))
     return k
 
@@ -178,7 +179,7 @@ def buildParser():
         p.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
         p.add_argument("--baud", type=int, default=115200)
 
-    p = sub.add_parser("load", help="load the MAC (engine 0) and its go (engine 1)")
+    p = sub.add_parser("load", help="load the MAC (engine 0)")
     common(p)
     p = sub.add_parser("send", help="send one frame")
     common(p)
@@ -197,11 +198,11 @@ def main():
     args = buildParser().parse_args()
     if args.command == "script":
         count = writeScript(args.dry_run)
-        print(f"wrote {count} data frame(s), {args.dry_run}go.hex and {args.dry_run}frames.txt")
+        print(f"wrote {count} data frame(s), {args.dry_run}go.hex, {args.dry_run}go1.hex and {args.dry_run}frames.txt")
         return 0
     if args.command == "load":
         loadPrograms(args.port)
-        print("loaded EthMacTX on engine 0 and EthTXGo on engine 1")
+        print("loaded EthMacTX on engine 0")
         return 0
     try:
         if args.raw is not None:

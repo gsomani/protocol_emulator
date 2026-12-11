@@ -16,7 +16,7 @@ The host link uses both UART pins of the BL702 USB-serial bridge on the Dock. Th
 
 | Pin | Direction | Carries |
 |---|---|---|
-| `uartRx` (T13) | host to FPGA | load frames (`01`, `11`) and data frames (`02`, `12`), decoded by `HostUartRx` |
+| `uartRx` (T13) | host to FPGA | load frames (`01`, `11`), data frames (`02`, `12`) and IRQ frames (`03`, `13`), decoded by `HostUartRx` |
 | `uartTx` (M11) | FPGA to host | acknowledgements (`81`, `91`) and RX data frames (`82`, `92`), sent by `HostUartTx` |
 
 Loading alone would work over `uartRx` only. `uartTx` is needed for the load status, the error codes, and the words the program receives (for SPI, the bytes read on MISO). The protocol signals themselves (for SPI: MOSI, SCK, MISO) are on the PMOD J5 pads ([pins](TopLevel.md#pioLoadTop)), not on the UART. In the [T7](HardwareTests.md#hwT7) loopback the bytes go in over `uartRx`, out on MOSI, back in on MISO, and return to the laptop over `uartTx`.
@@ -44,16 +44,19 @@ The checksum makes the sum of every byte from the type through the checksum equa
 |---|---|---|---|
 | `01` (`11` engine 1) | host → FPGA | Load a program, written from address 0 | `len` = 1..64 instruction words. 43 [settings bytes](#configRegs), then 2 bytes (little endian) per word |
 | `02` (`12`) | host → FPGA | Push data to the TX FIFO | `len` = 1..64 words, 4 bytes each, little endian |
+| `03` (`13`) | host → FPGA | Set IRQ flags ([shared](TopLevel.md#sharedIrq) by the engines) | `len` = 1: one word, its low byte the flags to set (bit n = flag n), the other three bytes 0 |
 | `81` (`91`) | FPGA → host | Acknowledgement, one per host frame | `len` = 1: the status code |
 | `82` (`92`) | FPGA → host | Words the engine pushed to its RX FIFO | `len` = n = 1..64 words, 4 bytes each, little endian |
 
 The FPGA accepts up to 64 program words (its program memory). More than 32 words, the size of the program memory on silicon, only make sense with [relative jumps](Engine.md#relativeJumps), and `PioFrame.py` refuses a longer program that is not assembled with them. The 64-word limit of a data frame is the `MAX_FRAME_WORDS` parameter of `PioLoadCore`.
 
+An IRQ frame sets the flags in the clock its checksum is found good, whether or not an engine runs, and is acknowledged with status 0 by the engine its type names (the flags are the same for both). It is how the host starts something whose data is already waiting: the link is far slower than most protocols, so a program can take all its data first and then `wait 1 irq n` for the host's go. The 10BASE-T transmitter (`Fpga/Ethernet/EthMacTX.pio`, `Tools/PioEthernet.py`) works this way: a frame goes on the line at 10 Mb/s only once all of its words are in the TX FIFO. The host cannot clear a flag; a program that waits for one clears it first when an old one could be left set.
+
 The protocol is stop-and-wait: send a frame, read its acknowledgement, then send the next. An RX data frame carries whatever is in the RX FIFO when it starts (at most 64 words), so one output of the program can arrive split over several frames; the host counts words, not frames.
 
 ### Two engines on one link {#twoEngines}
 
-`PioLoadCore` holds two engines (`PioSlice`, each with its own program memory, settings, TX and RX FIFOs and one state machine) behind the one serial link, so a transmitter and a receiver can run at the same time (full duplex), or two different protocols. The type byte of a frame says which engine it is for: engine 0 uses `01` and `02`, exactly as when there was one engine, so every existing tool, script and frame is unchanged; engine 1 adds `10h` (`11`, `12`), and the answers carry the same tag (`81` and `82` from engine 0, `91` and `92` from engine 1).
+`PioLoadCore` holds two engines (`PioSlice`, each with its own program memory, settings, TX and RX FIFOs and one state machine) behind the one serial link, so a transmitter and a receiver can run at the same time (full duplex), or two different protocols. The type byte of a frame says which engine it is for: engine 0 uses `01`, `02` and `03`, exactly as when there was one engine, so every existing tool, script and frame is unchanged; engine 1 adds `10h` (`11`, `12`, `13`), and the answers carry the same tag (`81` and `82` from engine 0, `91` and `92` from engine 1).
 
 - Acknowledgements of the two engines never mix: each frame is acknowledged by the engine it was sent to. A frame that fails (bad checksum, bad length, timeout) is reported to the engine its type byte named and stops only that engine. A bad type byte names no engine and is reported by engine 0.
 - RX data frames alternate between the engines when both have words.
@@ -182,8 +185,8 @@ The largest load frame carries 171 payload bytes (43 settings bytes plus 64 word
 <details class="detail" data-level="1"><summary>States and error handling</summary><div class="detailBody">
 
 1. `ST_MAGIC0`/`ST_MAGIC1`: hunt for `A5 5A`. A repeated `A5` keeps it in sync (so `A5 A5 5A` still works), and noise is ignored.
-2. `ST_TYPE`: `01` or `02` (or `11`, `12` for engine 1, which sets `frame.engine`) pulses `frameStart`. Anything else ends the frame with status 2.
-3. `ST_LEN`: the length must be at least 1 and at most `MAX_LOAD_WORDS` (load: the program memory, 64) or `MAX_DATA_WORDS` (data: `MAX_FRAME_WORDS`, 64). Else status 3. The payload size becomes `43 + 2*len` or `4*len`.
+2. `ST_TYPE`: `01`, `02` or `03` (or `11`, `12`, `13` for engine 1, which sets `frame.engine`) pulses `frameStart`. Anything else ends the frame with status 2.
+3. `ST_LEN`: the length must be at least 1 and at most `MAX_LOAD_WORDS` (load: the program memory, 64), `MAX_DATA_WORDS` (data: `MAX_FRAME_WORDS`, 64) or 1 (IRQ). Else status 3. The payload size becomes `43 + 2*len` or `4*len`.
 4. `ST_PAYLOAD`: each byte is announced with `payloadValid` and its index.
 5. `ST_SUM`: the running sum must be 0: `endOk`, else `endBad` with status 1.
 

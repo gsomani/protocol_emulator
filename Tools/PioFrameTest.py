@@ -15,8 +15,12 @@ from PioFrame import (
     PROG_ADDR_BITS,
     LoadConfig,
     ProgramMeta,
+    TYPE_DATA,
+    TYPE_IRQ,
+    TYPE_LOAD,
     buildDataFrame,
     buildFrame,
+    buildIrqFrame,
     encodeClkDiv,
     frameToHex,
     loadMeta,
@@ -140,6 +144,22 @@ class CrcConfigTest(unittest.TestCase):
         for bad in (dict(crcWidth=0), dict(crcWidth=33), dict(crcWidth=16, crcPoly=1 << 16), dict(crcWidth=5, crcInit=0x20), dict(crcResidue=-1), dict(statusSel=3)):
             with self.assertRaises(ValueError):
                 buildFrame(ProgramMeta([0]), LoadConfig(**bad))
+
+
+class IrqFrameTest(unittest.TestCase):
+    def testExactBytes(self):
+        self.assertEqual(buildIrqFrame(0x01), bytes([0xA5, 0x5A, 0x03, 0x01, 0x01, 0, 0, 0, 0xFB]))
+        self.assertEqual(buildIrqFrame(0x81, engine=1)[2:5], bytes([0x13, 0x01, 0x81]))
+        self.assertEqual(sum(buildIrqFrame(0xFF, 1)[2:]) % 256, 0)
+
+    def testLimits(self):
+        with self.assertRaises(ValueError): buildIrqFrame(0x100)
+        with self.assertRaises(ValueError): buildIrqFrame(-1)
+
+    def testTheTypesAreTheSameInSystemVerilogAndPython(self):
+        pkg = (repo / "src/Interfaces/HostProtocolPkg.sv").read_text()
+        for name, value in (("TYPE_LOAD", TYPE_LOAD), ("TYPE_DATA", TYPE_DATA), ("TYPE_IRQ", TYPE_IRQ)):
+            self.assertEqual(int(re.search(name + r"\s*=\s*8'h([0-9A-Fa-f]+)", pkg).group(1), 16), value, name)
 
 
 class ProgramSizeTest(unittest.TestCase):

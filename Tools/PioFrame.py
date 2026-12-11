@@ -3,10 +3,11 @@
 Host to FPGA, one byte per field unless noted:
   A5 5A  01  len  <43 configuration bytes>  <len x 2 bytes, little endian>  checksum   load a program
   A5 5A  02  n    <n x 4 bytes, little endian>                              checksum   push n words to the TX FIFO
+  A5 5A  03  01   <flags> 00 00 00                                          checksum   set IRQ flags (bit n = flag n; shared by both engines)
 FPGA to host:
   A5 5A  81  01   status                                                   checksum   acknowledgement
   A5 5A  82  n    <n x 4 bytes, little endian>                              checksum   words from the RX FIFO
-The loader has two engines. A frame for engine 1 has 10h added to its type (11, 12) and the answers about
+The loader has two engines. A frame for engine 1 has 10h added to its type (11, 12, 13) and the answers about
 engine 1 do too (91, 92); engine 0 frames are the ones above.
 The checksum makes the sum of every byte from the type through the checksum
 equal 0 modulo 256. The configuration byte order is documented in
@@ -22,6 +23,7 @@ from PioCrcModel import CrcConfig, engineWords
 MAGIC = bytes([0xA5, 0x5A])
 TYPE_LOAD = 0x01
 TYPE_DATA = 0x02
+TYPE_IRQ = 0x03
 RESP_ACK = 0x81
 RESP_DATA = 0x82
 ENGINE_BIT = 0x10      # added to a frame type (both ways) for engine 1
@@ -191,6 +193,13 @@ def buildDataFrame(words, engine=0):
     body = bytes([engineType(TYPE_DATA, engine), len(words)])
     for word in words:
         body += checkRange("data word", word, 0, 0xFFFFFFFF).to_bytes(4, "little")
+    return MAGIC + body + bytes([(-sum(body)) & 0xFF])
+
+
+def buildIrqFrame(flags, engine=0):
+    """Frame that sets IRQ flags (bit n = flag n). The two engines share the flags, so `engine` only says which one
+    acknowledges it."""
+    body = bytes([engineType(TYPE_IRQ, engine), 1, checkRange("IRQ flags", flags, 0, 0xFF), 0, 0, 0])
     return MAGIC + body + bytes([(-sum(body)) & 0xFF])
 
 

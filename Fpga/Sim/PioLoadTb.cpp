@@ -8,7 +8,7 @@
 //   load SpiCpha0, 4-byte transfer  -> mode 0, all bytes both ways
 //   load SpiCpha1 over it, transfer -> mode 1
 //   corrupted load frame            -> status 1, engine stopped, data refused
-//   bad type / bad length           -> statuses 2 and 3
+//   bad type / bad length           -> statuses 2 and 3 (an IRQ frame of two words too)
 //   slow program, 8 words then 4    -> status 6 (TX FIFO full)
 //   SpiCpha0 again                  -> works after all that
 //
@@ -91,6 +91,8 @@ int main(int argc, char **argv) {
     t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x7F);  t.expectAck(2, "bad type");
     t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(0x09);
     t.expectAck(3, "bad length");
+    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x03);  t.sendUartByte(0x02);
+    t.expectAck(3, "IRQ frame of two words");
 
     t.sendFrame(2);  t.expectAck(0, "load slow");       // 12000-clock bits: the FIFO stays full
     t.sendFrame(6);  t.expectAck(0, "eight words");
