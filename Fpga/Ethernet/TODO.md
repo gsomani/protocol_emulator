@@ -16,6 +16,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. Not yet on the board | 1713d18 |
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
 | 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves); not yet on the board | 00a8a1b |
+| D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump) | da61e7d |
 
 MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14–17, RX_DV 18, RX_CLK 19, CRS 20.
 `probeRX` on B14 (J6 pin 9) shows the receive line as one bit.
@@ -30,6 +31,18 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
    sent by EthMacTX come back through EthMacRX byte for byte (`PioEthernet.py load`, then `PioEthernet.py loopback
    100`: sends and reads back on one link). This is the first test of `PairInput` at 10 Mb/s (the board check so far
    was DC only); watch B14 on the analyser.
+D. **The Dock's PHY on the board.** Done in part (2026-12-11), through a router: led4 blinks (PHY found and set up over
+   MDIO), the router links (green LED on J9: LED0 is link/activity at 10 Mb/s; LED1, marked link, is for 100 Mb/s
+   only in the PHY's default LED mode). Received: three 64-byte broadcasts, every FCS good. Sent: a 64-byte 88B5
+   broadcast, seen by `tcpdump` on the laptop's Wi-Fi. Not yet: a link straight to the laptop's port (no carrier
+   with the laptop at 10BASE-T only; try `ethtool -s <if> advertise 0x00f`). Loading: plug the board straight into the
+   laptop (through a hub the JTAG load broke off half-way); run `PioEthernet.py` with the system Python, not with the
+   oss-cad-suite environment sourced (its Python has no pyserial). The plan was:
+   **The Dock's PHY on the board** (`make rmiiTopProg`, cable from J9 to the laptop; no other wiring). led4 blinks,
+   then stays on when the laptop's link comes up; `ethtool <if>` on the laptop should say 10Mb/s (full duplex, the
+   PHY advertises both). Then `PioEthernet.py load`, `send` (seen in Wireshark/`tcpdump -e -xx -i <if>`), `receive`
+   (the laptop's broadcasts: ARP, mDNS, IPv6 neighbour discovery). The host link reads about 11 kB/s, so a busy
+   laptop can fill the RX FIFO (512 words). The recording taps under J9 come after this works.
 9. **Laptop and Wireshark.** Through the HR911105A MagJack: frames from the board seen in Wireshark, frames from the
    laptop received and FCS-checked. The laptop's link light must come on (link pulses are already sent).
 10. **ARP and ping.** Answer ARP requests and ICMP echo for a fixed IP, probably with the logic on the host (Python),
@@ -74,17 +87,29 @@ connector); the same balls are in the comments of `TangPrimer20KDock.cst`. Every
 
 - **Shared pins:** F14/F16 are also the I2C of the HDMI DDC, the LCD touch controller and the camera; MDIO is not I2C,
   so keep those quiet while talking to the PHY. F10 resets the USB PHY too.
-- **Clock:** a 25 MHz crystal on the PHY, no 50 MHz oscillator on the board, so REF_CLK presumably comes out of the PHY
-  on TXC into A9. RXD[3]/CLK_CTL (pin 12) is pulled down (R63; R64 to 3.3 V not fitted). To check in the RTL8201F
-  datasheet: what that strap selects, how RMII mode is set (strap or MDIO register), and whether A9 can drive a global
-  clock.
-- **PHY address:** LED0/PHYAD[0] pulled up (R60), LED1/PHYAD[1] pulled down (R52): probably address 1 (datasheet).
+- **Clock:** a 25 MHz crystal on the PHY, no 50 MHz oscillator on the board: REF_CLK comes out of the PHY on TXC into
+  A9. From the RTL8201F datasheet (Rev 1.4, `RTL8201(F/FL/FN)-VB-CG`): RXD[3]/CLK_CTL (pin 12) low = REF_CLK output
+  (R63 pulls it down; R64 to 3.3 V not fitted); RX_DV (pin 8) high at reset = RMII mode (tied to 3.3 V). Both are
+  latched into page 7 register 16 (RMSR: bit 12 clock direction, bit 3 RMII mode). With REF_CLK out, link-down power
+  saving (register 24 bit 15, on by default) must be off, or REF_CLK may stop while there is no link. Spread spectrum
+  is on by default for REF_CLK out (page 7 register 24); harmless here (the data follow REF_CLK).
+- **PHY address:** LED0/PHYAD[0] pulled up (R60), LED1/PHYAD[1] pulled down (R52): address 1 (the RTL8201F has only
+  these two address straps). Register 2 reads 001C (Realtek), register 3 C816.
+- **Other datasheet facts:** MDC up to 2.5 MHz (each half at least 160 ns), read data valid at most 300 ns after the
+  rise of MDC; PHYRSTB low at least 10 ms, then 150 ms before the registers can be used. RMII at 10 Mb/s: each dibit
+  for 10 REF_CLK cycles; TXD/TX_EN setup 4 ns, hold 2 ns at the rising edge. CRS_DV: asserted while the medium is
+  not idle; at the end of a frame it toggles (low in a nibble's first dibit) while data is left.
 - **Jack J9:** PHY TX0± to pins 1/2, RX0± to 3/6 through 22 Ω (RN9), SMF30CA TVS diodes across each pair, 1 nF from the
   centre taps (pins 4, 5) to ground. Link LED (LED1) and activity LED (LED0) driven by the PHY through 510 Ω.
-- **What using it would take:** an RMII adapter in RTL (2 bits at 50 MHz to and from the nibble MII on the engine pins,
-  each dibit held 10 clocks at 10 Mb/s) and a little MDIO logic (RMII mode, 10 Mb/s, link status). EthMacTX, EthMacRX
-  and `PioEthernet.py` could stay as they are. It gives real line levels, long cables, autonegotiation and collision
-  detection; our own PHY stays the only way on the ASIC (no PHY chip there).
+- **The bitstream:** `make rmiiTop` builds `Build/PioLoadTopRMII.fs` (`Fpga/PioLoadTopRMII.sv`, `.cst`, `.sdc`): the
+  engines and host link of `PioLoadTop`, the same MII on the engine pins, so EthMacTX, EthMacRX and `PioEthernet.py`
+  are unchanged. `RMIITX`/`RMIIRX` (REF_CLK domain) turn the MII into RMII (`RMIIRX` feeds `MIIRXAlign`, so the MAC
+  sees what our PHY gives it). `MDIOSetup` resets the PHY (F10, which also resets the USB3317), checks register 2,
+  advertises 10BASE-T only (register 4 = 0061 from 01E1), turns link-down power saving off, restarts
+  autonegotiation, then reads the link every 50 ms. led4 is the PHY: off = not found, blinking = no link, on = link.
+  Our own PHY is not in this build. Bench `PioLoadTopRMIITb` (a model of the PHY's MDIO and RMII). It gives real
+  line levels, long cables, autonegotiation; our own PHY stays the goal and the only way on the ASIC. Routed (nextpnr): REF_CLK domain 248 MHz (PASS at 50),
+  core 42.5 MHz (PASS at 27); 64 % of the LUTs.
 - **Tap pins under J9** (for recording the RTL8201F's line, both directions, on FPGA inputs as a reference): the
   HR911105A's pins 1–8 are on the chip side of its transformer. From its footprint (datasheet page 3, mirrored for the
   underside) and a photo of the Dock's underside (`~/Pictures/Camera/ethernet_new.jpeg`), with the board edge
