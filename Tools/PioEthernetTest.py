@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PioFrame import MAX_DATA_WORDS, buildIrqFrame, parseDataFrame
 from PioEthernet import (
+    MAC_RX_LOAD_ARGS,
     MAC_TX_LOAD_ARGS,
     MAX_FRAME_BYTES,
     EthernetError,
@@ -17,21 +18,34 @@ from PioEthernet import (
     ethernetFrame,
     fcs,
     fcsOk,
+    frameBytes,
     goFrame,
     lineBytes,
     macWords,
     nibbles,
+    loopback,
+    loopbackFrames,
     parseLine,
+    RxDecoder,
+    receiveFrames,
+    rxWords,
     sendFrame,
     simFrames,
+    wordNibbles,
     withFcs,
     writeScript,
 )
 
 
 class FakeLink:
-    def __init__(self):
-        self.frames, self.engines = [], []
+    def __init__(self, words=()):
+        self.frames, self.engines, self.words, self.readEngines = [], [], list(words), set()
+
+    def readWords(self, count, timeout=1.0, engine=0):
+        self.readEngines.add(engine)
+        taken, self.words = self.words[:count], self.words[count:]
+        assert len(taken) == count
+        return taken
 
     def send(self, frame):
         self.frames.append(frame)
@@ -138,8 +152,76 @@ class PioEthernetTest(unittest.TestCase):
 
     def testMakefileUsesTheSameLoadSettings(self):
         makefile = (Path(__file__).resolve().parent.parent / "Makefile").read_text()
-        line = next(l for l in makefile.splitlines() if l.split(":=")[0].strip() == "ethMacTXLoadArgs")
-        self.assertEqual(line.split(":=", 1)[1].split(), MAC_TX_LOAD_ARGS.split())
+        for name, expected in (("ethMacTXLoadArgs", MAC_TX_LOAD_ARGS), ("ethMacRXLoadArgs", MAC_RX_LOAD_ARGS)):
+            line = next(l for l in makefile.splitlines() if l.split(":=")[0].strip() == name)
+            self.assertEqual(line.split(":=", 1)[1].split(), expected.split(), name)
+
+    def decode(self, words):
+        decoder, frames = RxDecoder(), []
+        for word in words:
+            frames += decoder.feed(word)
+        self.assertEqual(decoder.nibbles, [])
+        return frames
+
+    def testRxWordsOfThreeNibbles(self):
+        # samples 11 12 13 and the end 03 (RXD left at the last nibble), shifted in from the top
+        word = rxWords([1, 2, 3])
+        self.assertEqual(word, [0x03 << 27 | 0x13 << 22 | 0x12 << 17 | 0x11 << 12])
+        self.assertEqual(wordNibbles(word[0]), ([1, 2, 3], True))
+
+    def testAFullWordHasSixNibblesInBits31To2(self):
+        words = rxWords(list(range(1, 8)))
+        self.assertEqual(len(words), 2)
+        self.assertEqual(words[0] & 3, 0)
+        self.assertEqual(wordNibbles(words[0]), ([1, 2, 3, 4, 5, 6], False))
+        self.assertEqual(wordNibbles(words[1]), ([7], True))
+
+    def testEveryLengthComesBack(self):
+        # the end sample alone in a word (a multiple of 6 nibbles), as the sixth sample (5 more), and between
+        for count in range(0, 20):
+            nibbleList = [(3 * i + 1) & 0xF for i in range(count)]
+            self.assertEqual(self.decode(rxWords(nibbleList)), [nibbleList], count)
+        self.assertEqual(len(rxWords([1] * 6)), 2)
+        self.assertEqual(len(rxWords([1] * 5)), 1)
+
+    def testSeveralFramesInOneStream(self):
+        frames = [nibbles(f) for f in simFrames()]
+        self.assertEqual(self.decode(rxWords(frames[0]) + rxWords(frames[1]) + rxWords(frames[0])),
+                         [frames[0], frames[1], frames[0]])
+
+    def testTheLargestFrameFitsTheRxFifo(self):
+        self.assertLessEqual(len(rxWords(nibbles(bytes(1518)))), 512)
+
+    def testBadWordsAreRefused(self):
+        with self.assertRaises(EthernetError):
+            wordNibbles(0x80000000)                    # full, but samples without RX_DV
+        with self.assertRaises(EthernetError):
+            wordNibbles(0x03 << 27 | 1)                # bits below the last nibble
+        with self.assertRaises(EthernetError):
+            frameBytes([1, 2, 3])
+
+    def testReceivedFramesComeBackWithTheirFcs(self):
+        frame = simFrames()[1]
+        link = FakeLink(rxWords(nibbles(frame)))
+        got = receiveFrames(link, 1)
+        self.assertEqual(link.readEngines, {1})
+        self.assertEqual(frameBytes(got[0]), frame)
+        self.assertTrue(fcsOk(frameBytes(got[0])))
+
+    def testLoopbackComparesEachFrameWithWhatCameBack(self):
+        frames = loopbackFrames(3)
+        self.assertEqual(len({len(f) for f in frames}), 3)
+        self.assertTrue(all(fcsOk(f) for f in frames))
+        good = FakeLink([w for f in frames for w in rxWords(nibbles(f))])
+        self.assertEqual(loopback(good, frames), [])
+        self.assertEqual(good.engines, [0, 0, 0, 0, 0, 0])            # one data frame and the go for each
+        damaged = bytearray(frames[1])
+        damaged[20] ^= 1
+        bad = FakeLink(rxWords(nibbles(frames[0])) + rxWords(nibbles(bytes(damaged))) + rxWords(nibbles(frames[2])[:-1]))
+        problems = loopback(bad, frames)
+        self.assertEqual(len(problems), 2)
+        self.assertIn("frame 1: sent", problems[0])
+        self.assertIn("frame 2:", problems[1])
 
     def testZlibResidue(self):
         frame = ethernetFrame(b"x" * 100)

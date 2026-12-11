@@ -1,6 +1,7 @@
-// The board top level PioLoadTop for PioLoadTopEthernetTb.cpp: the 10BASE-T transmit pair is brought out, and so are,
-// for the bench's timing check, the 120 MHz clock of the PHY (EthernetPLL's simulation clock, built with SIM_CLOCK_120)
-// and the MII transmit signals between the engines and the PHY. The receive pair is held still (RD+ low, RD- high).
+// The board top level PioLoadTop for PioLoadTopEthernetTb.cpp: the 10BASE-T transmit pair is brought out and looped back
+// into the receive pair (TD+ to RD+, TD- to RD-, as Formal/EthernetLoop.sby does), and so are, for the bench's timing
+// check, the 120 MHz clock of the PHY (EthernetPLL's simulation clock, built with SIM_CLOCK_120) and the MII transmit
+// signals between the engines and the PHY.
 `default_nettype none
 
 module PioLoadTopEthernetDut (
@@ -21,7 +22,7 @@ module PioLoadTopEthernetDut (
 
     PioLoadTop #(.LED_STRETCH_BITS(12)) dut (
         .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx), .pad(pad), .ledN(ledN),
-        .plusTD(plusTD), .minusTD(minusTD), .plusRD(1'b0), .minusRD(1'b1), .probeRX());
+        .plusTD(plusTD), .minusTD(minusTD), .plusRD(plusTD), .minusRD(minusTD), .probeRX());
 
     assign clock120 = dut.clk120;
     assign clockTX  = dut.clockTX;

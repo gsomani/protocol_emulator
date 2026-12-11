@@ -1,0 +1,38 @@
+; 10BASE-T receive MAC for the board's PHY (Fpga/Ethernet/EthernetRX.sv, MIIRXAlign.sv): reads the MII receive signals
+; at every rise of RX_CLK and pushes them to the host. Engine 1, so it runs beside the transmitter (EthMacTX on engine 0).
+;
+; The PHY's RX_CLK rises once per nibble of a frame (the preamble and SFD are not passed on), with RXD = the nibble and
+; RX_DV = 1, and once more at the end with RX_DV = 0. Each rise gives a sample of 5 bits: RXD in bits 0-3, RX_DV in
+; bit 4 (the pins in that order). Six samples make a word, shifted in from the top (shift right), so a full word has
+; them in bits 31:2, the first at bits 6:2. The end sample is the last of its frame and its word is pushed at once, with
+; the samples it has in its top bits and zeros below. So for the host (Tools/PioEthernet.py, RxDecoder):
+;   bit 31 set   six nibbles of the frame (RX_DV of the last sample is 1)
+;   bit 31 clear the frame's last word: the end sample in bits 31:27, then down from bits 26:22 the frame's last
+;                nibbles while their RX_DV bit is set (zeros, which have it clear, fill the rest)
+; A frame of N nibbles takes N / 6 + 1 words: a 1518-byte frame is 507, within the RX FIFO's 512, so a whole frame fits
+; even though the host link (115200 baud) drains it a hundred times slower than the line fills it.
+;
+; Pins: IN base 14 (RXD 14-17, RX_DV 18, RX_CLK 19 = IN pin 5), JMP pin 18 (RX_DV); no outputs. Shift right, no
+; autopush (PioLoad.py --engine 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0).
+;
+; Timing (clkDiv 1, 27 MHz): RX_CLK rises at least 333 ns (9 clocks) apart and stays high 167 ns; RXD and RX_DV change
+; only at a rise, together with RX_CLK, and the engine's synchroniser samples all of them in the same clock. The
+; `in` comes two clocks after the wait sees the rise, so RXD and RX_DV are through the synchroniser by then even if
+; they were caught a clock later than RX_CLK. A nibble takes 7 clocks here, 8 at the end of a word.
+
+.program ethMacRX
+
+.wrap_target
+newWord:
+    set x, 5                        ; six samples a word
+sample:
+    wait 0 pin 5
+    wait 1 pin 5 [1]                ; RX_CLK rose
+    in pins, 5                      ; RXD and RX_DV
+    jmp pin more                    ; RX_DV = 1: a nibble
+    push block                      ; the end: push this word as it is (the end sample at its top)
+    jmp newWord
+more:
+    jmp x-- sample
+    push block                      ; six nibbles
+.wrap

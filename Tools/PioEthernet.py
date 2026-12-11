@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""10BASE-T frames through the FPGA's PHY (Fpga/Ethernet) and the transmit MAC on engine 0 (Fpga/Ethernet/EthMacTX.pio).
+"""10BASE-T frames through the FPGA's PHY (Fpga/Ethernet): the transmit MAC on engine 0 (Fpga/Ethernet/EthMacTX.pio) and
+the receive MAC on engine 1 (EthMacRX.pio).
 
-  PioEthernet.py load --port /dev/ttyUSB1                       load EthMacTX on engine 0
+  PioEthernet.py load --port /dev/ttyUSB1                       load EthMacTX on engine 0 and EthMacRX on engine 1
+  PioEthernet.py load rx --port /dev/ttyUSB1                    only the receiver (or tx: only the transmitter)
   PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1            send one frame with this payload (hex; padded to 46 bytes)
   PioEthernet.py send 48656c6c6f --dst 001122334455 --type 0800 --port /dev/ttyUSB1
   PioEthernet.py send --raw ffffffffffff02...  --port ...       send these frame bytes as they are (the FCS is added)
+  PioEthernet.py receive 2 --port /dev/ttyUSB1                 print the next 2 frames the receiver gets, with their FCS check
+  PioEthernet.py loopback 10 --port /dev/ttyUSB1                send 10 frames, each must come back through the receiver
+  PioEthernet.py decode --file Build/EthernetRxWords.txt        the frames in RX words saved by the simulation (hex, one a line)
   PioEthernet.py script --dry-run Build/Frames/Eth_             write the frames of the simulation (PioLoadTopEthernetTb)
 
 A frame on the line is the preamble (55 x 7), the SFD (D5), the frame (destination, source, EtherType, payload of at
@@ -14,7 +19,11 @@ word, little endian (macWords).
 
 The host link is about a hundred times slower than the line, so the MAC waits until the whole frame is in its TX FIFO
 (512 words: frames up to MAX_FRAME_BYTES): the tool pushes the words in data frames of up to 64, then sets IRQ flag 0
-with a host-link IRQ frame (goFrame), which starts the MAC. Engine 1 stays free (for the receiver).
+with a host-link IRQ frame (goFrame), which starts the MAC.
+
+The receiver pushes a 5-bit sample (RXD, RX_DV in bit 4) for every rise of the PHY's RX_CLK, six to a word, and ends
+each frame with the sample of its last rise (RX_DV = 0) and a push: RxDecoder turns the words back into frames (the
+format is in EthMacRX.pio). The PHY passes on what follows the SFD: the frame and its FCS.
 """
 
 import argparse
@@ -42,11 +51,18 @@ DEFAULT_SOURCE = bytes([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])     # locally admin
 DEFAULT_ETHER_TYPE = 0x88B5          # IEEE 802 local experimental EtherType
 
 MAC_ENGINE = 0
+RX_ENGINE = 1
 GO_FLAGS = 0x01                     # IRQ flag 0: what EthMacTX waits for
 # PioLoad.py arguments (the Makefile has the same strings, PioEthernetTest.py checks that)
 # TXD = pins 8-11 (OUT), TX_EN = pin 12 (side-set), TX_CLK = pin 13 (IN base); full speed, autopull at 32
 MAC_TX_LOAD_ARGS = ("--clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 "
                     "--pinsOutInit 0x0 --pinsDirInit 0x1F00")
+# RXD = pins 14-17, RX_DV = 18 (JMP pin), RX_CLK = 19: IN base 14; shift right, no autopush; no outputs
+MAC_RX_LOAD_ARGS = "--engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0"
+SAMPLE_BITS = 5
+SAMPLES_PER_WORD = 6
+VALID = 0x10                        # RX_DV in a sample
+WORD_BITS = 32
 
 
 class EthernetError(Exception):
@@ -122,6 +138,106 @@ def parseLine(lineNibbles):
     return data[len(start):]
 
 
+def frameBytes(frameNibbles):
+    """The bytes of received nibbles (the low nibble of each byte first); refuses an odd number (a dribble nibble)."""
+    if len(frameNibbles) % 2:
+        raise EthernetError(f"{len(frameNibbles)} nibbles: not whole bytes")
+    return bytes(frameNibbles[i] | frameNibbles[i + 1] << 4 for i in range(0, len(frameNibbles), 2))
+
+
+def rxWords(frameNibbles):
+    """What EthMacRX pushes for a frame of these nibbles: a model of the program, for the tests. The end sample's RXD
+    is the last nibble (the PHY leaves RXD as it was)."""
+    samples = [VALID | n for n in frameNibbles] + [frameNibbles[-1] if frameNibbles else 0]
+    words, isr, count = [], 0, 0
+    for sample in samples:
+        isr = (isr >> SAMPLE_BITS) | (sample << (WORD_BITS - SAMPLE_BITS))
+        count += 1
+        if not sample & VALID or count == SAMPLES_PER_WORD:
+            words.append(isr)
+            isr, count = 0, 0
+    return words
+
+
+def wordNibbles(word):
+    """The nibbles of one RX word and whether it ends a frame (see EthMacRX.pio): bit 31 set, six nibbles in bits 31:2;
+    clear, the end sample in bits 31:27 and below it, while their RX_DV is set, the frame's last nibbles."""
+    if word >> (WORD_BITS - 1):
+        samples = [(word >> (WORD_BITS - SAMPLE_BITS * (SAMPLES_PER_WORD - j))) & 0x1F for j in range(SAMPLES_PER_WORD)]
+        if not all(s & VALID for s in samples):
+            raise EthernetError(f"RX word {word:08x}: a full word with a sample that is not a nibble")
+        return [s & 0xF for s in samples], False
+    found = []
+    for m in range(2, SAMPLES_PER_WORD + 1):              # the samples below the end sample, newest first
+        sample = (word >> (WORD_BITS - SAMPLE_BITS * m)) & 0x1F
+        if not sample & VALID:
+            break
+        found.append(sample & 0xF)
+    rest = word & ((1 << (WORD_BITS - SAMPLE_BITS * (len(found) + 1))) - 1)
+    if rest:
+        raise EthernetError(f"RX word {word:08x}: bits after the frame's last nibbles")
+    return found[::-1], True
+
+
+class RxDecoder:
+    """Turns the receiver's words into frames: feed() takes one word and returns the frames it ended (lists of
+    nibbles, at most one)."""
+
+    def __init__(self):
+        self.nibbles = []
+
+    def feed(self, word):
+        found, ended = wordNibbles(word)
+        self.nibbles += found
+        if not ended:
+            return []
+        frame, self.nibbles = self.nibbles, []
+        return [frame]
+
+
+def describeFrame(frameNibbles):
+    """One line about a received frame: its bytes and whether the FCS is good."""
+    try:
+        data = frameBytes(frameNibbles)
+    except EthernetError as error:
+        return False, f"{error}: {''.join(f'{n:x}' for n in frameNibbles)}"
+    good = fcsOk(data)
+    return good, f"{len(data)} bytes, FCS {'good' if good else 'BAD'}: {data.hex()}"
+
+
+def receiveFrames(link, count, timeout=10.0):
+    """The next `count` frames the receiver gets, as lists of nibbles."""
+    decoder, frames = RxDecoder(), []
+    while len(frames) < count:
+        frames += decoder.feed(link.readWords(1, timeout, RX_ENGINE)[0])
+    return frames
+
+
+def loopback(link, frames, timeout=10.0):
+    """Sends each frame and reads one frame back through the receiver (TD wired to RD); returns the problems, one string
+    each (empty when every frame came back unchanged with a good FCS). On one link, so no RX word is lost between them."""
+    problems = []
+    for n, frame in enumerate(frames):
+        sendFrame(link, frame)
+        back = receiveFrames(link, 1, timeout)[0]
+        try:
+            data = frameBytes(back)
+        except EthernetError as error:
+            problems.append(f"frame {n}: {error}")
+            continue
+        if data != frame:
+            problems.append(f"frame {n}: sent {frame.hex()}, got {data.hex()}")
+        elif not fcsOk(data):
+            problems.append(f"frame {n}: bad FCS")
+    return problems
+
+
+def loopbackFrames(count):
+    """Test frames for loopback: lengths from the minimum up, a counter and a changing pattern in the payload."""
+    return [ethernetFrame(n.to_bytes(4, "big") + bytes((n + 5 * i) & 0xFF for i in range(46 + 37 * (n % 8))))
+            for n in range(count)]
+
+
 def sendFrame(link, frameWithFcs, timeout=2.0):
     """Pushes the frame's words to the MAC, then the go."""
     for frame in dataFrames(macWords(frameWithFcs)):
@@ -129,12 +245,17 @@ def sendFrame(link, frameWithFcs, timeout=2.0):
     sendWithResend(link, goFrame(), "Ethernet go", timeout, MAC_ENGINE)
 
 
-def loadPrograms(port):
-    """Loads EthMacTX on engine 0 with PioLoad.py; exits with its message on failure."""
-    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / "EthMacTX.pio"), "--port", port] + MAC_TX_LOAD_ARGS.split()
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
-    if result.returncode != 0:
-        sys.exit(f"loading EthMacTX.pio failed: {result.stderr.strip() or result.stdout.strip()}")
+PROGRAMS = {"tx": ("EthMacTX.pio", MAC_TX_LOAD_ARGS), "rx": ("EthMacRX.pio", MAC_RX_LOAD_ARGS)}
+
+
+def loadPrograms(port, which=("tx", "rx")):
+    """Loads EthMacTX (engine 0) and/or EthMacRX (engine 1) with PioLoad.py; exits with its message on failure."""
+    for name in which:
+        program, args = PROGRAMS[name]
+        command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / program), "--port", port] + args.split()
+        result = subprocess.run(command, capture_output=True, text=True, check=False)
+        if result.returncode != 0:
+            sys.exit(f"loading {program} failed: {result.stderr.strip() or result.stdout.strip()}")
 
 
 # the frames of the simulation script (PioLoadTopEthernetTb.cpp): a short frame (padded to the minimum), and a long one
@@ -164,6 +285,29 @@ def writeScript(prefix):
     return k
 
 
+def decodeFile(path, expect=None):
+    """Prints the frames in a file of RX words; with `expect`, the exit code says whether there were that many, all good."""
+    decoder, frames = RxDecoder(), []
+    try:
+        for line in Path(path).read_text().split():
+            frames += decoder.feed(int(line, 16))
+    except (OSError, ValueError, EthernetError) as error:
+        sys.exit(f"error: {error}")
+    good = 0
+    for frame in frames:
+        ok, text = describeFrame(frame)
+        good += ok
+        print(text)
+    if decoder.nibbles:
+        print(f"{len(decoder.nibbles)} nibble(s) of a frame that did not end")
+    if expect is not None:
+        if len(frames) != expect or good != expect or decoder.nibbles:
+            print(f"FAIL: want {expect} frame(s) with a good FCS, got {len(frames)} ({good} good)")
+            return 1
+        print(f"PASS: {expect} frame(s) received, every FCS good")
+    return 0
+
+
 def macAddress(text):
     data = bytes.fromhex(text.replace(":", "").replace("-", ""))
     if len(data) != 6:
@@ -179,8 +323,9 @@ def buildParser():
         p.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
         p.add_argument("--baud", type=int, default=115200)
 
-    p = sub.add_parser("load", help="load the MAC (engine 0)")
+    p = sub.add_parser("load", help="load the transmit MAC (engine 0) and the receive MAC (engine 1)")
     common(p)
+    p.add_argument("which", nargs="?", choices=["both", "tx", "rx"], default="both")
     p = sub.add_parser("send", help="send one frame")
     common(p)
     p.add_argument("payload", nargs="?", default="", help="payload bytes (hex)")
@@ -189,6 +334,17 @@ def buildParser():
     p.add_argument("--type", type=lambda t: int(t, 16), default=DEFAULT_ETHER_TYPE, help=f"EtherType, hex (default {DEFAULT_ETHER_TYPE:04x})")
     p.add_argument("--raw", help="the whole frame without its FCS (hex), sent as it is: no header, no padding")
     p.add_argument("--count", type=int, default=1, help="send the frame this many times")
+    p = sub.add_parser("receive", help="print the next frames the receiver gets")
+    common(p)
+    p.add_argument("count", type=int, nargs="?", default=1)
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for each word")
+    p = sub.add_parser("loopback", help="send frames and check each comes back through the receiver (TD wired to RD)")
+    common(p)
+    p.add_argument("count", type=int, nargs="?", default=10)
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for each word")
+    p = sub.add_parser("decode", help="the frames in a file of RX words (hex, one a line)")
+    p.add_argument("--file", required=True)
+    p.add_argument("--expect", type=int, help="fail unless there are exactly this many frames, every one with a good FCS")
     p = sub.add_parser("script", help="write the simulation frames")
     p.add_argument("--dry-run", required=True, metavar="PREFIX")
     return parser
@@ -200,9 +356,30 @@ def main():
         count = writeScript(args.dry_run)
         print(f"wrote {count} data frame(s), {args.dry_run}go.hex, {args.dry_run}go1.hex and {args.dry_run}frames.txt")
         return 0
+    if args.command == "decode":
+        return decodeFile(args.file, args.expect)
     if args.command == "load":
-        loadPrograms(args.port)
-        print("loaded EthMacTX on engine 0")
+        which = ("tx", "rx") if args.which == "both" else (args.which,)
+        loadPrograms(args.port, which)
+        print(" and ".join({"tx": "EthMacTX on engine 0", "rx": "EthMacRX on engine 1"}[w] for w in which) + ": loaded")
+        return 0
+    if args.command == "loopback":
+        try:
+            with Link.open(args.port, args.baud) as link:
+                problems = loopback(link, loopbackFrames(args.count), args.timeout)
+        except (LinkError, EthernetError) as error:
+            sys.exit(f"error: {error}")
+        for problem in problems:
+            print(problem)
+        print(f"{args.count - len(problems)} of {args.count} frame(s) came back unchanged")
+        return 1 if problems else 0
+    if args.command == "receive":
+        try:
+            with Link.open(args.port, args.baud) as link:
+                for frame in receiveFrames(link, args.count, args.timeout):
+                    print(describeFrame(frame)[1])
+        except (LinkError, EthernetError) as error:
+            sys.exit(f"error: {error}")
         return 0
     try:
         if args.raw is not None:
