@@ -15,6 +15,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 4 | Formal round trip (`Formal/EthernetLoop.sby`, `bmc`, 700 clocks, abc `bmc3`, in `make formal`): every nibble out in order with RX_DV, 99 + 48 k clocks, one end rise, nothing else; needs ≥ 6 preamble nibbles | 563a316 |
 | 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. Not yet on the board | 1713d18 |
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
+| 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves); not yet on the board | 00a8a1b |
 
 MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14–17, RX_DV 18, RX_CLK 19, CRS 20.
 `probeRX` on B14 (J6 pin 9) shows the receive line as one bit.
@@ -25,11 +26,10 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
    go is an IRQ frame, step 6, so the bitstream must have it). The analyser (24 MS/s) cannot resolve the 50 ns
    half-bits, but it shows a burst on TD+/TD− of the frame's length (72 bytes: 57.6 µs) between the link pulses;
    Wireshark (step 9) is the real check.
-7. **EthMacRX.pio.** Wait for a rise of RX_CLK (pin 19), read RXD (14–17) and RX_DV (18), push nibbles to the FIFO; the
-   rise with RX_DV = 0 ends the frame. The host reads the frame back; the Python tool checks the FCS.
 8. **Loopback on the board.** TD+/TD− (B13/A14) into RD+/RD− (C12/B12) through resistors, both engines running: frames
-   sent by EthMacTX come back through EthMacRX byte for byte. This is the first test of `PairInput` at 10 Mb/s
-   (the board check so far was DC only); watch B14 on the analyser.
+   sent by EthMacTX come back through EthMacRX byte for byte (`PioEthernet.py load`, then `PioEthernet.py loopback
+   100`: sends and reads back on one link). This is the first test of `PairInput` at 10 Mb/s (the board check so far
+   was DC only); watch B14 on the analyser.
 9. **Laptop and Wireshark.** Through the HR911105A MagJack: frames from the board seen in Wireshark, frames from the
    laptop received and FCS-checked. The laptop's link light must come on (link pulses are already sent).
 10. **ARP and ping.** Answer ARP requests and ICMP echo for a fixed IP, probably with the logic on the host (Python),
