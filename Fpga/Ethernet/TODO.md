@@ -50,6 +50,62 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 - **Lab notes:** JTAG load needs `openFPGALoader --freq 2000000`; if a load is killed half-way, unplug and replug the
   board's USB. Bank 7 (J6) measured 3.3–3.4 V.
 
+## The Dock's own PHY (an alternative to ours)
+
+The Dock has a Realtek RTL8201F-VB-CG (10/100) on its own HR911105A jack (J9), wired for RMII only (TXD[3:2],
+RXD[3:2], RXC and COL are not connected to the FPGA; RX_DV is tied to 3.3 V). From the Dock schematic
+(`~/Downloads/Tang_Primer_20K_Dock-3713_Schematics.pdf`, Rev 1.1, 2023-09-12, sheet P005 Ethernet and the core-board
+connector); the same balls are in the comments of `TangPrimer20KDock.cst`. Every signal has a 22 Ω series resistor
+(RN6–RN8). None of these balls is used by `PioLoadTop`.
+
+| Signal | FPGA ball | RTL8201F pin | Notes |
+|---|---|---|---|
+| TXD0 | D16 (bank 0) | 16 TXD[0] | |
+| TXD1 | E14 (bank 0) | 17 TXD[1] | |
+| TX_EN | E16 (bank 0) | 20 TXEN | |
+| RXD0 | F15 (bank 0) | 9 RXD[0]/RXDLY | also a strap |
+| RXD1 | C9 (bank 7) | 10 RXD[1]/TXDLY | also a strap |
+| CRS_DV | M6 (bank 3) | 26 CRS/CRS_DV | |
+| RX_ER | L8 (bank 3) | 28 RXER/FXEN | 5.1 kΩ pull-down (strap: copper) |
+| REF_CLK 50 MHz | A9 (bank 7) | 15 TXC | |
+| MDC | F14 (bank 0) | 22 MDC | shared, see below |
+| MDIO | F16 (bank 0) | 23 MDIO | shared; its pull-up (R59) is not fitted: use the FPGA's |
+| PHY reset (low) | F10 (bank 7) | 21 PHYRSTB | shared with the USB3317's `USB_RESET`; 5.1 kΩ pull-up, 1 nF |
+
+- **Shared pins:** F14/F16 are also the I2C of the HDMI DDC, the LCD touch controller and the camera; MDIO is not I2C,
+  so keep those quiet while talking to the PHY. F10 resets the USB PHY too.
+- **Clock:** a 25 MHz crystal on the PHY, no 50 MHz oscillator on the board, so REF_CLK presumably comes out of the PHY
+  on TXC into A9. RXD[3]/CLK_CTL (pin 12) is pulled down (R63; R64 to 3.3 V not fitted). To check in the RTL8201F
+  datasheet: what that strap selects, how RMII mode is set (strap or MDIO register), and whether A9 can drive a global
+  clock.
+- **PHY address:** LED0/PHYAD[0] pulled up (R60), LED1/PHYAD[1] pulled down (R52): probably address 1 (datasheet).
+- **Jack J9:** PHY TX0± to pins 1/2, RX0± to 3/6 through 22 Ω (RN9), SMF30CA TVS diodes across each pair, 1 nF from the
+  centre taps (pins 4, 5) to ground. Link LED (LED1) and activity LED (LED0) driven by the PHY through 510 Ω.
+- **What using it would take:** an RMII adapter in RTL (2 bits at 50 MHz to and from the nibble MII on the engine pins,
+  each dibit held 10 clocks at 10 Mb/s) and a little MDIO logic (RMII mode, 10 Mb/s, link status). EthMacTX, EthMacRX
+  and `PioEthernet.py` could stay as they are. It gives real line levels, long cables, autonegotiation and collision
+  detection; our own PHY stays the only way on the ASIC (no PHY chip there).
+- **Tap pins under J9** (for recording the RTL8201F's line, both directions, on FPGA inputs as a reference): the
+  HR911105A's pins 1–8 are on the chip side of its transformer. From its footprint (datasheet page 3, mirrored for the
+  underside) and a photo of the Dock's underside (`~/Pictures/Camera/ethernet_new.jpeg`), with the board edge
+  ("ETHERNET" label) at the bottom: upper row (away from the edge) left to right **8 6 4 2**, lower row (next to the
+  edge) **7 5 3 1**; LED pins by the edge, **12 11** bottom left, **10 9** bottom right.
+
+  | Tap | J9 pin | Under the board (edge at the bottom) |
+  |---|---|---|
+  | PHY TX+ (board → laptop) | 1 | lower row, rightmost |
+  | PHY TX− | 2 | upper row, rightmost |
+  | PHY RX+ (laptop → board) | 3 | lower row, 2nd from right |
+  | PHY RX− | 6 | upper row, 2nd from left |
+  | Ground | 8 | upper row, leftmost |
+  | leave alone | 4, 5 (centre taps, 1 nF to GND), 7 (not connected) | |
+
+  Before soldering: pin 8 must beep to GND (if GND is at the other end of the row, the map is mirrored); pins 1, 2, 3
+  and 6 each go through 22 Ω (RN9) to the PHY; 7 goes nowhere. Before wiring to the FPGA: check on a scope that each
+  wire stays within 0–3.3 V (the PHY sets the common mode); then a series resistor of about 1 kΩ per tap, short
+  wires, common ground. Make the laptop stay at 10 Mb/s (`ethtool -s <if> advertise 0x003`), or the link comes up at
+  100 Mb/s, which 120 MHz sampling cannot record.
+
 ## Open points
 
 - **Preamble margin.** The formal round trip (step 4) shows the receiver needs 6 nibbles of `5` before the `D`, not
