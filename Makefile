@@ -10,6 +10,8 @@
 #   make toolsTest        Python unit tests of the frame builder and the serial link
 #   make picoBuild        build the Pico firmware   (make picoFlash to flash)
 #   make loadTop          the same as make    loadTopProg / loadTopFlash are make prog / make flash
+#   make rmiiTop          the bitstream with the Dock's own Ethernet PHY (RTL8201F, RMII) -> Build/PioLoadTopRMII.fs
+#                         rmiiTopProg / rmiiTopFlash load it (make top=PioLoadTopRMII ... is the same)
 #   make clean
 #
 # Rules live in Fpga.mk (FPGA flow) and Pio.mk (PIO assembler + Pico).
@@ -42,7 +44,7 @@ pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
 ethernetSv   := $(wildcard Fpga/Ethernet/*.sv)               # the 10BASE-T PHY (FPGA only: the ASIC's 5 MHz is too slow)
 gowinCellsSv := Fpga/Gowin/GowinCells.sv                     # vendor primitives (rPLL) declared for yosys-slang; synthesis only
 asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
-src          ?= $(svIfaces) Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)
+src          ?= $(svIfaces) Fpga/$(top).sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)
 include Fpga.mk
 
 # ---- Simulation (Verilator) ----
@@ -293,7 +295,7 @@ linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtag
 fifoDepths   := 2 8 64 512
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb
-tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb PioLoadTopEthernetTb $(linkTbs:Tb=SramTb) $(ethernetTbs)
+tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(ethernetTbs)
 cppTbName    := $(tbName) $(engineTbName)
 # the units of the host link: <Name>Dut.sv around the modules given
 unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
@@ -350,6 +352,10 @@ src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga
 top_PioLoadTopEthernetTb := PioLoadTopEthernetDut
 src_PioLoadTopEthernetTb := Fpga/Sim/PioLoadTopEthernetTb.cpp Fpga/Sim/PioLoadTopEthernetDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 vlx_PioLoadTopEthernetTb := -DSIM_CLOCK_120
+# the board top level with the Dock's RTL8201F (PioLoadTopRMII) against a model of that PHY's MDIO and RMII: the same MACs
+# and frames, sent back by the model (the RX words go to Build/EthernetRMIIRxWords.txt)
+top_PioLoadTopRMIITb := PioLoadTopRMIIDut
+src_PioLoadTopRMIITb := Fpga/Sim/PioLoadTopRMIITb.cpp Fpga/Sim/PioLoadTopRMIIDut.sv Fpga/PioLoadTopRMII.sv $(pioEngineSv) $(ethernetSv)
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
 # FIFOs of 16 words for the CRC blocks 11 to 15); the testbench writes the programs (Build/<Name>.hex and .json)
 engineSlotsSmIds  := 64'h104000
@@ -365,6 +371,7 @@ $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $
 loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames)
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRxWords.txt --expect 2
+	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRMIIRxWords.txt --expect 2
 	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
 
 # a C++ testbench, one rule per executable: Verilator makes the model and builds it with the .cpp
@@ -382,6 +389,15 @@ $(foreach t,$(cppTbName),$(eval $(call cppTbRule,$(t))))
 loadTop: all
 loadTopProg: prog
 loadTopFlash: flash
+
+# ---- the same engines with the Dock's RTL8201F (Fpga/PioLoadTopRMII.sv, .cst, .sdc) instead of our own PHY ----
+.PHONY: rmiiTop rmiiTopProg rmiiTopFlash
+rmiiTop:
+	$(MAKE) top=PioLoadTopRMII
+rmiiTopProg:
+	$(MAKE) top=PioLoadTopRMII prog
+rmiiTopFlash:
+	$(MAKE) top=PioLoadTopRMII flash
 
 # Documentation website: docs/Site/*.md (Markdown, with code snippets taken from the sources) -> Site/*.html.
 # The built pages are not committed (.gitignore); the site workflow builds them on every push.

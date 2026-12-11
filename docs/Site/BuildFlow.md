@@ -113,6 +113,7 @@ To lint the SystemVerilog itself: `make lint` (Verilator), or by hand `slang --i
 | `make toolsTest` | Unit tests of the Python frame builder, serial link, and the I2C, PS/2 and SWD tools and board checks |
 | `make` / `prog` / `flash` | Bitstream for `PioLoadTop`; load to SRAM or flash |
 | `make loadTop`, `loadTopProg`, `loadTopFlash` | The same as `make`, `prog` and `flash`, under the name of the UART-programmed engine `PioLoadTop` |
+| `make rmiiTop`, `rmiiTopProg`, `rmiiTopFlash` | Bitstream for `PioLoadTopRMII` (the engines with the Dock's RTL8201F over RMII, 10BASE-T only); load to SRAM or flash |
 | `make pioHex` | Assemble the `.pio` programs only |
 | `make lint` | Verilator lint of the synthesisable SystemVerilog (not the testbenches), with the waivers in `Fpga/Lint/Lint.vlt` |
 | `make formal` | The [formal proofs](Formal.md) |

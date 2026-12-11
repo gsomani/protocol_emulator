@@ -28,6 +28,10 @@ jobs:
 
   bitstream:
     runs-on: ubuntu-26.04
+    strategy:
+      matrix:
+        # PioLoadTop: our own 10BASE-T PHY; PioLoadTopRMII: the Dock's RTL8201F instead
+        top: [PioLoadTop, PioLoadTopRMII]
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -36,10 +40,10 @@ jobs:
         uses: ./.github/actions/OssCadSuite
 
       - name: Build the bitstream
-        run: make
+        run: make top=${{ matrix.top }}
 
       - name: Upload the bitstream
         uses: actions/upload-artifact@v7
         with:
-          name: PioLoadTop-bitstream
-          path: Build/PioLoadTop.fs
+          name: ${{ matrix.top }}-bitstream
+          path: Build/${{ matrix.top }}.fs

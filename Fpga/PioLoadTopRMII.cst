@@ -1,0 +1,55 @@
+// Pins for PioLoadTopRMII (the Dock's RTL8201F over RMII) on the Tang Primer 20K Dock. Full pin reference: ../TangPrimer20KDock.cst
+IO_LOC "clk" H11;
+IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "keyRstN" T3;
+IO_PORT "keyRstN" IO_TYPE=LVCMOS15 PULL_MODE=UP;
+IO_LOC "ledN[0]" N16;
+IO_LOC "ledN[1]" N14;
+IO_LOC "ledN[2]" L14;
+IO_LOC "ledN[3]" L16;
+IO_PORT "ledN[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "ledN[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "ledN[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "ledN[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+// BL702 USB-UART bridge (names are from the BL702 side)
+IO_LOC "uartTx" M11;
+IO_PORT "uartTx" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "uartRx" T13;
+IO_PORT "uartRx" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// PMOD J5 (shared with the RGB LCD connector J7: leave the LCD unplugged).
+// Pins 1-2 = +3V3 (power out, do not connect), pins 3-4 = GND, pins 5-9 = PIO pins 0..4.
+// J5 pins 10-12 are in bank 7 (3.3 V, measured 2026-12-10); they are not used.
+IO_LOC "pad[0]" L9;     // J5 pin 5  (RGB_LCD_R0, IOR40B, bank 3)  SPI MOSI
+IO_LOC "pad[1]" N8;     // J5 pin 6  (RGB_LCD_R1, IOR40A, bank 3)  SPI SCK
+IO_LOC "pad[2]" N9;     // J5 pin 7  (RGB_LCD_R2, bank 3)          SPI MISO
+IO_LOC "pad[3]" N7;     // J5 pin 8  (RGB_LCD_R3, bank 3)
+IO_LOC "pad[4]" N6;     // J5 pin 9  (RGB_LCD_R4, bank 3)
+IO_PORT "pad[0]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "pad[1]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "pad[2]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "pad[3]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "pad[4]" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+// The Dock's Ethernet PHY, RTL8201F (sheet P005 of the Dock schematic; every signal through 22 ohm on the board). Its I/O
+// is 3.3 V; bank 0's VCCIO is assumed to be too (not in the schematic: measure it before trusting LVCMOS33 there).
+IO_LOC "clockREF" A9;        // RTL_PHY_TXCLK: REF_CLK 50 MHz out of the PHY (its TXC), IOL27A, bank 7
+IO_PORT "clockREF" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "dataTXRMII[0]" D16;  // RTL_PHY_TXD0, IOT4A, bank 0
+IO_LOC "dataTXRMII[1]" E14;  // RTL_PHY_TXD1, IOT4B, bank 0
+IO_LOC "enableTXRMII" E16;   // RTL_PHY_TXEN, IOT6A, bank 0
+IO_PORT "dataTXRMII[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "dataTXRMII[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "enableTXRMII" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "dataRXRMII[0]" F15;  // RTL_PHY_RXD0 (also the PHY's RXDLY strap), IOT6B, bank 0
+IO_LOC "dataRXRMII[1]" C9;   // RTL_PHY_RXD1 (also its TXDLY strap), IOL27B, bank 7
+IO_LOC "validRXRMII" M6;     // RTL_PHY_CRS: CRS_DV, IOR44A, bank 3
+IO_PORT "dataRXRMII[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "dataRXRMII[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "validRXRMII" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+// MDC and MDIO are shared with the I2C of the HDMI DDC, the LCD touch controller and the camera: leave those unplugged.
+// The pull-up of MDIO on the Dock (R59) is not fitted: the pad's.
+IO_LOC "clockMDIO" F14;      // RTL_PHY_MDC, IOT9A, bank 0
+IO_LOC "dataMDIO" F16;       // RTL_PHY_MDIO, IOT9B, bank 0
+IO_PORT "clockMDIO" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "dataMDIO" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "rstPHYN" F10;        // RTL_PHY_~RST, shared with the USB3317's USB_RESET (5.1 kohm pull-up), IOL11A, bank 7
+IO_PORT "rstPHYN" IO_TYPE=LVCMOS33 PULL_MODE=NONE;

@@ -17,10 +17,10 @@
 // C++ testbench for Verilator (top level PioLoadTopEthernetDut).
 #include <cstdint>
 #include <cstdio>
-#include <fstream>
 #include <string>
 #include <vector>
 
+#include "EthMacWords.h"
 #include "HostLink.h"
 #include "ManchesterLineCheck.h"
 #include "VPioLoadTopEthernetDut.h"
@@ -29,12 +29,6 @@ namespace {
 
 constexpr int     MAX_MII_DELAY = 40;          // 120 MHz clocks from a TX_CLK rise to a change of TXD or TX_EN
 constexpr int64_t FRAME_WAIT    = 400000;      // 27 MHz clocks to wait for a frame on the line after the go (15 ms)
-constexpr size_t  START_NIBBLES = 16;          // preamble and SFD: what the receiver does not pass on
-
-struct LineFrame {
-    int                  dataFrames;           // data frames (Eth_<k>.hex) of its words
-    std::vector<uint8_t> nibbles;              // on the line
-};
 
 class Bench : public HostLinkBench<VPioLoadTopEthernetDut> {
 public:
@@ -77,43 +71,6 @@ private:
         lastMII = mii;
     }
 };
-
-std::vector<LineFrame> readExpected(const std::string &path) {
-    std::vector<LineFrame> out;
-    std::ifstream in(path);
-    int chunks;
-    std::string digits;
-    while (in >> chunks >> digits) {
-        LineFrame f{chunks, {}};
-        for (char c : digits) f.nibbles.push_back(static_cast<uint8_t>(std::stoi(std::string(1, c), nullptr, 16)));
-        out.push_back(f);
-    }
-    return out;
-}
-
-// one RX word of EthMacRX: its nibbles, and whether it ends a frame (bit 31 clear: the end sample at the top, then the
-// frame's last nibbles going down while their RX_DV bit is set)
-bool wordNibbles(uint32_t word, std::vector<uint8_t> &out, bool &bad) {
-    if (word >> 31) {
-        for (int j = 0; j < 6; j++) {
-            const uint32_t sample = (word >> (2 + 5 * j)) & 0x1F;
-            if (!(sample & 0x10)) bad = true;
-            out.push_back(sample & 0xF);
-        }
-        return false;
-    }
-    std::vector<uint8_t> last;
-    int m = 2;
-    for (; m <= 6; m++) {
-        const uint32_t sample = (word >> (32 - 5 * m)) & 0x1F;
-        if (!(sample & 0x10)) break;
-        last.push_back(sample & 0xF);
-    }
-    const int used = 5 * m - 5;                    // the end sample and the nibbles above
-    if (used < 32 && (word & ((1u << (32 - used)) - 1)) != 0) bad = true;
-    out.insert(out.end(), last.rbegin(), last.rend());
-    return true;
-}
 
 }  // namespace
 
@@ -177,11 +134,11 @@ int main(int argc, char **argv) {
         }
         t.check("received frame ended", ended, 1);
         t.check("received words well formed", bad, 0);
-        t.check("received nibbles", back.size(), f.nibbles.size() - START_NIBBLES);
+        t.check("received nibbles", back.size(), f.nibbles.size() - ETH_START_NIBBLES);
         size_t wrongBack = 0;
-        for (size_t i = 0; i < back.size() && i + START_NIBBLES < f.nibbles.size(); i++) {
-            if (back[i] != f.nibbles[i + START_NIBBLES] && wrongBack++ < 4)
-                t.check(("received nibble " + std::to_string(i)).c_str(), back[i], f.nibbles[i + START_NIBBLES]);
+        for (size_t i = 0; i < back.size() && i + ETH_START_NIBBLES < f.nibbles.size(); i++) {
+            if (back[i] != f.nibbles[i + ETH_START_NIBBLES] && wrongBack++ < 4)
+                t.check(("received nibble " + std::to_string(i)).c_str(), back[i], f.nibbles[i + ETH_START_NIBBLES]);
         }
         t.check("wrong received nibbles", wrongBack, 0);
         std::printf("frame %zu: %zu nibbles back through the receiver in %zu RX words\n", n, back.size(), words);
