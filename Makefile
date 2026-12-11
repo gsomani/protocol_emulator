@@ -187,6 +187,13 @@ $(eval $(call scriptFrames,UsbNrziRx_rx.txt UsbNrziRx_exp.txt,Tools/PioUsbNrzi.p
 # the CRC unit and XOR over the UART link: the script of Tools/CrcHwCheck.py (the same run as on the board) and the words the reference model predicts
 $(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
+# 10BASE-T: the transmit MAC on engine 0 and its go on engine 1 (settings in Tools/PioEthernet.py), the frames' words and the go
+ethMacTXLoadArgs := --clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 --pinsOutInit 0x0 --pinsDirInit 0x1F00
+ethTXGoLoadArgs  := --engine 1 --clkDiv 1 --pinsDirInit 0x0
+$(eval $(call loadFrame,EthMacTX,$(ethMacTXLoadArgs)))
+$(eval $(call loadFrame,EthTXGo,$(ethTXGoLoadArgs)))
+$(eval $(call scriptFrames,$(foreach i,0 1 2,Eth_$(i).hex) Eth_go.hex Eth_frames.txt,Tools/PioEthernet.py,python3 Tools/PioEthernet.py script --dry-run $$(frameDir)/Eth_))
+
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches).
 .PHONY: lint
 lintSrc      := $(svIfaces) $(svSrc)
@@ -262,7 +269,7 @@ gdsNetlist:
 # the unit tests of the host tools (Tools/*Test.py) and of the Pico's protocol cores (Rust, built on their own with rustc --test)
 pyTests   := PioFrame PioCrcModel PioToHexExtension PioToHex PioLink PioI2c PioPs2 Ps2PicoCheck PioSwd PioJtag PioUart PioUsb \
              PioUsbNrzi UsbTwoPicoCheck CrcHwCheck UsbPicoCheck UartPicoCheck JtagPicoCheck JtagDueCheck SwdTargetCheck \
-             SwdCapture SwdPicoCheck SpiPicoCheck
+             SwdCapture SwdPicoCheck SpiPicoCheck PioEthernet
 rustTests := UsbDeviceCore UartFrames JtagTapCore SwdTargetCore
 define pyTest
 	python3 Tools/$(1)Test.py
@@ -285,7 +292,7 @@ linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtag
 fifoDepths   := 2 8 64 512
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb
-tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb $(linkTbs:Tb=SramTb) $(ethernetTbs)
+tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb PioLoadTopEthernetTb $(linkTbs:Tb=SramTb) $(ethernetTbs)
 cppTbName    := $(tbName) $(engineTbName)
 # the units of the host link: <Name>Dut.sv around the modules given
 unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
@@ -337,6 +344,10 @@ top_EthernetRXTb     := EthernetRX
 src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
+# the board top level with the PHY at its own 120 MHz (EthernetPLL's simulation clock, SIM_CLOCK_120): EthMacTX sends frames
+top_PioLoadTopEthernetTb := PioLoadTopEthernetDut
+src_PioLoadTopEthernetTb := Fpga/Sim/PioLoadTopEthernetTb.cpp Fpga/Sim/PioLoadTopEthernetDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
+vlx_PioLoadTopEthernetTb := -DSIM_CLOCK_120
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
 # FIFOs of 16 words for the CRC blocks 11 to 15); the testbench writes the programs (Build/<Name>.hex and .json)
 engineSlotsSmIds  := 64'h104000

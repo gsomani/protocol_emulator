@@ -1,0 +1,36 @@
+; 10BASE-T transmit MAC for the board's PHY (Fpga/Ethernet/EthernetTX.sv): drives the MII transmit signals TXD and
+; TX_EN in step with TX_CLK. Engine 0 only (the top level takes TXD and TX_EN from engine 0's pins).
+;
+; The host link (115200 baud) is about a hundred times slower than the line, so a frame is sent only once it is all
+; in the TX FIFO (512 words): the host pushes the frame, then a word to engine 1, whose program EthTXGo.pio sets IRQ
+; flag 0, which the two engines share. Tools/PioEthernet.py builds the words:
+;   header: the number of nibbles - 1
+;   then the line bytes (preamble 55 x 7, SFD D5, the frame, the FCS), four to a word, little endian: the low nibble
+;   of each byte first, as MII sends it. The last word is padded; the padding is never sent (the next frame's `pull`
+;   drops it).
+;
+; Pins: TXD[3:0] = pins 8-11 (OUT, 4 pins), TX_EN = pin 12 (side-set), TX_CLK = pin 13 (IN base). Directions 8-12 out,
+; all low at the start (PioLoad.py --pinsDirInit 0x1F00 --pinsOutInit 0). Shift right, autopull at 32.
+;
+; Timing (clkDiv 1, 27 MHz): the PHY takes TXD and TX_EN 47 of its 48 clocks (about 390 ns) after TX_CLK rises.
+; Here the rise is seen after the input synchroniser (two clocks, plus up to one for the phase), the `out` comes on the
+; next clock, and the top level's flop and the PHY's two flops add about 60 ns: about 250 ns in all, the nibble and
+; TX_EN are well settled when the PHY takes them. A nibble period is 10.8 engine clocks and the loop is four
+; instructions, two of them waits on TX_CLK, so it never falls behind.
+
+.program ethMacTX
+.side_set 1 opt
+
+.wrap_target
+    pull block           side 0     ; header (and drop what is left of the last frame's last word)
+    out x, 32                       ; x = nibbles - 1; the OSR is now empty, so the first `out pins` autopulls
+    wait 1 irq 0                    ; the host says go (EthTXGo on engine 1); the wait clears the flag
+    wait 0 pin 0                    ; TX_CLK low, so the next rise starts a period
+nibble:
+    wait 1 pin 0                    ; TX_CLK rose: a new nibble period
+    out pins, 4          side 1     ; this period's nibble, TX_EN on
+    wait 0 pin 0
+    jmp x-- nibble
+    wait 1 pin 0                    ; the period after the last nibble:
+    nop                  side 0     ;   TX_EN off, the PHY ends the frame
+.wrap

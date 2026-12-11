@@ -8,7 +8,8 @@
 // 80 MHz would need a 1 MHz phase detector (27 * 80 / 27), which the rPLL does not take.
 //
 // There is no rPLL model in simulation (Verilator), so the output is the input clock and lock is high at once: the testbenches
-// clock the PHY at 120 MHz themselves.
+// of the PHY alone clock it at 120 MHz themselves. With SIM_CLOCK_120 defined (and --timing) the output is a free-running
+// 120 MHz clock instead (half period 4.167 ns), for a testbench of the whole board top level with the PHY at its own speed.
 `default_nettype none
 
 module EthernetPLL (
@@ -18,7 +19,12 @@ module EthernetPLL (
     output logic rst120N         // low until the PLL has locked and rstN is high, synchronised to clk120
 );
     logic lock;
-`ifdef VERILATOR
+`ifdef SIM_CLOCK_120
+    logic clkSim = 1'b0;
+    always #4.167 clkSim = !clkSim;
+    assign clk120 = clkSim;
+    assign lock   = 1'b1;
+`elsif VERILATOR
     assign clk120 = clk27;
     assign lock   = 1'b1;
 `else
