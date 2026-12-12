@@ -36,6 +36,7 @@ In the waveform, time 0 is the start of the recording; the trigger (TX_EN rising
 | `TX1000Bytes1.txt`, `TX1000Bytes2.txt` | 1000 bytes, payload bytes 00, 01, … FF, 00, … | both wires; 8064 bits on the line |
 | `RX194Bytes1.txt` | 194 bytes from the network (IPv6 multicast to 33:33:00:00:00:16) | triggered by CRS_DV; a link pulse 4.0 ms later |
 | `RX146Bytes1.txt` | 146 bytes from the network (IPv6 multicast to 33:33:00:00:00:01) | triggered by CRS_DV; a link pulse 4.7 ms later |
+| `RX1008Bytes1.txt`, `RX1008Bytes2.txt` | 1008 bytes: a UDP broadcast to port 9 sent over Wi-Fi from a laptop on the same router, payload bytes `(7i + 3) & 0xFF` for i = 0…961 | triggered by CRS_DV; 8128 bits on the line |
 
 All decode from the pair, from each wire alone, and from the RMII, with the same bytes and a good FCS
 (`--check tx` or `--check rx` passes).
@@ -54,9 +55,12 @@ Measured from the receive ones (frames from other stations, through the cable an
 - Line to RMII delay through the PHY: 4.58 µs and 4.72 µs (SFD to SFD; the RMII at 10 Mb/s moves in 200 ns dibits).
 - The pair reads (1,1) only 9–15 % of the time (34 % on transmit), never (0,0); half-bits 42/58 ns in one, mostly
   50/50 in the other; RX− edges within ±1 clock of RX+.
-- Clocks: −7 ppm and about 0 ppm against ours (frames of 123–161 µs, so a few ppm either way); every mid-bit edge
-  within one sample (8.3 ns) of a straight line.
+- Clocks: −7 ppm and about 0 ppm against ours in the short frames (123–161 µs, so a few ppm either way); −2.0 and
+  −4.5 ppm in the two 1008-byte ones (813 µs): the router's clock is within a few ppm of ours. Mid-bit edges within
+  about −7…+2.5 ns of a straight line.
+- In the 1008-byte ones: (1,1) 10 % of the time; half-bits of 5, 6 and 7 clocks all common (±1 sample of jitter,
+  against a steady 5/7 split on transmit).
 - A link pulse in each (two changes of the pair, 117 ns long), and one change about 460 ns after the last bit (the
   end-of-frame idle).
 
-Not yet: long received frames, frames longer than about 1060 bytes (the recorder's memory), link pulses on their own.
+Not yet: frames longer than about 1060 bytes (the recorder's memory), link pulses on their own.
