@@ -201,11 +201,14 @@ ethRecReadLoadArgs := --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 
 $(eval $(call loadFrame,EthRecRead,$(ethRecReadLoadArgs)))
 $(eval $(call scriptFrames,Rec_tx.hex Rec_rx.hex,Tools/EthRecorder.py,python3 Tools/EthRecorder.py script --dry-run $$(frameDir)/Rec_))
 
-# Lint: Verilator on the hand-written synthesisable sources (not the testbenches).
+# Lint: Verilator on the hand-written synthesisable sources (not the testbenches), one run per top level: with all three in one
+# run, Verilator 5.046-5.055 gave the FPGA tops' 512-word PioFifo the 2-bit address of the ASIC's 4-word one (WIDTHEXPAND) once
+# the ASIC's PROG_SRAM was on. A new top level goes into lintTops. The SRAM macro is its black box (Asic/, as LibreLane's linter).
 .PHONY: lint
-lintSrc      := $(svIfaces) $(svSrc)
+lintSrc      := $(svIfaces) $(svSrc) Asic/RM_IHPSG13_1P_64x16_c2.vh
+lintTops     := tt_um_pioEmulator PioLoadTop PioLoadTopRMII
 lint:
-	verilator --lint-only -Wall -fno-gate -Wno-MULTITOP -Wno-DECLFILENAME Fpga/Lint/Lint.vlt $(lintSrc)
+	$(foreach t,$(lintTops),verilator --lint-only -Wall -fno-gate -Wno-DECLFILENAME --top-module $(t) Fpga/Lint/Lint.vlt $(lintSrc) &&) true
 
 # Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/<Name>.sby, one run per task, results in
 # Build/Formal/. Each entry is <Name>:<task>. Three slow tasks are left out (run them by hand, see the README):
