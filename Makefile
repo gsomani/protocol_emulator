@@ -41,7 +41,7 @@ svSrc        := $(wildcard src/*.sv src/Pio/*.sv Fpga/*.sv Fpga/Ethernet/*.sv)
 
 # the engine and the host link, with the FPGA's pad cells (the testbenches of the pins use them; the ASIC leaves them out)
 pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
-ethernetSv   := $(wildcard Fpga/Ethernet/*.sv)               # the 10BASE-T PHY (FPGA only: the ASIC's 5 MHz is too slow)
+ethernetSv   := $(wildcard Fpga/Ethernet/*.sv)               # the 10BASE-T PHY (FPGA only: the ASIC's 10 MHz is too slow)
 gowinCellsSv := Fpga/Gowin/GowinCells.sv                     # vendor primitives (rPLL) declared for yosys-slang; synthesis only
 asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
 src          ?= $(svIfaces) Fpga/$(top).sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)

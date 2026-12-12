@@ -116,7 +116,7 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 ## The 10BASE-T PHY {#ethernetPhy}
 
-`Fpga/Ethernet/`, FPGA only (the ASIC's 5 MHz clock is far too slow), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop).
+`Fpga/Ethernet/`, FPGA only (the ASIC's 10 MHz clock is far too slow), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop).
 
 ### EthernetTX: the transmitter {#ethernetTX}
 

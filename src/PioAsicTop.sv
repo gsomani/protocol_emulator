@@ -1,5 +1,5 @@
 // Tiny Tapeout ASIC top level: the two-engine PIO loader (PioLoadCore) behind the TT pin interface.
-// The same design as the FPGA board top (PioLoadTop), scaled for the tile area (small FIFOs, 5 MHz clock).
+// The same design as the FPGA board top (PioLoadTop), scaled for the tile area (small FIFOs, 10 MHz clock).
 //
 // Pins:  ui[0]  = uartRx (115200 8N1, programs and data come in here)
 //        uo[0]  = uartTx
@@ -10,12 +10,12 @@
 `default_nettype none
 
 module tt_um_pioEmulator #(
-    parameter int CLK_HZ           = 5_000_000,
+    parameter int CLK_HZ           = 10_000_000,
     parameter int BAUD             = 115_200,
-    parameter int TIMEOUT_CLKS     = 50_000,     // 10 ms
+    parameter int TIMEOUT_CLKS     = 100_000,    // 10 ms
     parameter int FIFO_DEPTH       = 4,
     parameter int MAX_FRAME_WORDS  = 4,
-    parameter int LED_STRETCH_BITS = 19,         // 2^19 clocks = 105 ms
+    parameter int LED_STRETCH_BITS = 20,         // 2^20 clocks = 105 ms
     parameter bit PROG_SRAM        = 1'b0        // 1: the program memories are IHP SRAM macros (RM_IHPSG13_1P_64x16_c2); needs macro placement and power in the flow, see docs
 ) (
     input  wire [7:0] ui_in,
