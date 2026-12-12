@@ -17,7 +17,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
 | 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves). On the board: through the Dock's PHY (step D) and looped through ours (step 8) | 00a8a1b |
 | 11 | Docs and CI: the MACs in `PioPrograms.md` (`#ethMac`: the MII pins, both programs, tests and limits, the row in the host-or-FPGA table), the PHY in `TopLevel.md`, the tools in `HostTools.md`, T16–T18 in `HardwareTests.md`. CI: the Ethernet benches, the recordings, `PioEthernetTest.py` and `EthRecorderTest.py` in `make sim` (fpga workflow), `EthernetLoop` in `make formal`; no new workflow, so no new badge | (docs) |
-| D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump) | da61e7d |
+| D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump), T16. Straight to the laptop's port it did not link (no carrier with the laptop at 10BASE-T only); not pursued, the router link is enough | da61e7d |
 | 5 | On the board through our PHY (`PioLoadTop`, T18, 2026-12-12): `EthMacTX` with `EthernetTX`, three 64-byte frames on TD+/TD− (24 MS/s analyser), each a 57.8–57.9 µs burst (the frame, its preamble and the 300 ns start of idle) with 1033 edges on each pad; link pulses on TD+ only, 2–3 samples wide, 16.0014 ms apart, the first 16.001 ms after each frame | (board) |
 | 8 | Loopback on the board (T18, 2026-12-12): J6 pin 7 to 6 (TD+ to RD+), 8 to 5 (TD− to RD−), plain jumpers; `PioEthernet.py loopback`: 10, 100 and 10 frames (68 to 327 bytes) back unchanged through `PairInput`, `ManchesterRX`, `EthMacRX`. `probeRX` (B14) shows a burst of each frame's length, high between frames. The first `PairInput` test at 10 Mb/s; one clock for both halves, so no clock offset | (board) |
 | R | Recorder `EthRecorder` (line taps and RMII at 120 MHz) with `EthRecRead.pio` and `Tools/EthRecorder.py`, in `PioLoadTopRMII`; two recordings in `PioLoadTopRMIITb`. On the board: the transmit pair recorded with 64- and 1000-byte frames (`Recordings/`), decoded with a good FCS | 7239faf |
@@ -27,18 +27,6 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 
 ## Remaining steps
 
-D. **The Dock's PHY on the board.** Done in part (2026-12-11), through a router: led4 blinks (PHY found and set up over
-   MDIO), the router links (green LED on J9: LED0 is link/activity at 10 Mb/s; LED1, marked link, is for 100 Mb/s
-   only in the PHY's default LED mode). Received: three 64-byte broadcasts, every FCS good. Sent: a 64-byte 88B5
-   broadcast, seen by `tcpdump` on the laptop's Wi-Fi. Not yet: a link straight to the laptop's port (no carrier
-   with the laptop at 10BASE-T only; try `ethtool -s <if> advertise 0x00f`). Loading: plug the board straight into the
-   laptop (through a hub the JTAG load broke off half-way); run `PioEthernet.py` with the system Python, not with the
-   oss-cad-suite environment sourced (its Python has no pyserial). The plan was:
-   **The Dock's PHY on the board** (`make rmiiTopProg`, cable from J9 to the laptop; no other wiring). led4 blinks,
-   then stays on when the laptop's link comes up; `ethtool <if>` on the laptop should say 10Mb/s (full duplex, the
-   PHY advertises both). Then `PioEthernet.py load`, `send` (seen in Wireshark/`tcpdump -e -xx -i <if>`), `receive`
-   (the laptop's broadcasts: ARP, mDNS, IPv6 neighbour discovery). The host link reads about 11 kB/s, so a busy
-   laptop can fill the RX FIFO (512 words). The recording taps under J9 come after this works.
 9. **Laptop and Wireshark.** Through the HR911105A MagJack: frames from the board seen in Wireshark, frames from the
    laptop received and FCS-checked. The laptop's link light must come on (link pulses are already sent).
 10. **ARP and ping.** Answer ARP requests and ICMP echo for a fixed IP, probably with the logic on the host (Python),
@@ -55,7 +43,9 @@ D. **The Dock's PHY on the board.** Done in part (2026-12-11), through a router:
 - **Transmit centre tap (P4):** still to decide (decouple to ground, or bias); check against the driver (two LVCMOS33
   pins in antiphase, both low when idle).
 - **Lab notes:** JTAG load needs `openFPGALoader --freq 2000000`; if a load is killed half-way, unplug and replug the
-  board's USB. Bank 7 (J6) measured 3.3–3.4 V.
+  board's USB; load with the board plugged straight into the laptop (through a hub the JTAG load broke off half-way).
+  Run `PioEthernet.py` with the system Python, not with the oss-cad-suite environment sourced (its Python has no
+  pyserial). Bank 7 (J6) measured 3.3–3.4 V.
 
 ## The Dock's own PHY (an alternative to ours)
 
