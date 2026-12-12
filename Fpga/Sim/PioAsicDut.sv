@@ -1,5 +1,5 @@
 // The Tiny Tapeout ASIC top level tt_um_pioEmulator with plain ports, its UART output brought out as uartTx (the
-// testbench decodes it): the top level of the C++ testbench PioAsicTb.cpp (10 MHz clock).
+// testbench decodes it): the top level of the C++ testbench PioAsicTb.cpp (30 MHz clock).
 `default_nettype none
 
 module PioAsicDut #(

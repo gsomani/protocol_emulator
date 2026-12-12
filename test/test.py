@@ -12,7 +12,7 @@ from cocotb.triggers import ClockCycles
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Tools"))
 from PioFrame import LoadConfig, ProgramMeta, buildFrame, parseResponses  # noqa: E402
 
-CLOCKS_PER_BIT = 87          # (10 MHz + 115200 / 2) / 115200, as in HostUartRx
+CLOCKS_PER_BIT = 260         # (30 MHz + 115200 / 2) / 115200, as in HostUartRx
 UART_RX = 0                  # ui_in bit
 UART_TX = 0                  # uo_out bit
 RUN_LED, REJECTED_LED = 1, 2  # uo_out bits
@@ -23,7 +23,7 @@ BLINK_CFG = LoadConfig(setBase=0, setCount=1, pinsDirInit=0x1)
 
 
 async def startUp(dut):
-    cocotb.start_soon(Clock(dut.clk, 100, unit="ns").start())    # 10 MHz
+    cocotb.start_soon(Clock(dut.clk, 33334, unit="ps").start())  # 30 MHz (29.999: an even number of ps)
     dut.ena.value = 1
     dut.ui_in.value = 1          # UART idles high
     dut.uio_in.value = 0
@@ -39,7 +39,7 @@ async def sendByte(dut, value):
         await ClockCycles(dut.clk, CLOCKS_PER_BIT)
 
 
-async def receiveBytes(dut, count, timeoutClocks=200_000):
+async def receiveBytes(dut, count, timeoutClocks=600_000):
     """Samples uo_out[0] as a UART receiver: returns `count` bytes."""
     received = []
     waited = 0

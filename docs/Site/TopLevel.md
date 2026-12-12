@@ -116,7 +116,7 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 ## The 10BASE-T PHY {#ethernetPhy}
 
-`Fpga/Ethernet/`, FPGA only (the ASIC's 10 MHz clock is far too slow), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop). It is checked against recordings of a real PHY's line ([below](#ethernetRecordings)); [PioLoadTopRMII](#pioLoadTopRMII) puts the Dock's own PHY in its place.
+`Fpga/Ethernet/`, FPGA only (not in `src/`, so not on the ASIC), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop). It is checked against recordings of a real PHY's line ([below](#ethernetRecordings)); [PioLoadTopRMII](#pioLoadTopRMII) puts the Dock's own PHY in its place.
 
 ### EthernetTX: the transmitter {#ethernetTX}
 

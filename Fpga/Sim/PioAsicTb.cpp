@@ -1,4 +1,4 @@
-// The Tiny Tapeout ASIC top level (tt_um_pioEmulator, 10 MHz): a load frame over the UART pin starts a program on the pads,
+// The Tiny Tapeout ASIC top level (tt_um_pioEmulator, 30 MHz): a load frame over the UART pin starts a program on the pads,
 // a bad checksum is rejected, a pad input reaches the engine, and the 4-word data frame limit holds.
 // The same checks as test/test.py (cocotb, run by the Tiny Tapeout CI), here in the local `make loaderSim`.
 //
@@ -11,9 +11,9 @@
 
 namespace {
 
-constexpr double HALF_CLK_NS = 50.0;        // 10 MHz; the design divides it by 87 for 115200 baud: 0.2 % slow, well inside the receiver's margin
+constexpr double HALF_CLK_NS = 50.0 / 3.0;  // 30 MHz; the design divides it by 260 for 115200 baud: 0.16 % fast, well inside the receiver's margin
 constexpr double TIMEOUT_NS  = 4000000000.0;
-constexpr int    WAIT_CLOCKS = 200000;
+constexpr int    WAIT_CLOCKS = 600000;
 constexpr uint32_t RUN_LED = 1u << 1, REJECTED_LED = 1u << 2;      // uoOut bits (bit 0 is the UART output)
 
 class Bench : public HostLinkBench<VPioAsicDut> {
