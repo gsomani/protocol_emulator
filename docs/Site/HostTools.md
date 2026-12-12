@@ -27,6 +27,8 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 | `PioUsbNrzi.py` | USB host for the NRZI programs: the words of `UsbHostNrzi.pio`, `UsbHostRx.pio`, `UsbHostNrziRx.pio` and `UsbHostNrziCrc.pio`, and `PioUsb.UsbHost` rebuilt for each, so the same enumeration runs on all of them | `PioUsb`, `PioFrame`, `PioLink` |
 | `PioUart.py` | UART through the loaded engine: load the receiver (`UartRx.pio`, pad 0) or the transmitter (`UartTx.pio`, pad 1), receive and send bytes; one on each engine makes a full-duplex UART. `UartPicoCheck.py` runs it against the Pico, both directions and `--duplex` ([T1](HardwareTests.md#hwT1)) | `PioFrame`, `PioLink` |
 | `CrcHwCheck.py` | Checks the engine's CRC unit and XOR instruction against the reference model `PioCrcModel.py`, on the board or as a simulation script | `PioCrcModel`, `PioFrame` |
+| `PioEthernet.py` | 10BASE-T frames through the FPGA's PHY (ours in `PioLoadTop`, or the RTL8201F in `PioLoadTopRMII`): loads the MACs `EthMacTX.pio` (engine 0) and `EthMacRX.pio` (engine 1), builds frames with their FCS, sends, receives and checks them, loops them back; decodes the simulation's RX words | `PioFrame`, `PioLink`, `PioLoad` |
+| `EthRecorder.py` | The recorder of `PioLoadTopRMII`: loads `EthRecRead.pio`, arms, reads a recording back, decodes the line (each pair as `PairInput` combines it, each wire alone, Manchester) and the RMII, writes a VCD; for `EthernetRecordingTb`, the list of recordings and the comparison of our transmitter with them | `PioEthernet`, `PioFrame`, `PioLink` |
 | `SwdCapture.py` | Decodes an SWD capture (from the Pico's `SwdCapture` firmware, a VCD or a CSV) into requests, acknowledges and data | — |
 | `Ps2PicoCheck.py`, `SwdPicoCheck.py` | Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8) | `PioPs2`, `PioSwd` |
 | `JtagDueCheck.py`, `JtagPicoCheck.py`, `UsbPicoCheck.py` | Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T9), the USB host against the Pico as a low-speed device (T11) | `PioJtag`, `PioUsb` |
@@ -77,6 +79,28 @@ Single source of truth for the byte layout on the Python side. It is deliberatel
 Accepts a `.pio` file (assembled through `PioToHex` into a temporary directory) or the prefix of an already assembled `Build/Name`. `--dry-run FILE` writes the frame as hex text, one byte per line, which the end-to-end testbenches read with `$readmemh`. When sending, it waits for the acknowledgement and reports the status name.
 
 <snip src="Tools/PioLoad.py" title="Full source"></snip>
+
+## PioEthernet.py: 10BASE-T frames {#pioEthernet}
+
+<pre class="plain">PioEthernet.py load --port /dev/ttyUSB1              EthMacTX on engine 0, EthMacRX on engine 1 (load tx / load rx: one)
+PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1   a broadcast with this payload (padded to 46 bytes; --dst, --type, --raw)
+PioEthernet.py receive 2 --port /dev/ttyUSB1         the next 2 frames, with their FCS check
+PioEthernet.py loopback 10 --port /dev/ttyUSB1       10 frames out, each must come back through the receiver</pre>
+
+The tool is the laptop's half of the MAC. To send, it builds the frame (destination, source `02:00:00:00:00:01`, EtherType `88B5` unless given, payload, FCS), pushes it into engine 0's TX FIFO as words and sets IRQ flag 0, which starts `EthMacTX`: the link is about a hundred times slower than the line, so the whole frame waits in the FIFO first (up to 2036 bytes). To receive, `EthMacRX` pushes a sample for every rise of RX_CLK, six to a word, and the tool turns them back into frames. `decode` and `script` do the same for the simulation (`PioLoadTopEthernetTb`, `PioLoadTopRMIITb`).
+
+<snip src="Tools/PioEthernet.py" title="Full source"></snip>
+
+## EthRecorder.py: recording the line {#ethRecorder}
+
+<pre class="plain">EthRecorder.py record --port /dev/ttyUSB1 --trigger tx --send 48656c6c6f --out Build/Rec.txt --vcd Build/Rec.vcd
+EthRecorder.py record --port /dev/ttyUSB1 --trigger rx --out Build/RecRX.txt     (waits for a frame from the network)
+EthRecorder.py decode --file Fpga/Ethernet/Recordings/TX64Bytes2.txt --check tx --vcd Build/TX64Bytes2.vcd
+EthRecorder.py compare --file Fpga/Ethernet/Recordings/TX64Bytes2.txt --ours Build/EthernetRecording/TX64Bytes2Ours.txt</pre>
+
+For [EthRecorder](TopLevel.md#ethRecorder) in `PioLoadTopRMII`. `record` loads `EthRecRead.pio` on engine 1 (unless `--no-load`), arms the recorder for a rise of TX_EN, CRS_DV or either, sends a frame through `EthMacTX` if asked (engine 0 must be loaded: `PioEthernet.py load tx`), reads the recording back and saves it, 32-bit words in hex, one a line. `decode` lists every frame it finds, with its time from the trigger and its FCS: on each pair combined as `PairInput` does, on each wire alone (a wire off its pin still gives the frame), and on the RMII; `--check tx|rx` passes when the line and the RMII have the same frame with a good FCS. The VCD opens in GTKWave or PulseView. `manifest` and `compare` serve `EthernetRecordingTb` ([testing](Testing.md)): the recordings with their frames, and our transmitter's pads against a recording of the same frame (bytes, polarity, bit timing to a sample, start of idle).
+
+<snip src="Tools/EthRecorder.py" title="Full source"></snip>
 
 ## PioSpi.py: SPI transfers {#pioSpi}
 

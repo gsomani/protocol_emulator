@@ -116,7 +116,7 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 ## The 10BASE-T PHY {#ethernetPhy}
 
-`Fpga/Ethernet/`, FPGA only (the ASIC's 10 MHz clock is far too slow), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop).
+`Fpga/Ethernet/`, FPGA only (the ASIC's 10 MHz clock is far too slow), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop). It is checked against recordings of a real PHY's line ([below](#ethernetRecordings)); [PioLoadTopRMII](#pioLoadTopRMII) puts the Dock's own PHY in its place.
 
 ### EthernetTX: the transmitter {#ethernetTX}
 
@@ -145,6 +145,31 @@ While the carrier is on, the bits go through an 8-bit window until it holds the 
 ### The round trip, proved {#ethernetLoop}
 
 `Formal/EthernetLoopFormal.sv` wires `EthernetTX`'s pads straight into `EthernetRX`'s inputs (ideal timing: no jitter, no skew, no line delay) and drives TXD and TX_EN from a MAC model with free choices: when the frame starts, how many preamble nibbles, each data nibble, when it stops, with link pulses before and after. A bounded check over 700 clocks shows that every data nibble sent comes out on RXD in order, framed by RX_DV, within 99 + 48 k clocks, then one end rise with RX_DV = 0, and nothing else: no rise from the preamble, the delimiter, the start of idle or a link pulse ([formal proofs](Formal.md#formalEthernet)). It also found how much preamble the receiver needs: 6 nibbles of `5` before the `D`. A frame that starts right after a link pulse loses one bit (the line reads high, so its first edge is a bit boundary), and 5 nibbles then leave too few bits for the delimiter. A real frame has 15.
+
+### Checked against a real PHY {#ethernetRecordings}
+
+The checks above use our own models of the line. `EthernetRecordingTb` uses the real thing: recordings made on the board with [EthRecorder](#ethRecorder) of the Dock's RTL8201F sending (64- and 1000-byte frames) and of other stations' frames reaching it through a router (146 to 1008 bytes, with link pulses), as the FPGA's input pins see them: each wire against the pin's threshold, every 8.3 ns. They are in `Fpga/Ethernet/Recordings`, with what was measured from them (the RTL8201F's clock 25 ppm from ours, the router's within a few ppm; both wires read high at every crossing; half-bits of 42 and 58 ns).
+
+* **Receive:** each recording's pair into `EthernetRX` gives its frame byte for byte, once, and a link pulse gives no carrier: as recorded, and with every edge moved to a random point of its sample, at −200 to +200 ppm on top of the recording's own clock. At ±200 ppm it keeps every frame with ±10 ns more jitter on every transition, and with the threshold moved so that the wires' highs are 15 ns shorter to 10 ns longer each side (2026-12-12).
+* **Transmit:** `EthernetTX` sends the same frames as the RTL8201F, and `EthRecorder.py compare` finds its pads the same as the recording: bytes, polarity, 56 preamble bits, every mid-bit edge within a sample over a 1000-byte frame, and a 300 ns start of idle (the RTL8201F's 292–300 ns).
+
+So the Manchester coding and the clock recovery are checked against a real PHY, digitally. What the recordings cannot show is the analog side: the levels our pads put on the line, and what our receive circuit does to a long cable's signal. Details in [testing](Testing.md).
+
+## PioLoadTopRMII: the Dock's PHY instead of ours {#pioLoadTopRMII}
+
+`Fpga/PioLoadTopRMII.sv` (`make rmiiTop`, `make rmiiTopProg`): the two engines of `PioLoadTop` with the Dock's own Ethernet PHY, the RTL8201F on the jack J9, in place of [ours](#ethernetPhy). The engines see the same MII on the same pins, so the MAC programs (`EthMacTX.pio`, `EthMacRX.pio`) and `Tools/PioEthernet.py` work unchanged. It was a stepping stone: a known-good PHY to bring up the MACs on a real network, and to record a real line as reference data for ours.
+
+* `RMIITX` and `RMIIRX` turn the MII into the RTL8201F's RMII at 10 Mb/s, on the 50 MHz REF_CLK the PHY drives (each dibit held for 10 cycles; CRS_DV toggles at the end of a frame).
+* `MDIOSetup` resets the PHY, checks its ID (`001C`/`C816`), makes it advertise 10BASE-T only, turns off its link-down power saving (which stops REF_CLK) and restarts autonegotiation, then polls the link. led4: off = no PHY, blinking = set up, on = link.
+* On the board (2026-12-11), linked to a router: frames received with a good FCS, and a frame sent seen by `tcpdump` on another machine ([T16](HardwareTests.md#hwT16)).
+
+### EthRecorder: the line and the RMII at 120 MHz {#ethRecorder}
+
+`Fpga/Ethernet/EthRecorder.sv`, in `PioLoadTopRMII`. It samples ten signals at 120 MHz: the four wires under J9 (the PHY's transmit pair, pins 1 and 2, and receive pair, pins 3 and 6, wired to PMOD J6 pins 11, 12, 6 and 5 as ordinary inputs, the pins our own receiver uses) and the RMII (TX_EN, TXD, CRS_DV, RXD). Into 32 block RAMs go runs, `{sample, clocks it held}`, 32,768 of them: about 0.3 ms of a busy line, 17 ms of a quiet one. It keeps up to 2,048 words from before a trigger (a rise of TX_EN, of CRS_DV, or either), then fills the rest.
+
+`EthRecRead.pio` on engine 1 (in place of `EthMacRX`) arms it and reads the recording out a byte at a time over the host link: an 8-byte header and the words, 64 KB in about 6 s. Engine 1 can drive only pins 0–7 (pins 8–31 carry engine 0's outputs), so its outputs are pins 5–7. `Tools/EthRecorder.py` arms, sends a frame if asked, saves the recording and decodes it ([host tools](HostTools.md#ethRecorder)). The RAM's write is registered: the write enable's route to the farthest of the 32 blocks did not fit in one 120 MHz clock (108–123 MHz); with it, 155.9 MHz. `PioLoadTopRMIITb` makes two recordings in simulation, one triggered by each signal, which `EthRecorder.py decode --check` reads back.
+
+<snip from="^module" src="Fpga/Ethernet/EthRecorder.sv" title="EthRecorder source"></snip>
 
 ## PioLoadCore: everything but the pads {#pioLoadCore}
 

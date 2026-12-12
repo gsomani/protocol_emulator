@@ -533,6 +533,42 @@ In simulation `PioCrcHwTb` replays the same script through the same link (`pytho
 
 **Not tested here:** the test has no mutation check, so it has not been shown to fail when a tap or the polynomial is wrong (`PioUsbCrcTb` has: a wrong polynomial fails 12 of 23 packets), and the unit is only fed by `out` here (`--crcFeed out`): `in` feeding it, which is how a receiver would check a packet, is covered by `runCrc` in simulation only. The `CRC good` status is checked: every CRC is also run over a message that ends with its own CRC, which must leave the register at the residue.
 
+## Ethernet tests {#hwEthernet}
+
+These use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with the `PioLoadTopRMII` bitstream, and a router as the far end. Two things learned on the way: load the bitstream with the Dock plugged straight into the laptop (through a hub the JTAG load broke off with `usb bulk write failed`, and the Dock had to be replugged; the loads that worked used a slower JTAG clock, `openFPGALoader -b tangprimer20k --freq 2000000 Build/PioLoadTopRMII.fs`, rather than `make rmiiTopProg`'s default), and a laptop's wired port plugged straight into J9 did not link, while the router did.
+
+### T16: 10BASE-T frames through the Dock's PHY {#hwT16}
+
+**Passed on the board on 2026-12-11.** It checks the MACs (`EthMacTX.pio`, `EthMacRX.pio`), the MII to RMII adapters and `MDIOSetup` against a real network.
+
+1. FPGA: `make rmiiTopProg`. led4 blinks once `MDIOSetup` has found and set up the PHY, and stays on with a link.
+2. Cable from J9 to a router. J9's green LED comes on (10 Mb/s link) and flickers with traffic.
+3. `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1`.
+4. Receive: `python3 Tools/PioEthernet.py receive 3 --port /dev/ttyUSB1`. Expected: the broadcasts on the network (ARP, IPv6 multicast and the like), each `FCS good`.
+5. Send: on a machine on the same network, `sudo tcpdump -i <interface> ether proto 0x88b5`, then `python3 Tools/PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1`. Expected: tcpdump shows a broadcast from `02:00:00:00:00:01`, EtherType `88B5`, payload `Hello`.
+
+**Result:** three broadcasts received with a good FCS, one of them from the laptop's Wi-Fi; the frame sent was seen by tcpdump on the laptop over Wi-Fi.
+
+### T17: recording the line {#hwT17}
+
+**Done on 2026-12-12**, making the reference recordings in `Fpga/Ethernet/Recordings` (see its README for each file and what was measured). [EthRecorder](TopLevel.md#ethRecorder) records the line under J9 and the RMII at 120 MHz; `EthernetRecordingTb` then checks our own PHY against them.
+
+| Signal | J9 pin (under the board) | PMOD J6 pin | FPGA ball |
+|---|---|---|---|
+| TX+ | 1 (the row at the board's edge, rightmost) | 11 | D14 |
+| TX− | 2 (the row behind it, rightmost) | 12 | E15 |
+| RX+ | 3 (edge row, second from the right) | 6 | C12 |
+| RX− | 6 (back row, second from the left) | 5 | B12 |
+
+The four J9 pins sit at about 1.6 V with the link up, within the inputs' 0–3.3 V, so no bias is needed; a series resistor of about 1 kΩ on each wire is advisable (the recordings so far were made without, with the wires held on the pins). J9 pins 4 and 5 also read about 1.6 V but carry no signal: they are the centre taps. No ground wire is needed: J9 and J6 are on the same board. A tap that is not connected reads a steady 1, which costs the recording nothing.
+
+1. FPGA: `make rmiiTopProg`; cable to a router; `python3 Tools/PioEthernet.py load tx --port /dev/ttyUSB1`.
+2. Transmit pair: `python3 Tools/EthRecorder.py record --port /dev/ttyUSB1 --trigger tx --send 48656c6c6f --out Build/RecTX.txt --vcd Build/RecTX.vcd`. Expected: `line TX` and `RMII TX` the same 64-byte frame with a good FCS (and `TX+ alone`, `TX- alone` too when both wires are on).
+3. Receive pair: `python3 Tools/EthRecorder.py record --port /dev/ttyUSB1 --no-load --trigger rx --out Build/RecRX.txt`. It waits for the next frame from the network; for a long one, send a UDP broadcast of about 960 bytes from a machine on the network meanwhile (port 9, the discard port), which the router passes to J9 as a 1008-byte frame.
+4. Each recording takes about 8 s, mostly reading it out; the frame is in its first few hundred microseconds after the trigger. `decode --file` shows it again later.
+
+**Result:** 64- and 1000-byte frames sent by the RTL8201F and frames of 146, 194 and 1008 bytes received, each decoding from the pair, from each wire and from the RMII with a good FCS. Not yet: frames longer than about 1060 bytes (the recorder's memory), and link pulses recorded on their own.
+
 ## One wiring for the Pico tests {#hwWiring}
 
 The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them.
@@ -598,5 +634,7 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 | T13 | USB host in one engine | 2026-12-03, 2026-12-10 | PASS 11 of 11 |
 | T14 | USB CRC16 by the engine | 2026-12-03, 2026-12-10 | PASS 11 of 11 |
 | T15 | CRC and XOR | 2026-12-03, 2026-12-10 | PASS 252 of 252 answers, on two bitstreams |
+| T16 | 10BASE-T through the Dock's PHY | 2026-12-11 | PASS: frames received with a good FCS, a frame sent seen by tcpdump |
+| T17 | Recording the line | 2026-12-12 | Done: 9 recordings, both pairs (the reference data in `Fpga/Ethernet/Recordings`) |
 
 Notes: T2 as originally specified (a USB-serial adapter) was not run; its adapter-free variant tests the same claim, that real UART silicon decodes the PIO transmitter's frames and the PIO receiver decodes real UART frames, but both ends share one chip and clock, so it does not test a different baud clock. The Pico tests send printable ASCII only. No test has used a real SPI or I2C device other than the Pico, and SCK, SCL and SDA have not been captured with a logic analyser.
