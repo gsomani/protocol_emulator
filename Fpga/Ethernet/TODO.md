@@ -24,10 +24,13 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 
 ## Remaining steps
 
-5. **EthMacTX on the board.** Load it (`PioEthernet.py load`), send frames (`PioEthernet.py send <payload hex>`; the
-   go is an IRQ frame, step 6, so the bitstream must have it). The analyser (24 MS/s) cannot resolve the 50 ns
-   half-bits, but it shows a burst on TD+/TD− of the frame's length (72 bytes: 57.6 µs) between the link pulses;
-   Wireshark (step 9) is the real check.
+5. **EthMacTX through our PHY on the board.** The MAC half is done: `EthMacTX.pio`, the IRQ-frame go and
+   `PioEthernet.py send` worked on the board through the Dock's PHY (`PioLoadTopRMII`, step D, T16, 2026-12-11), and
+   our `EthernetTX` sends the RTL8201F's frames the same as it does in simulation (`EthernetRecordingTb`, 82ba65f).
+   On the board our transmitter has only sent link pulses (step 2). Left: `make loadTopProg` (our PHY, not the RMII
+   build), `PioEthernet.py load tx`, `send <payload hex>`. The analyser (24 MS/s) cannot resolve the 50 ns
+   half-bits, but it shows a burst on TD+/TD− (B13/A14) of the frame's length (72 bytes: 57.6 µs) between the link
+   pulses. The bytes are checked by step 8 (loopback) or step 9 (Wireshark), so this can be folded into step 8.
 8. **Loopback on the board.** TD+/TD− (B13/A14) into RD+/RD− (C12/B12) through resistors, both engines running: frames
    sent by EthMacTX come back through EthMacRX byte for byte (`PioEthernet.py load`, then `PioEthernet.py loopback
    100`: sends and reads back on one link). This is the first test of `PairInput` at 10 Mb/s (the board check so far
