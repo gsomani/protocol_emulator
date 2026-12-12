@@ -165,9 +165,15 @@ PHY's clock −25 ppm against ours; edges within ±7 ns over an 806 µs frame; n
 The receive pair (J9 pins 3 and 6 to C12 and B12), two frames from the network (`RX*Bytes1.txt`, c293f32): both wires,
 FCS good; (1,1) only 9–15 % of the time, half-bits 50/50 to 42/58 ns, line to RMII 4.58–4.72 µs, a link pulse
 (117 ns) in each recording. A 1008-byte UDP broadcast from the laptop over Wi-Fi (`RX1008Bytes*.txt`, 35285a0):
-the router's clock −2 to −4.5 ppm against ours, (1,1) 10 %, half-bits 5, 6 or 7 clocks. Next: a delayed trigger for the end of a 1518-byte frame
-(about 1060 bytes fit, at 29 words a byte); a timed trigger for link pulses; a bench test of `PairInput` →
-`ManchesterRX` on these recordings.
+the router's clock −2 to −4.5 ppm against ours, (1,1) 10 %, half-bits 5, 6 or 7 clocks.
+
+Our PHY against them (`EthernetRecordingTb`, in `make sim`, 82ba65f): the receiver gives every recording's frame,
+as recorded and moved off the samples at −200 to +200 ppm, and keeps it with ±8 ns of jitter and the threshold 10 ns
+either way (it reports up to ±10 ns of jitter, highs −15 to +10 ns, with `+sweep`); the transmitter, sending the same
+frames, matches the RTL8201F's (`EthRecorder.py compare`): bytes, polarity, 56 preamble bits, mid-bit edges to a
+sample, start of idle 300 ns against 292–300 ns. So the Manchester encoding and the clock recovery are verified
+digitally against a real PHY. Next: a delayed trigger for the end of a 1518-byte frame (about 1060 bytes fit, at 29
+words a byte); a timed trigger for link pulses.
 
 ## Open points
 
