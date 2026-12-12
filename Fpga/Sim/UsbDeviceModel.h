@@ -18,7 +18,11 @@ namespace usbmodel {
 constexpr int J = 2, K = 1, SE0 = 0;                       // symbols: bit 0 is D+, bit 1 is D-
 constexpr int PID_OUT = 1, PID_IN = 9, PID_SOF = 5, PID_SETUP = 13, PID_DATA0 = 3, PID_DATA1 = 11;
 constexpr int PID_ACK = 2, PID_NAK = 10, PID_STALL = 14;
+#ifdef ASIC_TARGET
+constexpr int BIT_CLOCKS = 20;                             // 1.5 Mbps at the ASIC's 30 MHz
+#else
 constexpr int BIT_CLOCKS = 18;
+#endif
 
 using Bytes = std::vector<uint8_t>;
 
@@ -307,7 +311,7 @@ public:
             if (++recover >= 3 * BIT_CLOCKS) phase = IDLE;
             break;
         case TURNAROUND:
-            if (++clock >= 81) { phase = SENDING; clock = 0; index = 0; }   // 4.5 bit times after the middle of the first SE0
+            if (++clock >= BIT_CLOCKS * 9 / 2) { phase = SENDING; clock = 0; index = 0; }   // 4.5 bit times after the middle of the first SE0
             break;
         case SENDING: {
             int s = txSymbols[index];

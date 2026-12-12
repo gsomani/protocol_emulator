@@ -92,9 +92,17 @@ public:
         return ackQ.empty() ? 0xFFFFFFFF : ackQ.front();
     }
 
-    // the acknowledgement nextAck() looked at must be 0, and is taken; a frame still refused after every retry fails too
-    void checkLastAck(const std::string &name, int retries, int maxRetries) {
-        if (retries > maxRetries) this->check((name + " TX FIFO still full after retries").c_str(), retries, 0);
+    // send() a data frame, and again while it is refused with status 6 (TX FIFO full; that acknowledgement is taken) every
+    // 30000 clocks, at most 50 times, as PioLink.sendWithResend does; then its acknowledgement must be 0
+    template <class Send>
+    void sendRetrying(const std::string &name, Send send) {
+        constexpr int FULL_RETRIES = 50, FULL_RETRY_CLOCKS = 30000;
+        send();
+        for (int retries = 0; nextAck() == 6 && retries < FULL_RETRIES; retries++) {
+            ackQ.pop_front();
+            this->clocks(FULL_RETRY_CLOCKS);
+            send();
+        }
         expectAck(0, name);
     }
 
@@ -178,22 +186,15 @@ public:
     // and check every acknowledgement is status 0. A frame refused because the engine's TX FIFO cannot take it yet (status 6:
     // a small FIFO, the ASIC's) is sent again after FULL_RETRY_CLOCKS, up to FULL_RETRIES times, as PioLink.sendWithResend does.
     void sendSlot(size_t slot, const std::string &name) {
-        constexpr int FULL_RETRIES = 50, FULL_RETRY_CLOCKS = 30000;
         const std::vector<size_t> lengths = frameLengths(slot);
         if (lengths.size() == 1) {      // one frame (or bytes that are not one): as it is, with its status checked
-            sendFrame(slot);
-            int retries = 0;
-            while (nextAck() == 6 && retries++ < FULL_RETRIES) { this->clocks(FULL_RETRY_CLOCKS); sendFrame(slot); }
-            checkLastAck(name, retries, FULL_RETRIES);
+            sendRetrying(name, [&] { sendFrame(slot); });
             return;
         }
         size_t at = 0;
         for (size_t k = 0; k < lengths.size(); k++) {
             const std::string part = name + " (frame " + std::to_string(k + 1) + " of " + std::to_string(lengths.size()) + ")";
-            sendBytes(slot, at, lengths[k]);
-            int retries = 0;
-            while (nextAck() == 6 && retries++ < FULL_RETRIES) { this->clocks(FULL_RETRY_CLOCKS); sendBytes(slot, at, lengths[k]); }
-            checkLastAck(part, retries, FULL_RETRIES);
+            sendRetrying(part, [&] { sendBytes(slot, at, lengths[k]); });
             at += lengths[k];
         }
     }

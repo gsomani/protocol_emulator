@@ -37,9 +37,15 @@ MAX_RX_WORDS = 15                      # words one primitive receives (the 4-bit
 ANSWER_WORDS = 8                       # what the host listens for after an IN token: a data packet of 8 bytes is 7 words
 PACKET_GAP = 8                         # idle J symbols between two packets sent in one primitive (about 5 us)
 BIT_CYCLES = 18                          # PIO cycles per low-speed bit at 27 MHz: 1.5 Mbps
+# the programs count 18 engine cycles a bit, so the engine runs at 27 MHz on every target: divider 1 on the FPGA, 30/27 on
+# the ASIC (1.109375 in the 16.8 divider: 1.502 Mbps, 0.16 % fast; the fraction moves an edge by at most one 33 ns clock)
+USB_CYCLE_HZ = 27_000_000
+CLK_DIV = round(CLOCK_HZ / USB_CYCLE_HZ * 256) / 256
+CLK_DIV_ARG = f"{CLK_DIV:.10g}"
+PIO_HZ = CLOCK_HZ / CLK_DIV                # the engine's cycle rate: what the programs' cycle counts are counted in
 
 # the pad pins of PioLoad.py for UsbHost.pio (D+ pad 1, D- pad 2; idle J on the output register, pins released)
-LOAD_ARGS = ("--clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
+LOAD_ARGS = (f"--clkDiv {CLK_DIV_ARG} --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
              "--inShift right --outShift right --autoPush 32 --pinsOutInit 0x4 --pinsDirInit 0x0")
 
 # packet identifiers (the 4-bit PID; the byte on the wire has the complement in its upper nibble)
@@ -227,7 +233,7 @@ def receiveFields(rxWords, timeoutUs):
     """Bits 7:4 (the words to receive) and 31:8 (the time-out in 2-cycle steps) of a command word, the same in UsbHost.pio and UsbHostNrziRx.pio."""
     if not 0 <= rxWords <= MAX_RX_WORDS:
         raise UsbError(f"a primitive receives at most {MAX_RX_WORDS} words")
-    steps = round(timeoutUs * 1e-6 * CLOCK_HZ / 2)
+    steps = round(timeoutUs * 1e-6 * PIO_HZ / 2)
     if not 0 <= steps < 1 << 24:
         raise UsbError("time-out out of range")
     return (rxWords << 4) | (steps << 8)

@@ -37,15 +37,15 @@ import time
 from pathlib import Path
 
 from PioFrame import MAX_DATA_WORDS, buildDataFrame, writeFrames
-from PioUsb import (CLOCK_HZ, PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, Packet, RecordingLink, UsbError, UsbHost,
+from PioUsb import (CLK_DIV_ARG, PIO_HZ, PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, Packet, RecordingLink, UsbError, UsbHost,
                     bitsOf, bytesOf, dataPacket, encode, handshake, pidByte, receiveFields, sendWords, tokenPacket, writeRecording)
 from UsbDeviceModel import answerWords
 
 # the settings of the load frame (UsbHostNrzi.pio): D+ is pad 1, D- pad 2; idle J on the output register, pins released
-LOAD_ARGS = ("--clkDiv 1 --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
+LOAD_ARGS = (f"--clkDiv {CLK_DIV_ARG} --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
              "--inShift right --outShift right --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0")
 # and of the receiver's (UsbHostRx.pio, engine 1): it only reads
-RX_LOAD_ARGS = "--engine 1 --clkDiv 1 --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0"
+RX_LOAD_ARGS = f"--engine 1 --clkDiv {CLK_DIV_ARG} --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0"
 LAST_BYTE = 1 << 8
 RESET_COMMAND = 1                        # command word bit 0: a bus reset; bits 31:1 are then the cycles of SE0 less one
 ANSWER_EXPECTED = 1 << 1                 # command word bit 1 of a packet
@@ -59,7 +59,7 @@ def packetBytes(packet):
 
 def resetCycles(microseconds):
     """The cycles the transmitter holds SE0 for a reset of that many microseconds."""
-    return round(microseconds * 1e-6 * CLOCK_HZ)
+    return round(microseconds * 1e-6 * PIO_HZ)
 
 
 def resetWord(microseconds):
@@ -267,7 +267,7 @@ def writeEnumerationScript(prefix):
 
 # ---------------------------------------------------------------------------- UsbHostNrziRx.pio: transmit and receive in one engine
 # its load frame (the same as the Makefile's usbNrziRxLoadArgs): the transmitter's settings, with the receiver's autopush and JMP pin
-ONE_ENGINE_LOAD_ARGS = ("--clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
+ONE_ENGINE_LOAD_ARGS = (f"--clkDiv {CLK_DIV_ARG} --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "
                         "--inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0")
 MIN_GAP_BITS = 1                         # the program drives at least one idle J bit time before a packet
 MAX_GAP_BITS = 16

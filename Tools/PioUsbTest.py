@@ -152,7 +152,11 @@ class MakefileTest(unittest.TestCase):
         makefile = (Path(__file__).resolve().parent.parent / "Makefile").read_text()
         line = next(l for l in makefile.splitlines() if l.startswith("usbLoadArgs :="))
         continued = makefile.splitlines()[makefile.splitlines().index(line) + 1]
-        self.assertEqual((line.split(":=", 1)[1].rstrip("\\") + continued).split(), usb.LOAD_ARGS.split())
+        self.assertEqual((line.split(":=", 1)[1].rstrip("\\") + continued).replace("$(usbClkDiv)", usb.CLK_DIV_ARG).split(),
+                         usb.LOAD_ARGS.split())
+        # the Makefile's divider for each target is the one PioUsb computes from that target's clock
+        divs = [l.split(":=", 1)[1].split("#")[0].strip() for l in makefile.splitlines() if l.startswith("usbClkDiv ")]
+        self.assertEqual([float(d) for d in divs], [round(hz / usb.USB_CYCLE_HZ * 256) / 256 for hz in (30_000_000, 27_000_000)])
 
 
 class DeviceTest(unittest.TestCase):

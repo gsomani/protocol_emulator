@@ -88,10 +88,12 @@ frameDir     := $(buildDir)/FramesAsic
 export PIO_TARGET := asic
 ps2ClkDiv    := 30                    # 1 us per PIO cycle
 uartClkDiv   := 32.55078125           # 115200 baud, 8 PIO cycles a bit: 30 MHz / 921600 = 32.552, to 1/256
+usbClkDiv    := 1.109375              # USB: the programs count 18 engine cycles a bit, at 27 MHz: 30/27, to 1/256
 else
 frameDir     := $(buildDir)/Frames
 ps2ClkDiv    := 27
 uartClkDiv   := 29.296875             # 27 MHz / 921600, exact
+usbClkDiv    := 1
 endif
 spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
@@ -181,12 +183,12 @@ $(eval $(call loadFrameAs,UartRxLoad1,UartRx,$(uartRxLoadArgs) --engine 1))
 # USB and 10BASE-T: FPGA only (a packet or an Ethernet frame does not fit the ASIC's 4-word FIFOs)
 ifneq ($(target),asic)
 # USB low-speed host: the load frame (settings in Tools/PioUsb.py) and the script the testbench replays (Usb_<n>.hex, Usb_rx.txt, Usb_exp.txt)
-usbLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
+usbLoadArgs := --clkDiv $(usbClkDiv) --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                --inShift right --outShift right --autoPush 32 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHost,$(usbLoadArgs)))
 $(eval $(call scriptFrames,Usb_rx.txt Usb_exp.txt,Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsb.py script --dry-run $$(frameDir)/Usb_))
 # USB low-speed transmitter with NRZI and bit stuffing in the PIO program (UsbHostNrzi.pio; settings in Tools/PioUsbNrzi.py): the load frame, the data frames of the packets and the symbols they must make
-usbNrziLoadArgs := --clkDiv 1 --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
+usbNrziLoadArgs := --clkDiv $(usbClkDiv) --inBase 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                    --inShift right --outShift right --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostNrzi,$(usbNrziLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2 3,UsbNrzi_$(i).hex) UsbNrzi_exp.txt UsbNrzi_frames.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py,python3 Tools/PioUsbNrzi.py script --dry-run $$(frameDir)/UsbNrzi_))
@@ -195,11 +197,11 @@ usbCrcLoadArgs := $(usbNrziLoadArgs) --crcWidth 16 --crcPoly 0xA001 --crcInit 0x
 $(eval $(call loadFrame,UsbHostNrziCrc,$(usbCrcLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2 3,UsbCrc_$(i).hex) UsbCrc_exp.txt UsbCrc_frames.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py,python3 Tools/PioUsbNrzi.py script-crc --dry-run $$(frameDir)/UsbCrc_))
 # both engines: the transmitter above on engine 0 and the receiver UsbHostRx.pio on engine 1 (they share the IRQ flags): the receiver's load frame and the script of a whole enumeration
-usbRxLoadArgs := --engine 1 --clkDiv 1 --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0
+usbRxLoadArgs := --engine 1 --clkDiv $(usbClkDiv) --inBase 1 --jmpPin 1 --inShift right --autoPush 32 --pinsOutInit 0x0 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostRx,$(usbRxLoadArgs)))
 $(eval $(call scriptFrames,UsbTwo_rx.txt UsbTwo_exp.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsbNrzi.py enumerate --dry-run $$(frameDir)/UsbTwo_))
 # the same transmitter with the receiver in one engine (UsbHostNrziRx.pio, 42 words, relative jumps): the load frame and the script of a whole enumeration
-usbNrziRxLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
+usbNrziRxLoadArgs := --clkDiv $(usbClkDiv) --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                      --inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostNrziRx,$(usbNrziRxLoadArgs)))
 $(eval $(call scriptFrames,UsbNrziRx_rx.txt UsbNrziRx_exp.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $$(frameDir)/UsbNrziRx_))

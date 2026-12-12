@@ -17,6 +17,7 @@
 // Then the bus must idle as J with the host not driving.
 //
 // C++ testbench for Verilator (top level PioLoadCoreDut).
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -28,7 +29,14 @@
 
 namespace {
 
-constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
+constexpr double BIT_TIME    = 18 * USB_CLK_DIV;   // clocks a bit: 18 at 27 MHz (1.5 Mbps); 19.97 on the ASIC
+constexpr double EDGE_SLACK  = USB_CLK_DIV == 1.0 ? 0.0 : 1.0;   // the fractional divider moves an edge by up to a clock
+
+// a run of `length` clocks as a whole number of bits, or -1 if it is not one
+int wholeBits(int length) {
+    const int bits = static_cast<int>(length / BIT_TIME + 0.5);
+    return std::abs(length - bits * BIT_TIME) <= EDGE_SLACK ? bits : -1;
+}
 constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
 #ifdef USB_CRC
 const std::string FRAMES = FRAME_DIR "UsbCrc", LOAD_FRAME = FRAME_DIR "UsbHostNrziCrcLoad.hex";
@@ -129,8 +137,8 @@ int main(int argc, char **argv) {
         if (e.kind == 'R') {
             // J (the pins are driven before SE0), SE0 for the cycles asked for and a few more, J for one bit time
             resets++;
-            bool ok = runs.size() == 3 && runs[0].symbol == SYM_J && runs[1].symbol == SYM_SE0 && runs[2].symbol == SYM_J && runs[2].length == BIT_CLOCKS &&
-                      runs[1].length >= e.cycles && runs[1].length <= e.cycles + 8;
+            bool ok = runs.size() == 3 && runs[0].symbol == SYM_J && runs[1].symbol == SYM_SE0 && runs[2].symbol == SYM_J && wholeBits(runs[2].length) == 1 &&
+                      runs[1].length >= e.cycles * USB_CLK_DIV - EDGE_SLACK && runs[1].length <= (e.cycles + 8) * USB_CLK_DIV + EDGE_SLACK;
             if (runs.size() == 3) {
                 if (runs[1].length - e.cycles < se0Min) se0Min = runs[1].length - e.cycles;
                 if (runs[1].length - e.cycles > se0Max) se0Max = runs[1].length - e.cycles;
@@ -147,7 +155,7 @@ int main(int argc, char **argv) {
         if (ok) {
             if (runs[0].length < firstRunMin) firstRunMin = runs[0].length;
             if (runs[0].length > firstRunMax) firstRunMax = runs[0].length;
-            if (runs[0].length < 30 || runs[0].length > 50) {
+            if (runs[0].length < 30 * USB_CLK_DIV - EDGE_SLACK || runs[0].length > 50 * USB_CLK_DIV + EDGE_SLACK) {
                 firstRunWrong++;
                 ok = false;
             }
@@ -156,12 +164,13 @@ int main(int argc, char **argv) {
         }
         std::string got;
         for (size_t r = 1; r < runs.size(); r++) {
-            if (runs[r].length % BIT_CLOCKS != 0) {
+            const int bits = wholeBits(runs[r].length);
+            if (bits < 0) {
                 notWholeBits++;
-                std::printf("  packet %zu: a run of symbol %d is %d clocks, not a multiple of %d\n", i, runs[r].symbol, runs[r].length, BIT_CLOCKS);
+                std::printf("  packet %zu: a run of symbol %d is %d clocks, not a whole number of %.3f-clock bits\n", i, runs[r].symbol, runs[r].length, BIT_TIME);
                 ok = false;
             }
-            got.append(static_cast<size_t>(runs[r].length / BIT_CLOCKS), static_cast<char>('0' + runs[r].symbol));
+            got.append(static_cast<size_t>(bits < 0 ? 0 : bits), static_cast<char>('0' + runs[r].symbol));
         }
         bitsChecked += static_cast<int>(got.size());
         if (got != e.symbols) {

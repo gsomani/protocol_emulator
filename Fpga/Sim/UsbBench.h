@@ -7,6 +7,14 @@
 
 #include "HostLink.h"
 
+// the engine's clock divider of the USB programs (the Makefile's usbClkDiv): they count 18 engine cycles a bit, which is
+// 27 MHz; the ASIC's 30 MHz is divided by 30/27, to 1/256, so a bit is 19.97 clocks and an edge is late by up to one clock
+#ifdef ASIC_TARGET
+constexpr double USB_CLK_DIV = 1.109375;
+#else
+constexpr double USB_CLK_DIV = 1.0;
+#endif
+
 template <class Model>
 class UsbBench : public LoadCoreBench<Model> {
 public:
