@@ -82,6 +82,10 @@
   "//": "feed both segments of a column (no metal there in the GDS); LVS and the KLayout DRC are the checks of record.",
   "ERROR_ON_ILLEGAL_OVERLAPS": 0,
 
+  "//": "OpenROAD's threads (the GitHub runner has 4 cores). Unset, LibreLane passes -threads None, which OpenROAD rejects",
+  "//": "(ORD-0032), and detailed routing ran on one thread: 1 h 58 min in the gds run of a8da3e8.",
+  "OPENROAD_THREADS": 4,
+
   "//": "If you need a custom clock configuration, read the following documentation first:",
   "//": "https://tinytapeout.com/faq/#how-can-i-map-an-additional-external-clock-to-one-of-the-gpios",
   "CLOCK_PORT": "clk",
