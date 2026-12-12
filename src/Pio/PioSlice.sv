@@ -15,7 +15,9 @@ module PioSlice #(
     parameter int ENGINE          = 0,
     parameter int FIFO_DEPTH      = 512,
     parameter bit PROG_SRAM       = 1'b0,
-    parameter bit FIFO_SRAM       = 1'b0
+    parameter bit FIFO_SRAM       = 1'b0,
+    parameter int RX_FIFO_DEPTH   = FIFO_DEPTH,
+    parameter bit RX_FIFO_SRAM    = FIFO_SRAM
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -70,7 +72,8 @@ module PioSlice #(
         .clk(clk), .rstN(rstN), .frame(frame), .run(run), .tx(txPort),
         .done(dataDone), .status(dataStatus));
 
-    PioBlock #(.SM_ID(ENGINE), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .TX_STAGED(1'b1), .FIFO_SRAM(FIFO_SRAM)) block (
+    PioBlock #(.SM_ID(ENGINE), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .TX_STAGED(1'b1), .FIFO_SRAM(FIFO_SRAM),
+               .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .RX_FIFO_SRAM(RX_FIFO_SRAM)) block (
         .clk(clk), .rstN(rstN), .enable(run), .prog(progWr),
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins),
         .tx(txPort), .rx(rx), .irqFlags(), .irqClear(8'h00),

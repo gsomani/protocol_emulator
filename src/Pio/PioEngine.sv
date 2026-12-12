@@ -5,7 +5,7 @@
 // autopush/autopull, shift direction and thresholds, OUT/MOV EXEC.
 //
 // Differences from silicon (documented, none affect the UART programs):
-//  * FIFOs are not joinable; each is FIFO_DEPTH words deep.
+//  * FIFOs are not joinable; the TX FIFO is FIFO_DEPTH words deep, the RX FIFO RX_FIFO_DEPTH (the same unless set).
 //  * Autopull refills lazily (when an OUT needs data), not right after the
 //    OUT that emptied the OSR, so `jmp !osre` can read "empty" a cycle early.
 //  * An IN that would autopush into a full RX FIFO stalls before it shifts and
@@ -31,7 +31,9 @@ module PioEngine
     parameter FIFO_DEPTH = 4,
     parameter bit PROG_SRAM = 1'b0,      // the program memory has a registered read (PioProgramSram): instrAddr is the address of the next instruction
     parameter bit TX_STAGED = 1'b0,      // the TX FIFO's words wait for tx.commit (the host link's data frames, see PioFifo)
-    parameter bit FIFO_SRAM = 1'b0       // both FIFOs in IHP dual-port SRAM macros (FIFO_DEPTH 64)
+    parameter bit FIFO_SRAM = 1'b0,      // the TX FIFO in an IHP dual-port SRAM macro (FIFO_DEPTH 64)
+    parameter RX_FIFO_DEPTH = FIFO_DEPTH, // the RX FIFO's depth and memory: the TX FIFO's unless set (the ASIC keeps its RX
+    parameter bit RX_FIFO_SRAM = FIFO_SRAM //  FIFOs small, in flops, so that the macros leave room for the routing)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -87,7 +89,7 @@ module PioEngine
         .wrEn(tx.wrEn), .wrData(tx.wrData), .full(tx.full), .commit(tx.commit), .drop(tx.drop),
         .rdEn(txPop), .rdData(txRdData), .empty(txEmpty), .level(tx.level)
     );
-    PioFifo #(.DEPTH(FIFO_DEPTH), .SRAM(FIFO_SRAM)) rxFifo (
+    PioFifo #(.DEPTH(RX_FIFO_DEPTH), .SRAM(RX_FIFO_SRAM)) rxFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
         .wrEn(rxPush), .wrData(rxPushData), .full(rxFull), .commit(1'b0), .drop(1'b0),
         .rdEn(rx.rdEn), .rdData(rx.rdData), .empty(rx.empty), .level(rx.level)

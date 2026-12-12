@@ -1,7 +1,7 @@
 # Asic/: the hardening flow's additions for the SRAM macros
 
-The ASIC has six IHP SRAM macros: the two program memories, `RM_IHPSG13_1P_64x16_c2` (`PROG_SRAM` in `src/PioAsicTop.sv`;
-`src/Pio/PioProgramSram.sv`), and the four FIFOs, the dual-port `RM_IHPSG13_2P_64x32_c2` (`FIFO_SRAM`;
+The ASIC has four IHP SRAM macros: the two program memories, `RM_IHPSG13_1P_64x16_c2` (`PROG_SRAM` in `src/PioAsicTop.sv`;
+`src/Pio/PioProgramSram.sv`), and the two TX FIFOs, the dual-port `RM_IHPSG13_2P_64x32_c2` (`FIFO_SRAM`;
 `src/Pio/PioFifo.sv`). Both have their signal pins on the bottom edge and the same Metal4 supply columns. The stock Tiny Tapeout flow places no macros and cannot power them on the CMOS5L tile,
 so the flow gets three additions. `src/config.json` turns them on (its `meta` object, `MACROS`, `PDN_CFG`), and
 `librelane_plugin_PioSram.py` in the project root defines them. LibreLane imports any module named `librelane_plugin_*`
@@ -18,17 +18,21 @@ from the directory it runs in, which is the project root in the Tiny Tapeout GDS
 
 The macros are placed by hand (`MACROS` in `src/config.json`): the routing layers stop at Metal4, which the macros
 block, and every macro's supply columns must line up with the stripes `ExtendPowerStripes` runs the full height of the
-core, which a macro placer does not know. Engine 0's three sit along the bottom of the core (TX FIFO, RX FIFO, program
-memory, left to right), turned over (`FS`) so that their pins, on the bottom edge of the LEF, face up; engine 1's sit
-in a row along the top at the same x, unturned (`N`), pins facing down. Mirroring in y keeps a macro's columns where they
-were, so a stripe moved onto a column of one row lies on the column of the macro in the other row too. Both rows' pins
-face one band of logic about 520 µm tall. The tile's 43 pins are on the top edge at x = 30–191 µm: the nets from them run
-along the 31 µm above the top row and down the 50 µm strip left of it. Between the macros of a row there are 10 µm.
+core, which a macro placer does not know. Engine 0's two sit along the bottom of the core at the right (TX FIFO, then
+program memory), turned over (`FS`) so that their pins, on the bottom edge of the LEF, face up; engine 1's sit in a row
+along the top at the same x, unturned (`N`), pins facing down. Mirroring in y keeps a macro's columns where they were,
+so a stripe moved onto a column of one row lies on the column of the macro in the other row too. Both rows' pins face
+the band of logic between them, about 520 µm tall, and the left 760 µm of the core is free from bottom to top, with the
+tile's 43 pins above it (on the top edge at x = 30–191 µm). 10 µm between the macros of a row.
 
-An earlier placement put engine 1's row 80 µm above engine 0's, with the program memories overlapping the RX FIFOs by
-23 µm: the lower row's 343 pins could leave their 84 µm channel only at its ends and through a 17 µm gap, and global
-routing ended with 14,734 overflowing cells (2026-12-12). `GRT_ALLOW_CONGESTION` is 0 since, so congestion stops the
-flow at global routing instead of at detailed routing an hour later.
+**Why only the TX FIFOs.** With all four FIFOs in macros (2026-12-12) global routing failed twice. The macros block
+every routing layer over a fifth of the core, which left 478,000 routing resources against about 684,000 without them,
+and the wires to their pins (150 on each FIFO, along its 703 µm edge) raised the demand to 402,000: 84 %, where a
+design with no FIFO macros had used 47 %. Stacking the rows 80 µm apart gave 14,734 overflowing cells (and the program
+memories overlapped the RX FIFOs by 23 µm); engine 1's row at the top gave 47,901. So the RX FIFOs are flops again,
+16 words (`RX_FIFO_DEPTH` in `src/PioAsicTop.sv`): an RX FIFO holds only what the engine pushes before the host reads
+it, and a USB answer is 8 words. The TX FIFOs stay macros, since a data frame of up to 64 words waits in one for its
+checksum. `GRT_ALLOW_CONGESTION` is 0, so congestion stops the flow at global routing instead of at detailed routing.
 
 ## Origin and licence
 

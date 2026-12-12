@@ -95,9 +95,10 @@ ps2ClkDiv    := 27
 uartClkDiv   := 29.296875             # 27 MHz / 921600, exact
 usbClkDiv    := 1
 endif
-# tt_um_pioEmulator's FIFO_DEPTH and MAX_FRAME_WORDS (src/PioAsicTop.sv, Tools/PioFrame.py): the FIFOs are the 64-word
-# dual-port SRAM macros (FIFO_SRAM)
+# tt_um_pioEmulator's FIFO_DEPTH and MAX_FRAME_WORDS (src/PioAsicTop.sv, Tools/PioFrame.py): the TX FIFOs are the 64-word
+# dual-port SRAM macros (FIFO_SRAM); the RX FIFOs are flops, RX_FIFO_DEPTH words
 asicFifoDepth := 64
+asicRxFifoDepth ?= 16
 spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
 loaderTools  := Tools/PioLoad.py Tools/PioFrame.py Tools/PioSpi.py Tools/PioLink.py
@@ -384,7 +385,7 @@ src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopS
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
-$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL -GCLK_HZ=30000000 -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFifoDepth) -GFIFO_SRAM=1 -CFLAGS -DASIC_TARGET)$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t))))
+$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL -GCLK_HZ=30000000 -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFifoDepth) -GFIFO_SRAM=1 -GRX_FIFO_DEPTH=$(asicRxFifoDepth) -GRX_FIFO_SRAM=0 -CFLAGS -DASIC_TARGET)$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t))))
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX

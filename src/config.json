@@ -82,10 +82,8 @@
         "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_2P_64x32_c2_slow_1p08V_125C.lib"]
       },
       "instances": {
-        "core.slice0.block.engine.txFifo.g.macro": {"location": [52.8, 3.78], "orientation": "FS"},
-        "core.slice1.block.engine.txFifo.g.macro": {"location": [52.8, 601.02], "orientation": "N"},
-        "core.slice0.block.engine.rxFifo.g.macro": {"location": [766.08, 3.78], "orientation": "FS"},
-        "core.slice1.block.engine.rxFifo.g.macro": {"location": [766.08, 601.02], "orientation": "N"}
+        "core.slice0.block.engine.txFifo.g.macro": {"location": [766.08, 3.78], "orientation": "FS"},
+        "core.slice1.block.engine.txFifo.g.macro": {"location": [766.08, 601.02], "orientation": "N"}
       }
     }
   },
@@ -97,11 +95,7 @@
     "core\\.slice0\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDD! VSS!",
     "core\\.slice0\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!",
     "core\\.slice1\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDD! VSS!",
-    "core\\.slice1\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!",
-    "core\\.slice0\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDD! VSS!",
-    "core\\.slice0\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!",
-    "core\\.slice1\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDD! VSS!",
-    "core\\.slice1\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!"
+    "core\\.slice1\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!"
   ],
   "PDN_CFG": "dir::PdnCfg.tcl",
   "//": "Room around the macros for the NW.b spacing at the SRAM edge (Prism's values)",

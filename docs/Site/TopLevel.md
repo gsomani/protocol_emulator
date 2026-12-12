@@ -182,8 +182,9 @@ Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) to
 | `CLK_HZ`, `BAUD` | 27 MHz, 115200 |
 | `TIMEOUT_CLKS` | Frame abandon time, 270 000 (10 ms) |
 | `FIFO_DEPTH` | Words in each engine FIFO, TX and RX: 512 (power of two, at most 512; block RAM from 64) |
+| `RX_FIFO_DEPTH`, `RX_FIFO_SRAM` | The RX FIFOs' depth and memory, when they differ from the TX FIFOs' (the ASIC: 16 words of flops). An RX data frame is at most `RX_FIFO_DEPTH` words |
 | `MAX_FRAME_WORDS` | Words in a data frame, both ways: 64 (at most 64, and at most `FIFO_DEPTH`) |
-| `FIFO_SRAM` | The four FIFOs in IHP dual-port SRAM macros (the ASIC; `FIFO_DEPTH` 64): [PioFifo](Engine.md#fifo) |
+| `FIFO_SRAM` | The TX FIFOs in IHP dual-port SRAM macros (the ASIC; `FIFO_DEPTH` 64), and the RX FIFOs too unless `RX_FIFO_SRAM` says otherwise: [PioFifo](Engine.md#fifo) |
 | `PROG_SRAM` | Program memories in SRAM macros (ASIC) instead of flops |
 | `run`, `byteValid`, `frameOk`, `frameError`, `uartFrameError` | Status pulses for LEDs |
 
@@ -259,7 +260,7 @@ Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPins
 
 ## PioAsicTop: the Tiny Tapeout ASIC {#asicTop}
 
-`{{info.project.top_module}}` (`src/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, FIFOs of 64 words in dual-port IHP SRAM macros (`FIFO_SRAM`), data frames of at most 64 words as on the FPGA (the two-engine USB host sends a token and its DATA packet, 18 words, without a break, so its FIFOs must hold that much), and the program memories in IHP SRAM macros (`PROG_SRAM`; how the flow places and powers them: [Asic/README.md](../../Asic/README.md)). The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
+`{{info.project.top_module}}` (`src/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, TX FIFOs of 64 words in dual-port IHP SRAM macros (`FIFO_SRAM`) and RX FIFOs of 16 words in flops (`RX_FIFO_DEPTH`; four macros left too little room for the routing), data frames of at most 64 words to the chip and 16 from it (the two-engine USB host sends a token and its DATA packet, 18 words, without a break, so its FIFOs must hold that much), and the program memories in IHP SRAM macros (`PROG_SRAM`; how the flow places and powers them: [Asic/README.md](../../Asic/README.md)). The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
 
 <div class="pinout">
 {{info.pinoutTable}}

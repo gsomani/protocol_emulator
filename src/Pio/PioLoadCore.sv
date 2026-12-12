@@ -27,7 +27,9 @@ module PioLoadCore #(
     parameter int FIFO_DEPTH   = 512,          // engine FIFO depth, words, TX and RX (power of 2, at most 512; block RAM from 64)
     parameter int MAX_FRAME_WORDS = 64,        // words in a data frame, both ways (at most 64, and at most FIFO_DEPTH)
     parameter bit PROG_SRAM       = 1'b0,      // program memories in SRAM macros (ASIC) instead of flops
-    parameter bit FIFO_SRAM       = 1'b0       // the four FIFOs in dual-port SRAM macros (ASIC; FIFO_DEPTH 64)
+    parameter bit FIFO_SRAM       = 1'b0,      // the TX FIFOs in dual-port SRAM macros (ASIC; FIFO_DEPTH 64)
+    parameter int RX_FIFO_DEPTH   = FIFO_DEPTH, // the RX FIFOs: as the TX FIFOs unless set (HostResponder sends what an RX FIFO
+    parameter bit RX_FIFO_SRAM    = FIFO_SRAM   //  holds, so its frames are at most RX_FIFO_DEPTH words)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -74,11 +76,13 @@ module PioLoadCore #(
     logic [7:0] irqExtSet0, irqExtSet1;                 // what each slice is told to set: the other's sets and the host's
     assign irqExtSet0 = irqSet1 | hostIrqSet;
     assign irqExtSet1 = irqSet0 | hostIrqSet;
-    PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM)) slice0 (
+    PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM),
+               .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .RX_FIFO_SRAM(RX_FIFO_SRAM)) slice0 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins0), .rx(rxPort0), .padOeInvert(oeInvert0),
         .run(run0), .frameOk(ok0), .ackValid(ackValid0), .ackStatus(ackStatus0),
         .irqExtSet(irqExtSet0), .irqExtClr(irqClr1), .irqSet(irqSet0), .irqClr(irqClr0));
-    PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM)) slice1 (
+    PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM),
+               .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .RX_FIFO_SRAM(RX_FIFO_SRAM)) slice1 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins1), .rx(rxPort1), .padOeInvert(oeInvert1),
         .run(run1), .frameOk(ok1), .ackValid(ackValid1), .ackStatus(ackStatus1),
         .irqExtSet(irqExtSet1), .irqExtClr(irqClr0), .irqSet(irqSet1), .irqClr(irqClr1));
