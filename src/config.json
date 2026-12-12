@@ -81,6 +81,10 @@
   "//": "Magic extracts the SRAM from its LEF abstract, whose Metal4 band in the supply columns overlaps the stripes that",
   "//": "feed both segments of a column (no metal there in the GDS); LVS and the KLayout DRC are the checks of record.",
   "ERROR_ON_ILLEGAL_OVERLAPS": 0,
+  "//": "GeneratePDN's connectivity check (PSM) runs before Project.ExtendPowerStripes puts the stripes on the SRAMs' supply",
+  "//": "columns, so it counts their VPWR/VGND shapes as unconnected (116 on the synth workflow) and the deferred error stops the",
+  "//": "flow at its end. The stripes connect them afterwards; LVS and the IR-drop report are the checks of record (as prism).",
+  "ERROR_ON_PDN_VIOLATIONS": 0,
 
   "//": "OpenROAD's threads (the GitHub runner has 4 cores). Unset, LibreLane passes -threads None, which OpenROAD rejects",
   "//": "(ORD-0032), and detailed routing ran on one thread: 1 h 58 min in the gds run of a8da3e8.",
