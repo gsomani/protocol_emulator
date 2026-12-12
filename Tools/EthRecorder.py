@@ -11,6 +11,13 @@ PioLoadTopRMII bitstream) and decodes the recordings: reference data for our own
         has a frame with a good FCS on both, the same one; --vcd: a waveform of the 10 signals (PulseView, GTKWave)
   EthRecorder.py script --dry-run Build/Frames/Rec_
         the frames of the simulation: Rec_tx.hex and Rec_rx.hex (the trigger word for engine 1)
+  EthRecorder.py manifest --out Build/EthernetRecording/Manifest.txt Fpga/Ethernet/Recordings/*.txt
+        for EthernetRecordingTb: a line per recording, its path, the pair its frame is on (tx or rx) and the frame
+        (hex, from the RMII, with a good FCS)
+  EthRecorder.py compare --file rec.txt --ours ours.txt
+        our transmitter (EthernetTX, in EthernetRecordingTb) against the RTL8201F's in a recording of the same frame:
+        the same bytes, the same polarity, the same bit timing (to a sample, after the clocks' offset) and a start of
+        idle of 250-350 ns; exit 1 unless so
 
 A recording is a stream of bytes (EthRecorder.sv): an 8-byte header (0x5245, the number of words N, the index of the
 trigger's word, DEPTH_LOG2, flags), then N 16-bit words {sample[9:0], run[5:0]}: the sample held for `run` clocks of
@@ -309,6 +316,85 @@ def report(words32, vcd=None, check=None):
     return 0
 
 
+# ------------------------------------------------------------------ our PHY against the recordings
+def manifestLine(path):
+    """`path pair frame-hex` for a recording with one frame on one pair: the RMII's frame (with a good FCS)."""
+    header, words16 = parseStream(readFile(path))
+    channels, _ = decode(header, words16)
+    for pair in ("tx", "rx"):
+        good = [data for _, data in channels[f"RMII {pair.upper()}"] if fcsOk(data)]
+        if good:
+            if len(good) != 1:
+                raise RecordingError(f"{path}: {len(good)} frames on the RMII {pair.upper()}, the bench wants one")
+            return f"{path} {pair} {good[0].hex()}"
+    raise RecordingError(f"{path}: no frame with a good FCS on the RMII")
+
+
+START_OF_IDLE_NS = (250, 350)                # IEEE 802.3 clause 14.3.1.2.1
+EDGE_TOLERANCE = 2                           # samples a mid-bit edge may be off the straight line through both
+MAX_CLOCK_OFFSET = 1000e-6                   # the fit's slope (two crystals; a short frame fits loosely)
+
+
+def transmitTiming(samples):
+    """Of the TX pair in a recording: the run of bits with the frame, its mid-bit edges from the SFD on, the bits before
+    the SFD, the bytes, and the start of idle (from the last mid-bit edge until the pair leaves TX+ high, TX- low)."""
+    plus, minus = bitOf(samples, "TXplus"), bitOf(samples, "TXminus")
+    sfd = [(SFD >> k) & 1 for k in range(8)]
+    for run in manchesterBits(pairLine(plus, minus)):
+        bits = [b for _, b in run]
+        for i in range(PREAMBLE_BITS, len(bits) - 7):
+            if bits[i:i + 8] == sfd and bits[i - PREAMBLE_BITS:i] == [1, 0] * (PREAMBLE_BITS // 2):
+                data = bits[i + 8:]
+                frame = bytes(sum(data[j + k] << k for k in range(8)) for j in range(0, len(data) - 7, 8))
+                last = run[-1][0]
+                end = next((t for t in range(last, len(samples)) if (plus[t], minus[t]) != (1, 0)), len(samples))
+                return {"edges": [t for t, _ in run[i:]], "preamble": i, "frame": frame,
+                        "idleNs": (end - last) * CLOCK_NS}
+    return None
+
+
+def compareTransmit(recording, ours):
+    """Problems (strings) and notes of our transmitter's recording against the RTL8201F's, both as (header, words16)."""
+    timing, notes, problems = {}, [], []
+    for name, (header, words16) in (("recording", recording), ("ours", ours)):
+        samples, _ = expand(words16, header["trigger"])
+        timing[name] = transmitTiming(samples)
+        if timing[name] is None:
+            return [f"{name}: no frame on the TX pair"], notes
+        # the polarity: TX+ alone must give the frame as it is (a 1 rises in the middle on TX+)
+        alone = [d for _, d in framesFromBits(manchesterBits(bitOf(samples, "TXplus")))]
+        if timing[name]["frame"] not in alone:
+            problems.append(f"{name}: TX+ alone does not give the frame (polarity)")
+    rec, our = timing["recording"], timing["ours"]
+    if not fcsOk(rec["frame"]) or rec["frame"] != our["frame"]:
+        problems.append(f"the frames differ or the FCS is bad: {rec['frame'][:16].hex()}... / {our['frame'][:16].hex()}...")
+    notes.append(f"{len(our['frame'])} bytes, the same; preamble bits seen before the SFD: recording "
+                 f"{rec['preamble']}, ours {our['preamble']}")
+    # the mid-bit edges from the SFD on, one for one, on a straight line (the two clocks differ by some ppm)
+    n = min(len(rec["edges"]), len(our["edges"]))
+    if len(rec["edges"]) != len(our["edges"]):
+        problems.append(f"mid-bit edges from the SFD on: recording {len(rec['edges'])}, ours {len(our['edges'])}")
+    # ours comes from the clock it is compared on: every mid-bit edge exactly a bit after the one before
+    offGrid = sum(1 for a, b in zip(our["edges"], our["edges"][1:]) if b - a != BIT_CLOCKS)
+    if offGrid:
+        problems.append(f"ours: {offGrid} mid-bit edge(s) not {BIT_CLOCKS} clocks after the one before")
+    xs, ys = our["edges"][:n], rec["edges"][:n]
+    mx, my = sum(xs) / n, sum(ys) / n
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+    worst = max(abs(y - (my + slope * (x - mx))) for x, y in zip(xs, ys))
+    notes.append(f"{n} mid-bit edges: the recording's clock {(slope - 1) * 1e6:+.1f} ppm against ours, every edge "
+                 f"within {worst:.2f} samples ({worst * CLOCK_NS:.1f} ns) of that line")
+    if abs(slope - 1) > MAX_CLOCK_OFFSET:
+        problems.append(f"the clocks differ by {(slope - 1) * 1e6:+.0f} ppm (at most {MAX_CLOCK_OFFSET * 1e6:.0f})")
+    if worst > EDGE_TOLERANCE:
+        problems.append(f"a mid-bit edge {worst:.2f} samples off (at most {EDGE_TOLERANCE})")
+    notes.append(f"start of idle: recording {rec['idleNs']:.0f} ns, ours {our['idleNs']:.0f} ns")
+    low, high = START_OF_IDLE_NS
+    if not low <= our["idleNs"] <= high:
+        problems.append(f"our start of idle is {our['idleNs']:.0f} ns, not {low}-{high}")
+    return problems, notes
+
+
 def buildParser():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -327,6 +413,12 @@ def buildParser():
     p.add_argument("--check", choices=["tx", "rx"])
     p = sub.add_parser("script", help="write the simulation frames")
     p.add_argument("--dry-run", required=True, metavar="PREFIX")
+    p = sub.add_parser("manifest", help="the recordings and their frames, for EthernetRecordingTb")
+    p.add_argument("--out", required=True)
+    p.add_argument("files", nargs="+")
+    p = sub.add_parser("compare", help="our transmitter against a recording of the same frame")
+    p.add_argument("--file", required=True, help="the recording (the RTL8201F)")
+    p.add_argument("--ours", required=True, help="our transmitter's output, from EthernetRecordingTb")
     return parser
 
 
@@ -341,6 +433,22 @@ def main():
             return 0
         if args.command == "decode":
             return report(readFile(args.file), args.vcd, args.check)
+        if args.command == "manifest":
+            lines = [manifestLine(path) for path in args.files]
+            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(args.out).write_text("\n".join(lines) + "\n")
+            print(f"wrote {args.out}: {len(lines)} recording(s)")
+            return 0
+        if args.command == "compare":
+            problems, notes = compareTransmit(parseStream(readFile(args.file)), parseStream(readFile(args.ours)))
+            for line in notes:
+                print(f"{Path(args.file).stem}: {line}")
+            for problem in problems:
+                print(f"FAIL {Path(args.file).stem}: {problem}")
+            if problems:
+                return 1
+            print(f"PASS: {Path(args.file).stem}: our transmitter sends the frame as the RTL8201F did")
+            return 0
         if not args.no_load:
             loadReader(args.port)
         with Link.open(args.port, args.baud) as link:

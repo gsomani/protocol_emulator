@@ -139,6 +139,8 @@ Fpga/                    the FPGA board only, and the testbenches
     PioLoadTopRMIITb     PioLoadTopRMII against a model of the RTL8201F's MDIO, RMII and line, with two recordings of EthRecorder
                          (EthMacWords.h: the decoding it shares with PioLoadTopEthernetTb)
     EthernetRXTb         the 10BASE-T receiver (Fpga/Ethernet/EthernetRX) at 120 MHz, from a two-wire line model with jitter, skew, clock offset and noise
+    EthernetRecordingTb  our PHY against recordings of a real line (Fpga/Ethernet/Recordings): the receiver as recorded, stretched to
+                         +-200 ppm, with jitter and the threshold moved; the transmitter's pads for EthRecorder.py compare
     PioLoadCoreDut.sv    the one top level of the protocol testbenches: PioLoadCore + PioPads, pads and pulls set per testbench (Makefile)
     PioPicoTargetDut.sv  top level of the testbenches that run the Pico-only emulator programs (PioJtagTapPioTb, PioSwdTargetPioTb)
     PioAsicDut.sv        top level of the ASIC testbench

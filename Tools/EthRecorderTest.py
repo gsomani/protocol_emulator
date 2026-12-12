@@ -17,16 +17,16 @@ def bitsOf(data):
     return [b >> k & 1 for b in data for k in range(8)]
 
 
-def manchester(data):
+def manchester(data, half=6, idle=36):
     """The line level, one entry per clock, for the bytes: each bit's first half the complement, then the bit; then the
-    start of idle (high for 36 clocks)."""
+    start of idle (high for `idle` clocks from the edge that starts it)."""
     out = []
     for bit in bitsOf(data):
-        out += [1 - bit] * 6 + [bit] * 6
+        out += [1 - bit] * half + [bit] * half
     if out[-1] == 0:
-        out += [1] * 36
+        out += [1] * idle
     else:
-        out += [1] * 30
+        out += [1] * (idle - half)
     return out
 
 
@@ -140,6 +140,26 @@ class RecordingTest(unittest.TestCase):
         text = path.read_text()
         self.assertIn("$var wire 1 & TX_EN $end", text)
         self.assertIn("#16667\n1&", text)
+
+    def transmitRecording(self, line):
+        samples = [IDLE_WIRES << rec.BIT["TXminus"]] * (len(line) + 2000)
+        samples = list(samples)
+        withRmiiTX(samples, 100, lineBytes(FRAME))
+        withWires(samples, 300, line, "TXplus", "TXminus")
+        return rec.parseStream(recording(samples, 100))
+
+    def testCompareTransmit(self):
+        reference = self.transmitRecording(manchester(lineBytes(FRAME)))
+        problems, notes = rec.compareTransmit(reference, reference)
+        self.assertEqual(problems, [])
+        self.assertTrue(any("start of idle: recording 300 ns, ours 300 ns" in n for n in notes), notes)
+        # the faults the comparison is there to catch
+        inverted = self.transmitRecording([1 - level for level in manchester(lineBytes(FRAME))])
+        slow = self.transmitRecording(manchester(lineBytes(FRAME), half=7))
+        shortIdle = self.transmitRecording(manchester(lineBytes(FRAME), idle=24))
+        self.assertTrue(rec.compareTransmit(reference, inverted)[0])
+        self.assertTrue(any("not 12 clocks" in p for p in rec.compareTransmit(reference, slow)[0]))
+        self.assertTrue(any("start of idle" in p for p in rec.compareTransmit(reference, shortIdle)[0]))
 
     def testMakefileLoadArgs(self):
         makefile = (Path(__file__).resolve().parent.parent / "Makefile").read_text().splitlines()

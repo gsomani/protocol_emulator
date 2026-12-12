@@ -298,7 +298,7 @@ linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtag
                 PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb
 fifoDepths   := 2 8 64 512
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
-ethernetTbs  := EthernetTXTb EthernetRXTb
+ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
 tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(ethernetTbs)
 cppTbName    := $(tbName) $(engineTbName)
 # the units of the host link: <Name>Dut.sv around the modules given
@@ -349,6 +349,16 @@ top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
 src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
+# our PHY against the recordings of a real line (Fpga/Ethernet/Recordings): the receiver must give each recording's frame,
+# as recorded and stretched to +-200 ppm; the transmitter's pads for the same frames go to Build/EthernetRecording/*Ours.txt,
+# which EthRecorder.py compare checks against the RTL8201F's (in loaderSim)
+top_EthernetRecordingTb := EthernetRecordingDut
+src_EthernetRecordingTb := Fpga/Sim/EthernetRecordingTb.cpp Fpga/Sim/EthernetRecordingDut.sv $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
+recordings   := $(wildcard Fpga/Ethernet/Recordings/*.txt)
+recordingTX  := $(notdir $(basename $(filter Fpga/Ethernet/Recordings/TX%,$(recordings))))
+$(buildDir)/EthernetRecording/Manifest.txt: $(recordings) Tools/EthRecorder.py
+	python3 Tools/EthRecorder.py manifest --out $@ $(recordings)
+
 top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 # the board top level with the PHY at its own 120 MHz (EthernetPLL's simulation clock, SIM_CLOCK_120), the pair looped back:
@@ -374,12 +384,13 @@ dep_PioEngineTb      := $(pioPrograms)
 $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicData4.hex $(frameDir)/AsicData5.hex &: Tools/AsicFrames.py Tools/PioFrame.py
 	python3 Tools/AsicFrames.py $(frameDir)
 
-loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames)
+loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames) $(buildDir)/EthernetRecording/Manifest.txt
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRxWords.txt --expect 2
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRMIIRxWords.txt --expect 2
 	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingTX.txt --check tx
 	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingRX.txt --check rx
+	for r in $(recordingTX); do python3 Tools/EthRecorder.py compare --file Fpga/Ethernet/Recordings/$$r.txt --ours $(buildDir)/EthernetRecording/$${r}Ours.txt || exit 1; done
 	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
 
 # a C++ testbench, one rule per executable: Verilator makes the model and builds it with the .cpp
