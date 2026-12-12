@@ -23,8 +23,9 @@ In the waveform, time 0 is the start of the recording; the trigger (TX_EN rising
 ## Setup
 
 - The Dock's RTL8201F at 10BASE-T (link to a router), sending frames from EthMacTX through the RMII.
-- Taps under the jack J9: pin 1 (TX+) to J6 pin 11, pin 2 (TX−) to J6 pin 12, plain wires held by hand on the pins,
-  no series resistors. The wires sit at about 1.6 V DC.
+- Taps under the jack J9: pin 1 (TX+) to J6 pin 11 (D14), pin 2 (TX−) to J6 pin 12 (E15), pin 3 (RX+) to J6 pin 6
+  (C12), pin 6 (RX−) to J6 pin 5 (B12); plain wires held by hand on the pins, no series resistors. The wires sit at
+  about 1.6 V DC. The receive taps are on the PHY's side of the jack's transformer: what our own receiver would see.
 - Recorder: 32768 words, 2048 of them before the trigger.
 
 ## The recordings (2026-12-12)
@@ -33,11 +34,13 @@ In the waveform, time 0 is the start of the recording; the trigger (TX_EN rising
 |---|---|---|
 | `TX64Bytes1.txt`–`TX64Bytes3.txt` | 64 bytes, broadcast, EtherType 88B5, payload `Hello` | both wires; recording covers ~16 ms |
 | `TX1000Bytes1.txt`, `TX1000Bytes2.txt` | 1000 bytes, payload bytes 00, 01, … FF, 00, … | both wires; 8064 bits on the line |
+| `RX194Bytes1.txt` | 194 bytes from the network (IPv6 multicast to 33:33:00:00:00:16) | triggered by CRS_DV; a link pulse 4.0 ms later |
+| `RX146Bytes1.txt` | 146 bytes from the network (IPv6 multicast to 33:33:00:00:00:01) | triggered by CRS_DV; a link pulse 4.7 ms later |
 
 All decode from the pair, from each wire alone, and from the RMII, with the same bytes and a good FCS
-(`--check tx` passes).
+(`--check tx` or `--check rx` passes).
 
-Measured from them:
+Measured from the transmit ones:
 - RMII to line delay through the PHY: 4.75 µs (SFD to SFD, and TX_EN fall to the last data edge).
 - During a frame the pair reads (0,1) 33 %, (1,0) 33 %, (1,1) 34 % and never (0,0): both wires sit just above the
   input threshold, so both read 1 at every crossing.
@@ -47,5 +50,13 @@ Measured from them:
   ±7 ns of a straight line over the 806 µs frame.
 - No link pulses in the 16 ms around any frame.
 
-Not yet: the receive pair (frames from the router), frames longer than about 1060 bytes (the recorder's memory), link
-pulses on their own.
+Measured from the receive ones (frames from other stations, through the cable and the jack's transformer):
+- Line to RMII delay through the PHY: 4.58 µs and 4.72 µs (SFD to SFD; the RMII at 10 Mb/s moves in 200 ns dibits).
+- The pair reads (1,1) only 9–15 % of the time (34 % on transmit), never (0,0); half-bits 42/58 ns in one, mostly
+  50/50 in the other; RX− edges within ±1 clock of RX+.
+- Clocks: −7 ppm and about 0 ppm against ours (frames of 123–161 µs, so a few ppm either way); every mid-bit edge
+  within one sample (8.3 ns) of a straight line.
+- A link pulse in each (two changes of the pair, 117 ns long), and one change about 460 ns after the last bit (the
+  end-of-frame idle).
+
+Not yet: long received frames, frames longer than about 1060 bytes (the recorder's memory), link pulses on their own.
