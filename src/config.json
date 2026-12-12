@@ -23,7 +23,7 @@
 
   "//": "PL_TARGET_DENSITY_PCT - You can increase this if Global Placement fails with error GPL-0302.",
   "//": "Users have reported that values up to 80 worked well for them.",
-  "PL_TARGET_DENSITY_PCT": 60,
+  "PL_TARGET_DENSITY_PCT": 45,
 
   "//": "CLOCK_PERIOD - Increase this in case you are getting setup time violations.",
   "//": "The value is in nanoseconds, so 20ns == 50MHz.",
@@ -65,8 +65,8 @@
         "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_64x16_c2_slow_1p08V_125C.lib"]
       },
       "instances": {
-        "core.slice0.block.g.programRam.macro": {"location": [1440.0, 3.78], "orientation": "FS"},
-        "core.slice1.block.g.programRam.macro": {"location": [1440.0, 162.54], "orientation": "FS"}
+        "core.slice0.block.g.programRam.macro": {"location": [1479.36, 3.78], "orientation": "FS"},
+        "core.slice1.block.g.programRam.macro": {"location": [1479.36, 601.02], "orientation": "N"}
       }
     },
     "RM_IHPSG13_2P_64x32_c2": {
@@ -82,10 +82,10 @@
         "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_2P_64x32_c2_slow_1p08V_125C.lib"]
       },
       "instances": {
-        "core.slice0.block.engine.txFifo.g.macro": {"location": [40.32, 3.78], "orientation": "FS"},
-        "core.slice1.block.engine.txFifo.g.macro": {"location": [40.32, 162.54], "orientation": "FS"},
-        "core.slice0.block.engine.rxFifo.g.macro": {"location": [760.32, 3.78], "orientation": "FS"},
-        "core.slice1.block.engine.rxFifo.g.macro": {"location": [760.32, 162.54], "orientation": "FS"}
+        "core.slice0.block.engine.txFifo.g.macro": {"location": [52.8, 3.78], "orientation": "FS"},
+        "core.slice1.block.engine.txFifo.g.macro": {"location": [52.8, 601.02], "orientation": "N"},
+        "core.slice0.block.engine.rxFifo.g.macro": {"location": [766.08, 3.78], "orientation": "FS"},
+        "core.slice1.block.engine.rxFifo.g.macro": {"location": [766.08, 601.02], "orientation": "N"}
       }
     }
   },
@@ -146,7 +146,7 @@
   "//": "Absolute die size",
   "FP_SIZING": "absolute",
 
-  "GRT_ALLOW_CONGESTION": 1,
+  "GRT_ALLOW_CONGESTION": 0,
 
   "IO_PIN_H_LENGTH": 2,
   "IO_PIN_V_LENGTH": 2,

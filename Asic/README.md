@@ -16,11 +16,19 @@ from the directory it runs in, which is the project root in the Tiny Tapeout GDS
 | netgen JSON repair (in the plugin) | Doubles the stray backslash netgen writes before `VDD!` in its LVS JSON | Otherwise LibreLane's LVS step fails to parse its own report |
 | `RM_IHPSG13_1P_64x16_c2.vh`, `RM_IHPSG13_2P_64x32_c2.vh` | The macros' ports as black boxes | The views the linter reads for the macros |
 
-The macros are turned over (`FS`) so that their pins, on the bottom edge of the LEF, face the logic. Engine 0's three sit
-along the bottom of the core (TX FIFO, RX FIFO, program memory, left to right) and engine 1's in a second row about 80 µm
-above, at the same x. A tile stripe that `ExtendPowerStripes` moves onto a macro's supply column then lies on the column
-of the macro above it too, and the band between the rows takes the wiring of the lower row's pins. The top edge, where
-the tile's pins are, stays clear.
+The macros are placed by hand (`MACROS` in `src/config.json`): the routing layers stop at Metal4, which the macros
+block, and every macro's supply columns must line up with the stripes `ExtendPowerStripes` runs the full height of the
+core, which a macro placer does not know. Engine 0's three sit along the bottom of the core (TX FIFO, RX FIFO, program
+memory, left to right), turned over (`FS`) so that their pins, on the bottom edge of the LEF, face up; engine 1's sit
+in a row along the top at the same x, unturned (`N`), pins facing down. Mirroring in y keeps a macro's columns where they
+were, so a stripe moved onto a column of one row lies on the column of the macro in the other row too. Both rows' pins
+face one band of logic about 520 µm tall. The tile's 43 pins are on the top edge at x = 30–191 µm: the nets from them run
+along the 31 µm above the top row and down the 50 µm strip left of it. Between the macros of a row there are 10 µm.
+
+An earlier placement put engine 1's row 80 µm above engine 0's, with the program memories overlapping the RX FIFOs by
+23 µm: the lower row's 343 pins could leave their 84 µm channel only at its ends and through a 17 µm gap, and global
+routing ended with 14,734 overflowing cells (2026-12-12). `GRT_ALLOW_CONGESTION` is 0 since, so congestion stops the
+flow at global routing instead of at detailed routing an hour later.
 
 ## Origin and licence
 
