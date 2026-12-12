@@ -53,3 +53,14 @@ IO_PORT "clockMDIO" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
 IO_PORT "dataMDIO" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "rstPHYN" F10;        // RTL_PHY_~RST, shared with the USB3317's USB_RESET (5.1 kohm pull-up), IOL11A, bank 7
 IO_PORT "rstPHYN" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+// EthRecorder's taps on the line under J9 (its pins 1, 2, 3 and 6; ground from J9 pin 8 to J6 pin 3 or 4), each wire
+// through about 1 kohm. Measured 2026-12-11: all four sit at about 1.6 V with the link up (mid-rail, so no bias).
+// The receive pair is on the pins of our own PHY's receiver (PioLoadTop: RD+ C12, RD- B12, inputs there too).
+IO_LOC "plusTapTX" D14;      // J6 pin 11 (RGB_LCD_VSYNC, IOT44A, bank 1) <- J9 pin 1, the PHY's TX+
+IO_LOC "minusTapTX" E15;     // J6 pin 12 (RGB_LCD_DE, IOT44B, bank 1)    <- J9 pin 2, TX-
+IO_LOC "plusTapRX" C12;      // J6 pin 6 (RGB_LCD_B1, IOL7A, bank 7)      <- J9 pin 3, RX+
+IO_LOC "minusTapRX" B12;     // J6 pin 5 (RGB_LCD_B0, IOL7B, bank 7)      <- J9 pin 6, RX-
+IO_PORT "plusTapTX" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "minusTapTX" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "plusTapRX" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "minusTapRX" IO_TYPE=LVCMOS33 PULL_MODE=NONE;

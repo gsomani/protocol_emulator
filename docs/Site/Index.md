@@ -121,7 +121,8 @@ Fpga/                    the FPGA board only, and the testbenches
   PioLoadTopRMII.sv/.cst the same with the Dock's own Ethernet PHY (RTL8201F, RMII) instead of ours (make rmiiTop)
   PioPads.sv             its pad cells (tri-state, read back)
   Ethernet/              the 10BASE-T PHY at 120 MHz: EthernetPLL, EthernetTX (ManchesterTX, NLPGen, TXDriver),
-                         EthernetRX (PairInput, ManchesterRX, MIIRXAlign); for the Dock's PHY: RMIITX, RMIIRX, MDIOSetup
+                         EthernetRX (PairInput, ManchesterRX, MIIRXAlign); for the Dock's PHY: RMIITX, RMIIRX, MDIOSetup,
+                         and EthRecorder (the line and the RMII at 120 MHz, read out by EthRecRead.pio; Tools/EthRecorder.py)
   Gowin/GowinCells.sv    Gowin primitives (rPLL) declared for yosys-slang (synthesis only)
   Lint/Lint.vlt          Verilator lint waivers (make lint)
   Sim/                   testbenches: C++ <Name>Tb.cpp driving a SystemVerilog <Name>Dut.sv with plain ports
@@ -135,7 +136,8 @@ Fpga/                    the FPGA board only, and the testbenches
                          make loaderSim also builds each link testbench a second time as <Name>SramTb (PROG_SRAM=1)
     EthernetTXTb         the 10BASE-T transmitter (Fpga/Ethernet/EthernetTX) at 120 MHz; ManchesterLineCheck.h decodes its pads
     PioLoadTopEthernetTb the board top level, TD looped into RD: EthMacTX's frames out and back through EthMacRX
-    PioLoadTopRMIITb     PioLoadTopRMII against a model of the RTL8201F's MDIO and RMII (EthMacWords.h: the shared decoding)
+    PioLoadTopRMIITb     PioLoadTopRMII against a model of the RTL8201F's MDIO, RMII and line, with two recordings of EthRecorder
+                         (EthMacWords.h: the decoding it shares with PioLoadTopEthernetTb)
     EthernetRXTb         the 10BASE-T receiver (Fpga/Ethernet/EthernetRX) at 120 MHz, from a two-wire line model with jitter, skew, clock offset and noise
     PioLoadCoreDut.sv    the one top level of the protocol testbenches: PioLoadCore + PioPads, pads and pulls set per testbench (Makefile)
     PioPicoTargetDut.sv  top level of the testbenches that run the Pico-only emulator programs (PioJtagTapPioTb, PioSwdTargetPioTb)

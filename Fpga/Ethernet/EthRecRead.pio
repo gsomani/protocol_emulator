@@ -1,0 +1,35 @@
+; Reads the recordings of EthRecorder (Fpga/Ethernet/EthRecorder.sv, in PioLoadTopRMII) out to the host. Engine 1, in
+; place of EthMacRX (the recorder takes the RMII receive signals itself); EthMacTX can go on sending on engine 0.
+;
+; For each recording the host pushes one word, the trigger enables: bit 0 CRS_DV, bit 2 TX_EN (bit 1 must be 0). The
+; program puts them on pins 5-7, raises `arm` (the recorder starts over and takes the enables from pins 5 and 7), waits
+; for `done`, then reads the recorder's byte stream one byte per pulse of `next` until `more` goes low, and waits for
+; the next word. Bytes are shifted in from the top (shift right) and pushed four at a time (autopush 32), so a word
+; holds stream bytes 0-3 low byte first; the stream is a whole number of words (Tools/EthRecorder.py reads its header
+; for the length).
+;
+; Pins: engine 1's outputs reach the top level on pins 0-7 only (PioLoadCore), and 0-4 are the pads, so the outputs are
+; 5-7: next on pin 5 (side-set, and the CRS_DV enable while arming), arm on pin 6 (SET base 6), the TX_EN enable on
+; pin 7 (OUT base 5, 3 pins). Inputs: IN base 21 (the byte on 21-28, done on 29 = IN pin 8), JMP pin 30 (more).
+; PioLoad.py --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 --setCount 1 --sideBase 5 --outBase 5
+; --outCount 3 --inShift right --autoPush 32 --outShift right --pinsOutInit 0x0 --pinsDirInit 0xE0.
+;
+; Timing (clkDiv 1, 27 MHz): the recorder sees `next` through its own flop and has the new byte and `more` 3 clocks
+; later; the engine's synchroniser adds 2. The 8 clocks after each change of `next` cover that.
+
+.program ethRecRead
+.side_set 1 opt
+
+.wrap_target
+    pull block                      ; the trigger enables
+    out pins, 3
+    set pins, 1                     ; arm: the recorder starts over
+    wait 0 pin 8                    ; done low: it has taken the arming (done of the last recording lasts a few clocks)
+    wait 1 pin 8                    ; it has a recording
+    set pins, 0 side 0 [7]          ; arm and next low; the first byte is there
+byte:
+    in pins, 8
+    nop side 1 [7]                  ; next
+    nop side 0 [7]
+    jmp pin byte                    ; more bytes
+.wrap

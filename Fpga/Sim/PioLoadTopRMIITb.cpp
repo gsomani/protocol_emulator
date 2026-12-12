@@ -18,9 +18,17 @@
 // how many REF_CLK cycles after a rise of TX_CLK the top level's TXD and TX_EN change; RMIITX takes them 19 cycles
 // after, through two flops, so at most MAX_MII_DELAY.
 //
+// The recorder (EthRecorder): the model also puts the frames on the four wires under J9 as a line would carry them
+// (Manchester, 100 ns a bit, plus = the level and minus its complement, both high while idle): each TX dibit
+// LINE_DELAY_NS after it went out on TXD, each frame it sends back from 500 ns after it starts (CRS_DV 3.2 us later).
+// The bench loads EthRecRead on engine 1, arms with a TX_EN trigger, sends the short frame and reads the recording back
+// over the serial line into Build/RecordingTX.txt; then the same with a CRS_DV trigger (the frame sent back) into
+// Build/RecordingRX.txt. Tools/EthRecorder.py decode --check (make sim) finds the frame on the line and on the RMII.
+//
 // C++ testbench for Verilator (top level PioLoadTopRMIIDut).
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -36,6 +44,30 @@ constexpr int      DIBIT_CYCLES     = 10;      // REF_CLK cycles of a dibit at 1
 constexpr double   MDIO_DELAY_NS    = 250;     // the model's read data after a rise of MDC
 constexpr int      RESET_CLOCKS     = 2000;    // PHY_RESET_CLOCKS of the Dut
 constexpr uint16_t PSMR_OTHER_BITS  = 0x0123;  // the model's bits of register 24 besides bit 15, which must stay
+constexpr double   LINE_DELAY_NS    = 600;     // TXD to the line
+constexpr double   BIT_NS           = 100;     // a bit on the line
+constexpr double   IDLE_AFTER_NS    = 250;     // the start of idle: high this long after the last bit
+constexpr uint8_t  WIRES_IDLE       = 3;       // both wires high
+
+// a change of a pair's wires ({plus, minus}) at a time
+struct WireChange {
+    double  ns;
+    uint8_t wires;
+};
+
+uint8_t wiresOf(int level) { return static_cast<uint8_t>(level ? 2 : 1); }
+
+// Manchester for one bit from `ns` (the first half the complement), appended to a pair's changes
+void lineBit(std::deque<WireChange> &q, double ns, int bit) {
+    q.push_back({ns, wiresOf(!bit)});
+    q.push_back({ns + BIT_NS / 2, wiresOf(bit)});
+}
+
+// the start of idle after a frame's last bit, which ended at `ns`
+void lineEnd(std::deque<WireChange> &q, double ns) {
+    q.push_back({ns, wiresOf(1)});
+    q.push_back({ns + IDLE_AFTER_NS, WIRES_IDLE});
+}
 
 // what the PHY sends on RXD and CRS_DV, one entry per REF_CLK cycle
 struct RxCycle {
@@ -51,6 +83,8 @@ public:
         dut.validRXRMII = 0;
         dut.phyDriveMDIO = 0;
         dut.phyOutMDIO = 1;
+        dut.tapTX = WIRES_IDLE;
+        dut.tapRX = WIRES_IDLE;
         regs[0] = 0x3100;                      // 100 Mb/s, autonegotiation on, full duplex
         regs[1] = 0x7849;
         regs[2] = 0x001C;
@@ -90,11 +124,25 @@ protected:
         }
         if (dut.clockREF && !lastREF) changed |= refRise();
         lastREF = dut.clockREF;
+        changed |= applyLine(lineTX, dut.tapTX) | applyLine(lineRX, dut.tapRX);
         return changed;
     }
 
 private:
     uint8_t lastMDC = 0, lastREF = 0;
+    std::deque<WireChange> lineTX, lineRX;     // the changes still to come on each pair, in time order
+    double  lastDibitLineNs = 0;               // the line time of the TX dibit taken last
+
+    template <class Port>
+    bool applyLine(std::deque<WireChange> &q, Port &port) {
+        bool changed = false;
+        while (!q.empty() && q.front().ns <= nowNs()) {
+            changed |= drive(port, q.front().wires);
+            q.pop_front();
+        }
+        if (!q.empty()) wakeAtNs(q.front().ns);
+        return changed;
+    }
 
     // ------------------------------------------------------------ MDIO (clause 22)
     int      ones = 0;                         // ones in a row while idle
@@ -206,6 +254,12 @@ private:
             for (int k = 0; k < DIBIT_CYCLES; k++) rxQueue.push_back({2, 0});     // a junk dibit after the data
         rxQueue.push_back({0, 0});
         rxNext = 0;
+        // the same frame on the receive pair, whole (the PHY passes on less of the preamble), from 500 ns on
+        double ns = nowNs() + 500;
+        for (uint8_t n : nibbles)
+            for (int b = 0; b < 4; b++, ns += BIT_NS) lineBit(lineRX, ns, n >> b & 1);
+        lineEnd(lineRX, ns);
+        wakeAtNs(lineRX.front().ns);
     }
 
     // just after every rise of REF_CLK: take TXD and TX_EN, drive RXD and CRS_DV, measure the MII timing
@@ -223,7 +277,13 @@ private:
             if (phase == DIBIT_CYCLES / 2) {
                 if (dut.enableTXRMII) {
                     dibits.push_back(dut.dataTXRMII);
+                    // the dibit started DIBIT_CYCLES / 2 cycles (of 20 ns) ago: its two bits on the line
+                    lastDibitLineNs = nowNs() - 20.0 * (DIBIT_CYCLES / 2) + LINE_DELAY_NS;
+                    lineBit(lineTX, lastDibitLineNs, dut.dataTXRMII & 1);
+                    lineBit(lineTX, lastDibitLineNs + BIT_NS, dut.dataTXRMII >> 1 & 1);
+                    wakeAtNs(lineTX.front().ns);
                 } else {
+                    lineEnd(lineTX, lastDibitLineNs + 2 * BIT_NS);
                     inTX = false;
                     if (dibits.size() % 2) oddDibits++;
                     std::vector<uint8_t> nibbles;
@@ -265,8 +325,8 @@ int main(int argc, char **argv) {
 
     const std::vector<LineFrame> expected = readExpected("Build/Frames/Eth_frames.txt");
     t.check("frames in Eth_frames.txt", expected.size(), 2);
-    t.loadFrames({"EthMacTXLoad", "EthMacRXLoad", "Eth_go", "Eth_go1"});
-    enum { LOAD_MAC, LOAD_RX, GO, GO_ENGINE1, FIRST_DATA };
+    t.loadFrames({"EthMacTXLoad", "EthMacRXLoad", "Eth_go", "Eth_go1", "EthRecReadLoad", "Rec_tx", "Rec_rx"});
+    enum { LOAD_MAC, LOAD_RX, GO, GO_ENGINE1, REC_LOAD, REC_TX, REC_RX, FIRST_DATA };
     int dataFrames = 0;
     for (const LineFrame &f : expected) dataFrames += f.dataFrames;
     for (int k = 0; k < dataFrames; k++) t.readFrameFile(FIRST_DATA + k, "Build/Frames/Eth_" + std::to_string(k) + ".hex");
@@ -363,8 +423,36 @@ int main(int argc, char **argv) {
     }
     std::fclose(rxFile);
 
+    // the recorder: EthRecRead on engine 1, then a recording triggered by TX_EN and one by CRS_DV, each of the short
+    // frame (sent again, and sent back by the model)
+    for (const char *name : {"TX", "RX"}) {
+        const bool tx = name[0] == 'T';
+        if (tx) t.sendSlot(REC_LOAD, "load EthRecRead");
+        t.sendSlot(tx ? REC_TX : REC_RX, tx ? "arm (TX_EN)" : "arm (CRS_DV)");
+        t.clocks(40000);                       // the RAM goes round on idle
+        for (int k = 0; k < expected[0].dataFrames; k++) t.sendSlot(FIRST_DATA + k, "frame words");
+        t.sendSlot(GO, "go");
+        const std::string path = std::string("Build/Recording") + name + ".txt";
+        std::FILE *recFile = std::fopen(path.c_str(), "w");
+        if (!recFile) {
+            std::printf("FAIL: cannot write %s\n", path.c_str());
+            return 1;
+        }
+        const uint32_t first = t.nextWord(), second = t.nextWord();
+        std::fprintf(recFile, "%08x\n%08x\n", first, second);
+        t.check("recording magic", first & 0xFFFF, 0x5245);
+        const uint32_t count = first >> 16, flags = second >> 24;
+        t.check("recording: the RAM went round, the trigger", flags, tx ? 3u : 5u);
+        const uint32_t streamWords = (8 + 2 * count + 3) / 4;
+        for (uint32_t k = 2; k < streamWords && !t.gaveUp; k++) std::fprintf(recFile, "%08x\n", t.nextWord());
+        std::fclose(recFile);
+        std::printf("recording %s: %u words, trigger at word %u, read into %s\n", name, count, second & 0xFFFF,
+                    path.c_str());
+        t.clocks(20000);
+    }
+
     t.clocks(20000);
-    t.check("frames to the PHY", t.txFrames.size(), expected.size());
+    t.check("frames to the PHY", t.txFrames.size(), expected.size() + 2);
     t.check("TXD/TX_EN changes off the 10-cycle grid", t.gridErrors, 0);
     t.check("frames of an odd number of dibits", t.oddDibits, 0);
     t.check("MDIO driven by both ends", t.conflicts, 0);

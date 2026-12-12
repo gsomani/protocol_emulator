@@ -2,6 +2,8 @@
 // of the RTL8201F drives RXD, CRS_DV and its side of MDIO; MDIO is a wire with a pull-up (the pad's on the board). The
 // PHY's 50 MHz REF_CLK runs only once the PHY is out of reset, as on the board, starting at a phase of its own. For the
 // bench's checks the MII transmit signals between the engines and the adapter come out too, and the state of MDIOSetup.
+// The model also drives the four wires the recorder taps ({plus, minus} of each pair). Built with SIM_CLOCK_120 (the
+// recorder's 120 MHz), and a small recorder (2048 words, 128 before the trigger) so that reading it out is quick.
 `default_nettype none
 
 module PioLoadTopRMIIDut (
@@ -27,6 +29,8 @@ module PioLoadTopRMIIDut (
     output logic       foundPHY,
     output logic       setupDone,
     output logic       linkUp,
+    input  logic [1:0] tapTX,                // {TX+, TX-} under J9
+    input  logic [1:0] tapRX,                // {RX+, RX-}
     output logic       uartFrameError
 );
     tri1 [4:0] pad;
@@ -41,10 +45,11 @@ module PioLoadTopRMIIDut (
     assign lineMDIO = mdio;
 
     PioLoadTopRMII #(.LED_STRETCH_BITS(12), .BLINK_BIT(10), .PHY_RESET_CLOCKS(2000), .PHY_START_CLOCKS(3000),
-                     .PHY_POLL_CLOCKS(20000)) dut (
+                     .PHY_POLL_CLOCKS(20000), .REC_DEPTH_LOG2(11), .REC_PRE_WORDS(128)) dut (
         .clk(clk), .keyRstN(keyRstN), .uartRx(uartRx), .uartTx(uartTx), .pad(pad), .ledN(ledN),
         .clockREF(clockREF), .dataTXRMII(dataTXRMII), .enableTXRMII(enableTXRMII), .dataRXRMII(dataRXRMII),
-        .validRXRMII(validRXRMII), .clockMDIO(clockMDIO), .dataMDIO(mdio), .rstPHYN(rstPHYN));
+        .validRXRMII(validRXRMII), .clockMDIO(clockMDIO), .dataMDIO(mdio), .rstPHYN(rstPHYN),
+        .plusTapTX(tapTX[1]), .minusTapTX(tapTX[0]), .plusTapRX(tapRX[1]), .minusTapRX(tapRX[0]));
 
     assign driveMDIO = dut.driveMDIO;
     assign clockTX   = dut.clockTX;

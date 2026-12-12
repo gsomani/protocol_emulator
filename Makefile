@@ -196,6 +196,10 @@ ethMacRXLoadArgs := --engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift righ
 $(eval $(call loadFrame,EthMacTX,$(ethMacTXLoadArgs)))
 $(eval $(call loadFrame,EthMacRX,$(ethMacRXLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2,Eth_$(i).hex) Eth_go.hex Eth_go1.hex Eth_frames.txt,Tools/PioEthernet.py,python3 Tools/PioEthernet.py script --dry-run $$(frameDir)/Eth_))
+# the recorder of PioLoadTopRMII (EthRecorder): its reader on engine 1 (settings in Tools/EthRecorder.py) and the trigger words
+ethRecReadLoadArgs := --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 --setCount 1 --sideBase 5 --outBase 5 --outCount 3 --inShift right --autoPush 32 --outShift right --pinsOutInit 0x0 --pinsDirInit 0xE0
+$(eval $(call loadFrame,EthRecRead,$(ethRecReadLoadArgs)))
+$(eval $(call scriptFrames,Rec_tx.hex Rec_rx.hex,Tools/EthRecorder.py,python3 Tools/EthRecorder.py script --dry-run $$(frameDir)/Rec_))
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches).
 .PHONY: lint
@@ -272,7 +276,7 @@ gdsNetlist:
 # the unit tests of the host tools (Tools/*Test.py) and of the Pico's protocol cores (Rust, built on their own with rustc --test)
 pyTests   := PioFrame PioCrcModel PioToHexExtension PioToHex PioLink PioI2c PioPs2 Ps2PicoCheck PioSwd PioJtag PioUart PioUsb \
              PioUsbNrzi UsbTwoPicoCheck CrcHwCheck UsbPicoCheck UartPicoCheck JtagPicoCheck JtagDueCheck SwdTargetCheck \
-             SwdCapture SwdPicoCheck SpiPicoCheck PioEthernet
+             SwdCapture SwdPicoCheck SpiPicoCheck PioEthernet EthRecorder
 rustTests := UsbDeviceCore UartFrames JtagTapCore SwdTargetCore
 define pyTest
 	python3 Tools/$(1)Test.py
@@ -353,9 +357,11 @@ top_PioLoadTopEthernetTb := PioLoadTopEthernetDut
 src_PioLoadTopEthernetTb := Fpga/Sim/PioLoadTopEthernetTb.cpp Fpga/Sim/PioLoadTopEthernetDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 vlx_PioLoadTopEthernetTb := -DSIM_CLOCK_120
 # the board top level with the Dock's RTL8201F (PioLoadTopRMII) against a model of that PHY's MDIO and RMII: the same MACs
-# and frames, sent back by the model (the RX words go to Build/EthernetRMIIRxWords.txt)
+# and frames, sent back by the model (the RX words go to Build/EthernetRMIIRxWords.txt); then two recordings of
+# EthRecorder (Build/RecordingTX.txt, RecordingRX.txt), which EthRecorder.py decode checks
 top_PioLoadTopRMIITb := PioLoadTopRMIIDut
 src_PioLoadTopRMIITb := Fpga/Sim/PioLoadTopRMIITb.cpp Fpga/Sim/PioLoadTopRMIIDut.sv Fpga/PioLoadTopRMII.sv $(pioEngineSv) $(ethernetSv)
+vlx_PioLoadTopRMIITb := -DSIM_CLOCK_120
 # the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
 # FIFOs of 16 words for the CRC blocks 11 to 15); the testbench writes the programs (Build/<Name>.hex and .json)
 engineSlotsSmIds  := 64'h104000
@@ -372,6 +378,8 @@ loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t))
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRxWords.txt --expect 2
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRMIIRxWords.txt --expect 2
+	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingTX.txt --check tx
+	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingRX.txt --check rx
 	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
 
 # a C++ testbench, one rule per executable: Verilator makes the model and builds it with the .cpp
