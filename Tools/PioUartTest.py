@@ -62,10 +62,15 @@ class PioUartTest(unittest.TestCase):
 
     def testMakefileUsesTheSameLoadSettings(self):
         # the simulation's load frames are built from the Makefile's strings: they must be what the board test loads
+        # (the divider is $(uartClkDiv): the FPGA's value here, the ASIC's checked below)
         makefile = (Path(__file__).resolve().parent.parent / "Makefile").read_text()
+        divs = [l.split(":=", 1)[1].split("#")[0].strip() for l in makefile.splitlines() if l.startswith("uartClkDiv ")]
+        asicDiv, fpgaDiv = divs                       # ifeq ($(target),asic) comes first
         for name, expected in (("uartRxLoadArgs", loadArgsRx()), ("uartTxLoadArgs", loadArgsTx())):
             line = next(l for l in makefile.splitlines() if l.startswith(f"{name} :="))
-            self.assertEqual(line.split(":=", 1)[1].split(), expected.split(), name)
+            self.assertEqual(line.split(":=", 1)[1].replace("$(uartClkDiv)", fpgaDiv).split(), expected.split(), name)
+        # the ASIC's divider: 115200 baud at 30 MHz, to the 1/256 of the divider's fraction
+        self.assertEqual(float(asicDiv), round(uartClkDiv(30_000_000) * 256) / 256)
 
     def testTestFramesFollowTheBoardPattern(self):
         self.assertEqual(testFrame(0), bytes([0x41, 0x55, 0x20, 0x7E]))

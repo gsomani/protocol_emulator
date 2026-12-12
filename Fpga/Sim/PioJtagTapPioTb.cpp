@@ -74,6 +74,6 @@ using Bench = Core1Bench<VPioPicoTargetDut, Core1>;
 int main(int argc, char **argv) {
     Bench t(argc, argv);
     // the target: JtagTap.pio, enabled once the bus idles high (the master's pads are released)
-    jtagscript::runJtagScript(t, "Build/Frames/JtagSlowLoad.hex", t.core1.tap, [&t] { startTarget(t, "JtagTap", 1, 6); });
+    jtagscript::runJtagScript(t, FRAME_DIR "JtagSlowLoad.hex", t.core1.tap, [&t] { startTarget(t, "JtagTap", 1, 6); });
     return t.finish("PASS: PioJtagTapPio testbench");
 }

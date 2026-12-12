@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "SwdTargetModel.h"
+#include "ClockBench.h"     // FRAME_DIR
 
 namespace swdscript {
 
@@ -45,13 +46,13 @@ template <class Bench>
 void runSwdScript(Bench &t, const std::string &loadFrame, const swdmodel::SwdTargetModel &target, const std::function<void()> &startTarget) {
     std::vector<int> rxWords(MAX_FRAMES + 1, 0);
     int frameCount = 0;
-    if (std::FILE *f = std::fopen("Build/Frames/Swd_rx.txt", "r")) {
+    if (std::FILE *f = std::fopen(FRAME_DIR "Swd_rx.txt", "r")) {
         int n;
         while (frameCount < MAX_FRAMES && std::fscanf(f, "%d", &n) == 1) rxWords[++frameCount] = n;
         std::fclose(f);
     }
     t.readFrameFile(0, loadFrame);
-    for (int slot = 1; slot <= frameCount; slot++) t.readFrameFile(slot, "Build/Frames/Swd_" + std::to_string(slot - 1) + ".hex");
+    for (int slot = 1; slot <= frameCount; slot++) t.readFrameFile(slot, FRAME_DIR "Swd_" + std::to_string(slot - 1) + ".hex");
     t.releaseReset();
     startTarget();
     t.check("frames read", frameCount, 13);

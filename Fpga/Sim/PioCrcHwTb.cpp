@@ -37,7 +37,7 @@ int main(int argc, char **argv) {
     Bench t(argc, argv);
 
     std::vector<Entry> entries;
-    if (std::ifstream manifest("Build/Frames/CrcHw_manifest.txt"); manifest) {
+    if (std::ifstream manifest(FRAME_DIR "CrcHw_manifest.txt"); manifest) {
         std::string line;
         while (std::getline(manifest, line)) {
             std::istringstream in(line);
@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
         }
     }
     std::vector<uint32_t> expected;
-    if (std::FILE *f = std::fopen("Build/Frames/CrcHw_exp.txt", "r")) {
+    if (std::FILE *f = std::fopen(FRAME_DIR "CrcHw_exp.txt", "r")) {
         unsigned w;
         while (std::fscanf(f, "%x", &w) == 1) expected.push_back(w);
         std::fclose(f);

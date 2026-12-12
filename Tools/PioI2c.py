@@ -29,7 +29,7 @@ from I2cTransaction import (
     writeTransaction,
 )
 from PicoSupport import loadProgram
-from PioFrame import buildDataFrame, writeFrames
+from PioFrame import buildDataFrames, writeFrames
 from PioLink import Link, LinkError
 
 
@@ -55,7 +55,7 @@ def buildTransaction(args):
 
 
 def writeDryRun(transaction, prefix):
-    count = writeFrames(prefix, [buildDataFrame(chunk) for chunk in chunks(transaction.words)])
+    count = writeFrames(prefix, [buildDataFrames(chunk) for chunk in chunks(transaction.words)])
     for i in range(count):
         print(f"wrote {prefix}{i}.hex")
 

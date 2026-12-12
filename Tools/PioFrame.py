@@ -15,6 +15,7 @@ src/Pio/PioConfigRegs.sv and docs/Site/HostLink.md#configRegs.
 """
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,9 +32,18 @@ ENGINES = 2
 PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in src/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
 MAX_WORDS = 1 << PROG_ADDR_BITS     # instruction words in a load frame: the engine's program memory (silicon has 32; more needs relativeJumps)
 SILICON_WORDS = 32
-CLOCK_HZ = 27_000_000   # the clock of the FPGA board, and of the engines (Fpga/PioLoadTop.sv)
-MAX_DATA_WORDS = 64     # words in a data frame (the FPGA loader accepts up to 64; its TX and RX FIFOs are 512 words of BRAM)
-DEFAULT_DATA_WORDS = 8  # what the protocol tools group by, so frames also fit the 8-word FIFO of the small test bench
+# The target the frames are for: the environment variable PIO_TARGET, "fpga" (the default) or "asic". Every tool takes
+# the clock and the frame sizes from here, so PIO_TARGET=asic makes the same tools build frames for the chip.
+#   CLOCK_HZ            the engines' clock: the FPGA board's 27 MHz (Fpga/PioLoadTop.sv), the ASIC's 30 MHz (src/PioAsicTop.sv)
+#   MAX_DATA_WORDS      the longest data frame the loader takes: 64 on the FPGA (512-word FIFOs), 4 on the ASIC (MAX_FRAME_WORDS)
+#   DEFAULT_DATA_WORDS  what the protocol tools group by: 8 (groups also fit the 8-word FIFO of the small test bench). On
+#                       the ASIC a group goes as frames of at most MAX_DATA_WORDS (buildDataFrames), each sent when the one
+#                       before is acknowledged
+TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (30_000_000, 4, 8)}
+TARGET = os.environ.get("PIO_TARGET", "fpga")
+if TARGET not in TARGETS:
+    raise ValueError(f"PIO_TARGET is {TARGET!r}: one of {', '.join(TARGETS)}")
+CLOCK_HZ, MAX_DATA_WORDS, DEFAULT_DATA_WORDS = TARGETS[TARGET]
 HEADER_BYTES = 43        # 26 settings of the engine, then 17 of its CRC unit
 
 STATUS_NAMES = {0: "ok", 1: "bad checksum", 2: "bad frame type", 3: "bad length",
@@ -206,6 +216,15 @@ def buildIrqFrame(flags, engine=0):
 def parseDataFrame(frame):
     """The words of a data frame: the inverse of buildDataFrame."""
     return [int.from_bytes(frame[4 + 4 * i:8 + 4 * i], "little") for i in range(frame[3])]
+
+
+def buildDataFrames(words, engine=0, maxWords=None):
+    """The data frames that push `words` in order, at most maxWords each (default MAX_DATA_WORDS: one frame on the FPGA for up to
+    64 words, frames of 4 on the ASIC), as one byte string, the frames back to back. A testbench sends them one at a time, each
+    when the one before is acknowledged (HostLink.h sendSlot)."""
+    size = maxWords or MAX_DATA_WORDS
+    words = list(words)
+    return b"".join(buildDataFrame(words[i:i + size], engine) for i in range(0, len(words), size))
 
 
 def writeFrames(prefix, frames):

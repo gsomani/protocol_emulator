@@ -79,7 +79,20 @@ engineSim: $(foreach t,$(engineTbName),$(simDir)/$(t)/V$(t))
 
 # ---- Program loading over UART: tests ----
 # The end-to-end test uses frames made by the same tools that talk to the board.
+# target: what the frames are for (Tools/PioFrame.py's PIO_TARGET). fpga: Build/Frames. asic: Build/FramesAsic, made by a
+# sub-make with target=asic (make asicFrames): the ASIC's 30 MHz dividers and data frames of at most 4 words, which the
+# <Name>AsicTb builds read. The dividers that depend on the clock are set here; the others are the same on both.
+target       ?= fpga
+ifeq ($(target),asic)
+frameDir     := $(buildDir)/FramesAsic
+export PIO_TARGET := asic
+ps2ClkDiv    := 30                    # 1 us per PIO cycle
+uartClkDiv   := 32.55078125           # 115200 baud, 8 PIO cycles a bit: 30 MHz / 921600 = 32.552, to 1/256
+else
 frameDir     := $(buildDir)/Frames
+ps2ClkDiv    := 27
+uartClkDiv   := 29.296875             # 27 MHz / 921600, exact
+endif
 spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
 loaderTools  := Tools/PioLoad.py Tools/PioFrame.py Tools/PioSpi.py Tools/PioLink.py
@@ -118,10 +131,12 @@ dataFrame = $(call scriptFrames,$(1).hex,,python3 Tools/PioSpi.py xfer $(2) --dr
 $(eval $(call dataFrame,DataA,A53CFF00))
 $(eval $(call dataFrame,DataB,12345678))
 $(eval $(call dataFrame,DataC,DEADBEEF))
-$(eval $(call dataFrame,DataEight,0102030405060708))
 $(eval $(call dataFrame,DataFour,11223344))
+ifneq ($(target),asic)             # longer than the ASIC's 4-word frames
+$(eval $(call dataFrame,DataEight,0102030405060708))
 # 64 words in one frame (bytes 01..40): the loader's largest data frame
 $(eval $(call dataFrame,DataDeep,0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40))
+endif
 
 # I2C: the load frame and the data frames of the transactions the testbench runs
 # (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...; one command per transaction writes all its chunks)
@@ -135,7 +150,7 @@ $(eval $(call i2cFrames,P52,probe 52,0 1))
 $(eval $(call i2cFrames,W51,write 51 2077,0 1))
 $(eval $(call i2cFrames,R51,writeread 51 20 2,0 1 2))
 # PS/2: the load frame (settings in Tools/PioPs2.py) and the bytes the testbench sends
-ps2LoadArgs := --clkDiv 27 --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 --jmpPin 0 \
+ps2LoadArgs := --clkDiv $(ps2ClkDiv) --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 --jmpPin 0 \
                --inShift right --outShift right --pinsDirInit 0x3 --oeInvert 3
 $(eval $(call loadFrame,Ps2,$(ps2LoadArgs)))
 $(foreach b,FF ED 02 EE F2 F4,$(eval $(call scriptFrames,Ps2Tx_$(b).hex,Tools/PioPs2.py,python3 Tools/PioPs2.py send $(b) --dry-run $$(frameDir)/Ps2Tx_$(b).hex)))
@@ -155,14 +170,16 @@ $(eval $(call scriptFrames,$(foreach i,0 1 2 3 4 5 6 7 8,Jtag_$(i).hex) Jtag_rx.
 # the same program with a divider of 8 (TCK 0.375 MHz): what the Pico PIO emulator is tested with (PioJtagTapPioTb)
 $(eval $(call loadFrameAs,JtagSlowLoad,Jtag,$(subst --clkDiv 2,--clkDiv 8,$(jtagLoadArgs))))
 # UART through the loadable engine: the receiver and the transmitter load frames (settings in Tools/PioUart.py) and the bytes the testbench sends
-uartRxLoadArgs := --clkDiv 29.296875 --inBase 0 --jmpPin 0 --inShift right --pinsDirInit 0x0
-uartTxLoadArgs := --clkDiv 29.296875 --setBase 1 --setCount 1 --outBase 1 --outCount 1 --outShift right --pinsOutInit 0x2 --pinsDirInit 0x2
+uartRxLoadArgs := --clkDiv $(uartClkDiv) --inBase 0 --jmpPin 0 --inShift right --pinsDirInit 0x0
+uartTxLoadArgs := --clkDiv $(uartClkDiv) --setBase 1 --setCount 1 --outBase 1 --outCount 1 --outShift right --pinsOutInit 0x2 --pinsDirInit 0x2
 $(eval $(call loadFrame,UartRx,$(uartRxLoadArgs)))
 $(eval $(call loadFrame,UartTx,$(uartTxLoadArgs)))
 $(eval $(call scriptFrames,Uart_tx.hex Uart_tx1.hex,Tools/PioUart.py,python3 Tools/PioUart.py script --dry-run $$(frameDir)/Uart_))
 # the same programs for engine 1 (the full-duplex part of PioUartTb: a transmitter on one engine and a receiver on the other)
 $(eval $(call loadFrameAs,UartTxLoad1,UartTx,$(uartTxLoadArgs) --engine 1))
 $(eval $(call loadFrameAs,UartRxLoad1,UartRx,$(uartRxLoadArgs) --engine 1))
+# USB and 10BASE-T: FPGA only (a packet or an Ethernet frame does not fit the ASIC's 4-word FIFOs)
+ifneq ($(target),asic)
 # USB low-speed host: the load frame (settings in Tools/PioUsb.py) and the script the testbench replays (Usb_<n>.hex, Usb_rx.txt, Usb_exp.txt)
 usbLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                --inShift right --outShift right --autoPush 32 --pinsOutInit 0x4 --pinsDirInit 0x0
@@ -186,9 +203,11 @@ usbNrziRxLoadArgs := --clkDiv 1 --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 -
                      --inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostNrziRx,$(usbNrziRxLoadArgs)))
 $(eval $(call scriptFrames,UsbNrziRx_rx.txt UsbNrziRx_exp.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $$(frameDir)/UsbNrziRx_))
+endif
 # the CRC unit and XOR over the UART link: the script of Tools/CrcHwCheck.py (the same run as on the board) and the words the reference model predicts
 $(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
+ifneq ($(target),asic)
 # 10BASE-T: the transmit MAC on engine 0 and the receive MAC on engine 1 (settings in Tools/PioEthernet.py), the frames' words
 # and the go (an IRQ frame)
 ethMacTXLoadArgs := --clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 --pinsOutInit 0x0 --pinsDirInit 0x1F00
@@ -200,6 +219,13 @@ $(eval $(call scriptFrames,$(foreach i,0 1 2,Eth_$(i).hex) Eth_go.hex Eth_go1.he
 ethRecReadLoadArgs := --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 --setCount 1 --sideBase 5 --outBase 5 --outCount 3 --inShift right --autoPush 32 --outShift right --pinsOutInit 0x0 --pinsDirInit 0xE0
 $(eval $(call loadFrame,EthRecRead,$(ethRecReadLoadArgs)))
 $(eval $(call scriptFrames,Rec_tx.hex Rec_rx.hex,Tools/EthRecorder.py,python3 Tools/EthRecorder.py script --dry-run $$(frameDir)/Rec_))
+endif
+
+# every frame of this target; the ASIC's through a sub-make (target=asic writes Build/FramesAsic)
+.PHONY: frames asicFrames
+frames: $(loaderFrames)
+asicFrames:
+	$(MAKE) --no-print-directory target=asic frames
 
 # Lint: Verilator on the hand-written synthesisable sources (not the testbenches), one run per top level: with all three in one
 # run, Verilator 5.046-5.055 gave the FPGA tops' 512-word PioFifo the 2-bit address of the ASIC's 4-word one (WIDTHEXPAND) once
@@ -300,9 +326,13 @@ unitTbs      := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostRespond
 linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb \
                 PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb
 fifoDepths   := 2 8 64 512
+# the protocol testbenches again at the ASIC's settings (<Name>AsicTb): PioLoadCore as tt_um_pioEmulator builds it (30 MHz,
+# 4-word FIFOs and data frames, the program memories in the SRAM macro) and the frames of the ASIC target (Build/FramesAsic,
+# make asicFrames). USB and 10BASE-T are not among them: a packet or an Ethernet frame does not fit the 4-word FIFOs.
+asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioCrcHwTb
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
-tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(ethernetTbs)
+tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
 cppTbName    := $(tbName) $(engineTbName)
 # the units of the host link: <Name>Dut.sv around the modules given
 unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
@@ -348,6 +378,7 @@ src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopS
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
+$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL -GCLK_HZ=30000000 -GFIFO_DEPTH=4 -GMAX_FRAME_WORDS=4 -CFLAGS -DASIC_TARGET)$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t))))
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
@@ -387,7 +418,7 @@ dep_PioEngineTb      := $(pioPrograms)
 $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicData4.hex $(frameDir)/AsicData5.hex &: Tools/AsicFrames.py Tools/PioFrame.py
 	python3 Tools/AsicFrames.py $(frameDir)
 
-loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames) $(buildDir)/EthernetRecording/Manifest.txt
+loaderSim: asicFrames $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames) $(buildDir)/EthernetRecording/Manifest.txt
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRxWords.txt --expect 2
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRMIIRxWords.txt --expect 2

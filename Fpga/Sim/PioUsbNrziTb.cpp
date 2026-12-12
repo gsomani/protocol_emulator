@@ -31,10 +31,10 @@ namespace {
 constexpr int    BIT_CLOCKS  = 18;          // 1.5 Mbps at 27 MHz
 constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
 #ifdef USB_CRC
-const std::string FRAMES = "Build/Frames/UsbCrc", LOAD_FRAME = "Build/Frames/UsbHostNrziCrcLoad.hex";
+const std::string FRAMES = FRAME_DIR "UsbCrc", LOAD_FRAME = FRAME_DIR "UsbHostNrziCrcLoad.hex";
 constexpr const char *PASS_MESSAGE = "PASS: PioUsbCrc testbench";
 #else
-const std::string FRAMES = "Build/Frames/UsbNrzi", LOAD_FRAME = "Build/Frames/UsbHostNrziLoad.hex";
+const std::string FRAMES = FRAME_DIR "UsbNrzi", LOAD_FRAME = FRAME_DIR "UsbHostNrziLoad.hex";
 constexpr const char *PASS_MESSAGE = "PASS: PioUsbNrzi testbench";
 #endif
 

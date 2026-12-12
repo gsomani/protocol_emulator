@@ -28,6 +28,6 @@ protected:
 
 int main(int argc, char **argv) {
     Bench t(argc, argv);
-    jtagscript::runJtagScript(t, "Build/Frames/JtagLoad.hex", t.tap, [] {});
+    jtagscript::runJtagScript(t, FRAME_DIR "JtagLoad.hex", t.tap, [] {});
     return t.finish("PASS: PioJtag testbench");
 }

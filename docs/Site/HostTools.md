@@ -54,7 +54,21 @@ Single source of truth for the byte layout on the Python side. It is deliberatel
 4. `configBytes` produces the 26 bytes in `PioConfigRegs` order. A threshold of 32 is encoded as 0, and a threshold of 0 means the feature is off.
 5. `buildFrame` prepends `A5 5A 01 len`, appends the words (little endian) and the checksum `(-sum(body)) & 0xFF`. It rejects programs that need an origin other than 0, because the loader writes at address 0.
 
-`buildDataFrame(words)` does the same for type `02`. `parseResponses(data)` decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.
+`buildDataFrame(words)` does the same for type `02`. `buildDataFrames(words)` splits a longer message into data frames the target takes, back to back. `parseResponses(data)` decodes acknowledgement and data frames from a byte buffer, tolerating split reads and noise.
+
+</div></details>
+
+<details class="detail" data-level="1"><summary>The target: FPGA or ASIC (<code>PIO_TARGET</code>)</summary><div class="detailBody">
+
+The environment variable `PIO_TARGET` selects what the frames are for, `fpga` (the default) or `asic`, and every tool takes these values from `PioFrame.py`:
+
+| | `fpga` | `asic` |
+|---|---|---|
+| `CLOCK_HZ`, the engines' clock | 27 MHz | 30 MHz |
+| `MAX_DATA_WORDS`, the longest data frame | 64 | 4 (`MAX_FRAME_WORDS` of `tt_um_pioEmulator`) |
+| `DEFAULT_DATA_WORDS`, what the protocol tools group by | 8 | 8, sent as frames of 4 |
+
+The dividers that follow the clock (PS/2's 1 µs cycle, UART's 8 cycles a bit) are derived from `CLOCK_HZ`. `make asicFrames` builds the testbenches' frames for the ASIC into `Build/FramesAsic` with `PIO_TARGET=asic`.
 
 </div></details>
 

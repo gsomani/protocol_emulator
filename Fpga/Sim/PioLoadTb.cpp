@@ -9,7 +9,7 @@
 //   load SpiCpha1 over it, transfer -> mode 1
 //   corrupted load frame            -> status 1, engine stopped, data refused
 //   bad type / bad length           -> statuses 2 and 3 (an IRQ frame of two words too)
-//   slow program, 8 words then 4    -> status 6 (TX FIFO full)
+//   slow program, 8 words then 4    -> status 6 (TX FIFO full); built for the ASIC (PioLoadAsicTb, 4-word FIFO): 4 words, then 4
 //   SpiCpha0 again                  -> works after all that
 //
 // C++ testbench for Verilator (top level PioLoadCoreDut). The frames are decoded from the raw
@@ -45,6 +45,13 @@ public:
         check((name + " sck idle").c_str(), (dut.busValue >> 1) & 1, 0);
     }
 
+    // take the RX words received so far and not read (the slow program's, on the ASIC's timing); returns how many
+    size_t dropWords() {
+        size_t n = pendingWords();
+        for (size_t k = 0; k < n; k++) nextWord();
+        return n;
+    }
+
 protected:
     // the two SPI slaves (CPHA 0 on csN[0], CPHA 1 on csN[1]); MISO comes from the selected one
     bool settle() override {
@@ -70,7 +77,11 @@ int main(int argc, char **argv) {
     const char *files[8] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataEight", "DataFour"};
     t.loadFrames({files, files + 8});
     t.releaseReset();
+#ifdef ASIC_TARGET
+    t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[7].size() == 21, 1);     // no DataEight: longer than a frame
+#else
     t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[6].size() == 37, 1);
+#endif
     t.check("uart idles high", t.dut.uartTx, 1);
     t.check("idle run", t.dut.run, 0);
 
@@ -95,10 +106,17 @@ int main(int argc, char **argv) {
     t.expectAck(3, "IRQ frame of two words");
 
     t.sendFrame(2);  t.expectAck(0, "load slow");       // 12000-clock bits: the FIFO stays full
+#ifdef ASIC_TARGET
+    // the ASIC's FIFO holds 4 words: the engine takes the first word of four into its OSR, which leaves room for one
+    t.sendFrame(7);  t.expectAck(0, "four words");
+    t.sendFrame(7);  t.expectAck(6, "fifo full");
+#else
     t.sendFrame(6);  t.expectAck(0, "eight words");
     t.sendFrame(7);  t.expectAck(6, "fifo full");
+#endif
 
     t.sendFrame(0);  t.expectAck(0, "reload");
+    t.check("words of the slow program", t.dropWords() <= 2, 1);     // what it read (nobody selected) before the reload
     t.transfer(0, 5, 0xDEADBEEF, "mode0 again");
 
     t.check("no stray response bytes", t.raw.size(), t.decodedBytes());

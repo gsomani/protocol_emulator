@@ -22,7 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, writeFrames
+from PioFrame import DEFAULT_DATA_WORDS, buildDataFrames, writeFrames
 from PioLink import Link, LinkError, exchangeGroups
 from PioLoad import intArg
 
@@ -260,7 +260,7 @@ def writeScript(prefix, targetselValue):
     frames, rx = [], []
     for phase in scriptPhases(targetselValue):
         for group in groups(phase):
-            frames.append(buildDataFrame([w for p in group for w in primWords(p)]))
+            frames.append(buildDataFrames([w for p in group for w in primWords(p)]))
             rx.append(rxCount(group))
     writeFrames(prefix, frames)
     Path(f"{prefix}rx.txt").write_text("".join(f"{n}\n" for n in rx))

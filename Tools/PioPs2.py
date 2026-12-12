@@ -17,14 +17,14 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import buildDataFrame, frameToHex
+from PioFrame import CLOCK_HZ, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 SEND_DONE = 0xFFFFFFFF
 FRAME_SHIFT = 21            # an 11-bit frame sits in bits 31:21 of its word
 
-# PioLoad.py arguments for Ps2.pio (1 us per PIO cycle at 27 MHz)
-LOAD_ARGS = ("--clkDiv 27 --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 "
+# PioLoad.py arguments for Ps2.pio (1 us per PIO cycle: the divider is the clock in MHz, 27 on the FPGA, 30 on the ASIC)
+LOAD_ARGS = (f"--clkDiv {CLOCK_HZ // 1_000_000} --inBase 1 --outBase 1 --outCount 1 --setBase 0 --setCount 2 "
              "--jmpPin 0 --inShift right --outShift right --pinsDirInit 0x3 --oeInvert 0x3")
 
 

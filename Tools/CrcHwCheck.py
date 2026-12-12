@@ -20,7 +20,7 @@ from pathlib import Path
 
 import PioCrcModel as m
 from PicoSupport import loadProgram
-from PioFrame import buildDataFrame, frameToHex
+from PioFrame import MAX_DATA_WORDS, buildDataFrame, buildDataFrames, frameToHex
 
 MESSAGES = 24                      # random messages per CRC, each also run with its CRC appended where that is a whole number of bytes
 
@@ -100,8 +100,9 @@ def runOnBoard(port, baud):
         bad, count = 0, 0
         with Link.open(port, baud) as link:
             for words, expected in commands(scenario):
-                link.send(buildDataFrame(words))
-                link.expectOk("data", engine=0)
+                for start in range(0, len(words), MAX_DATA_WORDS):      # frames the target takes (one on the FPGA)
+                    link.send(buildDataFrame(words[start:start + MAX_DATA_WORDS]))
+                    link.expectOk("data", engine=0)
                 got = link.readWords(len(expected), 2.0)
                 count += 1
                 if got != expected:
@@ -125,7 +126,7 @@ def writeScript(prefix):
         manifest.append(f"L {load}")
         for n, (words, answer) in enumerate(commands(scenario)):
             path = f"{prefix}D{k}_{n}.hex"
-            Path(path).write_text(frameToHex(buildDataFrame(words)))
+            Path(path).write_text(frameToHex(buildDataFrames(words)))
             manifest.append(f"D {path} {len(answer)}")
             expected += answer
     Path(f"{prefix}manifest.txt").write_text("\n".join(manifest) + "\n")

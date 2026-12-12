@@ -69,6 +69,6 @@ using Bench = Core1Bench<VPioPicoTargetDut, Core1>;
 int main(int argc, char **argv) {
     Bench t(argc, argv);
     // the target: SwdTarget.pio, enabled once the bus idles high (the master's pads are released)
-    swdscript::runSwdScript(t, "Build/Frames/SwdSlowLoad.hex", t.core1.target, [&t] { startTarget(t, "SwdTarget", 0, 5); });
+    swdscript::runSwdScript(t, FRAME_DIR "SwdSlowLoad.hex", t.core1.target, [&t] { startTarget(t, "SwdTarget", 0, 5); });
     return t.finish("PASS: PioSwdTargetPio testbench");
 }

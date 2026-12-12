@@ -323,13 +323,13 @@ private:
 int main(int argc, char **argv) {
     Bench t(argc, argv);
 
-    const std::vector<LineFrame> expected = readExpected("Build/Frames/Eth_frames.txt");
+    const std::vector<LineFrame> expected = readExpected(FRAME_DIR "Eth_frames.txt");
     t.check("frames in Eth_frames.txt", expected.size(), 2);
     t.loadFrames({"EthMacTXLoad", "EthMacRXLoad", "Eth_go", "Eth_go1", "EthRecReadLoad", "Rec_tx", "Rec_rx"});
     enum { LOAD_MAC, LOAD_RX, GO, GO_ENGINE1, REC_LOAD, REC_TX, REC_RX, FIRST_DATA };
     int dataFrames = 0;
     for (const LineFrame &f : expected) dataFrames += f.dataFrames;
-    for (int k = 0; k < dataFrames; k++) t.readFrameFile(FIRST_DATA + k, "Build/Frames/Eth_" + std::to_string(k) + ".hex");
+    for (int k = 0; k < dataFrames; k++) t.readFrameFile(FIRST_DATA + k, FRAME_DIR "Eth_" + std::to_string(k) + ".hex");
 
     t.clocks(5);
     t.dut.keyRstN = 1;

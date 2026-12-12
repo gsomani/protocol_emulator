@@ -12,6 +12,7 @@
 
 module PioLoadCoreDut #(
     parameter bit PROG_SRAM       = 1'b0,          // program memories in SRAM macros (the *SramTb builds set it)
+    parameter int CLK_HZ          = 27_000_000,    // the clock (the <Name>AsicTb builds set the ASIC's 30 MHz)
     parameter int FIFO_DEPTH      = 512,           // PioLoadCore's sizes
     parameter int MAX_FRAME_WORDS = 64,
     parameter int N_PADS          = 2,             // at most 8 (the pad settings of the load frame have 8 bits)
@@ -37,7 +38,7 @@ module PioLoadCoreDut #(
     PioPads #(.N_PADS(N_PADS)) pads (
         .pad(bus), .enable(run), .oeInvert(padOeInvert[N_PADS-1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
-    PioLoadCore #(.FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) core (
+    PioLoadCore #(.CLK_HZ(CLK_HZ), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

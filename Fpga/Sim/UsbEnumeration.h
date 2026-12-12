@@ -20,6 +20,7 @@
 
 #include "UsbBench.h"
 #include "UsbDeviceModel.h"
+#include "ClockBench.h"     // FRAME_DIR
 
 template <class Model>
 class UsbEnumerationBench : public UsbBench<Model> {
@@ -51,7 +52,7 @@ struct UsbLoadFrame {
 template <class Bench>
 void runEnumeration(Bench &t, const std::string &script, const std::vector<UsbLoadFrame> &loads, int busResets) {
     constexpr size_t MAX_FRAMES = 200;
-    const std::string frames = "Build/Frames/" + script;
+    const std::string frames = FRAME_DIR + script;
     std::vector<int> rxWords;
     if (std::FILE *f = std::fopen((frames + "_rx.txt").c_str(), "r")) {
         int n;
@@ -66,7 +67,7 @@ void runEnumeration(Bench &t, const std::string &script, const std::vector<UsbLo
     }
     const int    frameCount = static_cast<int>(rxWords.size());
     const size_t first      = loads.size();         // the slot of the script's first frame
-    for (size_t i = 0; i < loads.size(); i++) t.readFrameFile(i, "Build/Frames/" + loads[i].file + ".hex");
+    for (size_t i = 0; i < loads.size(); i++) t.readFrameFile(i, FRAME_DIR + loads[i].file + ".hex");
     for (int i = 0; i < frameCount; i++) t.readFrameFile(first + i, frames + "_" + std::to_string(i) + ".hex");
     t.releaseReset();
     t.check("frames read", frameCount > 30, 1);

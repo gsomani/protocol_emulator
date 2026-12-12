@@ -65,7 +65,7 @@ private:
 
 int main(int argc, char **argv) {
     Bench t(argc, argv);
-    swdscript::runSwdScript(t, "Build/Frames/SwdLoad.hex", t.target, [] {});
+    swdscript::runSwdScript(t, FRAME_DIR "SwdLoad.hex", t.target, [] {});
 
     t.writeCapture();
     t.check("samples captured", t.samples.size() > 400, 1);

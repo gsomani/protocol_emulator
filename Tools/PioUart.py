@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import CLOCK_HZ, DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import CLOCK_HZ, DEFAULT_DATA_WORDS, buildDataFrame, buildDataFrames, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 BAUD = 115200
@@ -115,11 +115,11 @@ SIM_TX_BYTES = bytes([0x41, 0x55, 0x20, 0x7E, 0x00, 0xFF, 0x55, 0xAA])
 
 
 def writeScript(prefix):
-    """Writes the data frames of the simulation script: <prefix>tx.hex, the 8 bytes the transmitter has to send (engine 0), and
+    """Writes the data frames of the simulation script: <prefix>tx.hex, the 8 bytes the transmitter has to send (engine 0; one frame, two on the ASIC), and
     <prefix>tx1.hex, the same for a transmitter on engine 1."""
     Path(prefix).parent.mkdir(parents=True, exist_ok=True)
-    Path(f"{prefix}tx.hex").write_text(frameToHex(buildDataFrame(list(SIM_TX_BYTES))))
-    Path(f"{prefix}tx1.hex").write_text(frameToHex(buildDataFrame(list(SIM_TX_BYTES), engine=1)))      # the same bytes for a transmitter on engine 1
+    Path(f"{prefix}tx.hex").write_text(frameToHex(buildDataFrames(SIM_TX_BYTES)))
+    Path(f"{prefix}tx1.hex").write_text(frameToHex(buildDataFrames(SIM_TX_BYTES, engine=1)))      # the same bytes for a transmitter on engine 1
 
 
 def buildParser():

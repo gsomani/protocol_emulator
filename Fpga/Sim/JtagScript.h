@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "JtagTapModel.h"
+#include "ClockBench.h"     // FRAME_DIR
 
 namespace jtagscript {
 
@@ -39,25 +40,25 @@ template <class Bench>
 void runJtagScript(Bench &t, const std::string &loadFrame, const jtagmodel::JtagTapModel &tap, const std::function<void()> &startTarget) {
     std::vector<int> rxWords(MAX_FRAMES + 1, 0);
     int frameCount = 0;
-    if (std::FILE *f = std::fopen("Build/Frames/Jtag_rx.txt", "r")) {
+    if (std::FILE *f = std::fopen(FRAME_DIR "Jtag_rx.txt", "r")) {
         int n;
         while (frameCount < MAX_FRAMES && std::fscanf(f, "%d", &n) == 1) rxWords[++frameCount] = n;
         std::fclose(f);
     }
     std::vector<Scan> scans;
-    if (std::FILE *f = std::fopen("Build/Frames/Jtag_scan.txt", "r")) {
+    if (std::FILE *f = std::fopen(FRAME_DIR "Jtag_scan.txt", "r")) {
         Scan s;
         while (scans.size() < MAX_SCANS && std::fscanf(f, "%d %d %x", &s.first, &s.length, &s.expected) == 3) scans.push_back(s);
         std::fclose(f);
     }
     std::vector<int> primClocks;
-    if (std::FILE *f = std::fopen("Build/Frames/Jtag_prims.txt", "r")) {
+    if (std::FILE *f = std::fopen(FRAME_DIR "Jtag_prims.txt", "r")) {
         int n;
         while (std::fscanf(f, "%d", &n) == 1) primClocks.push_back(n);
         std::fclose(f);
     }
     t.readFrameFile(0, loadFrame);
-    for (int slot = 1; slot <= frameCount; slot++) t.readFrameFile(slot, "Build/Frames/Jtag_" + std::to_string(slot - 1) + ".hex");
+    for (int slot = 1; slot <= frameCount; slot++) t.readFrameFile(slot, FRAME_DIR "Jtag_" + std::to_string(slot - 1) + ".hex");
     t.releaseReset();
     startTarget();
     t.check("frames read", frameCount, 9);

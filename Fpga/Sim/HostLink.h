@@ -10,7 +10,9 @@
 //   readFrameFile(slot, path)  fill frames[slot] from a file of hex bytes (Build/Frames/*.hex)
 //   loadFrames(names, first)   frames[first + i] = Build/Frames/<names[i]>.hex
 //   sendFrame(slot, bad, flip) send frames[slot]; the byte at index bad (when >= 0) is sent with the bits of flip inverted
-//   sendSlot(slot, name)       send frames[slot], then check the FPGA acknowledges it with status 0
+//   sendSlot(slot, name)       send the frames of frames[slot] one at a time (a slot may hold several back to back), each
+//                              when the one before is acknowledged; every acknowledgement must be status 0, and a frame
+//                              refused because the TX FIFO is full (status 6) is sent again a little later
 //   expectAck(status, name)    check the next acknowledgement
 //   nextWord()                 take the next RX word (a data frame is split into its words)
 // Every frame from the FPGA is checked on the way: magic, type, length of an acknowledgement and checksum.
@@ -84,6 +86,18 @@ public:
         rp += len;
     }
 
+    // the status of the next acknowledgement, left at the front of the queue (0xFFFFFFFF when none came)
+    uint32_t nextAck() {
+        while (ackQ.empty() && !gaveUp) getFrame();
+        return ackQ.empty() ? 0xFFFFFFFF : ackQ.front();
+    }
+
+    // the acknowledgement nextAck() looked at must be 0, and is taken; a frame still refused after every retry fails too
+    void checkLastAck(const std::string &name, int retries, int maxRetries) {
+        if (retries > maxRetries) this->check((name + " TX FIFO still full after retries").c_str(), retries, 0);
+        expectAck(0, name);
+    }
+
     void expectAck(uint32_t status, const std::string &name) {
         while (ackQ.empty() && !gaveUp) getFrame();
         if (gaveUp && ackQ.empty()) return;
@@ -131,20 +145,57 @@ public:
 
     // frames[first + i] = Build/Frames/<names[i]>.hex
     void loadFrames(const std::vector<std::string> &names, size_t first = 0) {
-        for (size_t i = 0; i < names.size(); i++) readFrameFile(first + i, "Build/Frames/" + names[i] + ".hex");
+        for (size_t i = 0; i < names.size(); i++) readFrameFile(first + i, FRAME_DIR + names[i] + ".hex");
     }
 
     // send frames[slot]; the byte at index bad (when >= 0) gets the bits of flip inverted (a corrupted frame)
+    void sendBytes(size_t slot, size_t from, size_t count) {
+        for (size_t i = from; i < from + count; i++) sendUartByte(frames[slot][i]);
+    }
+
     void sendFrame(size_t slot, int bad = -1, uint8_t flip = 0x40) {
         for (size_t i = 0; i < frames[slot].size(); i++) {
             sendUartByte(static_cast<int>(i) == bad ? frames[slot][i] ^ flip : frames[slot][i]);
         }
     }
 
-    // send a frame and wait for its acknowledgement (stop-and-wait)
+    // the lengths of the frames that frames[slot] holds back to back (a tool splits a message longer than a data frame of
+    // its target into several: PioFrame.buildDataFrames); 0 for bytes that are not a whole frame
+    std::vector<size_t> frameLengths(size_t slot) const {
+        const std::vector<uint8_t> &f = frames[slot];
+        std::vector<size_t> lengths;
+        for (size_t at = 0; at + 4 <= f.size();) {
+            const uint8_t type = f[at + 2] & ~0x10, len = f[at + 3];
+            const size_t bytes = 4 + (type == 0x01 ? 43 + 2 * len : 4 * len) + 1;      // load frame or data/IRQ frame, + checksum
+            if (f[at] != 0xA5 || f[at + 1] != 0x5A || at + bytes > f.size()) return {0};
+            lengths.push_back(bytes);
+            at += bytes;
+        }
+        return lengths;
+    }
+
+    // send the frames of a slot one at a time, each when the one before is acknowledged (stop-and-wait, as the host tools do),
+    // and check every acknowledgement is status 0. A frame refused because the engine's TX FIFO cannot take it yet (status 6:
+    // a small FIFO, the ASIC's) is sent again after FULL_RETRY_CLOCKS, up to FULL_RETRIES times, as PioLink.sendWithResend does.
     void sendSlot(size_t slot, const std::string &name) {
-        sendFrame(slot);
-        expectAck(0, name);
+        constexpr int FULL_RETRIES = 50, FULL_RETRY_CLOCKS = 30000;
+        const std::vector<size_t> lengths = frameLengths(slot);
+        if (lengths.size() == 1) {      // one frame (or bytes that are not one): as it is, with its status checked
+            sendFrame(slot);
+            int retries = 0;
+            while (nextAck() == 6 && retries++ < FULL_RETRIES) { this->clocks(FULL_RETRY_CLOCKS); sendFrame(slot); }
+            checkLastAck(name, retries, FULL_RETRIES);
+            return;
+        }
+        size_t at = 0;
+        for (size_t k = 0; k < lengths.size(); k++) {
+            const std::string part = name + " (frame " + std::to_string(k + 1) + " of " + std::to_string(lengths.size()) + ")";
+            sendBytes(slot, at, lengths[k]);
+            int retries = 0;
+            while (nextAck() == 6 && retries++ < FULL_RETRIES) { this->clocks(FULL_RETRY_CLOCKS); sendBytes(slot, at, lengths[k]); }
+            checkLastAck(part, retries, FULL_RETRIES);
+            at += lengths[k];
+        }
     }
 
     // bytes the FPGA sent that nobody took yet: everything received now must be consumed already
@@ -199,7 +250,7 @@ template <class Model>
 class LoadCoreBench : public HostLinkBench<Model> {
 public:
     LoadCoreBench(int argc, char **argv, int waitClocks = 6000000, double timeoutNs = 2e9)
-        : HostLinkBench<Model>(argc, argv, CLK_27MHZ_HALF_NS, timeoutNs, UART_BIT_NS, waitClocks) {
+        : HostLinkBench<Model>(argc, argv, LOAD_CORE_HALF_NS, timeoutNs, UART_BIT_NS, waitClocks) {
         this->dut.rstN = 0;
     }
 
