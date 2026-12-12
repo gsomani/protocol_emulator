@@ -63,7 +63,7 @@ For the reasons behind each choice, and a map that opens the design one level at
 
 <details class="detail" data-level="1"><summary>Three layers of the design</summary><div class="detailBody">
 
-1. **Programs** ([PIO programs](PioPrograms.md)): an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host, an SWD master, a JTAG master and a USB low-speed host (`UsbHost.pio`), written in PIO assembly. On the Pico's side of the USB test runs a low-speed device emulator, `UsbDevice.pio`.
+1. **Programs** ([PIO programs](PioPrograms.md)): an 8N1 UART transmitter and receiver, SPI master modes 0 and 1, an I2C master, a PS/2 host, an SWD master, a JTAG master, a USB low-speed host (`UsbHost.pio`) and a 10BASE-T MAC (`EthMacTX.pio`, `EthMacRX.pio`, FPGA only), written in PIO assembly. On the Pico's side of the USB test runs a low-speed device emulator, `UsbDevice.pio`.
 2. **Engine** ([The PIO engine](Engine.md)): `PioEngine` and its helper modules implement the instruction set, clock divider, FIFOs, shifters and pin logic.
 3. **Host link** ([UART host link](HostLink.md)): a frame protocol over the USB serial port lets a laptop load a program and settings into `PioBlock`, feed its TX FIFO and read its RX FIFO. No protocol is built into the hardware.
 

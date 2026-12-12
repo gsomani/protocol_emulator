@@ -16,6 +16,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. On the board: through the Dock's PHY (step D) and through ours (T18, 2026-12-12) | 1713d18 |
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
 | 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves). On the board: through the Dock's PHY (step D) and looped through ours (step 8) | 00a8a1b |
+| 11 | Docs and CI: the MACs in `PioPrograms.md` (`#ethMac`: the MII pins, both programs, tests and limits, the row in the host-or-FPGA table), the PHY in `TopLevel.md`, the tools in `HostTools.md`, T16–T18 in `HardwareTests.md`. CI: the Ethernet benches, the recordings, `PioEthernetTest.py` and `EthRecorderTest.py` in `make sim` (fpga workflow), `EthernetLoop` in `make formal`; no new workflow, so no new badge | (docs) |
 | D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump) | da61e7d |
 | 5 | On the board through our PHY (`PioLoadTop`, T18, 2026-12-12): `EthMacTX` with `EthernetTX`, three 64-byte frames on TD+/TD− (24 MS/s analyser), each a 57.8–57.9 µs burst (the frame, its preamble and the 300 ns start of idle) with 1033 edges on each pad; link pulses on TD+ only, 2–3 samples wide, 16.0014 ms apart, the first 16.001 ms after each frame | (board) |
 | 8 | Loopback on the board (T18, 2026-12-12): J6 pin 7 to 6 (TD+ to RD+), 8 to 5 (TD− to RD−), plain jumpers; `PioEthernet.py loopback`: 10, 100 and 10 frames (68 to 327 bytes) back unchanged through `PairInput`, `ManchesterRX`, `EthMacRX`. `probeRX` (B14) shows a burst of each frame's length, high between frames. The first `PairInput` test at 10 Mb/s; one clock for both halves, so no clock offset | (board) |
@@ -42,8 +43,6 @@ D. **The Dock's PHY on the board.** Done in part (2026-12-11), through a router:
    laptop received and FCS-checked. The laptop's link light must come on (link pulses are already sent).
 10. **ARP and ping.** Answer ARP requests and ICMP echo for a fixed IP, probably with the logic on the host (Python),
     the board acting as the network interface.
-11. **Docs and CI.** Site pages for the MAC programs and the frame tool; CI runs for any new tests, each with a README
-    badge (every workflow runs on push).
 
 ## Hardware
 
