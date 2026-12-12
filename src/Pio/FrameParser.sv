@@ -54,6 +54,7 @@ module FrameParser #(
         if (!rstN) begin
             state   <= ST_MAGIC0;
             idleCnt <= '0;
+            idx     <= '0;      // the netlist may build idx[0]'s load of 0 from idx[0] itself (always 0, but X in a gate-level sim)
         end else if (bytes.valid) begin
             idleCnt <= '0;
             case (state)
