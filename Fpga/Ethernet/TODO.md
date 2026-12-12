@@ -17,6 +17,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
 | 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves); not yet on the board | 00a8a1b |
 | D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump) | da61e7d |
+| R | Recorder `EthRecorder` (line taps and RMII at 120 MHz) with `EthRecRead.pio` and `Tools/EthRecorder.py`, in `PioLoadTopRMII`; two recordings in `PioLoadTopRMIITb`. On the board: the transmit pair recorded with 64- and 1000-byte frames (`Recordings/`), decoded with a good FCS | 7239faf |
 
 MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14–17, RX_DV 18, RX_CLK 19, CRS 20.
 `probeRX` on B14 (J6 pin 9) shows the receive line as one bit.
@@ -128,8 +129,42 @@ connector); the same balls are in the comments of `TangPrimer20KDock.cst`. Every
   Before soldering: pin 8 must beep to GND (if GND is at the other end of the row, the map is mirrored); pins 1, 2, 3
   and 6 each go through 22 Ω (RN9) to the PHY; 7 goes nowhere. Before wiring to the FPGA: check on a scope that each
   wire stays within 0–3.3 V (the PHY sets the common mode); then a series resistor of about 1 kΩ per tap, short
-  wires, common ground. Make the laptop stay at 10 Mb/s (`ethtool -s <if> advertise 0x003`), or the link comes up at
+  wires, common ground. Measured 2026-12-11 (multimeter, DC, link up to a router, frames being sent): pins 1, 2, 3
+  and 6 all about 1.6 V, so both pairs sit mid-rail and each wire's ±1.25 V swing stays at about 0.35–2.85 V: no bias
+  needed, 1 kΩ in series per tap. Peaks not yet seen on a scope. Make the laptop stay at 10 Mb/s (`ethtool -s <if> advertise 0x003`), or the link comes up at
   100 Mb/s, which 120 MHz sampling cannot record.
+
+## The recorder (reference data for our PHY)
+
+`EthRecorder` in `PioLoadTopRMII` records at 120 MHz the four wires under J9 and the RTL8201F's RMII (TX_EN, TXD,
+CRS_DV, RXD) into 32 block RAMs (32768 words of {sample, run of up to 63 clocks}: about 0.3 ms of a busy line, longer
+while idle), from up to 2048 words before a trigger (a rise of TX_EN, of CRS_DV, or either). `EthRecRead.pio` on
+engine 1 (in place of EthMacRX) arms it and reads the recording out over the host link (64 KB, about 6 s).
+`Tools/EthRecorder.py`:
+- `record --port /dev/ttyUSB1 --trigger tx --send 48656c6c6f --vcd Build/Rec.vcd`: arms, sends a frame through
+  EthMacTX (engine 0, loaded with `PioEthernet.py load tx`), saves the words (`--out`, default
+  `Build/Recording.txt`) and decodes them: the frames on the line (pairs combined as `PairInput` does, Manchester) and
+  on the RMII, each with its time from the trigger and FCS. `--trigger rx` waits for a frame from the other end.
+- `decode --file F [--vcd V] [--check tx|rx]`: the same from a saved recording; the waveform opens in PulseView or
+  GTKWave.
+
+Wiring (each through about 1 kΩ, ground J9 pin 8 to J6 pin 3 or 4): J9 pin 1 (TX+) to J6 pin 11 (D14), pin 2 (TX−) to
+J6 pin 12 (E15), pin 3 (RX+) to J6 pin 6 (C12), pin 6 (RX−) to J6 pin 5 (B12). The receive taps are on our own
+receiver's pins, so a recording of the receive pair is what `EthernetRX` would see there.
+
+Simulation (`PioLoadTopRMIITb`, a 2048-word recorder): a recording triggered by TX_EN and one by CRS_DV, both decoded by
+`EthRecorder.py decode --check` in `make sim` (the frame on the line and on the RMII, the same, FCS good). Found on the
+way: engine 1's outputs reach the top level on pins 0–7 only (`PioLoadCore`), so the reader's outputs are pins 5–7.
+Routed: 120 MHz domain 155.9 MHz (the RAM write is registered: without it the write enable's route to the farthest block
+made it 108–123 MHz), 44 of 46 block RAMs, 65 % of the LUTs.
+
+On the board (2026-12-12), the transmit pair with wires held on J9 pins 1 and 2 (no resistors): `Recordings/`
+(see its README). The frame decodes from the pair, from each wire and from the RMII, FCS good. Measured: 4.75 µs
+RMII to line; both wires read 1 at every crossing ((1,1) a third of the time, never (0,0)); half-bits 58/42 ns; the
+PHY's clock −25 ppm against ours; edges within ±7 ns over an 806 µs frame; no link pulses seen around frames.
+Next: the receive pair (J9 pins 3 and 6, frames from the router); a delayed trigger for the end of a 1518-byte frame
+(about 1060 bytes fit, at 29 words a byte); a timed trigger for link pulses; a bench test of `PairInput` →
+`ManchesterRX` on these recordings.
 
 ## Open points
 
