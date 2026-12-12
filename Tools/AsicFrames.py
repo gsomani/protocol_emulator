@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """Writes the frames that the ASIC testbench (Fpga/Sim/PioAsicTb.cpp) sends, as hex text, one byte per line.
 
-  AsicFrames.py <outDir>      AsicBlink.hex, AsicBlinkBad.hex (bad checksum), AsicPin.hex, AsicData4.hex, AsicData5.hex
+  AsicFrames.py <outDir>      AsicBlink.hex, AsicBlinkBad.hex (bad checksum), AsicPin.hex, AsicDataFull.hex, AsicDataLong.hex
 
 Blink: `set pins 1; set pins 0` wrapped, pin 0 toggles. Pin: `jmp pin 2; set pins 1; set pins 0` with the jump pin 1, so pin 0
-stays low while pin 1 is high. The data frames hold 4 and 5 words: the ASIC loader takes at most 4.
+stays low while pin 1 is high. The data frames hold 64 and 65 words: the ASIC loader takes at most 64 (MAX_FRAME_WORDS).
 """
 
 import sys
 from pathlib import Path
 
-from PioFrame import LoadConfig, ProgramMeta, buildDataFrame, buildFrame, frameToHex
+from PioFrame import MAGIC, TARGETS, TYPE_DATA, LoadConfig, ProgramMeta, buildDataFrame, buildFrame, frameToHex
+
+
+ASIC_FRAME_WORDS = TARGETS["asic"][1]
+
+
+def tooLong(words):
+    """A data frame of more words than any loader takes (buildDataFrame refuses to build one): the refusal is what is tested."""
+    body = bytes([TYPE_DATA, len(words)]) + b"".join(w.to_bytes(4, "little") for w in words)
+    return MAGIC + body + bytes([(-sum(body)) & 0xFF])
 
 
 def main(outDir):
@@ -21,7 +30,8 @@ def main(outDir):
     bad[-1] ^= 0x55
     pin = buildFrame(ProgramMeta(words=[0x00C2, 0xE001, 0xE000], wrapBottom=0, wrapTop=2), LoadConfig(setCount=1, pinsDirInit=1, jmpPin=1))
     frames = {"AsicBlink": blink, "AsicBlinkBad": bytes(bad), "AsicPin": pin,
-              "AsicData4": buildDataFrame([1, 2, 3, 4]), "AsicData5": buildDataFrame([1, 2, 3, 4, 5])}
+              "AsicDataFull": buildDataFrame(list(range(1, ASIC_FRAME_WORDS + 1))),
+              "AsicDataLong": tooLong(list(range(1, ASIC_FRAME_WORDS + 2)))}
     for name, frame in frames.items():
         (out / (name + ".hex")).write_text(frameToHex(frame))
 

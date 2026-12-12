@@ -11,7 +11,9 @@
 module PioBlock #(
     parameter SM_ID      = 0,
     parameter FIFO_DEPTH = 4,
-    parameter bit PROG_SRAM = 1'b0        // program memory in an SRAM macro (ASIC) instead of flops
+    parameter bit PROG_SRAM = 1'b0,       // program memory in an SRAM macro (ASIC) instead of flops
+    parameter bit TX_STAGED = 1'b0,       // the TX FIFO's words wait for tx.commit (PioFifo)
+    parameter bit FIFO_SRAM = 1'b0        // the FIFOs in SRAM macros (ASIC, FIFO_DEPTH 64)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -45,7 +47,7 @@ module PioBlock #(
         PioProgramRam programRam (.clk(clk), .wr(prog), .rdAddr(instrAddr), .rdData(instr));
     end
 
-    PioEngine #(.SM_ID(SM_ID), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM)) engine (
+    PioEngine #(.SM_ID(SM_ID), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .TX_STAGED(TX_STAGED), .FIFO_SRAM(FIFO_SRAM)) engine (
         .clk(clk), .rstN(rstN), .enable(enable), .instrAddr(instrAddr), .instr(instr),
 
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(irqClear),

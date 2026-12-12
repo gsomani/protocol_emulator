@@ -9,7 +9,7 @@
 //   load SpiCpha1 over it, transfer -> mode 1
 //   corrupted load frame            -> status 1, engine stopped, data refused
 //   bad type / bad length           -> statuses 2 and 3 (an IRQ frame of two words too)
-//   slow program, 8 words then 4    -> status 6 (TX FIFO full); built for the ASIC (PioLoadAsicTb, 4-word FIFO): 4 words, then 4
+//   slow program, 8 words then 4    -> status 6 (TX FIFO full); built for the ASIC (PioLoadAsicTb, 64-word FIFO): 64 words, then 4
 //   SpiCpha0 again                  -> works after all that
 //
 // C++ testbench for Verilator (top level PioLoadCoreDut). The frames are decoded from the raw
@@ -73,15 +73,11 @@ private:
 int main(int argc, char **argv) {
     Bench t(argc, argv);
 
-    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 eight words, 7 four words
-    const char *files[8] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataEight", "DataFour"};
-    t.loadFrames({files, files + 8});
+    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 eight words, 7 four words, 8 sixty-four words
+    const char *files[9] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataEight", "DataFour", "DataDeep"};
+    t.loadFrames({files, files + 9});
     t.releaseReset();
-#ifdef ASIC_TARGET
-    t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[7].size() == 21, 1);     // no DataEight: longer than a frame
-#else
     t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[6].size() == 37, 1);
-#endif
     t.check("uart idles high", t.dut.uartTx, 1);
     t.check("idle run", t.dut.run, 0);
 
@@ -100,15 +96,19 @@ int main(int argc, char **argv) {
     t.sendFrame(3);  t.expectAck(5, "after corrupt");
 
     t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x7F);  t.expectAck(2, "bad type");
-    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(0x09);
+#ifdef ASIC_TARGET
+    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(0x41);     // 65 words: the ASIC takes 64
+#else
+    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(0x09);     // 9 words: this build takes 8
+#endif
     t.expectAck(3, "bad length");
     t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x03);  t.sendUartByte(0x02);
     t.expectAck(3, "IRQ frame of two words");
 
     t.sendFrame(2);  t.expectAck(0, "load slow");       // 12000-clock bits: the FIFO stays full
 #ifdef ASIC_TARGET
-    // the ASIC's FIFO holds 4 words: the engine takes the first word of four into its OSR, which leaves room for one
-    t.sendFrame(7);  t.expectAck(0, "four words");
+    // the ASIC's FIFO holds 64 words: a frame of 64 fills it (the engine takes the first into its OSR), and 4 more do not fit
+    t.sendFrame(8);  t.expectAck(0, "64 words");
     t.sendFrame(7);  t.expectAck(6, "fifo full");
 #else
     t.sendFrame(6);  t.expectAck(0, "eight words");

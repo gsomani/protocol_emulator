@@ -90,7 +90,7 @@ module PioPicoTargetDut #(
         .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(tpins),
         .tx(tx), .rx(rx), .irqFlags(irqFlags), .irqClear(8'(0)), .irqExtSet(8'h00), .irqExtClr(8'h00), .irqSet(), .irqClr());
 
-    assign tx.wrEn = txWrEn;  assign tx.wrData = txWrData;  assign rx.rdEn = rxRdEn;
+    assign tx.wrEn = txWrEn;  assign tx.wrData = txWrData;  assign tx.commit = 1'b0;  assign tx.drop = 1'b0;  assign rx.rdEn = rxRdEn;
     assign rxEmpty = rx.empty;
     assign rxData  = rx.rdData;
 endmodule

@@ -82,6 +82,8 @@ module PioProgSramFormal #(
     assign pinsR.pinsIn = pinsIn;   assign pinsS.pinsIn = pinsIn;
     assign txR.wrEn = txWrEn;       assign txS.wrEn = txWrEn;
     assign txR.wrData = txWrData;   assign txS.wrData = txWrData;
+    assign txR.commit = 1'b0;       assign txS.commit = 1'b0;      // not staged
+    assign txR.drop   = 1'b0;       assign txS.drop   = 1'b0;
     assign rxR.rdEn = rxRdEn;       assign rxS.rdEn = rxRdEn;
 
     logic [7:0] irqFlagsR, irqFlagsS, irqSetR, irqSetS, irqClrR, irqClrS;
@@ -147,10 +149,12 @@ module PioProgSramFormal #(
         eq[2]  = blockR.engine.sync.stage0 == blockS.engine.sync.stage0 && blockR.engine.sync.pinsSync == blockS.engine.sync.pinsSync;
         eq[3]  = pinsR.pinsOut == pinsS.pinsOut && pinsR.pinsDir == pinsS.pinsDir && irqFlagsR == irqFlagsS;
         eq[4]  = blockR.engine.txFifo.wrPtr == blockS.engine.txFifo.wrPtr && blockR.engine.txFifo.rdPtr == blockS.engine.txFifo.rdPtr
-                 && blockR.engine.txFifo.level == blockS.engine.txFifo.level && blockR.engine.txFifo.bypass == blockS.engine.txFifo.bypass;
+                 && blockR.engine.txFifo.level == blockS.engine.txFifo.level && blockR.engine.txFifo.bypass == blockS.engine.txFifo.bypass
+                 && blockR.engine.txFifo.staged == blockS.engine.txFifo.staged;
         eq[5]  = blockR.engine.txFifo.memRd == blockS.engine.txFifo.memRd && blockR.engine.txFifo.bypassData == blockS.engine.txFifo.bypassData;
         eq[6]  = blockR.engine.rxFifo.wrPtr == blockS.engine.rxFifo.wrPtr && blockR.engine.rxFifo.rdPtr == blockS.engine.rxFifo.rdPtr
-                 && blockR.engine.rxFifo.level == blockS.engine.rxFifo.level && blockR.engine.rxFifo.bypass == blockS.engine.rxFifo.bypass;
+                 && blockR.engine.rxFifo.level == blockS.engine.rxFifo.level && blockR.engine.rxFifo.bypass == blockS.engine.rxFifo.bypass
+                 && blockR.engine.rxFifo.staged == blockS.engine.rxFifo.staged;
         eq[7]  = blockR.engine.rxFifo.memRd == blockS.engine.rxFifo.memRd && blockR.engine.rxFifo.bypassData == blockS.engine.rxFifo.bypassData;
         for (int i = 0; i < FIFO_DEPTH; i++) begin
             if (blockS.engine.txFifo.g.mem[i] != blockR.engine.txFifo.g.mem[i]) eq[8] = 1'b0;

@@ -26,7 +26,8 @@ module PioLoadCore #(
     parameter int TIMEOUT_CLKS = 270_000,      // abandon a frame that stalls this long
     parameter int FIFO_DEPTH   = 512,          // engine FIFO depth, words, TX and RX (power of 2, at most 512; block RAM from 64)
     parameter int MAX_FRAME_WORDS = 64,        // words in a data frame, both ways (at most 64, and at most FIFO_DEPTH)
-    parameter bit PROG_SRAM       = 1'b0       // program memories in SRAM macros (ASIC) instead of flops
+    parameter bit PROG_SRAM       = 1'b0,      // program memories in SRAM macros (ASIC) instead of flops
+    parameter bit FIFO_SRAM       = 1'b0       // the four FIFOs in dual-port SRAM macros (ASIC; FIFO_DEPTH 64)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -73,11 +74,11 @@ module PioLoadCore #(
     logic [7:0] irqExtSet0, irqExtSet1;                 // what each slice is told to set: the other's sets and the host's
     assign irqExtSet0 = irqSet1 | hostIrqSet;
     assign irqExtSet1 = irqSet0 | hostIrqSet;
-    PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) slice0 (
+    PioSlice #(.ENGINE(0), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM)) slice0 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins0), .rx(rxPort0), .padOeInvert(oeInvert0),
         .run(run0), .frameOk(ok0), .ackValid(ackValid0), .ackStatus(ackStatus0),
         .irqExtSet(irqExtSet0), .irqExtClr(irqClr1), .irqSet(irqSet0), .irqClr(irqClr0));
-    PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM)) slice1 (
+    PioSlice #(.ENGINE(1), .FIFO_DEPTH(FIFO_DEPTH), .PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM)) slice1 (
         .clk(clk), .rstN(rstN), .hostFrame(frame), .pins(pins1), .rx(rxPort1), .padOeInvert(oeInvert1),
         .run(run1), .frameOk(ok1), .ackValid(ackValid1), .ackStatus(ackStatus1),
         .irqExtSet(irqExtSet1), .irqExtClr(irqClr0), .irqSet(irqSet1), .irqClr(irqClr1));

@@ -173,7 +173,7 @@ Finds frames in the byte stream and hands out their pieces as pulses ([FrameIf](
 
 <div class="why"><b class="whyTitle">Why it does not buffer the frame</b>
 
-The largest load frame carries 171 payload bytes (43 settings bytes plus 64 words of 2 bytes). Instead of storing them, the parser announces each byte to the consumers, and the checksum at the end decides whether the frame counts. `ProgramLoader` can write straight away because the engine is stopped. `DataPush` cannot push into a running engine on a frame that may turn out to be bad, so it is the one that buffers.
+The largest load frame carries 171 payload bytes (43 settings bytes plus 64 words of 2 bytes). Instead of storing them, the parser announces each byte to the consumers, and the checksum at the end decides whether the frame counts. `ProgramLoader` can write straight away because the engine is stopped. `DataPush` must not give a running engine the words of a frame that may turn out to be bad, so its words wait in the staged TX FIFO until the checksum is in.
 
 </div>
 
@@ -235,7 +235,7 @@ Bytes 26 to 42 are the settings of the [CRC unit](Engine.md#extensions): byte 26
 
 ## DataPush {#dataPush}
 
-Consumes data frames. Words (up to 64, `MAX_WORDS`) are held in a byte buffer until the checksum is good, then pushed into the TX FIFO one per clock. A frame is refused *whole* (nothing pushed) when the engine is not running (status 5) or the FIFO cannot take all of it (status 6). `done` pulses with the result, which becomes the acknowledgement.
+Consumes data frames. Each word goes into the TX FIFO as soon as its fourth byte arrives, but that FIFO is *staged* ([PioFifo](Engine.md#fifo)): the words wait in its memory, out of the engine's sight, until the checksum is good. Then `commit` hands the whole frame to the engine in one clock. A frame is refused *whole* (its waiting words are dropped) when the engine is not running (status 5) or a word found the FIFO full (status 6), and a frame the parser rejects (checksum, length, time-out) drops its words too. `done` pulses with the result the clock after the frame ends, and becomes the acknowledgement. There is no frame buffer: the FIFO's own memory holds the frame, which is what lets the ASIC take 64-word frames (a 64-word buffer per engine would be 2,048 flops each).
 
 <div class="why"><b class="whyTitle">Why a frame is refused whole</b>
 

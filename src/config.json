@@ -45,9 +45,12 @@
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,
 
-  "//": "The two program memories, RM_IHPSG13_1P_64x16_c2 (236.8 x 64.36 um, pins on the bottom edge), along the bottom",
-  "//": "of the core turned over (FS) so that their pins face the logic. Their Metal4 supply columns get the tile's stripes",
-  "//": "from Project.ExtendPowerStripes; pdngen's own macro grid is left out (PdnCfg.tcl: PDN-0233 otherwise).",
+  "//": "Six IHP SRAM macros, all turned over (FS) so that their pins (on the bottom edge of the LEF) face the logic: per",
+  "//": "engine the program memory RM_IHPSG13_1P_64x16_c2 (236.8 x 64.36 um) and the TX and RX FIFOs RM_IHPSG13_2P_64x32_c2",
+  "//": "(702.83 x 74.87 um). Engine 0's along the bottom of the core, engine 1's in a second row above it at the same x, so",
+  "//": "that a tile stripe moved onto a macro's Metal4 supply column (Project.ExtendPowerStripes) lies on the column of the",
+  "//": "macro above too; the band between the rows takes their pins' wiring. The top edge, with the tile's pins, stays clear.",
+  "//": "pdngen's own macro grid is left out (PdnCfg.tcl: PDN-0233 otherwise).",
   "MACROS": {
     "RM_IHPSG13_1P_64x16_c2": {
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_64x16_c2.gds"],
@@ -62,8 +65,27 @@
         "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_64x16_c2_slow_1p08V_125C.lib"]
       },
       "instances": {
-        "core.slice0.block.g.programRam.macro": {"location": [480.0, 3.78], "orientation": "FS"},
-        "core.slice1.block.g.programRam.macro": {"location": [1008.0, 3.78], "orientation": "FS"}
+        "core.slice0.block.g.programRam.macro": {"location": [1440.0, 3.78], "orientation": "FS"},
+        "core.slice1.block.g.programRam.macro": {"location": [1440.0, 162.54], "orientation": "FS"}
+      }
+    },
+    "RM_IHPSG13_2P_64x32_c2": {
+      "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_2P_64x32_c2.gds"],
+      "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_2P_64x32_c2.lef"],
+      "vh": ["dir::../Asic/RM_IHPSG13_2P_64x32_c2.vh"],
+      "nl": [],
+      "spef": {},
+      "spice": ["pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_2P_64x32_c2.cdl"],
+      "lib": {
+        "nom_typ_1p20V_25C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_2P_64x32_c2_typ_1p20V_25C.lib"],
+        "nom_fast_1p32V_m40C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_2P_64x32_c2_fast_1p32V_m55C.lib"],
+        "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_2P_64x32_c2_slow_1p08V_125C.lib"]
+      },
+      "instances": {
+        "core.slice0.block.engine.txFifo.g.macro": {"location": [40.32, 3.78], "orientation": "FS"},
+        "core.slice1.block.engine.txFifo.g.macro": {"location": [40.32, 162.54], "orientation": "FS"},
+        "core.slice0.block.engine.rxFifo.g.macro": {"location": [760.32, 3.78], "orientation": "FS"},
+        "core.slice1.block.engine.rxFifo.g.macro": {"location": [760.32, 162.54], "orientation": "FS"}
       }
     }
   },
@@ -71,7 +93,15 @@
     "core\\.slice0\\.block\\.g\\.programRam\\.macro VPWR VGND VDD! VSS!",
     "core\\.slice0\\.block\\.g\\.programRam\\.macro VPWR VGND VDDARRAY! VSS!",
     "core\\.slice1\\.block\\.g\\.programRam\\.macro VPWR VGND VDD! VSS!",
-    "core\\.slice1\\.block\\.g\\.programRam\\.macro VPWR VGND VDDARRAY! VSS!"
+    "core\\.slice1\\.block\\.g\\.programRam\\.macro VPWR VGND VDDARRAY! VSS!",
+    "core\\.slice0\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDD! VSS!",
+    "core\\.slice0\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!",
+    "core\\.slice1\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDD! VSS!",
+    "core\\.slice1\\.block\\.engine\\.txFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!",
+    "core\\.slice0\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDD! VSS!",
+    "core\\.slice0\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!",
+    "core\\.slice1\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDD! VSS!",
+    "core\\.slice1\\.block\\.engine\\.rxFifo\\.g\\.macro VPWR VGND VDDARRAY! VSS!"
   ],
   "PDN_CFG": "dir::PdnCfg.tcl",
   "//": "Room around the macros for the NW.b spacing at the SRAM edge (Prism's values)",

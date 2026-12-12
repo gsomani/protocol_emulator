@@ -67,10 +67,7 @@ int main(int argc, char **argv) {
                              "I2cP52_1", "I2cW51_0", "I2cW51_1", "I2cR51_0", "I2cR51_1", "I2cR51_2"};
     t.loadFrames({files, files + 13});
     t.releaseReset();
-    // every file holds whole frames (on the ASIC a transaction's chunk is two 4-word frames), the first one the 86-byte load frame
-    bool whole = t.frames[0].size() == 86;
-    for (int k = 1; k < 13; k++) whole = whole && !t.frames[k].empty() && t.frameLengths(k) != std::vector<size_t>{0};
-    t.check("frames read", whole, 1);
+    t.check("frames read", t.frames[0].size() == 86 && t.frames[1].size() == 37 && t.frames[2].size() == 29, 1);
     t.check("idle bus", t.dut.busValue, 3);
 
     t.sendSlot(0, "load");
@@ -99,13 +96,7 @@ int main(int argc, char **argv) {
     t.check("slave A master NAK ends the read", t.slaveA.nakCount, 1);
 
     // nobody at 0x52: the address byte echoes, the program halts on the NAK and the end marker never comes
-#ifdef ASIC_TARGET
-    // the ASIC's 4-word TX FIFO still holds the rest of the first chunk, which the halted engine never takes: the second
-    // chunk is refused (status 6, TX FIFO full), and the host learns that the engine has stopped
-    t.sendSlot(6, "p52 a");  t.sendFrame(7);  t.expectAck(6, "p52 b refused");
-#else
     t.sendSlot(6, "p52 a");  t.sendSlot(7, "p52 b");
-#endif
     t.expectByte(0xA4, "p52 addr echo");
     t.markConsumed();
     t.clocks(400000);

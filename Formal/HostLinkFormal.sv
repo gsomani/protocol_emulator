@@ -9,8 +9,9 @@
 // 2. ProgramLoader: the settings and the program are written only while the engine is stopped, never in the clock before it starts (the
 //    SRAM program memory needs that clock to read word 0, Formal/PioProgSramFormal.sv); run rises only when a load frame ends well (with
 //    loadOk) and falls only when one starts; every byte lands where it belongs (scoreboard on one free word address and one setting).
-// 3. DataPush: a data frame is pushed whole or not at all, exactly one `done` per data frame with the right status (5 stopped, 6 no room,
-//    0 pushed), never a word into a full FIFO, and the words are the frame's (scoreboard on one free word number).
+// 3. DataPush: every word of a data frame goes into the staged TX FIFO the clock after its fourth byte (the frame's own word, never
+//    into a full FIFO); exactly one `done` per data frame with the right status (5 stopped, 6 a word found no room, 0 committed);
+//    a commit hands over exactly the frame's words, a refused or failed frame's words are dropped, and nothing waits between frames.
 //
 // Assumed: bytes at least GAP clocks apart (HostUartRx delivers one per ten bit times: hundreds of clocks). GAP = 2 is what (2) needs:
 // with back-to-back bytes the last program word would be written in the very clock before the engine starts. With GAP = 1 (task deep, a
@@ -32,8 +33,7 @@ module HostLinkFormal #(
     input  logic       txPop,              // the engine takes a word from the TX FIFO (when there is one)
     input  logic       runEngine,          // which engine's frames the loader and the push act on: free, held
     input  logic [5:0] trackAddr,          // scoreboard: a program word address, free, held
-    input  logic [5:0] trackCfg,           // scoreboard: a setting byte number, free, held
-    input  logic [5:0] trackWord           // scoreboard: a data word number, free, held
+    input  logic [5:0] trackCfg            // scoreboard: a setting byte number, free, held
 );
     import HostProtocolPkg::*;
 
@@ -67,34 +67,39 @@ module HostLinkFormal #(
     TxPortIf    tx ();
     logic       done;
     logic [2:0] status;
-    DataPush #(.DEPTH(DEPTH), .MAX_WORDS(MAX_DATA_WORDS)) push (.clk, .rstN, .frame(frame), .run, .tx(tx), .done, .status);
+    DataPush push (.clk, .rstN, .frame(frame), .run, .tx(tx), .done, .status);
 
-    // the TX FIFO: its level, pushed by DataPush, popped by the engine
-    logic [9:0] txLevel;
+    // the TX FIFO, STAGED as PioFifo: its level, the words waiting for a commit (DataPush writes them), popped by the engine
+    logic [9:0] txLevel, txStaged;
     logic       txWr, txRd;
     assign tx.level = txLevel;
-    assign tx.full  = (txLevel == 10'(DEPTH));
+    assign tx.full  = (32'(txLevel) + 32'(txStaged) == DEPTH);
     assign txWr = tx.wrEn && !tx.full;
     assign txRd = txPop && txLevel != 0;
     always_ff @(posedge clk)
-        if (!rstN) txLevel <= '0;
-        else       txLevel <= txLevel + 10'(txWr) - 10'(txRd);
+        if (!rstN) begin
+            txLevel <= '0;  txStaged <= '0;
+        end else if (tx.commit) begin
+            txLevel <= txLevel + txStaged + 10'(txWr) - 10'(txRd);  txStaged <= '0;
+        end else begin
+            txLevel <= txLevel - 10'(txRd);  txStaged <= tx.drop ? '0 : txStaged + 10'(txWr);
+        end
 
     // ---------------------------------------------------------------- assumptions
     logic pastValid = 1'b0;
     logic [3:0] sinceByte;                 // clocks since the last byte (saturating)
-    logic [5:0] prevTrackAddr, prevTrackCfg, prevTrackWord;
+    logic [5:0] prevTrackAddr, prevTrackCfg;
     logic       prevRunEngine;
     always_ff @(posedge clk) begin
         pastValid     <= 1'b1;
         sinceByte     <= byteValid ? 4'd0 : (sinceByte == 4'd15 ? 4'd15 : sinceByte + 4'd1);
-        prevTrackAddr <= trackAddr;  prevTrackCfg <= trackCfg;  prevTrackWord <= trackWord;  prevRunEngine <= runEngine;
+        prevTrackAddr <= trackAddr;  prevTrackCfg <= trackCfg;  prevRunEngine <= runEngine;
     end
     always_comb begin
         if (!pastValid) assume (!rstN);
-        else assume (trackAddr == prevTrackAddr && trackCfg == prevTrackCfg && trackWord == prevTrackWord && runEngine == prevRunEngine);
+        else assume (trackAddr == prevTrackAddr && trackCfg == prevTrackCfg && runEngine == prevRunEngine);
         if (pastValid && byteValid) assume (32'(sinceByte) + 1 >= GAP);
-        assume (trackCfg < 6'(HEADER_BYTES) && trackWord < 6'(MAX_DATA_WORDS));
+        assume (trackCfg < 6'(HEADER_BYTES));
     end
 
     // ================================================================ 1. FrameParser against the frame format
@@ -258,59 +263,76 @@ module HostLinkFormal #(
     end
 
     // ================================================================ 3. DataPush
-    // The model: a data frame that ends well is answered after up to MAX_DATA_WORDS clocks with one `done`: status 5 if the engine is
-    // stopped, 6 if the FIFO cannot take every word, otherwise 0 after exactly frameLen pushes of the frame's words, in order.
-    logic       pending, pushingM;
-    logic [2:0] expStatus;
-    logic [6:0] wordsLeft, wordsDone;
-    logic [7:0] wordBytes [4];
-    logic [31:0] trackData;
-    always_comb if (!pastValid) for (int i = 0; i < 4; i++) assume (wordBytes[i] == push.dataBuf[4 * trackWord + i]);
+    // The model, from the frame events of this engine: a data word is written into the (staged) TX FIFO the clock after its
+    // fourth byte, unless the FIFO is full then (the frame has overflowed); the clock after a data frame ends well, `done` with
+    // status 5 if the engine is stopped, 6 if it overflowed, else 0 with a commit; the waiting words are dropped otherwise, and
+    // after a frame that fails. A commit hands over exactly the frame's words, and nothing waits between frames.
+    logic        wordEvt;
+    assign wordEvt = frame.payloadValid && frame.frameType == TYPE_DATA && frame.payloadIdx[1:0] == 2'd3;
+    logic [23:0] curLow;                   // bytes 0 to 2 of the word being received
+    logic        mOverflow, expWr, expDone, expBadDrop;
+    logic [2:0]  expStatus;
+    logic [31:0] expData;
+    logic [6:0]  lenAtEnd;
+    logic [9:0]  mWritten;                 // words written since the last commit or drop
+    logic        dataFrame;                // the model is in (or has just ended well) a data frame of this engine
+    logic [8:0]  gotBytes;                 // payload bytes DataPush has seen
+    assign gotBytes = mCount - 9'(ePayload);
+    assign dataFrame = lenSeen && mType == 8'h02 && mEngine == runEngine && (inFrame || eOk);
     always_ff @(posedge clk) begin
-        if (rstN && frame.payloadValid && frame.frameType == TYPE_DATA && frame.payloadIdx[8:2] == 7'(trackWord))
-            wordBytes[frame.payloadIdx[1:0]] <= frame.payloadByte;
+        if (frame.payloadValid && frame.frameType == TYPE_DATA)
+            case (frame.payloadIdx[1:0])
+                2'd0: curLow[7:0]   <= frame.payloadByte;
+                2'd1: curLow[15:8]  <= frame.payloadByte;
+                2'd2: curLow[23:16] <= frame.payloadByte;
+                default: ;
+            endcase
+        expData  <= {frame.payloadByte, curLow};
+        lenAtEnd <= frame.frameLen;
         if (!rstN) begin
-            pending <= 1'b0;  pushingM <= 1'b0;
+            mOverflow <= 1'b0;  expWr <= 1'b0;  expDone <= 1'b0;  expBadDrop <= 1'b0;  mWritten <= '0;
         end else begin
-            if (frame.endOk && frame.frameType == TYPE_DATA) begin
-                pending   <= 1'b1;
-                pushingM  <= run && 12'(txLevel) + 12'(frame.frameLen) <= 12'(DEPTH);
-                expStatus <= !run ? STATUS_NOT_RUNNING : (12'(txLevel) + 12'(frame.frameLen) > 12'(DEPTH)) ? STATUS_TX_FULL : 3'd0;
-                wordsLeft <= frame.frameLen;  wordsDone <= '0;
-                trackData <= {wordBytes[3], wordBytes[2], wordBytes[1], wordBytes[0]};
-            end
-            if (tx.wrEn) begin wordsLeft <= wordsLeft - 7'd1; wordsDone <= wordsDone + 7'd1; end
-            if (done) begin pending <= 1'b0; pushingM <= 1'b0; end
+            if (frame.frameStart) mOverflow <= 1'b0;
+            if (wordEvt && tx.full) mOverflow <= 1'b1;
+            expWr      <= wordEvt && !tx.full;
+            expDone    <= frame.endOk && frame.frameType == TYPE_DATA;
+            expStatus  <= !run ? STATUS_NOT_RUNNING : (mOverflow || (wordEvt && tx.full)) ? STATUS_TX_FULL : 3'd0;
+            expBadDrop <= frame.endBad;
+            mWritten   <= (tx.commit || tx.drop) ? '0 : mWritten + 10'(txWr);
         end
     end
 
     always_comb begin
         if (pastValid && rstN) begin
-            if (frame.endOk && frame.frameType == TYPE_DATA) assert (!pending);   // the previous one is answered before the next can end
-            assert (!tx.wrEn || !tx.full);                                       // never a word into a full FIFO
-            if (tx.wrEn) assert (pending && pushingM && wordsLeft != 0);         // words only for an accepted frame, no more than it has
-            if (tx.wrEn && wordsDone == 7'(trackWord)) assert (tx.wrData == trackData);
-            if (done) assert (pending && status == expStatus && (pushingM ? wordsLeft == 7'd1 && tx.wrEn : !tx.wrEn));
-            if (pending && pushingM) assert (wordsLeft != 0);
+            assert (tx.wrEn == expWr);                                           // a word for each fourth byte that fits
+            if (tx.wrEn) assert (tx.wrData == expData && !tx.full);              // the frame's word, never into a full FIFO
+            assert (done == expDone);                                            // one `done` per data frame that ends well
+            if (done) assert (status == expStatus);
+            assert (tx.commit == (expDone && expStatus == 3'd0));
+            assert (tx.drop == ((expDone && expStatus != 3'd0) || expBadDrop));
+            if (tx.commit) assert (txStaged == 10'(lenAtEnd));                   // the whole frame, and only it
+            if (frame.frameStart) assert (txStaged == '0);                       // nothing waits from an earlier frame
 
-            // induction invariants: DataPush's registers in terms of the model (idx counts the words issued, tx.wrEn shows each a clock later)
-            if (!pending) assert (!push.pushing && !done && !tx.wrEn);
-            if (pending && !pushingM) assert (done && !tx.wrEn && !push.pushing);
-            if (pending && pushingM) assert (push.pushing != done && 7'(push.count) == wordsDone + wordsLeft
-                                             && 7'(push.idx) == wordsDone + 7'(tx.wrEn) && wordsLeft <= 7'(MAX_DATA_WORDS));
-            if (push.pushing) assert (7'(push.idx) < 7'(push.count));
-            if (pending && pushingM && wordsDone <= 7'(trackWord) && 7'(trackWord) < 7'(push.count))
-                for (int i = 0; i < 4; i++) assert (push.dataBuf[4 * trackWord + i] == trackData[8 * i +: 8]);
-            if (pending && pushingM) assert (32'(txLevel) + 32'(wordsLeft) - 32'(tx.wrEn) <= DEPTH);
-            if (GAP >= 2 && pending) assert (!inFrame && hunt != 2'd2);         // the next frame cannot start before this one is answered
+            // induction invariants: the waiting words in terms of the model
+            assert (txStaged == mWritten);
+            assert (32'(txLevel) + 32'(txStaged) <= DEPTH);
+            assert (push.overflow == mOverflow);
+            if (dataFrame && !mOverflow)                                          // every completed word written, or on its way
+                assert (32'(mWritten) + 32'(expWr) + 32'(wordEvt) == 32'(mCount >> 2));
+            if (dataFrame && mOverflow) assert (32'(mWritten) + 32'(expWr) + 32'(wordEvt) <= 32'(mCount >> 2));
+            if (dataFrame && inFrame) assert (mCount <= 9'(4 * MAX_DATA_WORDS));
+            if (!dataFrame && !expDone && !expBadDrop && !eBad && !expWr) assert (mWritten == '0);
+            if (expDone || expBadDrop) assert (!expWr && !wordEvt);
+            if (dataFrame && inFrame && lenSeen)                                 // the bytes of the word under way (the model counts a byte a clock ahead)
+                for (int k = 0; k < 3; k++) if (32'(gotBytes[1:0]) > k) assert (push.low[8 * k +: 8] == curLow[8 * k +: 8]);
+            if (GAP >= 2 && (expDone || expBadDrop)) assert (!inFrame && hunt != 2'd2);   // the next frame has not started
         end
-        for (int i = 0; i < 4; i++) assert (!pastValid || wordBytes[i] == push.dataBuf[4 * trackWord + i]);   // written by the same events
     end
 
     // ---------------------------------------------------------------- reachability
     always_comb begin
         cover (pastValid && eOk && mType == 8'h02);                              // a data frame ends well
-        cover (pastValid && done && status == 3'd0 && wordsDone == 7'(MAX_DATA_WORDS - 1));   // and is pushed whole
+        cover (pastValid && tx.commit && txStaged == 10'(MAX_DATA_WORDS));      // and is handed over whole
         cover (pastValid && eOk && mType == 8'h03);                              // an IRQ frame ends well
         cover (pastValid && eBad && eStatus == 3'd4);                            // a time-out
         cover (pastValid && eBad && eStatus == 3'd1);                            // a bad checksum

@@ -35,11 +35,11 @@ SILICON_WORDS = 32
 # The target the frames are for: the environment variable PIO_TARGET, "fpga" (the default) or "asic". Every tool takes
 # the clock and the frame sizes from here, so PIO_TARGET=asic makes the same tools build frames for the chip.
 #   CLOCK_HZ            the engines' clock: the FPGA board's 27 MHz (Fpga/PioLoadTop.sv), the ASIC's 30 MHz (src/PioAsicTop.sv)
-#   MAX_DATA_WORDS      the longest data frame the loader takes: 64 on the FPGA (512-word FIFOs), 4 on the ASIC (MAX_FRAME_WORDS)
+#   MAX_DATA_WORDS      the longest data frame the loader takes: 64 on the FPGA (512-word FIFOs), 64 on the ASIC (MAX_FRAME_WORDS)
 #   DEFAULT_DATA_WORDS  what the protocol tools group by: 8 (groups also fit the 8-word FIFO of the small test bench). On
 #                       the ASIC a group goes as frames of at most MAX_DATA_WORDS (buildDataFrames), each sent when the one
 #                       before is acknowledged
-TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (30_000_000, 4, 8)}
+TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (30_000_000, 64, 8)}
 TARGET = os.environ.get("PIO_TARGET", "fpga")
 if TARGET not in TARGETS:
     raise ValueError(f"PIO_TARGET is {TARGET!r}: one of {', '.join(TARGETS)}")
@@ -220,7 +220,7 @@ def parseDataFrame(frame):
 
 def buildDataFrames(words, engine=0, maxWords=None):
     """The data frames that push `words` in order, at most maxWords each (default MAX_DATA_WORDS: one frame on the FPGA for up to
-    64 words, frames of 4 on the ASIC), as one byte string, the frames back to back. A testbench sends them one at a time, each
+    64 words, frames of 64 on the ASIC too), as one byte string, the frames back to back. A testbench sends them one at a time, each
     when the one before is acknowledged (HostLink.h sendSlot)."""
     size = maxWords or MAX_DATA_WORDS
     words = list(words)

@@ -1,5 +1,5 @@
 // The Tiny Tapeout ASIC top level (tt_um_pioEmulator, 30 MHz): a load frame over the UART pin starts a program on the pads,
-// a bad checksum is rejected, a pad input reaches the engine, and the 4-word data frame limit holds.
+// a bad checksum is rejected, a pad input reaches the engine, and the 64-word data frame limit holds.
 // The same checks as test/test.py (cocotb, run by the Tiny Tapeout CI), here in the local `make loaderSim`.
 //
 // C++ testbench for Verilator (top level PioAsicDut). Frames: Tools/AsicFrames.py.
@@ -40,8 +40,8 @@ public:
 
 int main(int argc, char **argv) {
     Bench t(argc, argv);
-    t.loadFrames({"AsicBlink", "AsicBlinkBad", "AsicPin", "AsicData4", "AsicData5"});
-    enum { BLINK, BLINK_BAD, PIN, DATA4, DATA5 };
+    t.loadFrames({"AsicBlink", "AsicBlinkBad", "AsicPin", "AsicDataFull", "AsicDataLong"});
+    enum { BLINK, BLINK_BAD, PIN, DATA_FULL, DATA_LONG };
 
     t.clocks(10);
     t.dut.rst_n = 1;
@@ -55,11 +55,11 @@ int main(int argc, char **argv) {
     t.check("pin 0 driven", t.dut.uioOe & 1, 1);
     t.check("pin 0 toggles", t.pin0Levels(40), 3);
 
-    // data frames: up to 4 words fit the ASIC's FIFOs, 5 are refused as too long (status 3)
-    t.sendFrame(DATA4);
-    t.expectAck(0, "4-word data");
-    t.sendFrame(DATA5);
-    t.expectAck(3, "5-word data");
+    // data frames: up to 64 words fit the ASIC's FIFOs, 65 are refused as too long (status 3)
+    t.sendFrame(DATA_FULL);
+    t.expectAck(0, "64-word data");
+    t.sendFrame(DATA_LONG);
+    t.expectAck(3, "65-word data");
 
     // a bad checksum stops the engine and lights the rejected LED
     t.sendFrame(BLINK_BAD);

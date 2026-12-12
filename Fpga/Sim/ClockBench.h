@@ -42,7 +42,7 @@ constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // half the period of the bo
 
 // The testbenches of the loader run at the FPGA's settings, or, built with -DASIC_TARGET (the <Name>AsicTb builds), at
 // the ASIC's: its 30 MHz clock, and the frames that Tools/PioFrame.py's ASIC target (PIO_TARGET=asic) writes to
-// Build/FramesAsic, at most 4 words each. FRAME_DIR is where a testbench reads its frames.
+// Build/FramesAsic, at most 64 words each. FRAME_DIR is where a testbench reads its frames.
 #ifdef ASIC_TARGET
 constexpr double LOAD_CORE_HALF_NS = 50.0 / 3.0;    // 30 MHz
 #define FRAME_DIR "Build/FramesAsic/"

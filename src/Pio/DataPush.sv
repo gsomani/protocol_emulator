@@ -1,17 +1,14 @@
-// Handles data frames (type 02) from FrameParser: the words are held until the
-// checksum is good, then pushed into the engine's TX FIFO, one per clock: a whole frame
-// (up to MAX_WORDS words) is in the FIFO within MAX_WORDS clocks of its last byte, long
-// before the engine has used the first words of it, so a frame can carry a whole
-// sequence of commands that has to run without a break (see the USB host).
-// A frame is refused whole (nothing pushed) when the engine is not running
-// (status 5) or the FIFO cannot take all of it (status 6). `done` pulses with the
-// result in `status` (0 = pushed), which becomes the acknowledgement.
+// Handles data frames (type 02) from FrameParser: each word goes into the engine's TX FIFO as soon as its fourth byte
+// arrives, but the FIFO is STAGED (PioFifo): the words wait there out of sight, and only when the checksum is good does
+// `commit` hand the whole frame to the engine at once. A frame is refused whole (the waiting words are dropped) when the
+// engine is not running (status 5) or a word found the FIFO full (status 6); a frame that fails in the parser (bad
+// checksum, length, time-out) drops its words too. A frame can therefore carry a sequence of commands that has to run
+// without a break (see the USB host): the engine sees all of it in the same clock. No buffer of the frame is kept here:
+// the FIFO's memory is the buffer.
+// `done` pulses with the result in `status` (0 = pushed), which becomes the acknowledgement.
 `default_nettype none
 
-module DataPush #(
-    parameter int DEPTH     = 8,         // TX FIFO depth in words
-    parameter int MAX_WORDS = 8          // words in a frame (the parser's MAX_DATA_WORDS)
-) (
+module DataPush (
     input  logic        clk,
     input  logic        rstN,
     FrameIf.sink        frame,           // from FrameParser
@@ -24,45 +21,47 @@ module DataPush #(
 );
     import HostProtocolPkg::*;
 
-    localparam int BUF_BITS = $clog2(4*MAX_WORDS);
-    logic [7:0] dataBuf [0:4*MAX_WORDS-1];
-    logic       pushing;
-    logic [6:0] count, idx;
-    logic [BUF_BITS-1:0] base;          // index of the first byte of word idx
-    assign base = BUF_BITS'({idx, 2'b00});
+    logic [23:0] low;                    // bytes 0 to 2 of the word being received (little endian)
+    logic        overflow;               // a word of this frame did not fit
 
     always_ff @(posedge clk) begin
-        tx.wrEn <= 1'b0;
-        done   <= 1'b0;
-
+        tx.wrEn   <= 1'b0;
+        tx.commit <= 1'b0;
+        tx.drop   <= 1'b0;
+        done      <= 1'b0;
         if (!rstN) begin
-            pushing <= 1'b0;
+            overflow <= 1'b0;
         end else begin
-            if (frame.payloadValid && frame.frameType == TYPE_DATA) dataBuf[BUF_BITS'(frame.payloadIdx)] <= frame.payloadByte;
-
-            if (pushing) begin
-                tx.wrEn   <= 1'b1;
-                tx.wrData <= {dataBuf[base + BUF_BITS'(3)], dataBuf[base + BUF_BITS'(2)],
-                             dataBuf[base + BUF_BITS'(1)], dataBuf[base]};
-                idx      <= idx + 1;
-                if (idx + 1 == count) begin
-                    pushing <= 1'b0;
-                    done    <= 1'b1;
-                    status  <= 0;
-                end
-            end else if (frame.endOk && frame.frameType == TYPE_DATA) begin
-                count <= frame.frameLen;
-                idx   <= 0;
+            if (frame.frameStart) overflow <= 1'b0;
+            if (frame.payloadValid && frame.frameType == TYPE_DATA) begin
+                case (frame.payloadIdx[1:0])
+                    2'd0: low[7:0]   <= frame.payloadByte;
+                    2'd1: low[15:8]  <= frame.payloadByte;
+                    2'd2: low[23:16] <= frame.payloadByte;
+                    default: begin
+                        if (tx.full) begin
+                            overflow <= 1'b1;
+                        end else begin
+                            tx.wrEn   <= 1'b1;
+                            tx.wrData <= {frame.payloadByte, low};
+                        end
+                    end
+                endcase
+            end
+            if (frame.endOk && frame.frameType == TYPE_DATA) begin
+                done <= 1'b1;
                 if (!run) begin
-                    done   <= 1'b1;
-                    status <= STATUS_NOT_RUNNING;
-                end else if (12'(tx.level) + 12'(frame.frameLen) > 12'(DEPTH)) begin
-                    done   <= 1'b1;
-                    status <= STATUS_TX_FULL;
+                    status  <= STATUS_NOT_RUNNING;
+                    tx.drop <= 1'b1;
+                end else if (overflow) begin
+                    status  <= STATUS_TX_FULL;
+                    tx.drop <= 1'b1;
                 end else begin
-                    pushing <= 1'b1;
+                    status    <= 0;
+                    tx.commit <= 1'b1;
                 end
             end
+            if (frame.endBad) tx.drop <= 1'b1;
         end
     end
 endmodule

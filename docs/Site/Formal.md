@@ -14,7 +14,7 @@ Formal proofs check properties for *every* input, not only for the stimuli a tes
 
 <div class="flow">
 <div class="node sw"><b>make formal</b></div><span class="arrow">→</span>
-<div class="node sw"><b>PioFifo</b><small>8 tasks</small></div>
+<div class="node sw"><b>PioFifo</b><small>12 tasks</small></div>
 <div class="node sw"><b>PioClockDivider</b><small>3 tasks</small></div>
 <div class="node sw"><b>PioExecute</b><small>11 tasks</small></div>
 <div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
@@ -45,11 +45,11 @@ A testbench checks the cases someone thought of. The three bugs the proofs found
 
 | Checker | What is proved | Bound |
 |---|---|---|
-| `PioFifo` | [PioFifo](Engine.md) against a reference model: the level and full/empty always match, and an arbitrary tracked word comes out in order with its data (bypass, look-ahead read, pointer wrap) | unbounded at depths 4 and 8 and in the block-RAM branch; 16 clocks at 2, 4, 8 |
+| `PioFifo` | [PioFifo](Engine.md) against a reference model: the level and full/empty always match, and an arbitrary tracked word comes out in order with its data (bypass, look-ahead read, pointer wrap). With `STAGED` (the host link's TX FIFO) the model also numbers the waiting words: a commit makes them words of the FIFO in order, a drop forgets them, and a word written in the commit's own clock still comes out right | unbounded at depths 4 and 8 and in the block-RAM branch, and staged at 4 and 8; 16 clocks at 2, 4, 8 and staged at 4 |
 | `PioClockDivider` | `tick` equals a phase-accumulator reference on every clock (the k-th tick comes `k × int + floor((k − 1) × frac / 256)` clocks after enable), for every setting from 1 to 65535.996 | unbounded |
 | `PioExecute` | The instruction set: `PioExecute` and its two `PioPinUpdate` against `PioIsaSpec.sv`, a reference written from the RP2040/RP2350 datasheets and the engine's documented differences. One step from any state, instruction and setting, so a complete proof for every program; the state invariants it assumes are shown to be kept | complete (the logic has no registers) |
 | `PioProgSram` | A `PioBlock` with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock | unbounded |
-| `HostLink` | [FrameParser](HostLink.md) against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; `DataPush` pushes a frame whole or not at all, one `done` per frame with the right status, never into a full FIFO | unbounded |
+| `HostLink` | [FrameParser](HostLink.md) against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; `DataPush` writes every word of a data frame into the staged TX FIFO the clock after its fourth byte (the frame's own word, never into a full FIFO), one `done` per frame with the right status, a commit hands over exactly the frame's words, a refused or failed frame's words are dropped, and nothing waits between frames | unbounded |
 | `HostTx` | [HostResponder](HostLink.md) against a reader of the frames it sends, for any byte sink: only whole, well-formed frames with a correct checksum; each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement goes next; data alternates between the engines when both have words; a byte on offer stays until taken. `HostUartTx`: the line is the 8N1 waveform of each byte, `ready` exactly when idle | unbounded (the UART at the ASIC's 43 clocks per bit, and at 2 and 3) |
 | `EthernetLoop` | The [10BASE-T PHY](TopLevel.md#ethernetLoop): `EthernetTX` into `EthernetRX`, any frame from a MAC model (6 to 15 preamble nibbles, up to 4 data nibbles, link pulses before and after): every data nibble comes out on RXD in order with RX_DV, within 99 + 48 k clocks, then one end rise with RX_DV = 0 within 100 clocks of TX_EN going low, and no other rise of RX_CLK | 700 clocks (`abc bmc3`) |
 

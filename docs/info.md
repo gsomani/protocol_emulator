@@ -19,12 +19,12 @@ The included programs are an 8N1 UART transmitter and receiver, plus SPI, I2C, P
 level has two engines that are programmed over the serial line.
 
 The Tiny Tapeout ASIC top level is `tt_um_pioEmulator` (`src/PioAsicTop.sv`), the same two-engine loader as the FPGA
-with 4-word FIFOs and a 30 MHz clock. Its SystemVerilog in `src/` is the same the FPGA build
+with 64-word FIFOs in SRAM macros and a 30 MHz clock. Its SystemVerilog in `src/` is the same the FPGA build
 reads; `make asicSrc` keeps `source_files` in `info.yaml` in step.
 
 Pins: `ui[0]` UART RX and `uo[0]` UART TX (115200 8N1); `uo[1]` a program is running, `uo[2]` the last frame was
 rejected, `uo[3]` UART framing error seen, `uo[4]` serial activity; `uio[7:0]` are PIO pins 0 to 7. Frames and
-settings are those of `Tools/PioLoad.py` (`docs/Site/HostLink.md`); a data frame holds at most 4 words here.
+settings are those of `Tools/PioLoad.py` (`docs/Site/HostLink.md`); a data frame holds at most 64 words, as on the FPGA.
 
 Full design, implementation and test description: the pages in [docs/Site](Site/Index.md).
 

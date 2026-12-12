@@ -29,7 +29,9 @@ module PioEngine
 #(
     parameter SM_ID      = 0,
     parameter FIFO_DEPTH = 4,
-    parameter bit PROG_SRAM = 1'b0       // the program memory has a registered read (PioProgramSram): instrAddr is the address of the next instruction
+    parameter bit PROG_SRAM = 1'b0,      // the program memory has a registered read (PioProgramSram): instrAddr is the address of the next instruction
+    parameter bit TX_STAGED = 1'b0,      // the TX FIFO's words wait for tx.commit (the host link's data frames, see PioFifo)
+    parameter bit FIFO_SRAM = 1'b0       // both FIFOs in IHP dual-port SRAM macros (FIFO_DEPTH 64)
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -80,14 +82,14 @@ module PioEngine
     logic        txPop, rxPush, txEmpty, rxFull;
     logic [31:0] rxPushData, txRdData;
 
-    PioFifo #(.DEPTH(FIFO_DEPTH)) txFifo (
+    PioFifo #(.DEPTH(FIFO_DEPTH), .STAGED(TX_STAGED), .SRAM(FIFO_SRAM)) txFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
-        .wrEn(tx.wrEn), .wrData(tx.wrData), .full(tx.full),
+        .wrEn(tx.wrEn), .wrData(tx.wrData), .full(tx.full), .commit(tx.commit), .drop(tx.drop),
         .rdEn(txPop), .rdData(txRdData), .empty(txEmpty), .level(tx.level)
     );
-    PioFifo #(.DEPTH(FIFO_DEPTH)) rxFifo (
+    PioFifo #(.DEPTH(FIFO_DEPTH), .SRAM(FIFO_SRAM)) rxFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
-        .wrEn(rxPush), .wrData(rxPushData), .full(rxFull),
+        .wrEn(rxPush), .wrData(rxPushData), .full(rxFull), .commit(1'b0), .drop(1'b0),
         .rdEn(rx.rdEn), .rdData(rx.rdData), .empty(rx.empty), .level(rx.level)
     );
 

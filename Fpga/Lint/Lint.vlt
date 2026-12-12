@@ -11,6 +11,6 @@ lint_off -rule PINCONNECTEMPTY
 // (the host link counts the words it sends), so no design module reads it.
 lint_off -rule UNUSEDSIGNAL -file "*/TxPortIf.sv" -match "*'full'*"
 
-// The SRAM macro's black box (Asic/RM_IHPSG13_1P_64x16_c2.vh): ports only, so its inputs are unused and its output undriven.
-lint_off -rule UNUSEDSIGNAL -file "*/RM_IHPSG13_1P_64x16_c2.vh"
-lint_off -rule UNDRIVEN -file "*/RM_IHPSG13_1P_64x16_c2.vh"
+// The SRAM macros' black boxes (Asic/RM_IHPSG13_*.vh): ports only, so their inputs are unused and their outputs undriven.
+lint_off -rule UNUSEDSIGNAL -file "*/RM_IHPSG13_*.vh"
+lint_off -rule UNDRIVEN -file "*/RM_IHPSG13_*.vh"

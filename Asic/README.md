@@ -1,7 +1,8 @@
-# Asic/: the hardening flow's additions for the SRAM program memories
+# Asic/: the hardening flow's additions for the SRAM macros
 
-The ASIC's two program memories are IHP SRAM macros, `RM_IHPSG13_1P_64x16_c2` (`PROG_SRAM` in `src/PioAsicTop.sv`;
-`src/Pio/PioProgramSram.sv`). The stock Tiny Tapeout flow places no macros and cannot power them on the CMOS5L tile,
+The ASIC has six IHP SRAM macros: the two program memories, `RM_IHPSG13_1P_64x16_c2` (`PROG_SRAM` in `src/PioAsicTop.sv`;
+`src/Pio/PioProgramSram.sv`), and the four FIFOs, the dual-port `RM_IHPSG13_2P_64x32_c2` (`FIFO_SRAM`;
+`src/Pio/PioFifo.sv`). Both have their signal pins on the bottom edge and the same Metal4 supply columns. The stock Tiny Tapeout flow places no macros and cannot power them on the CMOS5L tile,
 so the flow gets three additions. `src/config.json` turns them on (its `meta` object, `MACROS`, `PDN_CFG`), and
 `librelane_plugin_PioSram.py` in the project root defines them. LibreLane imports any module named `librelane_plugin_*`
 from the directory it runs in, which is the project root in the Tiny Tapeout GDS action and in `Tools/AsicSynth.sh`.
@@ -13,10 +14,13 @@ from the directory it runs in, which is the project root in the Tiny Tapeout GDS
 | `SramClassic` (`TrimSramLef.py`) | LibreLane's Classic flow with each SRAM LEF replaced by a copy without the Metal4 obstruction band between the VDD! and VDDARRAY! segments of a column | The GDS has no metal in that band. A stripe that feeds both segments crosses it, and the IR-drop check reports that as a short |
 | `Project.DiodesOnSramPins` (`OdbSramDiodes.py`) | An antenna diode on every SRAM input pin | The SRAM LEF has no antenna data, so the rule-based antenna repair cannot see those nets |
 | netgen JSON repair (in the plugin) | Doubles the stray backslash netgen writes before `VDD!` in its LVS JSON | Otherwise LibreLane's LVS step fails to parse its own report |
-| `RM_IHPSG13_1P_64x16_c2.vh` | The macro's ports as a black box | The view the linter reads for the macro |
+| `RM_IHPSG13_1P_64x16_c2.vh`, `RM_IHPSG13_2P_64x32_c2.vh` | The macros' ports as black boxes | The views the linter reads for the macros |
 
-The macros sit along the bottom of the core, turned over (`FS`) so that their pins, on the bottom edge of the LEF,
-face the logic.
+The macros are turned over (`FS`) so that their pins, on the bottom edge of the LEF, face the logic. Engine 0's three sit
+along the bottom of the core (TX FIFO, RX FIFO, program memory, left to right) and engine 1's in a second row about 80 µm
+above, at the same x. A tile stripe that `ExtendPowerStripes` moves onto a macro's supply column then lies on the column
+of the macro above it too, and the band between the rows takes the wiring of the lower row's pins. The top edge, where
+the tile's pins are, stays clear.
 
 ## Origin and licence
 

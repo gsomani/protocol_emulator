@@ -17,13 +17,16 @@
 
 module PioFifoFormal #(
     parameter int DEPTH    = 4,
-    parameter int BRAM_MIN = 64
+    parameter int BRAM_MIN = 64,
+    parameter bit STAGED   = 1'b0
 ) (
     input  logic        clk,
     input  logic        rstN,
     input  logic        clear,
     input  logic        wrEn,
     input  logic [31:0] wrData,
+    input  logic        commit,       // STAGED: free; otherwise held low
+    input  logic        drop,
     input  logic        rdEn,
     input  logic [5:0]  trackIdx      // the tracked word number: free, but held constant (assumed below)
 );
@@ -33,35 +36,65 @@ module PioFifoFormal #(
 
     localparam int ADDR_BITS = $clog2(DEPTH);
 
-    PioFifo #(.DEPTH(DEPTH), .BRAM_MIN(BRAM_MIN)) dut (.*);
+    PioFifo #(.DEPTH(DEPTH), .BRAM_MIN(BRAM_MIN), .STAGED(STAGED)) dut (.*);
 
     // ---- reference model: occupancy and word counters, from the accepted operations only ----
     localparam int CNT_W = 6;
 
-    logic [CNT_W-1:0] modelLevel, wrCount, rdCount;
-    logic             modelFull, modelEmpty, doWr, doRd, resetNow;
-    logic [31:0]      trackData;
-    logic             trackValid;
+    // STAGED: a write takes the word number wrCount + modelStaged and waits (pendData, pendValid for the tracked number) until a
+    // commit makes the waiting words words of the FIFO (wrCount moves past them) or a drop forgets them (their numbers are free again)
+    logic [CNT_W-1:0] modelLevel, wrCount, rdCount, modelStaged, wrNumber;
+    logic             modelFull, modelEmpty, doWr, doRd, doCommit, doDrop, resetNow;
+    logic [31:0]      trackData, pendData;
+    logic             trackValid, pendValid;
 
-    assign modelFull  = (modelLevel == CNT_W'(DEPTH));
+    assign modelFull  = (modelLevel + modelStaged == CNT_W'(DEPTH));
     assign modelEmpty = (modelLevel == '0);
     assign doWr       = wrEn && !modelFull;
     assign doRd       = rdEn && !modelEmpty;
+    assign doCommit   = STAGED && commit;
+    assign doDrop     = STAGED && drop && !commit;
     assign resetNow   = !rstN || clear;
+    assign wrNumber   = wrCount + modelStaged;
 
     always_ff @(posedge clk) begin
         if (resetNow) begin
-            modelLevel <= '0;
-            wrCount    <= '0;
-            rdCount    <= '0;
-            trackValid <= 1'b0;
+            modelLevel  <= '0;
+            modelStaged <= '0;
+            wrCount     <= '0;
+            rdCount     <= '0;
+            trackValid  <= 1'b0;
+            pendValid   <= 1'b0;
         end else begin
-            modelLevel <= modelLevel + CNT_W'(doWr) - CNT_W'(doRd);
-            wrCount    <= wrCount + CNT_W'(doWr);
-            rdCount    <= rdCount + CNT_W'(doRd);
-            if (doWr && wrCount == trackIdx) begin
-                trackData  <= wrData;
-                trackValid <= 1'b1;
+            rdCount <= rdCount + CNT_W'(doRd);
+            if (!STAGED) begin
+                modelLevel <= modelLevel + CNT_W'(doWr) - CNT_W'(doRd);
+                wrCount    <= wrCount + CNT_W'(doWr);
+                if (doWr && wrCount == trackIdx) begin
+                    trackData  <= wrData;
+                    trackValid <= 1'b1;
+                end
+            end else if (doCommit) begin
+                modelLevel  <= modelLevel + modelStaged + CNT_W'(doWr) - CNT_W'(doRd);
+                wrCount     <= wrNumber + CNT_W'(doWr);
+                modelStaged <= '0;
+                pendValid   <= 1'b0;
+                if (doWr && wrNumber == trackIdx) begin
+                    trackData  <= wrData;
+                    trackValid <= 1'b1;
+                end else if (pendValid) begin
+                    trackData  <= pendData;
+                    trackValid <= 1'b1;
+                end
+            end else begin
+                modelLevel  <= modelLevel - CNT_W'(doRd);
+                modelStaged <= doDrop ? '0 : modelStaged + CNT_W'(doWr);
+                if (doDrop) begin
+                    pendValid <= 1'b0;
+                end else if (doWr && wrNumber == trackIdx) begin
+                    pendData  <= wrData;
+                    pendValid <= 1'b1;
+                end
             end
         end
     end
@@ -74,6 +107,7 @@ module PioFifoFormal #(
     always_comb begin
         if (!pastValid) assume (!rstN);
         else            assume (trackIdx == prevTrackIdx);
+        if (!STAGED) assume (!commit && !drop);
     end
 
     logic trackInFifo;
@@ -82,7 +116,7 @@ module PioFifoFormal #(
     // ---- properties (the model registers are all reset together with the DUT, so they are in step after cycle 0) ----
     always_comb begin
         if (pastValid) begin
-            assert (modelLevel <= CNT_W'(DEPTH));
+            assert (modelLevel <= CNT_W'(DEPTH) && modelStaged <= CNT_W'(DEPTH) && modelLevel + modelStaged <= CNT_W'(DEPTH));
             assert (level == 10'(modelLevel));
             assert (full  == modelFull);
             assert (empty == modelEmpty);
@@ -99,6 +133,12 @@ module PioFifoFormal #(
             assert (modelLevel == wrCount - rdCount);
             assert (dut.rdPtr == ADDR_BITS'(rdCount));
             assert (dut.wrPtr == ADDR_BITS'(wrCount));
+            assert (dut.staged == 10'(modelStaged));
+            if (!STAGED) assert (modelStaged == '0 && !pendValid);
+            assert (pendValid == (CNT_W'(trackIdx - wrCount) < modelStaged));  // every waiting number was written
+            if (pendValid) begin                                           // the tracked word waits, in the memory at its slot
+                assert (dut.g.mem[ADDR_BITS'(trackIdx)] == pendData);
+            end
             if (dut.bypass) assert (!empty && dut.bypassData == dut.g.mem[dut.rdPtr]);
             else if (!empty) assert (dut.memRd == dut.g.mem[dut.rdPtr]);
             if (trackInFifo) begin
@@ -112,7 +152,7 @@ module PioFifoFormal #(
     logic        prevRefused, prevResetNow;
     logic [9:0]  prevLevel;
     always_ff @(posedge clk) begin
-        prevRefused  <= (wrEn && modelFull && !rdEn) || (rdEn && modelEmpty && !wrEn);
+        prevRefused  <= ((wrEn && modelFull && !rdEn) || (rdEn && modelEmpty && !wrEn)) && !STAGED;
         prevResetNow <= resetNow;
         prevLevel    <= level;
         if (pastValid && prevRefused && !prevResetNow) assert (level == prevLevel);
@@ -124,5 +164,10 @@ module PioFifoFormal #(
         cover (pastValid && !empty && rdCount == trackIdx && trackIdx >= CNT_W'(2 * DEPTH));  // a word after the pointers wrapped
         cover (pastValid && doWr && doRd && !empty);                                          // a push and a pop together
         cover (pastValid && doWr && modelEmpty && !doRd);                                     // the bypass case: write into empty
+        if (STAGED) begin
+            cover (pastValid && doCommit && modelStaged >= 2'd2);                             // a commit of two waiting words
+            cover (pastValid && doCommit && doWr && modelEmpty);                              // a write in the commit's clock, into empty
+            cover (pastValid && !empty && rdCount == trackIdx && trackIdx >= CNT_W'(DEPTH) && modelStaged != '0);
+        end
     end
 endmodule

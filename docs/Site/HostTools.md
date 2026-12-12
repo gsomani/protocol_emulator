@@ -65,8 +65,8 @@ The environment variable `PIO_TARGET` selects what the frames are for, `fpga` (t
 | | `fpga` | `asic` |
 |---|---|---|
 | `CLOCK_HZ`, the engines' clock | 27 MHz | 30 MHz |
-| `MAX_DATA_WORDS`, the longest data frame | 64 | 4 (`MAX_FRAME_WORDS` of `tt_um_pioEmulator`) |
-| `DEFAULT_DATA_WORDS`, what the protocol tools group by | 8 | 8, sent as frames of 4 |
+| `MAX_DATA_WORDS`, the longest data frame | 64 | 64 (`MAX_FRAME_WORDS` of `tt_um_pioEmulator`) |
+| `DEFAULT_DATA_WORDS`, what the protocol tools group by | 8 | 8 |
 
 The dividers that follow the clock (PS/2's 1 µs cycle, UART's 8 cycles a bit) are derived from `CLOCK_HZ`. The USB programs count 18 engine cycles a 1.5 Mbps bit, so they keep the engine at 27 MHz: divider 1 on the FPGA, 30/27 = 1.109375 on the ASIC (`PioUsb.CLK_DIV`; 1.502 Mbps, and the fraction moves an edge by at most one 33 ns clock, well inside the low-speed jitter budget). `make asicFrames` builds the testbenches' frames for the ASIC into `Build/FramesAsic` with `PIO_TARGET=asic`.
 

@@ -144,7 +144,12 @@ The pins are asynchronous to the FPGA clock. Two flops give a metastable first s
 
 ## PioFifo {#fifo}
 
-A synchronous FIFO of 32-bit words with first-word fall-through: while it is not empty, `rdData` always shows the oldest word, so the engine can use it in the same cycle it pops. `level` is a counter (0 to `DEPTH`, 10 bits), so `full` and `empty` are simple compares. `DEPTH` must be a power of two, at most 512. The engine has one FIFO per direction and neither can be joined with the other. A single `PioEngine` defaults to 4 words; the loadable engines of [PioLoadCore](TopLevel.md#pioLoadCore) use 512 words each.
+A synchronous FIFO of 32-bit words with first-word fall-through: while it is not empty, `rdData` always shows the oldest word, so the engine can use it in the same cycle it pops. `level` is a counter (0 to `DEPTH`, 10 bits), so `full` and `empty` are simple compares. `DEPTH` must be a power of two, at most 512. The engine has one FIFO per direction and neither can be joined with the other. A single `PioEngine` defaults to 4 words; the loadable engines of [PioLoadCore](TopLevel.md#pioLoadCore) use 512 words each on the FPGA and 64 on the ASIC.
+
+Two options change where the words are, not what the FIFO does:
+
+- **`SRAM`** (the ASIC's `FIFO_SRAM`): the memory is the IHP dual-port SRAM macro `RM_IHPSG13_2P_64x32_c2` (64 words × 32 bits, 702.8 × 74.9 µm). Port A writes, port B reads every clock at the look-ahead address. That is the same one-clock synchronous read as the flop array and the block RAM, so the look-ahead read and the bypass are unchanged. Four of them (TX and RX of both engines) replace 8,192 bits of flops.
+- **`STAGED`** (the TX FIFO of the host link's engines): a write does not become a word of the FIFO at once. It goes into the memory behind the words already there, out of sight (`level`, `empty` and the engine do not see it), until `commit` adds every word written since the last commit or drop, in order, in one clock; `drop` forgets them. `full` then counts the waiting words too. [DataPush](HostLink.md#dataPush) uses this to hold a data frame until its checksum is in, without a buffer of its own. A word written in the commit's own clock to the address being read goes through the bypass. [Proven](Formal.md) against a model that numbers the waiting words.
 
 <div class="why"><b class="whyTitle">Why a look-ahead read and a bypass</b>
 
@@ -356,7 +361,7 @@ None of them affects the UART programs, and the SPI and I2C programs run with th
 
 </div>
 
-- FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4; the Pico's `FifoJoin::TxOnly` gives 8). The loadable engines of `PioLoadCore` use 512 words each, in block RAM ([PioFifo](#fifo)). Measured when the FIFOs moved to block RAM: 6 of the 46 block RAMs of the chip together with the program RAM, and 48 MHz against the 27 MHz clock.
+- FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4; the Pico's `FifoJoin::TxOnly` gives 8). The loadable engines of `PioLoadCore` use 512 words each, in block RAM ([PioFifo](#fifo)), and 64 on the ASIC, in SRAM macros. Measured when the FIFOs moved to block RAM: 6 of the 46 block RAMs of the chip together with the program RAM, and 48 MHz against the 27 MHz clock.
 - Autopull refills **lazily**, when an `OUT` needs data, rather than right after the `OUT` that emptied the OSR. `jmp !osre` can therefore read "empty" one instruction earlier than on silicon.
 - An `IN` that would autopush into a full RX FIFO stalls **before** shifting and leaves the ISR and its count untouched, so the retry shifts exactly once, when the push can happen. Silicon shifts and then stalls; the pushed word is the same. Until this was fixed the stalled `IN` shifted the ISR on every clock and pushed a corrupted word; `PioAutopushStallTest` guards it ([engine tests](Testing.md#engineTests)).
 - IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode (direct, previous PIO block, relative, next PIO block). Only direct and relative (bit 4) exist here, so an index with bit 3 set behaves as if it were clear. There is one state machine per engine and no neighbouring PIO block for the previous and next modes to address. The eight flags are shared between the two engines of [PioLoadCore](TopLevel.md#pioLoadCore), as the flags of the state machines of a PIO block are; a single `PioEngine` has its own.

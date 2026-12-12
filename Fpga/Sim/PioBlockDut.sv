@@ -138,6 +138,8 @@ module PioBlockDut #(
             assign pinsDir[i]  = pins.pinsDir;
 
             assign tx.wrEn     = txWrEn[i];
+            assign tx.commit   = 1'b0;            // the TX FIFO is not staged here
+            assign tx.drop     = 1'b0;
             assign tx.wrData   = txWrData[i];
             assign txFull[i]   = tx.full;
             assign txLevel[i]  = tx.level;
