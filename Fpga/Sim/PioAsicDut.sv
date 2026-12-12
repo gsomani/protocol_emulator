@@ -3,7 +3,7 @@
 `default_nettype none
 
 module PioAsicDut #(
-    parameter bit PROG_SRAM = 1'b0       // the ASIC's program memories in SRAM macros (PioAsicSramTb)
+    parameter bit PROG_SRAM = 1'b0       // 0: program memories in flops; 1: in SRAM macros, as on the chip (PioAsicSramTb)
 ) (
     input  logic       clk,
     input  logic       rst_n,

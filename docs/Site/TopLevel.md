@@ -258,7 +258,7 @@ Pins above `N_PADS` read as 0. The module has plain ports rather than a `PioPins
 
 ## PioAsicTop: the Tiny Tapeout ASIC {#asicTop}
 
-`{{info.project.top_module}}` (`src/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, FIFOs of 4 words and data frames of at most 4 words. The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
+`{{info.project.top_module}}` (`src/PioAsicTop.sv`) is the same two-engine `PioLoadCore` behind the Tiny Tapeout pin interface, scaled for {{info.project.tiles}} tiles of the IHP SG13CMOS5L process: a {{info.project.clockMHz}} MHz clock, FIFOs of 4 words, data frames of at most 4 words, and the program memories in IHP SRAM macros (`PROG_SRAM`; how the flow places and powers them: [Asic/README.md](../../Asic/README.md)). The values on this section come from `info.yaml` and `src/config.json` when the site is built, so they are the ones the chip is made with.
 
 <div class="pinout">
 {{info.pinoutTable}}

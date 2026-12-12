@@ -62,12 +62,14 @@ pip=(env VIRTUAL_ENV="$out/venv" "$out/uvVenv/bin/uv" pip install -q)
 # without the container, LibreLane runs its yosys steps in Python (pyosys): the yosys wheel of the version in LibreLane's image
 [ "$dockerized" = 1 ] || "${pip[@]}" "pyosys==$PYOSYS_VERSION"
 
-# ---- the project as the action sees it: info.yaml, docs/ and src/ (fresh copies)
-mkdir -p "$work/src" "$work/docs"
-find "$work/src" -mindepth 1 -delete
-cp info.yaml "$work/"
+# ---- the project as the action sees it: info.yaml, docs/, src/, and the LibreLane plugin with its scripts (fresh copies;
+# python -m librelane finds librelane_plugin_*.py in the directory it runs from, the project root in the action)
+mkdir -p "$work/src" "$work/docs" "$work/Asic"
+find "$work/src" "$work/Asic" -mindepth 1 -delete
+cp info.yaml librelane_plugin_*.py "$work/"
 cp -r src/. "$work/src/"
 cp -r docs/. "$work/docs/"
+cp -r Asic/. "$work/Asic/"
 
 cd "$work"
 "$out/venv/bin/python" tt/tt_tool.py --create-user-config --pdk "$PDK_NAME"

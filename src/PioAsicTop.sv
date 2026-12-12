@@ -16,7 +16,7 @@ module tt_um_pioEmulator #(
     parameter int FIFO_DEPTH       = 4,
     parameter int MAX_FRAME_WORDS  = 4,
     parameter int LED_STRETCH_BITS = 22,         // 2^22 clocks = 140 ms
-    parameter bit PROG_SRAM        = 1'b0        // 1: the program memories are IHP SRAM macros (RM_IHPSG13_1P_64x16_c2); needs macro placement and power in the flow, see docs
+    parameter bit PROG_SRAM        = 1'b1        // the program memories are IHP SRAM macros (RM_IHPSG13_1P_64x16_c2), placed and powered by the flow (src/config.json, librelane_plugin_PioSram.py)
 ) (
     input  wire [7:0] ui_in,
     output wire [7:0] uo_out,
