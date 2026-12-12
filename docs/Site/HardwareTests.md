@@ -535,7 +535,7 @@ In simulation `PioCrcHwTb` replays the same script through the same link (`pytho
 
 ## Ethernet tests {#hwEthernet}
 
-These use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with the `PioLoadTopRMII` bitstream, and a router as the far end. Two things learned on the way: load the bitstream with the Dock plugged straight into the laptop (through a hub the JTAG load broke off with `usb bulk write failed`, and the Dock had to be replugged; the loads that worked used a slower JTAG clock, `openFPGALoader -b tangprimer20k --freq 2000000 Build/PioLoadTopRMII.fs`, rather than `make rmiiTopProg`'s default), and a laptop's wired port plugged straight into J9 did not link, while the router did.
+T16 and T17 use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with the `PioLoadTopRMII` bitstream, and a router as the far end; T18 uses [ours](TopLevel.md#ethernetPhy) (`PioLoadTop`). Two things learned on the way: load the bitstream with the Dock plugged straight into the laptop (through a hub the JTAG load broke off with `usb bulk write failed`, and the Dock had to be replugged; the loads that worked used a slower JTAG clock, `openFPGALoader -b tangprimer20k --freq 2000000 Build/PioLoadTopRMII.fs`, rather than `make rmiiTopProg`'s default), and a laptop's wired port plugged straight into J9 did not link, while the router did.
 
 ### T16: 10BASE-T frames through the Dock's PHY {#hwT16}
 
@@ -568,6 +568,18 @@ The four J9 pins sit at about 1.6 V with the link up, within the inputs' 0–3.3
 4. Each recording takes about 8 s, mostly reading it out; the frame is in its first few hundred microseconds after the trigger. `decode --file` shows it again later.
 
 **Result:** 64- and 1000-byte frames sent by the RTL8201F and frames of 146, 194 and 1008 bytes received, each decoding from the pair, from each wire and from the RMII with a good FCS. Not yet: frames longer than about 1060 bytes (the recorder's memory), and link pulses recorded on their own.
+
+### T18: 10BASE-T through our own PHY, looped back {#hwT18}
+
+**Passed on the board on 2026-12-12.** It checks [our PHY](TopLevel.md#ethernetPhy) (`EthernetTX`, `PairInput`, `ManchesterRX`, `MIIRXAlign`) with the MACs `EthMacTX.pio` and `EthMacRX.pio`, on real pins at 10 Mb/s.
+
+1. FPGA: `make loadTop`, then `openFPGALoader -b tangprimer20k --freq 2000000 Build/PioLoadTop.fs`.
+2. Transmit: logic analyser on J6 pin 7 (B13, TD+) and pin 8 (A14, TD−), ground on pin 3 or 4; `python3 Tools/PioEthernet.py load tx --port /dev/ttyUSB1`, then `python3 Tools/PioEthernet.py send 48656c6c6f --count 3 --port /dev/ttyUSB1` during a capture. Expected: link pulses on TD+ alone every 16 ms, and for each frame a burst on both pads of the frame's length (64 bytes and the preamble: 57.6 µs, plus the 300 ns start of idle), the pads in antiphase.
+3. Loopback: jumpers from J6 pin 7 to pin 6 (TD+ to C12, RD+) and from pin 8 to pin 5 (TD− to B12, RD−); the analyser on pin 9 (B14, `probeRX`, the received line as one bit). `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1`, then `python3 Tools/PioEthernet.py loopback 100 --port /dev/ttyUSB1`. Expected: `100 of 100 frame(s) came back unchanged`.
+
+Both are outputs and inputs of the same bank, so plain jumpers will do; a series resistor of 100 Ω to 1 kΩ only guards against a jumper on the wrong pin. Keep the RGB LCD off J7, which shares these nets.
+
+**Result:** transmit: three frames, each a 57.8–57.9 µs burst with 1033 edges on each pad; 124 link pulses on TD+ only, 2–3 samples (24 MS/s) wide, 16.0014 ms apart, the first 16.001 ms after each frame. Loopback: 10, 100 and 10 frames of 68 to 327 bytes came back unchanged; on B14 each frame was a burst of its length (60.6 µs for 68 bytes, 29.6 µs more for every 37 bytes), and the line held 1 between frames, as `PairInput` keeps its last value while the pair is idle. Both halves run on the one 120 MHz clock and the wires are short, so this does not test a partner's clock offset or a cable's levels: `EthernetRecordingTb` covers the first in simulation, a link to a laptop (through a MagJack) will cover the second.
 
 ## One wiring for the Pico tests {#hwWiring}
 
@@ -636,5 +648,6 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 | T15 | CRC and XOR | 2026-12-03, 2026-12-10 | PASS 252 of 252 answers, on two bitstreams |
 | T16 | 10BASE-T through the Dock's PHY | 2026-12-11 | PASS: frames received with a good FCS, a frame sent seen by tcpdump |
 | T17 | Recording the line | 2026-12-12 | Done: 9 recordings, both pairs (the reference data in `Fpga/Ethernet/Recordings`) |
+| T18 | 10BASE-T through our own PHY, looped back | 2026-12-12 | PASS: frames on the pads at the right length, 120 of 120 frames back unchanged |
 
 Notes: T2 as originally specified (a USB-serial adapter) was not run; its adapter-free variant tests the same claim, that real UART silicon decodes the PIO transmitter's frames and the PIO receiver decodes real UART frames, but both ends share one chip and clock, so it does not test a different baud clock. The Pico tests send printable ASCII only. No test has used a real SPI or I2C device other than the Pico, and SCK, SCL and SDA have not been captured with a logic analyser.

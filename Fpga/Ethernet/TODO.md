@@ -13,10 +13,12 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 3 | Receiver RTL and bench (`EthernetRX`: ManchesterRX, MIIRXAlign; `EthernetRXTb`) | e7360ad |
 | 3 | Receive pair on two ordinary inputs (`PairInput`, C12 RD+, B12 RD−); levels and hold checked on the board | c8ed15d, 9df89f8 |
 | 4 | Formal round trip (`Formal/EthernetLoop.sby`, `bmc`, 700 clocks, abc `bmc3`, in `make formal`): every nibble out in order with RX_DV, 99 + 48 k clocks, one end rise, nothing else; needs ≥ 6 preamble nibbles | 563a316 |
-| 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. Not yet on the board | 1713d18 |
+| 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. On the board: through the Dock's PHY (step D) and through ours (T18, 2026-12-12) | 1713d18 |
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
-| 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves); not yet on the board | 00a8a1b |
+| 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves). On the board: through the Dock's PHY (step D) and looped through ours (step 8) | 00a8a1b |
 | D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump) | da61e7d |
+| 5 | On the board through our PHY (`PioLoadTop`, T18, 2026-12-12): `EthMacTX` with `EthernetTX`, three 64-byte frames on TD+/TD− (24 MS/s analyser), each a 57.8–57.9 µs burst (the frame, its preamble and the 300 ns start of idle) with 1033 edges on each pad; link pulses on TD+ only, 2–3 samples wide, 16.0014 ms apart, the first 16.001 ms after each frame | (board) |
+| 8 | Loopback on the board (T18, 2026-12-12): J6 pin 7 to 6 (TD+ to RD+), 8 to 5 (TD− to RD−), plain jumpers; `PioEthernet.py loopback`: 10, 100 and 10 frames (68 to 327 bytes) back unchanged through `PairInput`, `ManchesterRX`, `EthMacRX`. `probeRX` (B14) shows a burst of each frame's length, high between frames. The first `PairInput` test at 10 Mb/s; one clock for both halves, so no clock offset | (board) |
 | R | Recorder `EthRecorder` (line taps and RMII at 120 MHz) with `EthRecRead.pio` and `Tools/EthRecorder.py`, in `PioLoadTopRMII`; two recordings in `PioLoadTopRMIITb`. On the board: the transmit pair recorded with 64- and 1000-byte frames (`Recordings/`), decoded with a good FCS | 7239faf |
 
 MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14–17, RX_DV 18, RX_CLK 19, CRS 20.
@@ -24,17 +26,6 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 
 ## Remaining steps
 
-5. **EthMacTX through our PHY on the board.** The MAC half is done: `EthMacTX.pio`, the IRQ-frame go and
-   `PioEthernet.py send` worked on the board through the Dock's PHY (`PioLoadTopRMII`, step D, T16, 2026-12-11), and
-   our `EthernetTX` sends the RTL8201F's frames the same as it does in simulation (`EthernetRecordingTb`, 82ba65f).
-   On the board our transmitter has only sent link pulses (step 2). Left: `make loadTopProg` (our PHY, not the RMII
-   build), `PioEthernet.py load tx`, `send <payload hex>`. The analyser (24 MS/s) cannot resolve the 50 ns
-   half-bits, but it shows a burst on TD+/TD− (B13/A14) of the frame's length (72 bytes: 57.6 µs) between the link
-   pulses. The bytes are checked by step 8 (loopback) or step 9 (Wireshark), so this can be folded into step 8.
-8. **Loopback on the board.** TD+/TD− (B13/A14) into RD+/RD− (C12/B12) through resistors, both engines running: frames
-   sent by EthMacTX come back through EthMacRX byte for byte (`PioEthernet.py load`, then `PioEthernet.py loopback
-   100`: sends and reads back on one link). This is the first test of `PairInput` at 10 Mb/s (the board check so far
-   was DC only); watch B14 on the analyser.
 D. **The Dock's PHY on the board.** Done in part (2026-12-11), through a router: led4 blinks (PHY found and set up over
    MDIO), the router links (green LED on J9: LED0 is link/activity at 10 Mb/s; LED1, marked link, is for 100 Mb/s
    only in the PHY's default LED mode). Received: three 64-byte broadcasts, every FCS good. Sent: a 64-byte 88B5
