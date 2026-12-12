@@ -162,7 +162,9 @@ On the board (2026-12-12), the transmit pair with wires held on J9 pins 1 and 2 
 (see its README). The frame decodes from the pair, from each wire and from the RMII, FCS good. Measured: 4.75 µs
 RMII to line; both wires read 1 at every crossing ((1,1) a third of the time, never (0,0)); half-bits 58/42 ns; the
 PHY's clock −25 ppm against ours; edges within ±7 ns over an 806 µs frame; no link pulses seen around frames.
-Next: the receive pair (J9 pins 3 and 6, frames from the router); a delayed trigger for the end of a 1518-byte frame
+The receive pair (J9 pins 3 and 6 to C12 and B12), two frames from the network (`RX*Bytes1.txt`, c293f32): both wires,
+FCS good; (1,1) only 9–15 % of the time, half-bits 50/50 to 42/58 ns, line to RMII 4.58–4.72 µs, a link pulse
+(117 ns) in each recording. Next: long received frames; a delayed trigger for the end of a 1518-byte frame
 (about 1060 bytes fit, at 29 words a byte); a timed trigger for link pulses; a bench test of `PairInput` →
 `ManchesterRX` on these recordings.
 
