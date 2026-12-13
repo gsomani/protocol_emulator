@@ -80,8 +80,8 @@ engineSim: $(foreach t,$(engineTbName),$(simDir)/$(t)/V$(t))
 # ---- Program loading over UART: tests ----
 # The end-to-end test uses frames made by the same tools that talk to the board.
 # target: what the frames are for (Tools/PioFrame.py's PIO_TARGET). fpga: Build/Frames. asic: Build/FramesAsic, made by a
-# sub-make with target=asic (make asicFrames): the ASIC's 30 MHz dividers and data frames of at most 4 words, which the
-# <Name>AsicTb builds read. The dividers that depend on the clock are set here; the others are the same on both.
+# sub-make with target=asic (make asicFrames): the ASIC's 30 MHz dividers and data frames of at most MAX_FRAME_WORDS, which
+# the <Name>AsicTb builds read. The dividers that depend on the clock are set here; the others are the same on both.
 target       ?= fpga
 ifeq ($(target),asic)
 frameDir     := $(buildDir)/FramesAsic
@@ -95,10 +95,21 @@ ps2ClkDiv    := 27
 uartClkDiv   := 29.296875             # 27 MHz / 921600, exact
 usbClkDiv    := 1
 endif
-# tt_um_pioEmulator's FIFO_DEPTH and MAX_FRAME_WORDS (src/PioAsicTop.sv, Tools/PioFrame.py): the TX FIFOs are the 64-word
-# dual-port SRAM macros (FIFO_SRAM); the RX FIFOs are flops, RX_FIFO_DEPTH words
-asicFifoDepth := 64
-asicRxFifoDepth ?= 16
+# The ASIC's settings: the defaults of tt_um_pioEmulator's parameters in src/PioAsicTop.sv (Tools/PioFrame.py reads CLK_HZ
+# and MAX_FRAME_WORDS from there too), for the <Name>AsicTb builds and the ASIC target's frames. asicParam(name): the default
+# of `parameter int|bit <name>`, as a number (underscores and 1'b dropped).
+asicParam = $(shell sed -nE -e "s/^[[:space:]]*parameter[[:space:]]+bit[[:space:]]+$(1)[[:space:]]*=[[:space:]]*1.b([01]).*/\1/p" -e "s/^[[:space:]]*parameter[[:space:]]+int[[:space:]]+$(1)[[:space:]]*=[[:space:]]*([0-9_]+).*/\1/p" src/PioAsicTop.sv | tr -d _)
+asicClkHz       := $(call asicParam,CLK_HZ)
+asicFifoDepth   := $(call asicParam,FIFO_DEPTH)
+asicFrameWords  := $(call asicParam,MAX_FRAME_WORDS)
+asicRxFifoDepth ?= $(call asicParam,RX_FIFO_DEPTH)
+asicProgSram    := $(call asicParam,PROG_SRAM)
+asicFifoSram    := $(call asicParam,FIFO_SRAM)
+asicRxFifoSram  := $(call asicParam,RX_FIFO_SRAM)
+$(foreach v,asicClkHz asicFifoDepth asicFrameWords asicRxFifoDepth asicProgSram asicFifoSram asicRxFifoSram,$(if $($(v)),,$(error $(v): not found in src/PioAsicTop.sv)))
+# USB on the ASIC: the two-engine host sends a token and its DATA packet, 18 words, without a break, and an answer is 8 words.
+# With smaller FIFOs or frames the chip cannot run USB: its frames and <Name>AsicTb builds are left out (asicUsb empty).
+asicUsb := $(shell [ $(asicFrameWords) -ge 18 ] && [ $(asicFifoDepth) -ge 18 ] && [ $(asicRxFifoDepth) -ge 8 ] && echo yes)
 spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
 loaderTools  := Tools/PioLoad.py Tools/PioFrame.py src/PioAsicTop.sv Tools/PioSpi.py Tools/PioLink.py
@@ -138,9 +149,14 @@ $(eval $(call dataFrame,DataA,A53CFF00))
 $(eval $(call dataFrame,DataB,12345678))
 $(eval $(call dataFrame,DataC,DEADBEEF))
 $(eval $(call dataFrame,DataFour,11223344))
+ifneq ($(target),asic)
 $(eval $(call dataFrame,DataEight,0102030405060708))
 # 64 words in one frame (bytes 01..40): the loader's largest data frame
 $(eval $(call dataFrame,DataDeep,0102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F202122232425262728292A2B2C2D2E2F303132333435363738393A3B3C3D3E3F40))
+else
+# the ASIC's largest data frame: MAX_FRAME_WORDS words (bytes 01, 02, ...)
+$(eval $(call dataFrame,DataFull,$(shell python3 -c 'print("".join(f"{i:02X}" for i in range(1, $(asicFrameWords) + 1)))')))
+endif
 
 # I2C: the load frame and the data frames of the transactions the testbench runs
 # (PioI2c.py --dry-run writes <prefix>0.hex, <prefix>1.hex, ...; one command per transaction writes all its chunks)
@@ -182,6 +198,7 @@ $(eval $(call scriptFrames,Uart_tx.hex Uart_tx1.hex,Tools/PioUart.py,python3 Too
 # the same programs for engine 1 (the full-duplex part of PioUartTb: a transmitter on one engine and a receiver on the other)
 $(eval $(call loadFrameAs,UartTxLoad1,UartTx,$(uartTxLoadArgs) --engine 1))
 $(eval $(call loadFrameAs,UartRxLoad1,UartRx,$(uartRxLoadArgs) --engine 1))
+ifneq ($(target)-$(asicUsb),asic-)
 # USB low-speed host: the load frame (settings in Tools/PioUsb.py) and the script the testbench replays (Usb_<n>.hex, Usb_rx.txt, Usb_exp.txt)
 usbLoadArgs := --clkDiv $(usbClkDiv) --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 \
                --inShift right --outShift right --autoPush 32 --pinsOutInit 0x4 --pinsDirInit 0x0
@@ -205,6 +222,7 @@ usbNrziRxLoadArgs := --clkDiv $(usbClkDiv) --inBase 1 --jmpPin 1 --outBase 1 --o
                      --inShift right --outShift right --autoPush 32 --autoPull 8 --pinsOutInit 0x4 --pinsDirInit 0x0
 $(eval $(call loadFrame,UsbHostNrziRx,$(usbNrziRxLoadArgs)))
 $(eval $(call scriptFrames,UsbNrziRx_rx.txt UsbNrziRx_exp.txt,Tools/PioUsbNrzi.py Tools/PioUsb.py Tools/UsbDeviceModel.py,python3 Tools/PioUsbNrzi.py enumerate-one --dry-run $$(frameDir)/UsbNrziRx_))
+endif
 # the CRC unit and XOR over the UART link: the script of Tools/CrcHwCheck.py (the same run as on the board) and the words the reference model predicts
 $(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,$(pioTool) Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
@@ -328,11 +346,11 @@ unitTbs      := HostUartRxTb HostUartTxTb ProgramLoaderTb DataPushTb HostRespond
 linkTbs      := PioAsicTb PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioJtagTapPioTb PioSwdTargetPioTb PioUartTb PioUsbTb \
                 PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb PioCrcHwTb
 fifoDepths   := 2 8 64 512
-# the protocol testbenches again at the ASIC's settings (<Name>AsicTb): PioLoadCore as tt_um_pioEmulator builds it (30 MHz,
-# 32-word FIFOs and data frames, the program memories in the SRAM macro) and the frames of the ASIC target (Build/FramesAsic,
-# make asicFrames). 10BASE-T is not among them: its PHY is not on the chip.
-asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb \
-                PioUsbNrziRxTb PioCrcHwTb
+# the protocol testbenches again at the ASIC's settings (<Name>AsicTb): PioLoadCore as tt_um_pioEmulator builds it (asicParam
+# above: clock, FIFOs, data frames, SRAM macros) and the frames of the ASIC target (Build/FramesAsic, make asicFrames). The USB
+# ones only if the ASIC's FIFOs hold a USB packet (asicUsb). 10BASE-T is not among them: its PHY is not on the chip.
+asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioCrcHwTb \
+                $(if $(asicUsb),PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb)
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
 tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
@@ -385,7 +403,7 @@ src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopS
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
-$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL -GCLK_HZ=30000000 -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFifoDepth) -GFIFO_SRAM=1 -GRX_FIFO_DEPTH=$(asicRxFifoDepth) -GRX_FIFO_SRAM=0 -CFLAGS -DASIC_TARGET)$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t))))
+$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=$(asicProgSram) -DFUNCTIONAL -GCLK_HZ=$(asicClkHz) -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFrameWords) -GFIFO_SRAM=$(asicFifoSram) -GRX_FIFO_DEPTH=$(asicRxFifoDepth) -GRX_FIFO_SRAM=$(asicRxFifoSram) -CFLAGS -DASIC_TARGET -CFLAGS -DASIC_FRAME_WORDS=$(asicFrameWords) -CFLAGS -DASIC_FIFO_DEPTH=$(asicFifoDepth))$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t)) src/PioAsicTop.sv))
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX

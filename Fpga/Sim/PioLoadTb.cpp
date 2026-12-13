@@ -73,11 +73,21 @@ private:
 int main(int argc, char **argv) {
     Bench t(argc, argv);
 
-    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 eight words, 7 four words, 8 sixty-four words
-    const char *files[9] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataEight", "DataFour", "DataDeep"};
-    t.loadFrames({files, files + 9});
+#ifdef ASIC_TARGET
+    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 the longest frame the ASIC
+    // takes (ASIC_FRAME_WORDS, its MAX_FRAME_WORDS; as deep as its TX FIFO), 7 four words
+    constexpr int MAX_WORDS = ASIC_FRAME_WORDS;
+    static_assert(ASIC_FIFO_DEPTH == ASIC_FRAME_WORDS, "the fifo-full check below fills the TX FIFO with one longest frame");
+    const char *files[8] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataFull", "DataFour"};
+#else
+    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 eight words (this build's
+    // longest frame and FIFO), 7 four words
+    constexpr int MAX_WORDS = 8;
+    const char *files[8] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataEight", "DataFour"};
+#endif
+    t.loadFrames({files, files + 8});
     t.releaseReset();
-    t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[6].size() == 37, 1);
+    t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[6].size() == 5 + 4 * MAX_WORDS, 1);
     t.check("uart idles high", t.dut.uartTx, 1);
     t.check("idle run", t.dut.run, 0);
 
@@ -96,24 +106,15 @@ int main(int argc, char **argv) {
     t.sendFrame(3);  t.expectAck(5, "after corrupt");
 
     t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x7F);  t.expectAck(2, "bad type");
-#ifdef ASIC_TARGET
-    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(0x41);     // 65 words: the ASIC takes 64
-#else
-    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(0x09);     // 9 words: this build takes 8
-#endif
+    t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x02);  t.sendUartByte(MAX_WORDS + 1);     // one word too many
     t.expectAck(3, "bad length");
     t.sendUartByte(0xA5);  t.sendUartByte(0x5A);  t.sendUartByte(0x03);  t.sendUartByte(0x02);
     t.expectAck(3, "IRQ frame of two words");
 
     t.sendFrame(2);  t.expectAck(0, "load slow");       // 12000-clock bits: the FIFO stays full
-#ifdef ASIC_TARGET
-    // the ASIC's FIFO holds 64 words: a frame of 64 fills it (the engine takes the first into its OSR), and 4 more do not fit
-    t.sendFrame(8);  t.expectAck(0, "64 words");
+    // the longest frame fills the FIFO (the engine takes the first word into its OSR), and 4 more words do not fit
+    t.sendFrame(6);  t.expectAck(0, "longest frame");
     t.sendFrame(7);  t.expectAck(6, "fifo full");
-#else
-    t.sendFrame(6);  t.expectAck(0, "eight words");
-    t.sendFrame(7);  t.expectAck(6, "fifo full");
-#endif
 
     t.sendFrame(0);  t.expectAck(0, "reload");
     t.dropWords();      // what the slow program read (nobody selected) before the reload: one word a byte it sent
