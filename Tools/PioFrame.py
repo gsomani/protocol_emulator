@@ -16,6 +16,7 @@ src/Pio/PioConfigRegs.sv and docs/Site/HostLink.md#configRegs.
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,11 +36,24 @@ SILICON_WORDS = 32
 # The target the frames are for: the environment variable PIO_TARGET, "fpga" (the default) or "asic". Every tool takes
 # the clock and the frame sizes from here, so PIO_TARGET=asic makes the same tools build frames for the chip.
 #   CLOCK_HZ            the engines' clock: the FPGA board's 27 MHz (Fpga/PioLoadTop.sv), the ASIC's 30 MHz (src/PioAsicTop.sv)
-#   MAX_DATA_WORDS      the longest data frame the loader takes: 64 on the FPGA (512-word FIFOs), 64 on the ASIC (MAX_FRAME_WORDS)
+#   MAX_DATA_WORDS      the longest data frame the loader takes: 64 on the FPGA (512-word FIFOs); on the ASIC MAX_FRAME_WORDS
 #   DEFAULT_DATA_WORDS  what the protocol tools group by: 8 (groups also fit the 8-word FIFO of the small test bench). On
 #                       the ASIC a group goes as frames of at most MAX_DATA_WORDS (buildDataFrames), each sent when the one
 #                       before is acknowledged
-TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (30_000_000, 64, 8)}
+# The ASIC's clock and frame size are read from tt_um_pioEmulator's parameters (CLK_HZ, MAX_FRAME_WORDS), so the frames,
+# the testbenches' frames (AsicFrames.py) and the host tools follow the RTL.
+ASIC_TOP = Path(__file__).resolve().parent.parent / "src/PioAsicTop.sv"
+
+
+def asicParameter(name):
+    """The default of `parameter int <name>` in src/PioAsicTop.sv."""
+    match = re.search(rf"parameter\s+int\s+{name}\s*=\s*([\d_]+)", ASIC_TOP.read_text())
+    if not match:
+        raise ValueError(f"{ASIC_TOP}: no parameter int {name}")
+    return int(match.group(1).replace("_", ""))
+
+
+TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (asicParameter("CLK_HZ"), asicParameter("MAX_FRAME_WORDS"), 8)}
 TARGET = os.environ.get("PIO_TARGET", "fpga")
 if TARGET not in TARGETS:
     raise ValueError(f"PIO_TARGET is {TARGET!r}: one of {', '.join(TARGETS)}")

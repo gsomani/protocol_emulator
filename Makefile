@@ -101,7 +101,7 @@ asicFifoDepth := 64
 asicRxFifoDepth ?= 16
 spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
-loaderTools  := Tools/PioLoad.py Tools/PioFrame.py Tools/PioSpi.py Tools/PioLink.py
+loaderTools  := Tools/PioLoad.py Tools/PioFrame.py src/PioAsicTop.sv Tools/PioSpi.py Tools/PioLink.py
 
 # Keep generated files that make would otherwise delete as intermediates.
 .SECONDARY:
@@ -422,7 +422,7 @@ src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp Fpga/Sim/PioBlockDut.sv $(pioEn
 vlx_PioEngineTb      := -GN_BLOCKS=18 -GSM_IDS="$(engineSlotsSmIds)" -GFIFO_LOG2="$(engineSlotsFifos)"
 dep_PioEngineTb      := $(pioPrograms)
 
-$(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicDataFull.hex $(frameDir)/AsicDataLong.hex &: Tools/AsicFrames.py Tools/PioFrame.py
+$(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicDataFull.hex $(frameDir)/AsicDataLong.hex &: Tools/AsicFrames.py Tools/PioFrame.py src/PioAsicTop.sv
 	python3 Tools/AsicFrames.py $(frameDir)
 
 loaderSim: asicFrames $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames) $(buildDir)/EthernetRecording/Manifest.txt

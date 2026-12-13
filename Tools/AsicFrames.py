@@ -4,7 +4,8 @@
   AsicFrames.py <outDir>      AsicBlink.hex, AsicBlinkBad.hex (bad checksum), AsicPin.hex, AsicDataFull.hex, AsicDataLong.hex
 
 Blink: `set pins 1; set pins 0` wrapped, pin 0 toggles. Pin: `jmp pin 2; set pins 1; set pins 0` with the jump pin 1, so pin 0
-stays low while pin 1 is high. The data frames hold 64 and 65 words: the ASIC loader takes at most 64 (MAX_FRAME_WORDS).
+stays low while pin 1 is high. The data frames hold MAX_FRAME_WORDS words and one more: the ASIC loader takes at most MAX_FRAME_WORDS (src/PioAsicTop.sv,
+read by PioFrame.py).
 """
 
 import sys

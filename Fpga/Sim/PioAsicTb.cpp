@@ -1,5 +1,5 @@
 // The Tiny Tapeout ASIC top level (tt_um_pioEmulator, 30 MHz): a load frame over the UART pin starts a program on the pads,
-// a bad checksum is rejected, a pad input reaches the engine, and the 64-word data frame limit holds.
+// a bad checksum is rejected, a pad input reaches the engine, and the data frame limit (MAX_FRAME_WORDS) holds.
 // The same checks as test/test.py (cocotb, run by the Tiny Tapeout CI), here in the local `make loaderSim`.
 //
 // C++ testbench for Verilator (top level PioAsicDut). Frames: Tools/AsicFrames.py.
@@ -55,11 +55,11 @@ int main(int argc, char **argv) {
     t.check("pin 0 driven", t.dut.uioOe & 1, 1);
     t.check("pin 0 toggles", t.pin0Levels(40), 3);
 
-    // data frames: up to 64 words fit the ASIC's FIFOs, 65 are refused as too long (status 3)
+    // data frames: MAX_FRAME_WORDS words (src/PioAsicTop.sv, read by Tools/PioFrame.py) fit, one more is refused as too long (status 3)
     t.sendFrame(DATA_FULL);
-    t.expectAck(0, "64-word data");
+    t.expectAck(0, "full-length data");
     t.sendFrame(DATA_LONG);
-    t.expectAck(3, "65-word data");
+    t.expectAck(3, "one word too long data");
 
     // a bad checksum stops the engine and lights the rejected LED
     t.sendFrame(BLINK_BAD);
