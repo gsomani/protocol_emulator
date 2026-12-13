@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # ASIC synthesis the way the gds workflow (TinyTapeout/tt-gds-action@ttihp27a) runs it, up to and including Yosys.Synthesis: the same
 # steps and LibreLane version, then LibreLane stops (minutes instead of a GDS run's hours). LIBRELANE_TO=<step id> runs on to a later
-# step of LibreLane's Classic flow instead, e.g. OpenROAD.DetailedPlacement (.github/workflows/synth.yaml: floorplan, PDN, placement
-# and the resizer's repair, a few minutes more); any step after synthesis needs OpenROAD, so the container (LIBRELANE_DOCKERIZED=1).
+# step of the flow instead, e.g. OpenROAD.GlobalRouting (.github/workflows/synth.yaml: floorplan, PDN, placement, the resizer's
+# repair, CTS, the timing repair after it and global routing); any step after synthesis needs OpenROAD, so the container
+# (LIBRELANE_DOCKERIZED=1).
 #
 #   CI gds (tt-gds-action)                         here
 #   Python 3.11                                    Python 3.11 in <out>/venv (uv fetches the interpreter into <out>/python)
@@ -17,9 +18,11 @@
 #                                                      image), Verilator from the PATH (lint only), and the PDK installed in
 #                                                      PDK_ROOT (~/.ciel) as is (--manual-pdk): no container, no PDK download
 #
-# The netlist and the sources it was synthesised from are copied to <gds dir> in the layout of a GDS run's tt_submission artifact, for
-# make formalNetlist. Past synthesis, the metrics of the last step LibreLane completed go to <gds dir>/tt_submission/stats/metrics.json too.
-# If a step after synthesis fails (e.g. placement), the netlist is still copied, then the script exits with LibreLane's status.
+# The netlist of the last step LibreLane completed (Yosys.Synthesis's, or a later step's, with the buffers, clock tree and hold
+# repair it added) and the sources it was synthesised from are copied to <gds dir> in the layout of a GDS run's tt_submission
+# artifact, for make formalNetlist and the gate-level tests. Past synthesis, the metrics of that step go to
+# <gds dir>/tt_submission/stats/metrics.json too. If a step after synthesis fails (e.g. global routing), the netlist of the last
+# step that completed is still copied, then the script exits with LibreLane's status.
 #
 # Usage (from the repository root): Tools/AsicSynth.sh <out dir> <gds dir>
 set -euo pipefail
@@ -99,17 +102,25 @@ if [ -z "$synthDir" ] || [ ! -f "$synthDir/$DESIGN.nl.v" ]; then
     exit $((status ? status : 1))
 fi
 lastDir=$(dirname "$(ls -d runs/wokwi/[0-9]*-*/state_out.json | sort -V | tail -1)")     # the last step that completed
+# the netlist to hand on: the last completed step's (its state's nl, e.g. after CTS and the resizer's repairs: what the gds run's
+# gl_test would simulate, up to the routing), else Yosys.Synthesis's
+netlist=$synthDir/$DESIGN.nl.v
+if [ "$lastDir" != "$synthDir" ]; then
+    last=$(python3 -I -c 'import json, sys; p = json.load(open(sys.argv[1])).get("nl") or ""; i = p.find("runs/wokwi/"); print(p[i:] if i >= 0 else "")' \
+        "$lastDir/state_out.json")
+    if [ -n "$last" ] && [ -f "$last" ]; then netlist=$last; fi
+fi
 cd "$root"
 
 # ---- the artifact layout make formalNetlist reads
 mkdir -p "$gdsDir/src" "$gdsDir/tt_submission"
 find "$gdsDir/src" "$gdsDir/tt_submission" -mindepth 1 -delete
 cp -r "$work"/src/. "$gdsDir/src/"; cp "$work/info.yaml" "$gdsDir/"
-cp "$work/$synthDir/$DESIGN.nl.v" "$gdsDir/tt_submission/$DESIGN.v"
+cp "$work/$netlist" "$gdsDir/tt_submission/$DESIGN.v"
 cp "$work/$synthDir/yosys-synthesis.log" "$gdsDir/tt_submission/" 2> /dev/null || true
 printf '{"commit": "%s", "dirty": %s}\n' "$(git rev-parse HEAD)" "$(git diff --quiet HEAD -- src info.yaml && echo false || echo true)" \
     > "$gdsDir/tt_submission/commit_id.json"
-echo "netlist: $gdsDir/tt_submission/$DESIGN.v"
+echo "netlist: $gdsDir/tt_submission/$DESIGN.v (from $netlist)"
 grep -h -m1 "Chip area for" "$work/$synthDir"/reports/*.rpt "$work/$synthDir"/*.log 2> /dev/null | head -1 || true
 if [ "$lastDir" != "$synthDir" ]; then
     mkdir -p "$gdsDir/tt_submission/stats"
@@ -127,10 +138,10 @@ show("design__instance__utilization", "utilization")
 show("timing__setup__ws", "setup worst slack (ns)")
 show("timing__setup_vio__count", "setup violations")
 show("design__power_grid_violation__count", "power grid violations")
-# the STA in this state is OpenROAD.STAMidPNR's after global placement, before the resizer's repair and CTS: no hold, slew or cap
+# the timing figures are those of the last STA before this step (OpenROAD.STAMidPNR's)
 PY
 fi
 if [ "$status" != 0 ]; then
-    echo "LibreLane failed after synthesis (exit $status), in the step after $(basename "$lastDir"); the netlist above is Yosys.Synthesis's" >&2
+    echo "LibreLane failed after synthesis (exit $status), in the step after $(basename "$lastDir"); the netlist above is from $netlist" >&2
     exit "$status"
 fi

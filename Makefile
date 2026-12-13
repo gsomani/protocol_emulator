@@ -289,8 +289,8 @@ formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv
 #   asicSynth      the gds workflow's flow up to and including synthesis, locally (~1 minute; Tools/AsicSynth.sh: the same
 #                  tt-support-tools and LibreLane version as CI, yosys 0.71 from PyPI instead of LibreLane's container image,
 #                  the PDK in PDK_ROOT), after make asicSrc, into $(buildDir)/Gds/local in the artifact's layout. The synth
-#                  workflow runs the same script with the container on every push, on through detailed placement
-#                  (LIBRELANE_TO=OpenROAD.DetailedPlacement), and uploads the netlist (synth_netlist)
+#                  workflow runs the same script with the container on every push, on through CTS and global routing
+#                  (LIBRELANE_TO=OpenROAD.GlobalRouting), and uploads the last completed step's netlist (synth_netlist)
 #   formalSynth    formalNetlist on that netlist: the current src/ against what synthesis makes of it, without a GDS run
 .PHONY: formalNetlist gdsNetlist asicSynth formalSynth
 eqyJobs  ?= $(shell nproc)

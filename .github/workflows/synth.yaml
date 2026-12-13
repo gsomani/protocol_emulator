@@ -1,14 +1,15 @@
 name: synth
 
-# The gds workflow's flow up to and including detailed placement, on every push: minutes instead of the GDS run's hours. Tools/AsicSynth.sh
-# runs the same steps as tt-gds-action (tt-support-tools main, tt_tool.py --create-user-config, LibreLane 3.1.0rc1 --dockerized with
-# LibreLane's container image and the PDK version it pins), through synthesis, floorplan, PDN, global placement, the resizer's repair and
-# OpenROAD.DetailedPlacement, then stops (CTS, routing, signoff and the GDS stay with the gds workflow). The synthesised netlist and the
+# The gds workflow's flow up to and including global routing, on every push: a fraction of the GDS run's hours, and routing congestion
+# (GRT-0116) shows here. Tools/AsicSynth.sh runs the same steps as tt-gds-action (tt-support-tools main, tt_tool.py --create-user-config,
+# LibreLane 3.1.0rc1 --dockerized with LibreLane's container image and the PDK version it pins), through synthesis, floorplan, PDN,
+# placement, the resizer's repair, CTS, the timing repair after it and OpenROAD.GlobalRouting, then stops (detailed routing, signoff and
+# the GDS stay with the gds workflow). The netlist of the last step that completed (with the clock tree and the hold buffers) and the
 # sources it came from are uploaded in the layout of the gds run's tt_submission artifact (make formalNetlist GDS_DIR=<unpacked artifact>
-# checks them), with the placement's metrics in tt_submission/stats/metrics.json.
+# checks them), with that step's metrics in tt_submission/stats/metrics.json.
 # The cocotb tests in test/ then run on that netlist (GATES=yes, the PDK cell models ciel fetched), as the gds workflow's gl_test does
-# on the routed one: same Yosys script, so the same gate-level X behaviour, in minutes instead of hours. The netlist upload and the
-# gate-level test run whenever synthesis wrote a netlist, even if a later LibreLane step (e.g. placement) failed.
+# on the routed one, which differs only by the antenna diodes and the fill. The netlist upload and the gate-level test run whenever
+# synthesis wrote a netlist, even if a later LibreLane step (e.g. global routing) failed.
 on: [push, workflow_dispatch]
 
 jobs:
@@ -23,13 +24,13 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Synthesis and placement (LibreLane up to OpenROAD.DetailedPlacement)
+      - name: Synthesis, placement, CTS and global routing (LibreLane up to OpenROAD.GlobalRouting)
         env:
           LIBRELANE_DOCKERIZED: 1
-          LIBRELANE_TO: OpenROAD.DetailedPlacement
+          LIBRELANE_TO: OpenROAD.GlobalRouting
         run: Tools/AsicSynth.sh Build/AsicSynth Build/Gds/local
 
-      - name: Synthesis and placement summary
+      - name: Synthesis, placement and global routing summary
         if: always()
         run: |
           dir=$(ls -d Build/AsicSynth/work/runs/wokwi/*-yosys-synthesis 2> /dev/null | tail -1)
@@ -40,8 +41,9 @@ jobs:
             grep -h -m1 "Chip area for" "$dir"/reports/*.rpt 2> /dev/null || true
             echo "cells: $(grep -cE '^\s*sg13cmos5l_' Build/Gds/local/tt_submission/tt_um_pioEmulator.v 2> /dev/null || echo none)"
             echo '```'
-            echo "## Placement"
-            echo "last step: \`$(basename "${last:-none}")\` (setup slack from the STA after global placement, before repair and CTS)"
+            echo "## Placement, CTS and global routing"
+            echo "last step: \`$(basename "${last:-none}")\` (timing from the last STA before it)"
+            grep -h -A8 "GRT-0096" "$last"/*.log 2> /dev/null | grep -E "Metal|Total" | sed 's/^/    /' || true
             echo '```'
             python3 -I -c 'import json, sys
           m = json.load(open(sys.argv[1]))
