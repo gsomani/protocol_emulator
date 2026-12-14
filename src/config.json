@@ -146,6 +146,10 @@
 
   "GRT_ALLOW_CONGESTION": 0,
 
+  "//": "GRT_ADJUSTMENT - The share of the tracks global routing keeps back (default 0.3). With AREA 0 it ended 20 cells over, by one",
+  "//": "track at most, with Metal3 at about 40 % of its raw tracks.",
+  "GRT_ADJUSTMENT": 0.25,
+
   "IO_PIN_H_LENGTH": 2,
   "IO_PIN_V_LENGTH": 2,
 
