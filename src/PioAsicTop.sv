@@ -6,7 +6,7 @@
 //        uo[1]  = a program is running     uo[2] = last frame rejected
 //        uo[3]  = UART framing error seen  uo[4] = serial activity
 //        uio[7:0] = PIO pins 0..7 (output enable per pin from the engines, open drain through the direction bit)
-// rst_n resets everything.
+// rst_n resets everything, through a two-flop synchroniser (two clocks later, at both ends).
 `default_nettype none
 
 module tt_um_pioEmulator #(
@@ -30,6 +30,15 @@ module tt_um_pioEmulator #(
     input  wire       clk,
     input  wire       rst_n
 );
+    // reset: the pin may change at any time, and every flip-flop samples reset on the clock (all resets are synchronous), so it is
+    // synchronised first: all of them then leave reset on the same clock. It also keeps the pin's input delay off the paths
+    // through the logic that synthesis merges reset into (the worst setup path of the gds run of 787d361)
+    logic rstSync, rstN;
+    always_ff @(posedge clk) begin
+        rstSync <= rst_n;
+        rstN    <= rstSync;
+    end
+
     PioPinsIf   pins ();
     logic [7:0] padOeInvert;
     logic       run, byteValid, frameOk, frameError, uartFrameError, uartTx;
@@ -37,7 +46,7 @@ module tt_um_pioEmulator #(
     PioLoadCore #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .TIMEOUT_CLKS(TIMEOUT_CLKS),
                   .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM),
                   .FIFO_SRAM(FIFO_SRAM), .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .RX_FIFO_SRAM(RX_FIFO_SRAM)) core (
-        .clk(clk), .rstN(rst_n), .uartRx(ui_in[0]), .uartTx(uartTx),
+        .clk(clk), .rstN(rstN), .uartRx(ui_in[0]), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
@@ -49,7 +58,7 @@ module tt_um_pioEmulator #(
 
     logic rejected, uartError, activity;
     always_ff @(posedge clk) begin
-        if (!rst_n) begin
+        if (!rstN) begin
             rejected  <= 1'b0;
             uartError <= 1'b0;
         end else begin
@@ -59,7 +68,7 @@ module tt_um_pioEmulator #(
         end
     end
     PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
-        .clk(clk), .rstN(rst_n), .pulse(byteValid || !uartTx), .stretched(activity));
+        .clk(clk), .rstN(rstN), .pulse(byteValid || !uartTx), .stretched(activity));
 
     assign uo_out = {3'b0, activity, uartError, rejected, run, uartTx};
 

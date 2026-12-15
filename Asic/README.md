@@ -18,12 +18,37 @@ from the directory it runs in, which is the project root in the Tiny Tapeout GDS
 
 The macros are placed by hand (`MACROS` in `src/config.json`): the routing layers stop at Metal4, which the macros
 block, and every macro's supply columns must line up with the stripes `ExtendPowerStripes` runs the full height of the
-core, which a macro placer does not know. Engine 0's two sit along the bottom of the core at the right (TX FIFO, then
-program memory), turned over (`FS`) so that their pins, on the bottom edge of the LEF, face up; engine 1's sit in a row
-along the top at the same x, unturned (`N`), pins facing down. Mirroring in y keeps a macro's columns where they were,
-so a stripe moved onto a column of one row lies on the column of the macro in the other row too. Both rows' pins face
-the band of logic between them, about 520 µm tall, and the left 760 µm of the core is free from bottom to top, with the
-tile's 43 pins above it (on the top edge at x = 30–191 µm). 10 µm between the macros of a row.
+core, which a macro placer does not know. The macros sit in one row along the bottom of the core, turned over (`FS`) so
+that their pins, on the bottom edge of the LEF, face up: engine 0's TX FIFO (x 7.68 µm), a program memory (x 720.48 µm)
+and engine 1's TX FIFO (x 967.2 µm). The other program memory sits at the top at the same x, unturned (`N`), pins
+facing down. So every full-height stripe crosses macros of one type only (mirroring in y keeps a macro's columns where
+they were), each engine's logic sits over its FIFO, and the wiring to the pins runs mostly vertically (Metal2/Metal4)
+instead of along Metal3, the only horizontal routing layer, between two macro rows. The gaps between the macros (about
+9.9 µm) and from the left edge (4.8 µm) are under twice `FP_MACRO_HORIZONTAL_HALO` (5.2 µm), so no sliver of cell rows is
+left between them: pdngen gives a sliver thin stripes whose rail vias short VPWR to VGND (PSM-0043). The top edge,
+with the tile's pins (x 30–191 µm), stays clear.
+
+```
+ y 703 ┌──────────────────────────────────────────────────────────────────┐
+       │ pins (x 30-191)                         [prog mem 1, N]          │
+       │                                                                  │
+       │                standard cells (engines, link, RX FIFOs)          │
+       │                                                                  │
+       │ [ TX FIFO 0, FS            ] [prog mem 0, FS] [ TX FIFO 1, FS   ]│
+ y 0   └──────────────────────────────────────────────────────────────────┘
+        x 0                                                       x 1720
+```
+
+An earlier floorplan (engine 0's macros along the bottom at the right, engine 1's in a row along the top) overflowed
+global routing on Metal3 by thousands of cells; placement density and `GRT_ADJUSTMENT` only reduced it (`Asic/TODO.md`).
+
+**Other flow settings for the SRAM build** (`src/config.json`, each with its reason there): `SYNTH_STRATEGY` `AREA 0`
+(less logic to route), `GRT_ADJUSTMENT` 0.25, `FP_MACRO_HORIZONTAL_HALO` 5.2, detailed routing's antenna repair at 6
+passes with a 20 % margin, and **KLayout DRC instead of Magic DRC** (`RUN_KLAYOUT_DRC` 1, `RUN_MAGIC_DRC` 0, as the prism
+project does): Magic's rules reject the IHP SRAM macros themselves (76,906 errors, all inside them), while the KLayout
+deck is the one the Tiny Tapeout precheck runs. `RUN_KLAYOUT_DRC` is in the part of the file the template marks
+"DO NOT CHANGE". `rst_n` reaches the logic through a two-flop synchroniser (`src/PioAsicTop.sv`), which took the pin's
+input delay off the worst setup path.
 
 **Why only the TX FIFOs.** With all four FIFOs in macros (2026-12-12) global routing failed twice. The macros block
 every routing layer over a fifth of the core, which left 478,000 routing resources against about 684,000 without them,
