@@ -133,12 +133,11 @@
 
   "//": "Save some time",
   "RUN_KLAYOUT_XOR": 0,
-  "RUN_KLAYOUT_DRC": 0,
-
-  "//": "Magic DRC still runs and reports, but does not stop the flow: its rules reject the IHP SRAM macros themselves. In the gds",
-  "//": "run of 787d361 all 76906 errors lay inside the four SRAMs, the same counts in both macros of a type, none outside. Any error",
-  "//": "outside them is ours: check drc.magic.rpt. The KLayout DRC of the Tiny Tapeout precheck (gds run by hand) is the one of record.",
-  "ERROR_ON_MAGIC_DRC": 0,
+  "//": "DRC: KLayout with the PDK deck (the one the Tiny Tapeout precheck runs), not Magic, as prism does (ihp_sram_macro.html).",
+  "//": "Magic reads the SRAM macros' GDS and its rules reject them: 76906 errors in the gds runs of 787d361 and f642527, all inside",
+  "//": "the four SRAMs (the same counts in both macros of a type), none outside.",
+  "RUN_KLAYOUT_DRC": 1,
+  "RUN_MAGIC_DRC": 0,
 
   "//": "Don't put clock buffers on the outputs",
   "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": 0,
