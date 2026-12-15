@@ -49,12 +49,13 @@
   "RUN_LINTER": 1,
   "LINTER_INCLUDE_PDK_MODELS": 1,
 
-  "//": "Six IHP SRAM macros, all turned over (FS) so that their pins (on the bottom edge of the LEF) face the logic: per",
-  "//": "engine the program memory RM_IHPSG13_1P_64x16_c2 (236.8 x 64.36 um) and the TX and RX FIFOs RM_IHPSG13_2P_64x32_c2",
-  "//": "(702.83 x 74.87 um). Engine 0's along the bottom of the core, engine 1's in a second row above it at the same x, so",
-  "//": "that a tile stripe moved onto a macro's Metal4 supply column (Project.ExtendPowerStripes) lies on the column of the",
-  "//": "macro above too; the band between the rows takes their pins' wiring. The top edge, with the tile's pins, stays clear.",
-  "//": "pdngen's own macro grid is left out (PdnCfg.tcl: PDN-0233 otherwise).",
+  "//": "Four IHP SRAM macros: per engine the program memory RM_IHPSG13_1P_64x16_c2 (236.8 x 64.36 um) and the TX FIFO",
+  "//": "RM_IHPSG13_2P_64x32_c2 (702.83 x 74.87 um). Trial floorplan: one row along the bottom, pins up (FS): engine 0's FIFO,",
+  "//": "a program memory, engine 1's FIFO; the other program memory at the top (N, pins down) at the same x as the one below, so",
+  "//": "every full-height stripe (Project.ExtendPowerStripes) crosses macros of one type only. Each engine's logic then sits",
+  "//": "over its FIFO and the pins' wiring runs mostly vertically (Metal2/Metal4), not along Metal3 between two macro rows.",
+  "//": "Gaps under 2 x FP_MACRO_HORIZONTAL_HALO (and the left edge within the halo) leave no cell-row slivers between macros.",
+  "//": "The top edge, with the tile's pins (x 30-191), stays clear. pdngen's own macro grid is left out (PdnCfg.tcl: PDN-0233).",
   "MACROS": {
     "RM_IHPSG13_1P_64x16_c2": {
       "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_64x16_c2.gds"],
@@ -69,8 +70,8 @@
         "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_64x16_c2_slow_1p08V_125C.lib"]
       },
       "instances": {
-        "core.slice0.block.g.programRam.macro": {"location": [1479.36, 3.78], "orientation": "FS"},
-        "core.slice1.block.g.programRam.macro": {"location": [1479.36, 601.02], "orientation": "N"}
+        "core.slice0.block.g.programRam.macro": {"location": [720.48, 3.78], "orientation": "FS"},
+        "core.slice1.block.g.programRam.macro": {"location": [720.48, 638.82], "orientation": "N"}
       }
     },
     "RM_IHPSG13_2P_64x32_c2": {
@@ -86,8 +87,8 @@
         "nom_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_2P_64x32_c2_slow_1p08V_125C.lib"]
       },
       "instances": {
-        "core.slice0.block.engine.txFifo.g.macro": {"location": [766.08, 3.78], "orientation": "FS"},
-        "core.slice1.block.engine.txFifo.g.macro": {"location": [766.08, 601.02], "orientation": "N"}
+        "core.slice0.block.engine.txFifo.g.macro": {"location": [7.68, 3.78], "orientation": "FS"},
+        "core.slice1.block.engine.txFifo.g.macro": {"location": [967.2, 3.78], "orientation": "FS"}
       }
     }
   },
