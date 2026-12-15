@@ -158,6 +158,11 @@
   "//": "track at most, with Metal3 at about 40 % of its raw tracks.",
   "GRT_ADJUSTMENT": 0.25,
 
+  "//": "Detailed routing's antenna repair: 6 passes with a 20 % margin (defaults 3 and 10). In the gds run of 7ff9455 one net",
+  "//": "(net2842, Metal3, cumulative ratio 203.7 of 200) was left after the default passes.",
+  "DRT_ANTENNA_REPAIR_ITERS": 6,
+  "DRT_ANTENNA_REPAIR_MARGIN": 20,
+
   "IO_PIN_H_LENGTH": 2,
   "IO_PIN_V_LENGTH": 2,
 
