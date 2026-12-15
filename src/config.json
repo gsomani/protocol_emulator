@@ -50,7 +50,7 @@
   "LINTER_INCLUDE_PDK_MODELS": 1,
 
   "//": "Four IHP SRAM macros: per engine the program memory RM_IHPSG13_1P_64x16_c2 (236.8 x 64.36 um) and the TX FIFO",
-  "//": "RM_IHPSG13_2P_64x32_c2 (702.83 x 74.87 um). Trial floorplan: one row along the bottom, pins up (FS): engine 0's FIFO,",
+  "//": "RM_IHPSG13_2P_64x32_c2 (702.83 x 74.87 um). Floorplan: one row along the bottom, pins up (FS): engine 0's FIFO,",
   "//": "a program memory, engine 1's FIFO; the other program memory at the top (N, pins down) at the same x as the one below, so",
   "//": "every full-height stripe (Project.ExtendPowerStripes) crosses macros of one type only. Each engine's logic then sits",
   "//": "over its FIFO and the pins' wiring runs mostly vertically (Metal2/Metal4), not along Metal3 between two macro rows.",
