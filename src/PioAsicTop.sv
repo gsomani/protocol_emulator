@@ -63,7 +63,7 @@ module tt_um_pioEmulator #(
     // the 10BASE-T PHY: TD on uo[6:5], RD on ui[2:1], the MII on engine pins 8-20
     PioAsicEthernet ethernet (
         .clk(clk), .rstN(rstN), .run(run), .pinsOut(pinsOutAll), .pinsDir(pinsDirAll),
-        .plusRD(ui_in[1]), .minusRD(ui_in[2]), .pinsIn(miiIn), .plusTD(plusTD), .minusTD(minusTD));
+        .enable(ui_in[7]), .plusRD(ui_in[1]), .minusRD(ui_in[2]), .pinsIn(miiIn), .plusTD(plusTD), .minusTD(minusTD));
 
     logic rejected, uartError, activity;
     always_ff @(posedge clk) begin
@@ -81,5 +81,5 @@ module tt_um_pioEmulator #(
 
     assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTx};
 
-    wire unused = &{ena, ui_in[7:3], 1'b0};
+    wire unused = &{ena, ui_in[6:3], 1'b0};
 endmodule

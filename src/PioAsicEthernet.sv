@@ -7,6 +7,7 @@
 module PioAsicEthernet (
     input  logic        clk,
     input  logic        rstN,
+    input  logic        enable,                   // ui_in[7]: the PHY on; low holds it in reset and the MII reads 0
     input  logic        run,                      // an engine program is running
     input  logic [31:0] pinsOut,                  // the engines' pin outputs and directions (engine 0's MII outputs)
     input  logic [31:0] pinsDir,
@@ -24,11 +25,16 @@ module PioAsicEthernet (
     localparam int MII_RX_CLOCK_PIN = 19;
     localparam int MII_CRS_PIN      = 20;
 
+    // while off the PHY is in reset (quiet pads, no toggling) and the engines see 0 on pins 8 and up, as without a PHY: in the
+    // gate-level simulation an engine's unloaded program memory reads X, and only constant pins keep that X out of the core
+    logic phyRstN;
+    assign phyRstN = rstN && enable;
+
     // TXD and TX_EN from engine 0's pins: they count only while a program runs and the pin's direction is set
     logic       enableTX;
     logic [3:0] dataTX;
     always_ff @(posedge clk) begin
-        if (!rstN) begin
+        if (!phyRstN) begin
             enableTX <= 1'b0;
             dataTX   <= '0;
         end else begin
@@ -40,22 +46,22 @@ module PioAsicEthernet (
     logic       clockTX, validRX, clockRX, carrierRX;
     logic [3:0] dataRX;
     EthernetTX #(.NLP_PERIOD_CLOCKS(960_000), .NLP_PULSE_CLOCKS(6), .CLOCKS_PER_HALF_BIT(3), .START_OF_IDLE_CLOCKS(18)) ethernetTX (
-        .clk(clk), .rstN(rstN), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(),
+        .clk(clk), .rstN(phyRstN), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(),
         .plusTD(plusTD), .minusTD(minusTD));
 
     logic lineRX;
     EthernetRX #(.HALF_SAMPLES(1'b1), .CLOCKS_PER_BIT(6), .WINDOW(3), .WINDOW_EARLY(3), .ACQUIRE_ERROR(2), .FRACTION(64),
                  .HIGH_CLOCKS(10), .MIN_PERIOD(20)) ethernetRX (
-        .clk(clk), .rstN(rstN), .plusRX(plusRD), .minusRX(minusRD), .lineRX(lineRX), .dataRX(dataRX),
+        .clk(clk), .rstN(phyRstN), .plusRX(plusRD), .minusRX(minusRD), .lineRX(lineRX), .dataRX(dataRX),
         .validRX(validRX), .clockRX(clockRX), .carrier(carrierRX));
 
     always_comb begin
         pinsIn                        = '0;
-        pinsIn[MII_TX_CLOCK_PIN]      = clockTX;
-        pinsIn[MII_RXD_PIN +: 4]      = dataRX;
-        pinsIn[MII_RX_DV_PIN]         = validRX;
-        pinsIn[MII_RX_CLOCK_PIN]      = clockRX;
-        pinsIn[MII_CRS_PIN]           = carrierRX;
+        pinsIn[MII_TX_CLOCK_PIN]      = clockTX && enable;
+        pinsIn[MII_RXD_PIN +: 4]      = dataRX & {4{enable}};
+        pinsIn[MII_RX_DV_PIN]         = validRX && enable;
+        pinsIn[MII_RX_CLOCK_PIN]      = clockRX && enable;
+        pinsIn[MII_CRS_PIN]           = carrierRX && enable;
     end
 
     wire unused = &{lineRX, pinsOut[31:21], pinsOut[7:0], pinsDir[31:13], pinsDir[11:0], 1'b0};
