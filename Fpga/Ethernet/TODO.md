@@ -204,14 +204,25 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
      steps again. With `FRACTION` 64 (`phy60Fraction`) it matches the 120 MHz receiver on the recordings of the Dock's
      RTL8201F and the router (`EthernetRecording60Tb`, receive only): all as recorded and at ±200 ppm, 54 of 54 plays at
      ±10 ns of jitter (120 MHz: 54), 47 at ±12 (44), 25 at ±14 (27), and the highs −15 to +10 ns each side (the same);
-     on the synthetic line (`EthernetRX60Tb`) all 10 long frames to ±12 ns, 9 at ±14. The transmitter has no 60 MHz
-     version yet (`EthernetRecording60Tb` skips it). Costs: falling-edge flops (the clock tree's both edges, a half
-     clock path from them), and two pair-value updates in one clock.
-2. **FPGA at 60 MHz.** `EthernetPLL` can make exactly 60 MHz (27 × 20 / 9): run the 6-clock PHY on the board and
-   redo the T18 loopback. The only physical test of what goes on the chip.
-3. **RTL.** The PHY into `src/` (one copy for FPGA and ASIC), a clocks-a-bit parameter, the ÷2 core clock, the MII
-   crossing, the MII on engine pins 8–20 with `PioLoadTop`'s TX_EN gating, `EthMacTX` and `EthMacRX` retimed for
-   30 MHz.
+     on the synthetic line (`EthernetRX60Tb`) all 10 long frames to ±12 ns, 9 at ±14. The transmitter at 60 MHz (3 clocks
+     a half-bit) matches the RTL8201F's five transmit recordings as at 120 MHz (`make phy60Sim`, 41d0e83): bytes, 56
+     preamble bits, mid-bit edges within 1.12 samples, start of idle 300 ns. Costs: falling-edge flops (the clock
+     tree's both edges, a half clock path from them), and two pair-value updates in one clock.
+   - **Area: passed (2026-12-17, trial branch `ethAsicTrial`, not for merging).** The PHY on the chip (`src/Ethernet`,
+     `PioAsicEthernet`, enable strap on `ui[7]`) adds about 17,500 µm² to the second yosys `Chip area` line: 342,687
+     (`cmos5l`) to 360,219, +5 %; the SRAM macros are not in it. The gate-level cocotb test passes on the trial's
+     netlist (the `synth` job, 26a1802), with the PHY off (`ui[7]` low). Open: the post-route timing at 16.7 ns (the
+     `gds` job) and the generated-clock SDC.
+2. **FPGA at 60 MHz: done (2026-12-17).** `PioLoadTop` and `EthernetPLL` take `PHY_MHZ` (120, or 60: the rPLL at
+   27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` builds `Build/Phy60/PioLoadTop.fs` (the
+   PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` runs the whole top level
+   at 60 MHz (`PioLoadTopEthernet60Tb`: both frames out and back). On the board ([T19](../../docs/Site/HardwareTests.md#hwT19)):
+   the T18 loopback, 100 of 100 frames back unchanged (and 200 of 200 in a second run), the received line on the
+   analyser with the same burst lengths as at 120 MHz. The one physical test of what goes on the chip.
+3. **RTL.** Done: the PHY in `src/Ethernet` (one copy for FPGA and ASIC, 26a1802; `Fpga/Ethernet` keeps the PLL, the
+   recorder and the RMII parts), a clocks-a-bit parameter (`PHY_MHZ`), and in the trial the MII on engine pins 8–20 with
+   TX_EN gating (`PioAsicEthernet`, on the chip clock). Open: the ÷2 core clock (the PHY at 60 MHz, the engines at
+   30), the MII crossing between them, `EthMacTX` and `EthMacRX` retimed for 30 MHz.
 4. **Frame sizes.** Transmit fits: 4 bytes a word, 64-word TX FIFO, frames up to about 244 bytes. Receive does not:
    `EthMacRX` stores 6 nibbles a word, so the 16-word RX FIFO holds 48 bytes, under the 64-byte minimum frame (22
    words). Either accept short received frames (a loopback with short frames), or pack 8 nibbles a word with a longer

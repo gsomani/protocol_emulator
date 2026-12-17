@@ -581,6 +581,16 @@ Both are outputs and inputs of the same bank, so plain jumpers will do; a series
 
 **Result:** transmit: three frames, each a 57.8–57.9 µs burst with 1033 edges on each pad; 124 link pulses on TD+ only, 2–3 samples (24 MS/s) wide, 16.0014 ms apart, the first 16.001 ms after each frame. Loopback: 10, 100 and 10 frames of 68 to 327 bytes came back unchanged; on B14 each frame was a burst of its length (60.6 µs for 68 bytes, 29.6 µs more for every 37 bytes), and the line held 1 between frames, as `PairInput` keeps its last value while the pair is idle. Both halves run on the one 120 MHz clock and the wires are short, so this does not test a partner's clock offset or a cable's levels: `EthernetRecordingTb` covers the first in simulation, a link to a laptop (through a MagJack) would cover the second; it is not planned (`Fpga/Ethernet/TODO.md`).
 
+### T19: our PHY at 60 MHz, looped back {#hwT19}
+
+**Passed on the board on 2026-12-17.** The same check as [T18](#hwT18) with the PHY at 60 MHz (6 clocks a bit, the receiver sampling on both clock edges), the clock of the ASIC's PHY: the only physical test of what goes on the chip (`Fpga/Ethernet/TODO.md`, the ASIC, step 2).
+
+1. FPGA: `make phy60Top` (`Build/Phy60/PioLoadTop.fs`: `PioLoadTop` with `PHY_CLOCK_MHZ=60`, the rPLL at 27 × 20 / 9), then `openFPGALoader -b tangprimer20k --freq 2000000 Build/Phy60/PioLoadTop.fs`. Nextpnr: the PHY clock 112 MHz (PASS at 60), the core 44 MHz (PASS at 27).
+2. The same jumpers as T18 (J6 pin 7 to 6, 8 to 5), `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1`, then `python3 Tools/PioEthernet.py loopback 100 --port /dev/ttyUSB1`. Expected: `100 of 100 frame(s) came back unchanged`.
+3. The analyser on pin 9 (B14, `probeRX`, here channel D4) at 24 MS/s while a loopback runs: one burst per frame, the line held at 1 between them.
+
+**Result:** loopback 100 of 100 and, in a second run during the capture, 200 of 200 frames back unchanged. On `probeRX` four bursts of 60.8, 90.4, 120.0 and 268.0 µs (930 to 4,048 edges, the line high between them): the same lengths as T18 (60.6 µs for 68 bytes, 29.6 µs more for every 37 bytes). As T18, both halves run on one clock and the wires are short, so a partner's clock offset and a cable's levels are not tested; the simulation covers the first (`make phy60Sim`). Two JTAG loads failed with `usb bulk write failed` and `unable to open ftdi device: -6` while the Saleae analyser was re-enumerating on the same bus; with it unplugged and the Dock replugged straight into the laptop, the load worked first time (the analyser was plugged back in after the load, which is safe).
+
 ## One wiring for the Pico tests {#hwWiring}
 
 The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them.
@@ -649,5 +659,6 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 | T16 | 10BASE-T through the Dock's PHY | 2026-12-11 | PASS: frames received with a good FCS, a frame sent seen by tcpdump |
 | T17 | Recording the line | 2026-12-12 | Done: 9 recordings, both pairs (the reference data in `Fpga/Ethernet/Recordings`) |
 | T18 | 10BASE-T through our own PHY, looped back | 2026-12-12 | PASS: frames on the pads at the right length, 120 of 120 frames back unchanged |
+| T19 | Our own PHY at 60 MHz, looped back | 2026-12-17 | PASS: 100 of 100 and 200 of 200 frames back unchanged, the received line's bursts as at 120 MHz |
 
 Notes: T2 as originally specified (a USB-serial adapter) was not run; its adapter-free variant tests the same claim, that real UART silicon decodes the PIO transmitter's frames and the PIO receiver decodes real UART frames, but both ends share one chip and clock, so it does not test a different baud clock. The Pico tests send printable ASCII only. No test has used a real SPI or I2C device other than the Pico, and SCK, SCL and SDA have not been captured with a logic analyser.
