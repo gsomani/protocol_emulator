@@ -401,7 +401,7 @@ src_PioFifoSramTb  = Fpga/Sim/PioFifoTb.cpp src/Pio/PioFifo.sv $(sramTbSrc)
 vlx_PioFifoSramTb := -GDEPTH=64 -GSRAM=1 -DFUNCTIONAL -CFLAGS -DFIFO_DEPTH=64
 sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
 top_PioAsicTb        := PioAsicDut
-src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(pioEngineSv) $(sramTbSrc)
+src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
