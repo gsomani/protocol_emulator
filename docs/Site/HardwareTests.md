@@ -591,6 +591,41 @@ Both are outputs and inputs of the same bank, so plain jumpers will do; a series
 
 **Result:** loopback 100 of 100 and, in a second run during the capture, 200 of 200 frames back unchanged. On `probeRX` four bursts of 60.8, 90.4, 120.0 and 268.0 µs (930 to 4,048 edges, the line high between them): the same lengths as T18 (60.6 µs for 68 bytes, 29.6 µs more for every 37 bytes). As T18, both halves run on one clock and the wires are short, so a partner's clock offset and a cable's levels are not tested; the simulation covers the first (`make phy60Sim`). Two JTAG loads failed with `usb bulk write failed` and `unable to open ftdi device: -6` while the Saleae analyser was re-enumerating on the same bus; with it unplugged and the Dock replugged straight into the laptop, the load worked first time (the analyser was plugged back in after the load, which is safe).
 
+## Regression smoke set {#hwSmoke}
+
+T1 to T19 ran on the RTL of their dates. The FPGA and the ASIC build from the same `src/`, so a later change there can break
+a board result that only the board would show: CI builds the bitstream but does not run it. Run this set **once on the final
+RTL**, after the last change to `src/`, `Fpga/` or a `.pio` program, and again after any later change to the engine, the
+host link or the PHY. It is one pass of the tests that cover each part, not a repeat of all nineteen: about an hour with
+the wiring in place.
+
+**Before starting.** `make sim`, then `make loadTop` (the bitstream, built from the current tree), and note the commit
+(`git rev-parse --short HEAD`) in the log below. A dirty tree is not a smoke run.
+
+| Step | Test | What it covers | Setup | Command, and the line that passes |
+|---|---|---|---|---|
+| S1 | [T15](#hwT15) CRC and XOR | The engine's data path and the host link, with nothing wired | Dock alone; `make loadTopProg` | `python3 Tools/CrcHwCheck.py run --port /dev/ttyUSB1`: `PASS: 252 of 252 answers from the board equal the model's` |
+| S2 | [T4](#hwT4) SPI loopback | A program loaded over the link runs on real pins; the error statuses | J5 pin 5 to pin 7; same bitstream | `PioLoad.py` of `SpiCpha0.pio` (the T4 arguments), then `python3 Tools/PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256`: `PASS: 256 byte(s) came back unchanged through SPI`; a corrupted load frame gives status 1 |
+| S3 | [T1](#hwT1) UART, both ways and duplex | The engine against the Pico's PIO, two engines at once | The [Pico wiring](#hwWiring); `PioUartPartner` flashed | `python3 Tools/UartPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0`: `PASS: 160 bytes from the Pico and 400 bytes to it, every frame intact, on one bitstream`; then the same with `--duplex` |
+| S4 | [T5](#hwT5) I2C | Open-drain pads, inverted output enable, the NAK path | Same wiring; `I2cSlaveRegisters` flashed | `PioI2c.py load --sdaPad 1 --clkDiv 42`; `probe 50` prints `50: ack`; `roundtrip 50 --reg 20 --bytes 32` prints `PASS`; `probe 52` prints `52: no answer` |
+| S5 | [T11](#hwT11) and [T12](#hwT12) USB host, one engine pair and two | The longest program, the CRC unit, the engine's timing against a real device | Same wiring and T11's 10 kΩ from D+ to GND; `UsbDevicePio` flashed | `python3 Tools/UsbPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` prints `PASS: enumerated the Pico (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`, then `UsbTwoPicoCheck.py` with the same arguments prints `PASS: enumerated the Pico on two engines (address 5, configuration 1), 4 reports polled, and its counters moved as the host's did`. Before it, the Pico's line must read `pins dp=0 dm=1` with `bad` not rising |
+| S6 | [T19](#hwT19) Ethernet, our PHY at 60 MHz | The PHY, the MII crossing and the MAC programs, as on the chip | J6 jumpers 7 to 6 and 8 to 5; the 60 MHz bitstream (`make phy60Top`, then `openFPGALoader -b tangprimer20k --freq 2000000 Build/Phy60/PioLoadTop.fs`) | `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1`, then `loopback 100`: `100 of 100 frame(s) came back unchanged` |
+
+**Order and wiring.** S1 and S2 first, with the Pico unplugged from J5. Then wire the Pico for S3 to S5, which share one
+bitstream and one wiring. S6 needs its own bitstream and the J6 jumpers, so it goes last; keep the RGB LCD off J7. If the
+Dock's serial port stops answering, replug the Dock (with the logic analyser unplugged) before calling a step failed; see
+[troubleshooting](#hwTroubleshooting).
+
+**What counts as a pass.** Every step prints its pass line on the first run. A step that needs a second try is a finding, not
+a pass: write down what changed between the runs. A failure on the final RTL is a regression until a bisect between the
+last good commit (the date in the [results](#hwResults)) and this one shows otherwise.
+
+**Log.** One row per run; fill it in when the set is run on a frozen tree.
+
+| Commit | Date | S1 | S2 | S3 | S4 | S5 | S6 | Notes |
+|---|---|---|---|---|---|---|---|---|
+| `e28b103` | 2026-12-17 to 2026-12-18 | PASS 252 of 252 | PASS 256 and 512 bytes; corrupted frame status 1 | PASS 160 in and 400 out, plain and duplex | PASS probe, read, write, 32-byte roundtrip, absent device | PASS T11 and T12 | PASS 100 of 100 | First run of the set. The tree had only uncommitted documentation changes, so the RTL and the `.pio` programs were those of the commit; the bitstreams were built from it (`make loadTop` 23:12, `make phy60Top` 00:19). T6, T7, T9 variant B and T10 also passed on it. Findings: S5 needs the 10 kΩ D+ resistor and S2 and S4 need it off; a Pico that ignored the 1200 baud reboot needed BOOTSEL by hand once (a hung binary) and a software retry once (after `probe 52` left the I2C bus stuck); S2 failed while the Pico's five wires were still on J5 |
+
 ## One wiring for the Pico tests {#hwWiring}
 
 The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them.
@@ -632,6 +667,9 @@ The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pin
 | Only some byte values fail | Check wiring noise first; the rotating test character makes failures periodic every 95 rounds |
 | Pico LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
 | `Input/output error`, `bad checksum`, `no acknowledgement` in bursts | A stuck FT2232 channel of the Dock's serial bridge: `usbreset 0403:6010`, or unplug the Dock for about 10 s; a flash write can stop the same way ([T13](#hwT13)) |
+| `make -C Pico flash` prints `rebooting the Pico ... into BOOTSEL` and then `No accessible RP-series devices in BOOTSEL mode were found`; the Pico still lists as `c0de:cafe` and even `stty -F /dev/ttyACM0` never returns | The test binary on the Pico has hung, so it cannot take the 1200 baud reboot request. Unplug the Pico, hold BOOTSEL while plugging the cable back in (it lists as `2e8a:000f`), release, and run the flash again |
+| `openFPGALoader` shows no progress for minutes (a load takes about a minute) and `/dev/ttyUSB0` is missing | The Dock's bridge is stuck, usually after the logic analyser re-enumerated on the same bus. Kill the load, unplug the analyser, replug the Dock, check that both `/dev/ttyUSB0` and `/dev/ttyUSB1` are back, and load again with `timeout 150 openFPGALoader -b tangprimer20k --freq 2000000 <bitstream>` |
+| The Pico's USB line reads `pins dp=1 dm=1` and `bad` rises by about 1,000 a second | D+ is floating high, the FPGA pad's weak pull-up against the Pico's weak pull-down. The 10 kΩ (4.7 kΩ to 22 kΩ) resistor from D+ to GND is missing, has a leg not touching, or is too large (brown, black, green is 1 MΩ). The idle line must read `dp=0 dm=1` before any T11 to T14 run ([T11](#hwT11)) |
 
 Each test above also has its own list of things to check when it fails: [T8](#hwT8), [T9](#hwT9), [T11](#hwT11).
 
