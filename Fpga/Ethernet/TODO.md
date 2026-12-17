@@ -27,7 +27,7 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 
 ## Remaining steps
 
-None. Dropped, not done:
+On the FPGA, none. The ASIC is [below](#the-asic-our-phy-on-the-chip-the-goal). Dropped, not done:
 
 - Laptop and Wireshark through a MagJack (our PHY on a live link: line levels through a transformer, link pulses
   seen by a real NIC, live receive). Our PHY is checked against recordings of a real PHY and by loopback only.
@@ -179,6 +179,36 @@ words a byte); a timed trigger for link pulses.
   the difference); the exact rounding of the loop correction is checked only by a one-off script, not by the bench.
 - **ASIC.** No PLL in the SG13CMOS5L PDK (stdcell, io, sram only). The Tiny Tapeout demo board can supply up to
   66.5 MHz, so a PHY on the ASIC could run at 60 MHz (6 clocks a bit; the RTL assumes a whole number) with the rest
-  of the chip on a generated 10 MHz clock (`create_generated_clock -divide_by 6`) and the MII crossing through the
-  existing synchronisers. First check: run `EthernetRXTb` with 6 clocks a bit and see the jitter margin; then synthesis
-  and timing of the PHY in SG13CMOS5L, and its area in the 8×4 tiles.
+  of the chip on a generated 30 MHz clock (`create_generated_clock -divide_by 2`, 60 MHz in, as the chip's clock
+  port) and the MII crossing through the existing synchronisers. Not ÷6 (10 MHz): USB low speed needs 18 engine
+  cycles a bit (667 ns), which is 27–30 MHz, and USB runs on the chip. The chip would then need a 60 MHz clock
+  input. First check: run `EthernetRXTb` with 6 clocks a bit and see the jitter margin; then synthesis and timing of
+  the PHY in SG13CMOS5L, and its area in the 8×4 tiles.
+
+## The ASIC: our PHY on the chip (the goal)
+
+Not MII pins for an external PHY: the PHY itself (`EthernetTX`, `EthernetRX`, `PairInput`: Manchester coding, link
+pulses, clock recovery, squelch) goes into the chip, with the line pairs on pins (TD± on `uo_out[6:5]`, RD± on
+`ui_in[2:1]`, all four free) and the MII internal, on engine pins 8–20 as in `PioLoadTop`. Only the line driver
+parts stay outside (series resistors, magnetics, receive bias): a digital flow has no analog cells. Written
+2026-12-17; deadline 2027-01-18, and `cmos5l` as it is stays the fallback submission.
+
+1. **Gates** (stop here if one fails): jitter margin at 6 clocks a bit (`EthernetRXTb`, `EthernetRecordingTb` with
+   the recordings decimated); `make asicSynth` area and timing of the PHY at 60 MHz (16.7 ns period); whether the
+   Tiny Tapeout flow takes a generated-clock SDC (`PNR_SDC_FILE`, `SIGNOFF_SDC_FILE`).
+2. **FPGA at 60 MHz.** `EthernetPLL` can make exactly 60 MHz (27 × 20 / 9): run the 6-clock PHY on the board and
+   redo the T18 loopback. The only physical test of what goes on the chip.
+3. **RTL.** The PHY into `src/` (one copy for FPGA and ASIC), a clocks-a-bit parameter, the ÷2 core clock, the MII
+   crossing, the MII on engine pins 8–20 with `PioLoadTop`'s TX_EN gating, `EthMacTX` and `EthMacRX` retimed for
+   30 MHz.
+4. **Frame sizes.** Transmit fits: 4 bytes a word, 64-word TX FIFO, frames up to about 244 bytes. Receive does not:
+   `EthMacRX` stores 6 nibbles a word, so the 16-word RX FIFO holds 48 bytes, under the 64-byte minimum frame (22
+   words). Either accept short received frames (a loopback with short frames), or pack 8 nibbles a word with a longer
+   RX FIFO (more flops; routing is tight). Decide from the area in step 1.
+5. **Tests.** An ASIC testbench (`PioAsicEthernetTb`), `EthernetLoop` formal at 6 clocks, `gl_test` with the loopback
+   (TD to RD, as T18).
+6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
+   2027-01-08, else ship `cmos5l` unchanged.
+
+Open: the pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
+802.3's ±100 ppm for the transmitter.
