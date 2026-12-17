@@ -226,14 +226,14 @@ endif
 # the CRC unit and XOR over the UART link: the script of Tools/CrcHwCheck.py (the same run as on the board) and the words the reference model predicts
 $(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,$(pioTool) Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
-ifneq ($(target),asic)
 # 10BASE-T: the transmit MAC on engine 0 and the receive MAC on engine 1 (settings in Tools/PioEthernet.py), the frames' words
-# and the go (an IRQ frame)
+# and the go (an IRQ frame). On the ASIC target the frames are short (the chip's receive FIFO holds 47 bytes of a frame)
 ethMacTXLoadArgs := --clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 --pinsOutInit 0x0 --pinsDirInit 0x1F00
 ethMacRXLoadArgs := --engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0
 $(eval $(call loadFrame,EthMacTX,$(ethMacTXLoadArgs)))
 $(eval $(call loadFrame,EthMacRX,$(ethMacRXLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2,Eth_$(i).hex) Eth_go.hex Eth_go1.hex Eth_frames.txt,Tools/PioEthernet.py,python3 Tools/PioEthernet.py script --dry-run $$(frameDir)/Eth_))
+ifneq ($(target),asic)
 # the recorder of PioLoadTopRMII (EthRecorder): its reader on engine 1 (settings in Tools/EthRecorder.py) and the trigger words
 ethRecReadLoadArgs := --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 --setCount 1 --sideBase 5 --outBase 5 --outCount 3 --inShift right --autoPush 32 --outShift right --pinsOutInit 0x0 --pinsDirInit 0xE0
 $(eval $(call loadFrame,EthRecRead,$(ethRecReadLoadArgs)))
@@ -353,7 +353,7 @@ asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioCrcH
                 $(if $(asicUsb),PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb)
 # the 10BASE-T PHY at 120 MHz (src/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
-tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
+tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb PioAsicEthernetTb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
 # built but not run by loaderSim: the PHY at 60 MHz (Fpga/Ethernet/TODO.md, the ASIC), run by hand: make phy60Sim
 phy60Tbs     := EthernetRX60Tb EthernetRecording60Tb PioLoadTopEthernet60Tb
 cppTbName    := $(tbName) $(engineTbName) $(phy60Tbs)
@@ -450,6 +450,11 @@ top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 # the board top level with the PHY at its own 120 MHz (EthernetPLL's simulation clock, SIM_CLOCK_120), the pair looped back:
 # EthMacTX sends frames and EthMacRX gets them back (the RX words go to Build/EthernetRxWords.txt, which PioEthernet.py decodes)
+# the ASIC top level with the PHY on and the pair looped back: the same frames (short ones, Build/FramesAsic) out and back; the
+# MII between the 60 MHz PHY and the 30 MHz core (Build/EthernetAsicRxWords.txt for PioEthernet.py decode)
+top_PioAsicEthernetTb := PioAsicEthernetDut
+src_PioAsicEthernetTb := Fpga/Sim/PioAsicEthernetTb.cpp Fpga/Sim/PioAsicEthernetDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
+vlx_PioAsicEthernetTb := -DFUNCTIONAL -CFLAGS -DASIC_TARGET -CFLAGS -DPHY_MHZ=60
 top_PioLoadTopEthernetTb := PioLoadTopEthernetDut
 src_PioLoadTopEthernetTb := Fpga/Sim/PioLoadTopEthernetTb.cpp Fpga/Sim/PioLoadTopEthernetDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 vlx_PioLoadTopEthernetTb := -DSIM_CLOCK_120
@@ -475,6 +480,7 @@ loaderSim: asicFrames $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRxWords.txt --expect 2
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRMIIRxWords.txt --expect 2
+	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetAsicRxWords.txt --expect 2
 	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingTX.txt --check tx
 	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingRX.txt --check rx
 	for r in $(recordingTX); do python3 Tools/EthRecorder.py compare --file Fpga/Ethernet/Recordings/$$r.txt --ours $(buildDir)/EthernetRecording/$${r}Ours.txt || exit 1; done

@@ -219,10 +219,19 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    at 60 MHz (`PioLoadTopEthernet60Tb`: both frames out and back). On the board ([T19](../../docs/Site/HardwareTests.md#hwT19)):
    the T18 loopback, 100 of 100 frames back unchanged (and 200 of 200 in a second run), the received line on the
    analyser with the same burst lengths as at 120 MHz. The one physical test of what goes on the chip.
-3. **RTL.** Done: the PHY in `src/Ethernet` (one copy for FPGA and ASIC, 26a1802; `Fpga/Ethernet` keeps the PLL, the
-   recorder and the RMII parts), a clocks-a-bit parameter (`PHY_MHZ`), and in the trial the MII on engine pins 8–20 with
-   TX_EN gating (`PioAsicEthernet`, on the chip clock). Open: the ÷2 core clock (the PHY at 60 MHz, the engines at
-   30), the MII crossing between them, `EthMacTX` and `EthMacRX` retimed for 30 MHz.
+3. **RTL: done (2026-12-17).** The PHY in `src/Ethernet` (one copy for FPGA and ASIC, 26a1802), the clocks-a-bit parameter
+   (`PHY_MHZ`), and on the chip (trial branch, 1ab3ea9): the chip clock 60 MHz (`info.yaml`, `CLOCK_PERIOD` 16.667), the PHY
+   on it, the engines on `clkHalf`, half of it (`src/ClockHalf.sv`: a toggle flop, the core's reset delayed 6 clocks so
+   that it sees clock edges), the generated-clock SDC (`src/PioAsic.sdc`, `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE`), the MII on
+   engine pins 8–20 with TX_EN gating (`PioAsicEthernet`: TXD and TX_EN leave the engine domain from flops, the engines read
+   the PHY's outputs through their input synchronisers, `ui[7]` synchronised into both domains). Local flow (podman, up to
+   global routing): CTS builds a tree for `clkHalf` (461 buffers), no congestion (Metal2/3/4 45/49/6 %), typical corner
+   setup +4.85 ns, hold met after the repair (the `clk` to `clkHalf` crossings needed about 1 ns), 34,777 instances. The
+   MACs need no retiming: `EthMacTX` and `EthMacRX` (`clkDiv 1`, they follow TX_CLK and RX_CLK) work as they are at 30 MHz.
+   `PioAsicEthernetTb` (`make loaderSim`; the chip top, `ui[7]` high, TD looped into RD, PIO_TARGET=asic frames): two short
+   frames (25 and 38 bytes, `Tools/PioEthernet.py script` with `PIO_TARGET=asic`) out bit for bit on the line, and back
+   through the receiver (9 and 13 RX words, `decode --expect 2`: FCS good), TXD/TX_EN change at most 9 of the PHY's 24 clocks
+   after TX_CLK rises (limit 22). Open: the same on the gate-level netlist (step 5).
 4. **Frame sizes.** Transmit fits: 4 bytes a word, 64-word TX FIFO, frames up to about 244 bytes. Receive does not:
    `EthMacRX` stores 6 nibbles a word, so the 16-word RX FIFO holds 48 bytes, under the 64-byte minimum frame (22
    words). Either accept short received frames (a loopback with short frames), or pack 8 nibbles a word with a longer

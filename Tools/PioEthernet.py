@@ -32,7 +32,7 @@ import sys
 import zlib
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, buildDataFrame, buildIrqFrame, frameToHex
+from PioFrame import MAX_DATA_WORDS, TARGET, buildDataFrame, buildIrqFrame, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 TOOLS = Path(__file__).resolve().parent
@@ -260,7 +260,16 @@ def loadPrograms(port, which=("tx", "rx")):
 
 # the frames of the simulation script (PioLoadTopEthernetTb.cpp): a short frame (padded to the minimum), and a long one
 # with an odd number of bytes that needs two data frames and ends in the middle of a word
+ASIC_RX_FIFO_WORDS = 16             # the chip's receive FIFO: six samples a word, so a frame back must be at most 47 bytes
+
+
 def simFrames():
+    if TARGET == "asic":
+        # frames the chip's 16-word receive FIFO can take, with their FCS and without the padding to 64 bytes (a loopback
+        # does not need the minimum length): 25 and 38 bytes, 9 and 13 RX words
+        return [withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + b"PioAsic"),
+                withFcs(bytes.fromhex("001122334455") + DEFAULT_SOURCE + (0x0800).to_bytes(2, "big")
+                        + bytes((i * 7 + 3) & 0xFF for i in range(20)))]
     short = ethernetFrame(b"PioEthernet", etherType=DEFAULT_ETHER_TYPE)
     long = ethernetFrame(bytes((i * 7 + 3) & 0xFF for i in range(301)), dst=bytes.fromhex("001122334455"),
                          etherType=0x0800)
