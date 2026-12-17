@@ -1,16 +1,17 @@
 // Tiny Tapeout ASIC top level: the two-engine PIO loader (PioLoadCore) behind the TT pin interface.
-// The same design as the FPGA board top (PioLoadTop), scaled for the tile area (small FIFOs, 30 MHz clock).
+// The same design as the FPGA board top (PioLoadTop), scaled for the tile area (small FIFOs). The chip clock is 60 MHz: the 10BASE-T PHY
+// runs on it, the engines and the rest on half of it (30 MHz, ClockHalf).
 //
 // Pins:  ui[0]  = uartRx (115200 8N1, programs and data come in here)
 //        uo[0]  = uartTx
 //        uo[1]  = a program is running     uo[2] = last frame rejected
 //        uo[3]  = UART framing error seen  uo[4] = serial activity
 //        uio[7:0] = PIO pins 0..7 (output enable per pin from the engines, open drain through the direction bit)
-// rst_n resets everything, through a two-flop synchroniser (two clocks later, at both ends).
+// rst_n resets everything, through a two-flop synchroniser (two clocks later, at both ends); the core's reset comes after the divided clock runs.
 `default_nettype none
 
 module tt_um_pioEmulator #(
-    parameter int CLK_HZ           = 30_000_000,
+    parameter int CLK_HZ           = 30_000_000,   // the core's clock: half the chip clock
     parameter int BAUD             = 115_200,
     parameter int TIMEOUT_CLKS     = 300_000,    // 10 ms
     parameter int FIFO_DEPTH       = 64,
@@ -39,6 +40,10 @@ module tt_um_pioEmulator #(
         rstN    <= rstSync;
     end
 
+    // the core's clock (30 MHz) and its reset; the PHY keeps clk and rstN
+    logic clkHalf, rstHalfN;
+    ClockHalf clockHalf (.clk(clk), .rstN(rstN), .clkHalf(clkHalf), .rstHalfN(rstHalfN));
+
     PioPinsIf   pins ();
     logic [7:0] padOeInvert;
     logic       run, byteValid, frameOk, frameError, uartFrameError, uartTx;
@@ -46,7 +51,7 @@ module tt_um_pioEmulator #(
     PioLoadCore #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .TIMEOUT_CLKS(TIMEOUT_CLKS),
                   .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM),
                   .FIFO_SRAM(FIFO_SRAM), .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .RX_FIFO_SRAM(RX_FIFO_SRAM)) core (
-        .clk(clk), .rstN(rstN), .uartRx(ui_in[0]), .uartTx(uartTx),
+        .clk(clkHalf), .rstN(rstHalfN), .uartRx(ui_in[0]), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),
         .uartFrameError(uartFrameError));
@@ -62,12 +67,12 @@ module tt_um_pioEmulator #(
 
     // the 10BASE-T PHY: TD on uo[6:5], RD on ui[2:1], the MII on engine pins 8-20
     PioAsicEthernet ethernet (
-        .clk(clk), .rstN(rstN), .run(run), .pinsOut(pinsOutAll), .pinsDir(pinsDirAll),
+        .clk(clk), .rstN(rstN), .clkEngine(clkHalf), .rstEngineN(rstHalfN), .run(run), .pinsOut(pinsOutAll), .pinsDir(pinsDirAll),
         .enable(ui_in[7]), .plusRD(ui_in[1]), .minusRD(ui_in[2]), .pinsIn(miiIn), .plusTD(plusTD), .minusTD(minusTD));
 
     logic rejected, uartError, activity;
-    always_ff @(posedge clk) begin
-        if (!rstN) begin
+    always_ff @(posedge clkHalf) begin
+        if (!rstHalfN) begin
             rejected  <= 1'b0;
             uartError <= 1'b0;
         end else begin
@@ -77,7 +82,7 @@ module tt_um_pioEmulator #(
         end
     end
     PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
-        .clk(clk), .rstN(rstN), .pulse(byteValid || !uartTx), .stretched(activity));
+        .clk(clkHalf), .rstN(rstHalfN), .pulse(byteValid || !uartTx), .stretched(activity));
 
     assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTx};
 

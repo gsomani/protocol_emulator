@@ -43,7 +43,7 @@ svSrc        := $(wildcard src/*.sv src/Pio/*.sv src/Ethernet/*.sv Fpga/*.sv Fpg
 pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
 ethernetSv   := $(wildcard src/Ethernet/*.sv Fpga/Ethernet/*.sv)   # the 10BASE-T PHY (src/Ethernet: one copy, FPGA and ASIC) and the FPGA's PLL, recorder, RMII
 gowinCellsSv := Fpga/Gowin/GowinCells.sv                     # vendor primitives (rPLL) declared for yosys-slang; synthesis only
-asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv src/PioAsicEthernet.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
+asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv src/PioAsicEthernet.sv src/ClockHalf.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
 src          ?= $(svIfaces) Fpga/$(top).sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)
 include Fpga.mk
 
