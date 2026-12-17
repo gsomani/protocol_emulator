@@ -17,6 +17,13 @@
 // a preamble cut to 24 bits, +-8 ns. Most of the rest is the sampling step: an edge is placed only to the clock,
 // 8.3 ns.
 //
+// 60 MHz (HALF_SAMPLES, 6 clocks a bit). An edge is placed only to a clock, 16.7 ns, and with 6 clocks a bit the
+// mid-bit window and the boundary window cannot both hold that (every long frame at 100 ppm or more was lost one way).
+// So PairInput also samples the pair on the falling edge, half a clock later, and the receiver works in half clocks
+// (UNIT is a half clock): the windows and ACQUIRE_ERROR are in those steps, the same 25 and 17 ns as at 120 MHz. An
+// edge in the second half of a cycle is edgeLate; one in each half (a pulse under a clock) is lineDouble, which is
+// noise in a window and a boundary glitch outside. Checked against the recordings (EthernetRecording60Tb).
+//
 // Squelch. The input has no amplitude threshold of its own: on an idle line both wires sit at the bias, near the input
 // pins' threshold, and the bit may toggle at random. So the
 // carrier only comes on after ACQUIRE_BITS bits of preamble (10101..., mid-bit edges only) in which every mid-bit edge
@@ -31,38 +38,75 @@
 
 module ManchesterRX #(
     parameter int CLOCKS_PER_BIT = 12,            // 120 MHz / 10 MHz
-    parameter int WINDOW         = 3,             // a mid-bit edge within 3 clocks (25 ns) of the expected middle
+    parameter bit HALF_SAMPLES   = 1'b0,          // 1: the line is also sampled half a clock later (lineHalf, from a falling-edge
+                                                  // flop), so an edge is placed to half a clock: 60 MHz clock, 8.3 ns steps
+    parameter int WINDOW         = 3,             // a mid-bit edge up to 3 steps (25 ns) after the expected middle...
+    parameter int WINDOW_EARLY   = WINDOW,        // ...or this many before it. A step is a clock, or a half clock with
+                                                  // HALF_SAMPLES. With whole clocks at 6 a bit the two windows differ
+                                                  // (an edge is seen up to a clock after it came) and still leave little room
     parameter int ACQUIRE_BITS   = 16,            // preamble bits before the carrier comes on
-    parameter int ACQUIRE_ERROR  = 2,             // clocks a preamble edge may be off the one before it (17 ns)
-    parameter int LOOP_DIVIDE    = 16             // each mid-bit edge moves the reference 1/LOOP_DIVIDE of its error
+    parameter int ACQUIRE_ERROR  = 2,             // steps a preamble edge may be off the one before it (17 ns)
+    parameter int LOOP_DIVIDE    = 16,            // each mid-bit edge moves the reference 1/LOOP_DIVIDE of its error
                                                   // (a power of 2)
+    parameter int FRACTION       = 32             // phase steps per clock (a power of 2): the loop does nothing while its
+                                                  // error is under LOOP_DIVIDE steps, so a finer phase shrinks that dead zone
 ) (
     input  logic clk,                             // 120 MHz
     input  logic rstN,
-    input  logic lineRX,                          // the receive pair, asynchronous: 1 = RD+ above RD-
+    input  logic lineRX,                          // the receive pair as one bit, from a rising-edge flop (PairInput)
+    input  logic lineHalf,                        // with HALF_SAMPLES: the same, a half clock later (a falling-edge flop)
     output logic bitValid,                        // pulse: a bit (while carrier)
     output logic bitValue,
     output logic carrier                          // a frame is being received (CRS)
 );
-    localparam int FRACTION    = 32;                               // phase steps per clock (a power of 2)
-    localparam int BIT_STEPS   = CLOCKS_PER_BIT * FRACTION;        // 96
+    localparam int BIT_STEPS   = CLOCKS_PER_BIT * FRACTION;        // 384 at 12 clocks a bit
     localparam int PHASE_BITS  = $clog2(BIT_STEPS);
-    localparam int T_BITS      = $clog2(CLOCKS_PER_BIT);
+    localparam int UNIT        = HALF_SAMPLES ? FRACTION / 2 : FRACTION;   // phase steps in a window step
+    localparam int UNITS       = BIT_STEPS / UNIT;                          // window steps in a bit
+    localparam int T_BITS      = $clog2(UNITS);
     localparam int GOOD_BITS   = $clog2(ACQUIRE_BITS + 1);
     localparam int DIVIDE_BITS = $clog2(LOOP_DIVIDE);
     localparam int STEP_BITS   = PHASE_BITS - DIVIDE_BITS + 2;      // a signed correction, -BIT_STEPS/LOOP_DIVIDE..
     localparam int SUM_BITS    = PHASE_BITS + 2;                    // a signed phase sum before it wraps
 
-    // two flops into this domain, and one more to see the edges
-    logic [2:0] sync;
-    always_ff @(posedge clk) sync <= {sync[1:0], lineRX};
-    logic level, lineEdge;
-    assign level    = sync[1];
-    assign lineEdge = sync[2] != sync[1];
+    // two flops into this domain, and one more to see the edges. With HALF_SAMPLES the samples of a cycle
+    // are half[2] (the last cycle's second one), sync[1] (the line at the clock) and half[1] (half a clock after):
+    // an edge is in the first half of the cycle if half[2] and sync[1] differ, in the second if sync[1] and half[1] do.
+    // Both (a pulse of a clock or less) is lineDouble: two edges in one cycle.
+    logic [2:0] sync, half;
+    always_ff @(posedge clk) begin
+        sync <= {sync[1:0], lineRX};
+        half <= {half[1:0], lineHalf};
+    end
+    logic level, lineEdge, edgeLate, lineDouble;  // edgeLate: the edge came in the second half of the cycle
+    if (HALF_SAMPLES) begin : halfSamples
+        assign level      = half[1];
+        assign lineEdge   = half[2] != sync[1] || sync[1] != half[1];
+        assign lineDouble = half[2] != sync[1] && sync[1] != half[1];
+        assign edgeLate   = half[2] == sync[1];
+    end else begin : wholeClocks
+        assign level      = sync[1];
+        assign lineEdge   = sync[2] != sync[1];
+        assign lineDouble = 1'b0;
+        assign edgeLate   = 1'b0;
+        wire unused = &{half, 1'b0};
+    end
 
-    logic [PHASE_BITS-1:0] phase;
-    logic [T_BITS-1:0]     t;
-    assign t = T_BITS'(phase / PHASE_BITS'(FRACTION));            // a shift: FRACTION is a power of 2
+    logic [PHASE_BITS-1:0] phase;                 // the reference at this clock
+    logic [PHASE_BITS-1:0] edgePhase;             // where an edge seen now was: phase, and half a clock more if it was late
+    logic [T_BITS-1:0]     t, tRef;               // edgePhase and phase in window steps (shifts: UNIT is a power of 2)
+    always_comb begin
+        edgePhase = phase;
+        if (edgeLate) begin
+            if (phase >= PHASE_BITS'(BIT_STEPS - FRACTION / 2)) edgePhase = phase - PHASE_BITS'(BIT_STEPS - FRACTION / 2);
+            else                                                edgePhase = phase + PHASE_BITS'(FRACTION / 2);
+        end
+        t    = T_BITS'(edgePhase / PHASE_BITS'(UNIT));
+        tRef = T_BITS'(phase / PHASE_BITS'(UNIT));
+    end
+    localparam int EDGE_OFFSET = HALF_SAMPLES ? FRACTION / 2 : 0;
+    logic [PHASE_BITS-1:0] afterEdge;             // the phase a clock on that puts the expected middle at this edge
+    assign afterEdge = edgeLate ? PHASE_BITS'(FRACTION - EDGE_OFFSET) : PHASE_BITS'(FRACTION);
 
     logic                 locked;                 // phase means something: an edge was taken as a mid-bit edge
     logic                 midSeen;                // this bit's mid-bit edge has come
@@ -72,8 +116,9 @@ module ManchesterRX #(
     logic inWindow, late, windowOver;
     always_comb begin
         late       = t < T_BITS'(WINDOW);                                       // at or after the expected middle
-        inWindow   = late || t >= T_BITS'(CLOCKS_PER_BIT - WINDOW);             // or before it
-        windowOver = t == T_BITS'(WINDOW);                                      // the first clock after the window
+        inWindow   = late || t >= T_BITS'(UNITS - WINDOW_EARLY);                // or before it
+        // the first clock after the window: in half steps the reference moves two window steps a clock
+        windowOver = HALF_SAMPLES ? (tRef == T_BITS'(WINDOW) || tRef == T_BITS'(WINDOW + 1)) : tRef == T_BITS'(WINDOW);
     end
 
     // Where this clock's edge is against the expected middle, in phase steps, is midError = phase (late) or
@@ -84,11 +129,11 @@ module ManchesterRX #(
     logic signed [STEP_BITS-1:0] correction;
     logic                        nearMiddle;  // within ACQUIRE_ERROR clocks
     always_comb begin
-        fractionLeft = |phase[DIVIDE_BITS-1:0];
-        correction   = STEP_BITS'(phase[PHASE_BITS-1:DIVIDE_BITS]);
+        fractionLeft = |edgePhase[DIVIDE_BITS-1:0];
+        correction   = STEP_BITS'(edgePhase[PHASE_BITS-1:DIVIDE_BITS]);
         if (!late) correction = correction + STEP_BITS'(fractionLeft) - STEP_BITS'(BIT_STEPS / LOOP_DIVIDE);
-        nearMiddle   = late ? phase <= PHASE_BITS'(ACQUIRE_ERROR * FRACTION)
-                            : phase >= PHASE_BITS'(BIT_STEPS - ACQUIRE_ERROR * FRACTION);
+        nearMiddle   = late ? edgePhase <= PHASE_BITS'(ACQUIRE_ERROR * UNIT)
+                            : edgePhase >= PHASE_BITS'(BIT_STEPS - ACQUIRE_ERROR * UNIT);
     end
 
     // phase one clock on, less a correction (in phase steps), modulo a bit
@@ -113,14 +158,14 @@ module ManchesterRX #(
             bitValue     <= 1'b0;
         end else if (!locked) begin
             // searching, no reference: take the next edge as a mid-bit edge
-            if (lineEdge) begin
+            if (lineEdge && !lineDouble) begin
                 locked       <= 1'b1;
-                phase        <= PHASE_BITS'(FRACTION);
+                phase        <= afterEdge;
                 midSeen      <= 1'b1;
                 boundarySeen <= 1'b0;
                 goodBits     <= GOOD_BITS'(1);
             end
-        end else if (lineEdge && inWindow && !midSeen) begin
+        end else if (lineEdge && inWindow && !midSeen && !lineDouble) begin
             // the mid-bit edge of this bit
             midSeen      <= 1'b1;
             boundarySeen <= 1'b0;
@@ -129,7 +174,7 @@ module ManchesterRX #(
                 bitValue <= level;                                         // the level after the edge: rising = 1
                 phase    <= advance(phase, correction);                    // part of the way to the edge
             end else begin
-                phase <= PHASE_BITS'(FRACTION);                            // searching: the reference is this edge
+                phase <= afterEdge;                                        // searching: the reference is this edge
                 if (!boundarySeen && nearMiddle) begin
                     goodBits <= goodBits + 1'b1;
                     if (goodBits == GOOD_BITS'(ACQUIRE_BITS - 1)) carrier <= 1'b1;
@@ -138,7 +183,7 @@ module ManchesterRX #(
                 end
             end
         end else if (lineEdge && inWindow) begin
-            // a second edge in the mid-bit window: noise
+            // a second edge in the mid-bit window (or two at once): noise
             carrier <= 1'b0;
             locked  <= 1'b0;
         end else if (windowOver && !midSeen) begin

@@ -37,7 +37,11 @@
 
 namespace {
 
-constexpr double HALF_CLK_120MHZ_NS = 4.16667;
+#ifndef PHY_MHZ
+#define PHY_MHZ 120                               // our clock: 120, or 60 for the ASIC's receiver (built -DRX_ONLY)
+#endif
+constexpr double HALF_CLK_NS        = 500.0 / PHY_MHZ;
+// the recordings are of 120 MHz samples whatever our clock is
 constexpr double CLOCK_NS           = 1000.0 / 120;
 constexpr int    PRE_CLOCKS         = 2400;       // 20 us of the recording before its trigger, around the frame
 constexpr int    POST_CLOCKS        = 6000;       // and 50 us after the frame
@@ -187,7 +191,7 @@ std::vector<Event> lineEvents(const Recording &r, const Play &p, double startNs,
 
 class Bench : public ClockBench<VEthernetRecordingDut> {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_120MHZ_NS, 60e9) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, HALF_CLK_NS, 60e9) {
         dut.rstN     = 0;
         dut.plusRX   = 1;
         dut.minusRX  = 1;
@@ -311,7 +315,7 @@ bool receiveOnce(Bench &t, const Recording &r, const Play &p, bool report) {
 }
 
 // our transmitter sends a recording's frame; its pads go to a file in EthRecorder's format
-void transmit(Bench &t, const Recording &r, const std::string &outPath) {
+[[maybe_unused]] void transmit(Bench &t, const Recording &r, const std::string &outPath) {
     t.txNibbles.clear();
     for (int i = 0; i < 15; i++) t.txNibbles.push_back(0x5);
     t.txNibbles.push_back(0xD);
@@ -379,12 +383,16 @@ int main(int argc, char **argv) {
 
     // transmit first: within 16 ms of reset and of each other, before a link pulse comes
     int sent = 0;
+#ifndef RX_ONLY                                   // (the transmitter has no 60 MHz version yet)
     for (const Recording &r : recordings) {
         if (r.pair != "tx") continue;
         transmit(t, r, outDir + "/" + r.name + "Ours.txt");
         sent++;
     }
     std::printf("transmit: %d frame(s) written for EthRecorder.py compare\n", sent);
+#endif
+    (void)outDir;
+    (void)sent;
 
     // receive, as recorded and moved off the samples
     const double ppms[] = {-200, -100, 0, 100, 200};
@@ -419,7 +427,7 @@ int main(int argc, char **argv) {
                     q.jitterNs = jitter;
                     q.highShiftNs = shift;
                     tried++;
-                    passed += receiveOnce(t, r, q, false);
+                    passed += receiveOnce(t, r, q, std::getenv("RX_REPORT") != nullptr);
                 }
     };
     struct Margin {

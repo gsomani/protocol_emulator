@@ -193,9 +193,20 @@ pulses, clock recovery, squelch) goes into the chip, with the line pairs on pins
 parts stay outside (series resistors, magnetics, receive bias): a digital flow has no analog cells. Written
 2026-12-17; deadline 2027-01-18, and `cmos5l` as it is stays the fallback submission.
 
-1. **Gates** (stop here if one fails): jitter margin at 6 clocks a bit (`EthernetRXTb`, `EthernetRecordingTb` with
-   the recordings decimated); `make asicSynth` area and timing of the PHY at 60 MHz (16.7 ns period); whether the
-   Tiny Tapeout flow takes a generated-clock SDC (`PNR_SDC_FILE`, `SIGNOFF_SDC_FILE`).
+1. **Gates** (stop here if one fails): jitter margin at 6 clocks a bit; `make asicSynth` area and timing of the PHY
+   at 60 MHz (16.7 ns period); whether the Tiny Tapeout flow takes a generated-clock SDC (`PNR_SDC_FILE`,
+   `SIGNOFF_SDC_FILE`).
+   - **Jitter margin: passed (2026-12-17).** Plain 60 MHz sampling does not work: an edge is placed only to a clock
+     (16.7 ns), and at 6 clocks a bit the mid-bit and boundary windows cannot both hold that. Every long frame was lost
+     to a partner whose clock was more than 50 ppm fast (`make phy60Sim`). Sampling the pair on both edges of the clock
+     (`HALF_SAMPLES`: `PairInput` keeps one pair value over the falling-edge and rising-edge samples in time order;
+     `ManchesterRX` places an edge to half a clock, and a pulse under a clock is two edges in one cycle) gives 8.3 ns
+     steps again. With `FRACTION` 64 (`phy60Fraction`) it matches the 120 MHz receiver on the recordings of the Dock's
+     RTL8201F and the router (`EthernetRecording60Tb`, receive only): all as recorded and at ±200 ppm, 54 of 54 plays at
+     ±10 ns of jitter (120 MHz: 54), 47 at ±12 (44), 25 at ±14 (27), and the highs −15 to +10 ns each side (the same);
+     on the synthetic line (`EthernetRX60Tb`) all 10 long frames to ±12 ns, 9 at ±14. The transmitter has no 60 MHz
+     version yet (`EthernetRecording60Tb` skips it). Costs: falling-edge flops (the clock tree's both edges, a half
+     clock path from them), and two pair-value updates in one clock.
 2. **FPGA at 60 MHz.** `EthernetPLL` can make exactly 60 MHz (27 × 20 / 9): run the 6-clock PHY on the board and
    redo the T18 loopback. The only physical test of what goes on the chip.
 3. **RTL.** The PHY into `src/` (one copy for FPGA and ASIC), a clocks-a-bit parameter, the ÷2 core clock, the MII

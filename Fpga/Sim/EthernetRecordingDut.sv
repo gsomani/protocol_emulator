@@ -3,7 +3,19 @@
 // with them. The two halves share only the clock and reset, as in PioLoadTop.
 `default_nettype none
 
-module EthernetRecordingDut (
+module EthernetRecordingDut #(
+    // the receiver's settings, see EthernetRX (the 60 MHz receiver of the ASIC: HALF_SAMPLES=1, CLOCKS_PER_BIT=6, ...);
+    // the transmitter is always the 120 MHz one
+    parameter bit HALF_SAMPLES   = 1'b0,
+    parameter int CLOCKS_PER_BIT = 12,
+    parameter int WINDOW         = 3,
+    parameter int WINDOW_EARLY   = WINDOW,
+    parameter int ACQUIRE_ERROR  = 2,
+    parameter int LOOP_DIVIDE    = 16,
+    parameter int FRACTION       = 32,
+    parameter int HIGH_CLOCKS    = 20,
+    parameter int MIN_PERIOD     = 40
+) (
     input  logic       clk,                       // 120 MHz
     input  logic       rstN,
     // receive: the two wires as two input pins read them, and the MII out
@@ -23,7 +35,9 @@ module EthernetRecordingDut (
 );
     logic lineRX;
 
-    EthernetRX receive (
+    EthernetRX #(.HALF_SAMPLES(HALF_SAMPLES), .CLOCKS_PER_BIT(CLOCKS_PER_BIT), .WINDOW(WINDOW), .WINDOW_EARLY(WINDOW_EARLY),
+                 .ACQUIRE_ERROR(ACQUIRE_ERROR), .LOOP_DIVIDE(LOOP_DIVIDE), .FRACTION(FRACTION), .HIGH_CLOCKS(HIGH_CLOCKS),
+                 .MIN_PERIOD(MIN_PERIOD)) receive (
         .clk(clk), .rstN(rstN), .plusRX(plusRX), .minusRX(minusRX), .lineRX(lineRX),
         .dataRX(dataRX), .validRX(validRX), .clockRX(clockRX), .carrier(carrier));
 

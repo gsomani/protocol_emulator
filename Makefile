@@ -354,7 +354,9 @@ asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioCrcH
 # the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
 tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
-cppTbName    := $(tbName) $(engineTbName)
+# built but not run by loaderSim: the PHY at 60 MHz (Fpga/Ethernet/TODO.md, the ASIC), run by hand: make phy60Sim
+phy60Tbs     := EthernetRX60Tb EthernetRecording60Tb
+cppTbName    := $(tbName) $(engineTbName) $(phy60Tbs)
 # the units of the host link: <Name>Dut.sv around the modules given
 unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
 $(call unitTb,HostUartRxTb,HostUartRx.sv)
@@ -408,6 +410,24 @@ top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
 src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
+# the same receiver at 60 MHz, 6 clocks a bit (the ASIC); ManchesterRX's WINDOW and ACQUIRE_ERROR in clocks, MIIRXAlign's
+# RX_CLK timing halved with the clock
+phy60Window         ?= 3
+phy60WindowEarly    ?= 3
+phy60AcquireError   ?= 2
+phy60Fraction       ?= 64
+phy60LoopDivide     ?= 16
+top_EthernetRX60Tb   := EthernetRX
+src_EthernetRX60Tb   := $(src_EthernetRXTb)
+vlx_EthernetRX60Tb   := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DCLK_MHZ=60
+.PHONY: phy60Sim
+# the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver (receive only)
+top_EthernetRecording60Tb := EthernetRecordingDut
+src_EthernetRecording60Tb  = $(src_EthernetRecordingTb)
+vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DPHY_MHZ=60 -CFLAGS -DRX_ONLY
+phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(buildDir)/EthernetRecording/Manifest.txt
+	$(simDir)/EthernetRX60Tb/VEthernetRX60Tb +sweep
+	$(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb +sweep
 # our PHY against the recordings of a real line (Fpga/Ethernet/Recordings): the receiver must give each recording's frame,
 # as recorded and stretched to +-200 ppm; the transmitter's pads for the same frames go to Build/EthernetRecording/*Ours.txt,
 # which EthRecorder.py compare checks against the RTL8201F's (in loaderSim)

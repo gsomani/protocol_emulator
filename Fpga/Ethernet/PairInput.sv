@@ -13,12 +13,15 @@
 // would not. An idle line (both wires at the bias) reads as anything, which the squelch in ManchesterRX handles.
 `default_nettype none
 
-module PairInput (
+module PairInput #(
+    parameter bit HALF_SAMPLES = 1'b0             // 1: lineHalf too, the pair as the falling edge of the clock sees it
+) (
     input  logic clk,                             // 120 MHz
     input  logic rstN,
     input  logic plusRX,                          // RD+, asynchronous
     input  logic minusRX,                         // RD-, asynchronous
-    output logic lineRX                           // 1 = RD+ above RD-, from a flop
+    output logic lineRX,                          // 1 = RD+ above RD-, from a flop
+    output logic lineHalf                         // the pair half a clock after lineRX's sample (HALF_SAMPLES; else 0)
 );
     // two flops into this domain for each wire; the two may settle a clock apart, which only delays a change
     logic [1:0] syncA, syncB;
@@ -27,9 +30,39 @@ module PairInput (
         syncB <= syncA;
     end
 
-    always_ff @(posedge clk) begin
-        if (!rstN)                lineRX <= 1'b0;
-        else if (syncB == 2'b10)  lineRX <= 1'b1;
-        else if (syncB == 2'b01)  lineRX <= 1'b0;
+    // the pair's value after a sample: the wires opposite give it, otherwise it keeps the last
+    function automatic logic hold(input logic last, input logic [1:0] wires);
+        if (wires == 2'b10)      return 1'b1;
+        else if (wires == 2'b01) return 1'b0;
+        else                     return last;
+    endfunction
+
+    if (HALF_SAMPLES) begin : halfClock
+        // Two samples a clock: the wires on the rising edge (syncB, as above) and half a clock later, on the falling edge
+        // (two falling-edge flops, syncBN). One value is kept over both, in time order (the falling-edge sample, then the next
+        // rising-edge one): lineRX is the value after the rising-edge sample and lineHalf the value after the falling-edge one
+        // half a clock after it, so a pulse that only one of the two catches still gives its two edges.
+        logic [1:0] syncAN, syncBN;
+        always_ff @(negedge clk) begin
+            syncAN <= {plusRX, minusRX};
+            syncBN <= syncAN;
+        end
+        logic risingValue;
+        assign risingValue = hold(lineHalf, syncB);
+        always_ff @(posedge clk) begin
+            if (!rstN) begin
+                lineRX   <= 1'b0;
+                lineHalf <= 1'b0;
+            end else begin
+                lineRX   <= risingValue;
+                lineHalf <= hold(risingValue, syncBN);
+            end
+        end
+    end else begin : wholeClocks
+        always_ff @(posedge clk) begin
+            if (!rstN) lineRX <= 1'b0;
+            else       lineRX <= hold(lineRX, syncB);
+        end
+        assign lineHalf = 1'b0;
     end
 endmodule

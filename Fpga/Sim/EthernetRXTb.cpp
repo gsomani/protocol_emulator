@@ -26,7 +26,12 @@
 
 namespace {
 
-constexpr double HALF_CLK_120MHZ_NS = 4.16667;
+#ifndef CLK_MHZ
+#define CLK_MHZ 120                               // the PHY's clock: 120, or 60 for the ASIC (6 clocks a bit)
+#endif
+constexpr double HALF_CLK_120MHZ_NS = 500.0 / CLK_MHZ;
+constexpr int    MII_MIN_PERIOD     = 40 * CLK_MHZ / 120;     // RX_CLK rises at least this many clocks apart
+constexpr int    MII_HIGH           = 20 * CLK_MHZ / 120;     // and is high this many
 constexpr double BIT_NS             = 100.0;
 
 struct Rng {
@@ -44,7 +49,8 @@ public:
     static constexpr int    ONE  = 1;             // RD+ high, RD- low
     static constexpr int    ZERO = 2;             // RD+ low, RD- high
     static constexpr int    IDLE = 0;             // both at the bias: read as low
-    static constexpr double SKEW_NS = 3;          // how far apart the two wires of a transition cross the threshold
+    static inline double SHIFT_NS = 0;        // rising edges this much earlier, falling ones later (a threshold off the bias)
+    static inline double SKEW_NS = 3;               // how far apart the two wires of a transition cross the threshold
     struct Event {
         double ns;
         int    wires;
@@ -64,6 +70,7 @@ public:
     void set(double ns, int l) {
         int target = l ? ONE : ZERO;
         level = l;
+        ns += l ? -SHIFT_NS : SHIFT_NS;
         if (wires == target) return;
         int  changing = wires ^ target;
         double skew = rng.uniform(0, SKEW_NS);
@@ -153,6 +160,7 @@ public:
     int     carrierStarts = 0;
     int64_t clock = 0;
     int     timingErrors = 0, rises = 0;
+    bool    debugCarrier = std::getenv("RX_DEBUG") != nullptr;     // RX_DEBUG=1: print when the carrier rises and falls
 
     // run until the line model has played everything, and a little more
     void play() {
@@ -162,11 +170,13 @@ public:
 protected:
     void beforeRisingEdge() override {
         if (dut.carrier && !lastCarrier) carrierStarts++;
+        if (debugCarrier && !dut.carrier && lastCarrier) std::printf("  carrier fell at %.1f ns (%zu nibbles so far)\n", nowNs(), nibbles.size());
+        if (debugCarrier && dut.carrier && !lastCarrier) std::printf("  carrier rose at %.1f ns\n", nowNs());
         lastCarrier = dut.carrier;
 
         bool rise = dut.clockRX && !lastClock;
         if (rise) {
-            if (lastRise >= 0 && clock - lastRise < 40) timingErrors++;
+            if (lastRise >= 0 && clock - lastRise < MII_MIN_PERIOD) timingErrors++;
             lastRise = clock;
             rises++;
             heldData  = dut.dataRX;
@@ -184,8 +194,8 @@ protected:
         } else if (lastRise >= 0 && (dut.dataRX != heldData || dut.validRX != heldValid)) {
             timingErrors++;                       // RXD or RX_DV changed between rises
         }
-        if (lastRise >= 0 && clock - lastRise == 20 && dut.clockRX) timingErrors++;   // high 20 clocks
-        if (lastRise >= 0 && clock - lastRise < 20 && !dut.clockRX) timingErrors++;
+        if (lastRise >= 0 && clock - lastRise == MII_HIGH && dut.clockRX) timingErrors++;   // high 20 clocks
+        if (lastRise >= 0 && clock - lastRise < MII_HIGH && !dut.clockRX) timingErrors++;
         lastClock = dut.clockRX;
     }
 
@@ -222,8 +232,22 @@ private:
 
 int main(int argc, char **argv) {
     bool sweep = false;
-    for (int i = 1; i < argc; i++) sweep |= std::strcmp(argv[i], "+sweep") == 0;
+    int  sweepFrom = 8, sweepTo = 20, sweepStep = 2;      // +sweepFrom=<ns> +sweepTo=<ns> +sweepStep=<ns>
+    int  sweepPpm = 200, skewNs = 3, sweepLen = 1518, sweepOneSign = 0, shiftNs = 0;                      // +sweepPpm=<ppm> (alternating sign), +skew=<ns> between the wires
+    for (int i = 1; i < argc; i++) {
+        sweep |= std::strcmp(argv[i], "+sweep") == 0;
+        std::sscanf(argv[i], "+sweepFrom=%d", &sweepFrom);
+        std::sscanf(argv[i], "+sweepTo=%d", &sweepTo);
+        std::sscanf(argv[i], "+sweepStep=%d", &sweepStep);
+        std::sscanf(argv[i], "+sweepPpm=%d", &sweepPpm);
+        std::sscanf(argv[i], "+skew=%d", &skewNs);
+        std::sscanf(argv[i], "+len=%d", &sweepLen);
+        std::sscanf(argv[i], "+shift=%d", &shiftNs);
+        std::sscanf(argv[i], "+sweepOneSign=%d", &sweepOneSign);     // 1: every frame at +sweepPpm, not alternating
+    }
 
+    Line::SKEW_NS = skewNs;
+    Line::SHIFT_NS = shiftNs;
     Bench t(argc, argv);
     t.clocks(10);
     t.dut.rstN = 1;
@@ -276,13 +300,13 @@ int main(int argc, char **argv) {
             static_cast<uint32_t>(t.timingErrors), 0);
 
     if (sweep) {
-        for (int jitter = 8; jitter <= 20; jitter += 2) {
+        for (int jitter = sweepFrom; jitter <= sweepTo; jitter += sweepStep) {
             size_t before = t.received.size();
             t.line.idle(t.nowNs() + 1000 - t.line.now);   // play() ran past the end of the line: start after now
             std::vector<std::vector<uint8_t>> batch;
             for (int k = 0; k < 10; k++) {
-                batch.push_back(randomBytes(1518, 100 + jitter * 10 + k));
-                t.line.frame(batch.back(), 56, (k % 2) ? 200 : -200, jitter);
+                batch.push_back(randomBytes(sweepLen, 100 + jitter * 10 + k));
+                t.line.frame(batch.back(), 56, (k % 2 || sweepOneSign) ? sweepPpm : -sweepPpm, jitter);
                 t.line.idle(9600);
             }
             t.play();
@@ -294,6 +318,12 @@ int main(int argc, char **argv) {
                         good++;
                         break;
                     }
+            if (std::getenv("RX_DEBUG") && t.received.size() > before) {
+                const auto &f = t.received[before];
+                size_t k = 0;
+                while (k < f.size() && k < batch[0].size() && f[k] == batch[0][k]) k++;
+                std::printf("  first frame seen: %zu bytes (sent %zu), first wrong byte at %zu\n", f.size(), batch[0].size(), k);
+            }
             std::printf("jitter +-%d ns: %d of 10 frames of 1518 bytes received intact (%zu frames seen)\n", jitter,
                         good, t.received.size() - before);
         }
