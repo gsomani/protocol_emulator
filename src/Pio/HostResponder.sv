@@ -89,6 +89,8 @@ module HostResponder #(
         if (!rstN) begin
             state      <= ST_IDLE;
             ackPending <= 1'b0;
+            idx        <= '0;           // not needed in RTL (a frame sets it first) but without it the gate-level run keeps it X:
+                                        // its next-state logic reads itself, and 4-state gates cannot clear an X through that
         end else begin
             if (ackValid) begin
                 ackPending    <= 1'b1;
