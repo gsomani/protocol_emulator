@@ -27,12 +27,15 @@ MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14�
 
 ## Remaining steps
 
-9. **Laptop and Wireshark.** Through the HR911105A MagJack: frames from the board seen in Wireshark, frames from the
-   laptop received and FCS-checked. The laptop's link light must come on (link pulses are already sent).
-10. **ARP and ping.** Answer ARP requests and ICMP echo for a fixed IP, probably with the logic on the host (Python),
-    the board acting as the network interface.
+None. Dropped, not done:
 
-## Hardware
+- Laptop and Wireshark through a MagJack (our PHY on a live link: line levels through a transformer, link pulses
+  seen by a real NIC, live receive). Our PHY is checked against recordings of a real PHY and by loopback only.
+- ARP and ping (a demonstration, logic on the host).
+
+The notes below are for anyone who picks the MagJack test up later.
+
+## Hardware (for the dropped MagJack test)
 
 - **Parts:** SmartElex RJ45 MagJack breakout (HR911105A; Robocraze, ₹149). Resistors: series resistors for TD
   (47 Ω each was the plan), 100 Ω across RD+/RD−, a divider for the receive centre-tap bias, and a 100 nF bypass on it.
