@@ -13,11 +13,15 @@
 #include <string>
 #include <vector>
 
+#ifndef PHY_MHZ
+#define PHY_MHZ 120                                // the PHY's clock: 120, or 60 for the ASIC (6 clocks a bit)
+#endif
+
 class ManchesterLineCheck {
 public:
-    static constexpr int HALF_CLOCKS      = 6;     // 50 ns at 120 MHz
-    static constexpr int NLP_CLOCKS       = 12;    // 100 ns
-    static constexpr int IDLE_HIGH_CLOCKS = 36;    // 300 ns
+    static constexpr int HALF_CLOCKS      = PHY_MHZ / 20;       // 50 ns (6 clocks at 120 MHz)
+    static constexpr int NLP_CLOCKS       = PHY_MHZ / 10;       // 100 ns
+    static constexpr int IDLE_HIGH_CLOCKS = PHY_MHZ * 3 / 10;   // 300 ns
 
     struct Frame {
         int64_t              startClock;           // first driven clock
@@ -78,7 +82,7 @@ private:
         for (size_t i = 0; i + 1 < runs.size(); i++) {
             const Run &r = runs[i];
             if (r.length != HALF_CLOCKS && r.length != 2 * HALF_CLOCKS) {
-                error(r, "a run of " + std::to_string(r.length) + " clocks inside a frame (want 6 or 12)");
+                error(r, "a run of " + std::to_string(r.length) + " clocks inside a frame (want " + std::to_string(HALF_CLOCKS) + " or " + std::to_string(2 * HALF_CLOCKS) + ")");
                 return;
             }
             for (int64_t k = 0; k < r.length / HALF_CLOCKS; k++) halves.push_back(r.level);

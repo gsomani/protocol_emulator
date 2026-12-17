@@ -355,7 +355,7 @@ asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioCrcH
 ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
 tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
 # built but not run by loaderSim: the PHY at 60 MHz (Fpga/Ethernet/TODO.md, the ASIC), run by hand: make phy60Sim
-phy60Tbs     := EthernetRX60Tb EthernetRecording60Tb
+phy60Tbs     := EthernetRX60Tb EthernetRecording60Tb PioLoadTopEthernet60Tb
 cppTbName    := $(tbName) $(engineTbName) $(phy60Tbs)
 # the units of the host link: <Name>Dut.sv around the modules given
 unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
@@ -421,11 +421,17 @@ top_EthernetRX60Tb   := EthernetRX
 src_EthernetRX60Tb   := $(src_EthernetRXTb)
 vlx_EthernetRX60Tb   := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DCLK_MHZ=60
 .PHONY: phy60Sim
+# the board top level with the PHY at 60 MHz (PioLoadTop built with PHY_CLOCK_MHZ=60), as PioLoadTopEthernetTb: both frames on
+# the line and back through the receiver (Build/EthernetRxWords.txt is rewritten: run make sim after it to get the 120 MHz file back)
+top_PioLoadTopEthernet60Tb := PioLoadTopEthernetDut
+src_PioLoadTopEthernet60Tb  = $(src_PioLoadTopEthernetTb)
+vlx_PioLoadTopEthernet60Tb := -DSIM_CLOCK_120 -DPHY_CLOCK_MHZ=60 -CFLAGS -DPHY_MHZ=60
 # the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver (receive only)
 top_EthernetRecording60Tb := EthernetRecordingDut
 src_EthernetRecording60Tb  = $(src_EthernetRecordingTb)
 vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DPHY_MHZ=60 -CFLAGS -DRX_ONLY
-phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(buildDir)/EthernetRecording/Manifest.txt
+phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(simDir)/PioLoadTopEthernet60Tb/VPioLoadTopEthernet60Tb $(buildDir)/EthernetRecording/Manifest.txt $(loaderFrames)
+	$(simDir)/PioLoadTopEthernet60Tb/VPioLoadTopEthernet60Tb
 	$(simDir)/EthernetRX60Tb/VEthernetRX60Tb +sweep
 	$(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb +sweep
 # our PHY against the recordings of a real line (Fpga/Ethernet/Recordings): the receiver must give each recording's frame,
@@ -487,6 +493,14 @@ $(foreach t,$(cppTbName),$(eval $(call cppTbRule,$(t))))
 loadTop: all
 loadTopProg: prog
 loadTopFlash: flash
+
+# ---- the same engines with our PHY at 60 MHz, 6 clocks a bit (the ASIC's PHY clock; Fpga/Ethernet/TODO.md, step 2) -> Build/Phy60/PioLoadTop.fs
+# (its own build directory, so the 120 MHz bitstream stays; the rPLL makes 27 * 20 / 9 = 60 MHz, Fpga/PioLoadTop60.sdc checks it)
+.PHONY: phy60Top phy60TopProg
+phy60Top:
+	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60
+phy60TopProg:
+	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60 prog
 
 # ---- the same engines with the Dock's RTL8201F (Fpga/PioLoadTopRMII.sv, .cst, .sdc) instead of our own PHY ----
 .PHONY: rmiiTop rmiiTopProg rmiiTopFlash

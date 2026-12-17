@@ -4,7 +4,10 @@
 `default_nettype none
 
 module EthernetTX #(
-    parameter int NLP_PERIOD_CLOCKS = 1_920_000   // 16 ms at 120 MHz
+    parameter int NLP_PERIOD_CLOCKS    = 1_920_000,   // 16 ms at 120 MHz
+    parameter int NLP_PULSE_CLOCKS     = 12,          // 100 ns
+    parameter int CLOCKS_PER_HALF_BIT  = 6,           // 120 MHz / 20 MHz
+    parameter int START_OF_IDLE_CLOCKS = 36           // 300 ns
 ) (
     input  logic       clk,                       // 120 MHz
     input  logic       rstN,                      // synchronous to clk
@@ -17,11 +20,11 @@ module EthernetTX #(
 );
     logic driveLine, levelLine, pulseNLP;
 
-    ManchesterTX manchester (
+    ManchesterTX #(.CLOCKS_PER_HALF_BIT(CLOCKS_PER_HALF_BIT), .START_OF_IDLE_CLOCKS(START_OF_IDLE_CLOCKS)) manchester (
         .clk(clk), .rstN(rstN), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX),
         .driveLine(driveLine), .levelLine(levelLine), .busy(busy));
 
-    NLPGen #(.PERIOD_CLOCKS(NLP_PERIOD_CLOCKS)) linkPulses (
+    NLPGen #(.PERIOD_CLOCKS(NLP_PERIOD_CLOCKS), .PULSE_CLOCKS(NLP_PULSE_CLOCKS)) linkPulses (
         .clk(clk), .rstN(rstN), .busy(busy), .pulse(pulseNLP));
 
     TXDriver driver (
