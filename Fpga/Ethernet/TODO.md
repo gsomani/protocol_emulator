@@ -234,7 +234,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    `PioAsicEthernetTb` (`make loaderSim`; the chip top, `ui[7]` high, TD looped into RD, PIO_TARGET=asic frames): two short
    frames (25 and 38 bytes, `Tools/PioEthernet.py script` with `PIO_TARGET=asic`) out bit for bit on the line, and back
    through the receiver (9 and 13 RX words, `decode --expect 2`: FCS good), TXD/TX_EN change at most 9 of the PHY's 24 clocks
-   after TX_CLK rises (limit 22). Open: the same on the gate-level netlist (step 5).
+   after TX_CLK rises (limit 22). The same on the gate-level netlist: done 2026-12-18 (see the status list).
 4. **Frame sizes.** Transmit fits: 4 bytes a word, 64-word TX FIFO, frames up to about 244 bytes. Receive does not:
    `EthMacRX` stores 6 nibbles a word, so the 16-word RX FIFO holds 48 bytes, under the 64-byte minimum frame (22
    words). Either accept short received frames (a loopback with short frames), or pack 8 nibbles a word with a longer
@@ -245,8 +245,11 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    2027-01-08, else ship `cmos5l` unchanged.
 
 **Status 2026-12-18, what is left** (the plan above is done up to step 3; everything below is open unless marked).
-- **Gate-level Ethernet test (step 5).** No frame has run through the PHY on the netlist: the gate-level tests keep the PHY in
-  reset. Extend `test/test.py` with a PHY-enabled loopback (`ui[7]` high, TD wired to RD) and short frames.
+- **Gate-level Ethernet test (step 5): done (2026-12-18).** `test/test.py` `ethernetLoopback`: `ui[7]` high, TD wired to RD
+  (driven a quarter clock after the falling edge), both MACs loaded over the UART pin, one 25-byte frame out through the
+  PHY and back through the receiver with a good FCS, over 200 changes on the transmit pair, no X on `uo_out`. Passes on the RTL
+  (`make asicTest`, 100 s) and on the routed netlist of the e28b103 `gds` run (35 minutes for the four tests, this one 21).
+  Not yet in CI: the `synth` and `gds` workflows run `test/` as it stands, so it runs there on the next push.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
   flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
