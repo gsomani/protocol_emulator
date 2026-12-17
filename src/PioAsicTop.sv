@@ -53,8 +53,17 @@ module tt_um_pioEmulator #(
 
     // pads: released while no program runs, so a half-loaded configuration cannot drive the bus. In a module of its own (PioAsicPads):
     // the Tiny Tapeout tools read this file's ports with read_verilog -sv, which does not parse interface member access
+    logic [31:8] miiIn;
+    logic [31:0] pinsOutAll, pinsDirAll;
+    logic        plusTD, minusTD;
     PioAsicPads pads (
-        .pins(pins), .run(run), .oeInvert(padOeInvert), .uioIn(uio_in), .uioOut(uio_out), .uioOe(uio_oe));
+        .pins(pins), .run(run), .oeInvert(padOeInvert), .uioIn(uio_in), .uioOut(uio_out), .uioOe(uio_oe),
+        .upperIn(miiIn), .pinsOutAll(pinsOutAll), .pinsDirAll(pinsDirAll));
+
+    // the 10BASE-T PHY: TD on uo[6:5], RD on ui[2:1], the MII on engine pins 8-20
+    PioAsicEthernet ethernet (
+        .clk(clk), .rstN(rstN), .run(run), .pinsOut(pinsOutAll), .pinsDir(pinsDirAll),
+        .plusRD(ui_in[1]), .minusRD(ui_in[2]), .pinsIn(miiIn), .plusTD(plusTD), .minusTD(minusTD));
 
     logic rejected, uartError, activity;
     always_ff @(posedge clk) begin
@@ -70,7 +79,7 @@ module tt_um_pioEmulator #(
     PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
         .clk(clk), .rstN(rstN), .pulse(byteValid || !uartTx), .stretched(activity));
 
-    assign uo_out = {3'b0, activity, uartError, rejected, run, uartTx};
+    assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTx};
 
-    wire unused = &{ena, ui_in[7:1], 1'b0};
+    wire unused = &{ena, ui_in[7:3], 1'b0};
 endmodule

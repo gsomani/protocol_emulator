@@ -18,6 +18,7 @@ project:
   source_files:
     - "PioAsicTop.sv"
     - "PioAsicPads.sv"
+    - "PioAsicEthernet.sv"
     - "Interfaces/HostProtocolPkg.sv"
     - "Interfaces/PioIsaPkg.sv"
     - "Interfaces/PioStatePkg.sv"
@@ -58,6 +59,14 @@ project:
     - "Pio/PioSourceMux.sv"
     - "Pio/ProgramLoader.sv"
     - "Pio/PulseStretch.sv"
+    - "Ethernet/EthernetRX.sv"
+    - "Ethernet/EthernetTX.sv"
+    - "Ethernet/MIIRXAlign.sv"
+    - "Ethernet/ManchesterRX.sv"
+    - "Ethernet/ManchesterTX.sv"
+    - "Ethernet/NLPGen.sv"
+    - "Ethernet/PairInput.sv"
+    - "Ethernet/TXDriver.sv"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).

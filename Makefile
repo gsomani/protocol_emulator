@@ -43,7 +43,7 @@ svSrc        := $(wildcard src/*.sv src/Pio/*.sv Fpga/*.sv Fpga/Ethernet/*.sv)
 pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
 ethernetSv   := $(wildcard Fpga/Ethernet/*.sv)               # the 10BASE-T PHY (FPGA only: not in the ASIC's src/)
 gowinCellsSv := Fpga/Gowin/GowinCells.sv                     # vendor primitives (rPLL) declared for yosys-slang; synthesis only
-asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
+asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv src/PioAsicEthernet.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
 src          ?= $(svIfaces) Fpga/$(top).sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)
 include Fpga.mk
 
@@ -532,7 +532,7 @@ timingCheck: $(figureSrc)
 # renaming a file of the ASIC design; asicSrcCheck fails when info.yaml is not what make asicSrc would write (the fpga workflow's sim
 # job runs it after lint). make asicTest runs the cocotb test of the RTL (test/Makefile reads the files info.yaml lists).
 asicSv     := $(asicTopSv) $(sort $(filter %Pkg.sv,$(svIfaces))) $(sort $(filter-out %Pkg.sv,$(svIfaces))) \
-              $(sort $(filter-out %/PioPads.sv,$(pioEngineSv)))   # the pad cells are for the FPGA
+              $(sort $(filter-out %/PioPads.sv,$(pioEngineSv))) $(sort $(wildcard src/Ethernet/*.sv))   # the pad cells are for the FPGA
 .PHONY: asicSrc asicSrcCheck asicTest
 asicSrc:
 	@python3 -I Tools/AsicSources.py src info.yaml $(asicSv)
