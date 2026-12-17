@@ -426,14 +426,16 @@ vlx_EthernetRX60Tb   := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Wind
 top_PioLoadTopEthernet60Tb := PioLoadTopEthernetDut
 src_PioLoadTopEthernet60Tb  = $(src_PioLoadTopEthernetTb)
 vlx_PioLoadTopEthernet60Tb := -DSIM_CLOCK_120 -DPHY_CLOCK_MHZ=60 -CFLAGS -DPHY_MHZ=60
-# the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver (receive only)
+# the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver, and the 60 MHz transmitter's frames compared with them
 top_EthernetRecording60Tb := EthernetRecordingDut
 src_EthernetRecording60Tb  = $(src_EthernetRecordingTb)
-vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DPHY_MHZ=60 -CFLAGS -DRX_ONLY
+vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -GPHY_MHZ=60 -CFLAGS -DPHY_MHZ=60
 phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(simDir)/PioLoadTopEthernet60Tb/VPioLoadTopEthernet60Tb $(buildDir)/EthernetRecording/Manifest.txt $(loaderFrames)
 	$(simDir)/PioLoadTopEthernet60Tb/VPioLoadTopEthernet60Tb
 	$(simDir)/EthernetRX60Tb/VEthernetRX60Tb +sweep
-	$(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb +sweep
+	mkdir -p $(buildDir)/EthernetRecording60
+	$(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb +sweep +outdir=$(buildDir)/EthernetRecording60
+	for r in $(recordingTX); do python3 Tools/EthRecorder.py compare --file Fpga/Ethernet/Recordings/$$r.txt --ours $(buildDir)/EthernetRecording60/$${r}Ours.txt || exit 1; done
 # our PHY against the recordings of a real line (Fpga/Ethernet/Recordings): the receiver must give each recording's frame,
 # as recorded and stretched to +-200 ppm; the transmitter's pads for the same frames go to Build/EthernetRecording/*Ours.txt,
 # which EthRecorder.py compare checks against the RTL8201F's (in loaderSim)

@@ -38,7 +38,7 @@
 namespace {
 
 #ifndef PHY_MHZ
-#define PHY_MHZ 120                               // our clock: 120, or 60 for the ASIC's receiver (built -DRX_ONLY)
+#define PHY_MHZ 120                               // our clock: 120, or 60 for the ASIC's PHY (6 clocks a bit)
 #endif
 constexpr double HALF_CLK_NS        = 500.0 / PHY_MHZ;
 // the recordings are of 120 MHz samples whatever our clock is
@@ -233,7 +233,9 @@ protected:
             }
         }
         lastClockRX = dut.clockRX;
-        if (txRecording) txSamples.push_back(dut.plusTD << 9 | dut.minusTD << 8 | dut.enableTX << 5);
+        // the file is of 120 MHz samples whatever our clock is: at 60 MHz each pad sample counts twice
+        if (txRecording)
+            for (int k = 0; k < 120 / PHY_MHZ; k++) txSamples.push_back(dut.plusTD << 9 | dut.minusTD << 8 | dut.enableTX << 5);
     }
 
     void afterRisingEdge() override {
@@ -369,6 +371,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (std::strcmp(argv[i], "+sweep") == 0) sweep = true;
         if (std::strncmp(argv[i], "+manifest=", 10) == 0) manifest = argv[i] + 10;
+        if (std::strncmp(argv[i], "+outdir=", 8) == 0) outDir = argv[i] + 8;     // for the transmitter's pad files (Ours.txt)
     }
     std::vector<Recording> recordings = loadManifest(manifest);
     if (recordings.empty()) {
@@ -383,7 +386,7 @@ int main(int argc, char **argv) {
 
     // transmit first: within 16 ms of reset and of each other, before a link pulse comes
     int sent = 0;
-#ifndef RX_ONLY                                   // (the transmitter has no 60 MHz version yet)
+#ifndef RX_ONLY                                   // (a receive-only build)
     for (const Recording &r : recordings) {
         if (r.pair != "tx") continue;
         transmit(t, r, outDir + "/" + r.name + "Ours.txt");

@@ -5,7 +5,8 @@
 
 module EthernetRecordingDut #(
     // the receiver's settings, see EthernetRX (the 60 MHz receiver of the ASIC: HALF_SAMPLES=1, CLOCKS_PER_BIT=6, ...);
-    // the transmitter is always the 120 MHz one
+    // and the transmitter's times follow PHY_MHZ (120, or 60: 3 clocks a half-bit), as in PioLoadTop
+    parameter int PHY_MHZ        = 120,
     parameter bit HALF_SAMPLES   = 1'b0,
     parameter int CLOCKS_PER_BIT = 12,
     parameter int WINDOW         = 3,
@@ -16,7 +17,7 @@ module EthernetRecordingDut #(
     parameter int HIGH_CLOCKS    = 20,
     parameter int MIN_PERIOD     = 40
 ) (
-    input  logic       clk,                       // 120 MHz
+    input  logic       clk,                       // PHY_MHZ
     input  logic       rstN,
     // receive: the two wires as two input pins read them, and the MII out
     input  logic       plusRX,
@@ -41,7 +42,8 @@ module EthernetRecordingDut #(
         .clk(clk), .rstN(rstN), .plusRX(plusRX), .minusRX(minusRX), .lineRX(lineRX),
         .dataRX(dataRX), .validRX(validRX), .clockRX(clockRX), .carrier(carrier));
 
-    EthernetTX transmit (
+    EthernetTX #(.NLP_PERIOD_CLOCKS(16_000 * PHY_MHZ), .NLP_PULSE_CLOCKS(PHY_MHZ / 10), .CLOCKS_PER_HALF_BIT(PHY_MHZ / 20),
+                 .START_OF_IDLE_CLOCKS(PHY_MHZ * 3 / 10)) transmit (
         .clk(clk), .rstN(rstN), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(busyTX),
         .plusTD(plusTD), .minusTD(minusTD));
 endmodule
