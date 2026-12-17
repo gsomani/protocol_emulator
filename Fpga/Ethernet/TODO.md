@@ -211,8 +211,11 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    - **Area: passed (2026-12-17, trial branch `ethAsicTrial`, not for merging).** The PHY on the chip (`src/Ethernet`,
      `PioAsicEthernet`, enable strap on `ui[7]`) adds about 17,500 µm² to the second yosys `Chip area` line: 342,687
      (`cmos5l`) to 360,219, +5 %; the SRAM macros are not in it. The gate-level cocotb test passes on the trial's
-     netlist (the `synth` job, 26a1802), with the PHY off (`ui[7]` low). Open: the post-route timing at 16.7 ns (the
-     `gds` job) and the generated-clock SDC.
+     netlist (the `synth` job, 26a1802), with the PHY off (`ui[7]` low). **Timing and SDC: passed (2026-12-18, `gds` on
+     e28b103).** The flow takes the generated-clock SDC (`src/PioAsic.sdc`); after routing there are no setup or hold
+     violations in the three corners; the slow corner allows `clk` 137.3 MHz (60 needed) and `clkHalf` 33.5 MHz (30 needed,
+     about 11 % margin); KLayout DRC and LVS clear; `gl_test` passes on the routed netlist. Warnings left: max slew
+     (22 in the slow corner) and max capacitance (6 in each corner), see the list below.
 2. **FPGA at 60 MHz: done (2026-12-17).** `PioLoadTop` and `EthernetPLL` take `PHY_MHZ` (120, or 60: the rPLL at
    27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` builds `Build/Phy60/PioLoadTop.fs` (the
    PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` runs the whole top level
@@ -240,6 +243,33 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    (TD to RD, as T18).
 6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
    2027-01-08, else ship `cmos5l` unchanged.
+
+**Status 2026-12-18, what is left** (the plan above is done up to step 3; everything below is open unless marked).
+- **Gate-level Ethernet test (step 5).** No frame has run through the PHY on the netlist: the gate-level tests keep the PHY in
+  reset. Extend `test/test.py` with a PHY-enabled loopback (`ui[7]` high, TD wired to RD) and short frames.
+- **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
+  logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
+  flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
+- **`EthernetLoop` formal at 6 clocks a bit (step 5).** The proof is at the old setting.
+- **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
+- **Precheck (step 6).** Not run: the Tiny Tapeout precheck is a manual trigger.
+- **Slow-corner margin.** `clkHalf` has about 11 % at the slow corner. Find the worst path (`gds` reports) and the reason
+  the worst setup slack fell from +10.2 ns on `cmos5l` to +4.86 ns; I have not looked at which path it is.
+- **Slew and capacitance warnings.** 135 slew and 11 capacitance violations before the repair; after routing 22 slew (slow
+  corner) and 6 capacitance (all three) remain, and LibreLane reports them as warnings. Read the per-corner reports
+  (`GDS_logs`, `57-openroad-stapostpnr`): which nets, by how much, and whether they are in the new logic or the macros.
+- **The 60 MHz input.** The demo board can supply it (1 Hz to 66.5 MHz, set in software), and `info.yaml` says
+  `clock_hz: 60000000`. Not found: whether whoever runs the chip sets the clock from `info.yaml`. With 30 MHz in, the core
+  runs at 15 MHz (UART baud and frame timeout wrong by 2). Also: the exactness of 60.000 MHz for the ±100 ppm of 10BASE-T.
+- **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
+  reads on the board (the default level of the input).
+- **Board regression (docs/Site/HardwareTests.md, the smoke set).** Passed once, on e28b103 (2026-12-17 to 18). Run again once on
+  the final RTL, and after any change to the engine, host link or PHY.
+- **What is on `cmos5l`.** The `idx` reset (be279c3), the receiver at 60 MHz in the FPGA's own copies (d5831b7) and the
+  write-up and architecture drafts (b8d07c3): none changes the chip beyond the reset. The ASIC trial commits (the PHY, the
+  strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) are only on `ethAsicTrial`.
+- **Write-up.** `docs/Writeup.md` has TODOs: the clocking story, which protocols to call unusual, what the formal proofs
+  found, the reason the RX FIFOs went back to flops, the warnings, the precheck, how to reproduce.
 
 Open: the pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
 802.3's ±100 ppm for the transmitter.
