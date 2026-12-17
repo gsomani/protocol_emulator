@@ -5,7 +5,7 @@ project:
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Two Raspberry Pi PIO state machines, programmed over a UART, that emulate serial protocols on 8 pins"      # One line description of what your project does
   language:     "SystemVerilog" # other examples include Verilog, Amaranth, VHDL, etc
-  clock_hz:     30000000      # Clock frequency in Hz (or 0 if not applicable)
+  clock_hz:     60000000      # Clock frequency in Hz (or 0 if not applicable): the PHY's; the core runs on half of it (src/ClockHalf.sv)
 
   # How many tiles your design occupies? A single tile is about 202x155 uM.
   tiles: "8x4"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2, 8x2, 3x4, 4x4, 5x4, 6x4 or 8x4
@@ -18,6 +18,8 @@ project:
   source_files:
     - "PioAsicTop.sv"
     - "PioAsicPads.sv"
+    - "PioAsicEthernet.sv"
+    - "ClockHalf.sv"
     - "Interfaces/HostProtocolPkg.sv"
     - "Interfaces/PioIsaPkg.sv"
     - "Interfaces/PioStatePkg.sv"
@@ -58,6 +60,14 @@ project:
     - "Pio/PioSourceMux.sv"
     - "Pio/ProgramLoader.sv"
     - "Pio/PulseStretch.sv"
+    - "Ethernet/EthernetRX.sv"
+    - "Ethernet/EthernetTX.sv"
+    - "Ethernet/MIIRXAlign.sv"
+    - "Ethernet/ManchesterRX.sv"
+    - "Ethernet/ManchesterTX.sv"
+    - "Ethernet/NLPGen.sv"
+    - "Ethernet/PairInput.sv"
+    - "Ethernet/TXDriver.sv"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).

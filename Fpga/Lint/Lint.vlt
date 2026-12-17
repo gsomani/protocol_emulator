@@ -14,3 +14,7 @@ lint_off -rule UNUSEDSIGNAL -file "*/TxPortIf.sv" -match "*'full'*"
 // The SRAM macros' black boxes (Asic/RM_IHPSG13_*.vh): ports only, so their inputs are unused and their outputs undriven.
 lint_off -rule UNUSEDSIGNAL -file "*/RM_IHPSG13_*.vh"
 lint_off -rule UNDRIVEN -file "*/RM_IHPSG13_*.vh"
+
+// ManchesterRX with HALF_SAMPLES (the ASIC's 60 MHz receiver) does not read sync[2] (the whole-clock edge detector does). Waived here, not
+// with a wire in the source: the ASIC's gate-level netlist (make asicSynth, the cocotb test) must stay as it was when it passed.
+lint_off -rule UNUSEDSIGNAL -file "*/ManchesterRX.sv" -match "*'sync'*"

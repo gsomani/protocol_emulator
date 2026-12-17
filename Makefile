@@ -37,13 +37,13 @@ include Pio.mk
 # ASIC) and Verilator (the simulations, the timing diagrams and lint).
 svIfaces     := $(wildcard src/Interfaces/*.sv)
 # only the design: the testbench wrappers and models (Fpga/Sim) are not synthesised
-svSrc        := $(wildcard src/*.sv src/Pio/*.sv Fpga/*.sv Fpga/Ethernet/*.sv)
+svSrc        := $(wildcard src/*.sv src/Pio/*.sv src/Ethernet/*.sv Fpga/*.sv Fpga/Ethernet/*.sv)
 
 # the engine and the host link, with the FPGA's pad cells (the testbenches of the pins use them; the ASIC leaves them out)
 pioEngineSv  := $(wildcard src/Pio/*.sv) Fpga/PioPads.sv
-ethernetSv   := $(wildcard Fpga/Ethernet/*.sv)               # the 10BASE-T PHY (FPGA only: not in the ASIC's src/)
+ethernetSv   := $(wildcard src/Ethernet/*.sv Fpga/Ethernet/*.sv)   # the 10BASE-T PHY (src/Ethernet: one copy, FPGA and ASIC) and the FPGA's PLL, recorder, RMII
 gowinCellsSv := Fpga/Gowin/GowinCells.sv                     # vendor primitives (rPLL) declared for yosys-slang; synthesis only
-asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
+asicTopSv    := src/PioAsicTop.sv src/PioAsicPads.sv src/PioAsicEthernet.sv src/ClockHalf.sv     # the Tiny Tapeout top level (tt_um_pioEmulator)
 src          ?= $(svIfaces) Fpga/$(top).sv $(pioEngineSv) $(ethernetSv) $(gowinCellsSv)
 include Fpga.mk
 
@@ -226,14 +226,14 @@ endif
 # the CRC unit and XOR over the UART link: the script of Tools/CrcHwCheck.py (the same run as on the board) and the words the reference model predicts
 $(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,$(pioTool) Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
-ifneq ($(target),asic)
 # 10BASE-T: the transmit MAC on engine 0 and the receive MAC on engine 1 (settings in Tools/PioEthernet.py), the frames' words
-# and the go (an IRQ frame)
+# and the go (an IRQ frame). On the ASIC target the frames are short (the chip's receive FIFO holds 47 bytes of a frame)
 ethMacTXLoadArgs := --clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 --pinsOutInit 0x0 --pinsDirInit 0x1F00
 ethMacRXLoadArgs := --engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0
 $(eval $(call loadFrame,EthMacTX,$(ethMacTXLoadArgs)))
 $(eval $(call loadFrame,EthMacRX,$(ethMacRXLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2,Eth_$(i).hex) Eth_go.hex Eth_go1.hex Eth_frames.txt,Tools/PioEthernet.py,python3 Tools/PioEthernet.py script --dry-run $$(frameDir)/Eth_))
+ifneq ($(target),asic)
 # the recorder of PioLoadTopRMII (EthRecorder): its reader on engine 1 (settings in Tools/EthRecorder.py) and the trigger words
 ethRecReadLoadArgs := --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 --setCount 1 --sideBase 5 --outBase 5 --outCount 3 --inShift right --autoPush 32 --outShift right --pinsOutInit 0x0 --pinsDirInit 0xE0
 $(eval $(call loadFrame,EthRecRead,$(ethRecReadLoadArgs)))
@@ -273,7 +273,7 @@ formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_I
 $(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
 	@mkdir -p $(dir $@)
 	@sed '/`celldefine\|`endcelldefine/d' $< > $@
-formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(wildcard Fpga/Ethernet/*.sv) $(formalSram)
+formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(wildcard src/Ethernet/*.sv) $(formalSram)
 	@mkdir -p $(buildDir)/Formal
 	@for entry in $(formalTasks); do \
 	    name=$${entry%:*}; task=$${entry#*:}; echo "== formal $$name $$task"; \
@@ -351,11 +351,11 @@ fifoDepths   := 2 8 64 512
 # ones only if the ASIC's FIFOs hold a USB packet (asicUsb). 10BASE-T is not among them: its PHY is not on the chip.
 asicTbs      := PioLoadTb PioI2cTb PioPs2Tb PioSwdTb PioJtagTb PioUartTb PioCrcHwTb \
                 $(if $(asicUsb),PioUsbTb PioUsbNrziTb PioUsbTwoTb PioUsbCrcTb PioUsbNrziRxTb)
-# the 10BASE-T PHY at 120 MHz (Fpga/Ethernet): plain ports, so the module is the top level
+# the 10BASE-T PHY at 120 MHz (src/Ethernet): plain ports, so the module is the top level
 ethernetTbs  := EthernetTXTb EthernetRXTb EthernetRecordingTb
-tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
+tbName       := $(unitTbs) $(linkTbs) $(foreach d,$(fifoDepths),PioFifoD$(d)Tb) PioFifoSramTb PioLoadTopTb PioLoadTopEthernetTb PioLoadTopRMIITb PioAsicEthernetTb $(linkTbs:Tb=SramTb) $(asicTbs:Tb=AsicTb) $(ethernetTbs)
 # built but not run by loaderSim: the PHY at 60 MHz (Fpga/Ethernet/TODO.md, the ASIC), run by hand: make phy60Sim
-phy60Tbs     := EthernetRX60Tb EthernetRecording60Tb
+phy60Tbs     := EthernetRX60Tb EthernetRecording60Tb PioLoadTopEthernet60Tb
 cppTbName    := $(tbName) $(engineTbName) $(phy60Tbs)
 # the units of the host link: <Name>Dut.sv around the modules given
 unitTb = $(eval top_$(1) := $(1:Tb=Dut))$(eval src_$(1) := Fpga/Sim/$(1).cpp Fpga/Sim/$(1:Tb=Dut).sv $(addprefix src/Pio/,$(2)))
@@ -401,15 +401,15 @@ src_PioFifoSramTb  = Fpga/Sim/PioFifoTb.cpp src/Pio/PioFifo.sv $(sramTbSrc)
 vlx_PioFifoSramTb := -GDEPTH=64 -GSRAM=1 -DFUNCTIONAL -CFLAGS -DFIFO_DEPTH=64
 sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
 top_PioAsicTb        := PioAsicDut
-src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(pioEngineSv) $(sramTbSrc)
+src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
 vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
 $(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=$(asicProgSram) -DFUNCTIONAL -GCLK_HZ=$(asicClkHz) -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFrameWords) -GFIFO_SRAM=$(asicFifoSram) -GRX_FIFO_DEPTH=$(asicRxFifoDepth) -GRX_FIFO_SRAM=$(asicRxFifoSram) -CFLAGS -DASIC_TARGET -CFLAGS -DASIC_FRAME_WORDS=$(asicFrameWords) -CFLAGS -DASIC_FIFO_DEPTH=$(asicFifoDepth))$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t)) src/PioAsicTop.sv))
 top_EthernetTXTb     := EthernetTX
-src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix Fpga/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
+src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix src/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
-src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
+src_EthernetRXTb     := Fpga/Sim/EthernetRXTb.cpp $(addprefix src/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv)
 # the same receiver at 60 MHz, 6 clocks a bit (the ASIC); ManchesterRX's WINDOW and ACQUIRE_ERROR in clocks, MIIRXAlign's
 # RX_CLK timing halved with the clock
 phy60Window         ?= 3
@@ -421,18 +421,26 @@ top_EthernetRX60Tb   := EthernetRX
 src_EthernetRX60Tb   := $(src_EthernetRXTb)
 vlx_EthernetRX60Tb   := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DCLK_MHZ=60
 .PHONY: phy60Sim
-# the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver (receive only)
+# the board top level with the PHY at 60 MHz (PioLoadTop built with PHY_CLOCK_MHZ=60), as PioLoadTopEthernetTb: both frames on
+# the line and back through the receiver (Build/EthernetRxWords.txt is rewritten: run make sim after it to get the 120 MHz file back)
+top_PioLoadTopEthernet60Tb := PioLoadTopEthernetDut
+src_PioLoadTopEthernet60Tb  = $(src_PioLoadTopEthernetTb)
+vlx_PioLoadTopEthernet60Tb := -DSIM_CLOCK_120 -DPHY_CLOCK_MHZ=60 -CFLAGS -DPHY_MHZ=60
+# the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver, and the 60 MHz transmitter's frames compared with them
 top_EthernetRecording60Tb := EthernetRecordingDut
 src_EthernetRecording60Tb  = $(src_EthernetRecordingTb)
-vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DPHY_MHZ=60 -CFLAGS -DRX_ONLY
-phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(buildDir)/EthernetRecording/Manifest.txt
+vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -GPHY_MHZ=60 -CFLAGS -DPHY_MHZ=60
+phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(simDir)/PioLoadTopEthernet60Tb/VPioLoadTopEthernet60Tb $(buildDir)/EthernetRecording/Manifest.txt $(loaderFrames)
+	$(simDir)/PioLoadTopEthernet60Tb/VPioLoadTopEthernet60Tb
 	$(simDir)/EthernetRX60Tb/VEthernetRX60Tb +sweep
-	$(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb +sweep
+	mkdir -p $(buildDir)/EthernetRecording60
+	$(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb +sweep +outdir=$(buildDir)/EthernetRecording60
+	for r in $(recordingTX); do python3 Tools/EthRecorder.py compare --file Fpga/Ethernet/Recordings/$$r.txt --ours $(buildDir)/EthernetRecording60/$${r}Ours.txt || exit 1; done
 # our PHY against the recordings of a real line (Fpga/Ethernet/Recordings): the receiver must give each recording's frame,
 # as recorded and stretched to +-200 ppm; the transmitter's pads for the same frames go to Build/EthernetRecording/*Ours.txt,
 # which EthRecorder.py compare checks against the RTL8201F's (in loaderSim)
 top_EthernetRecordingTb := EthernetRecordingDut
-src_EthernetRecordingTb := Fpga/Sim/EthernetRecordingTb.cpp Fpga/Sim/EthernetRecordingDut.sv $(addprefix Fpga/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
+src_EthernetRecordingTb := Fpga/Sim/EthernetRecordingTb.cpp Fpga/Sim/EthernetRecordingDut.sv $(addprefix src/Ethernet/,PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 recordings   := $(wildcard Fpga/Ethernet/Recordings/*.txt)
 recordingTX  := $(notdir $(basename $(filter Fpga/Ethernet/Recordings/TX%,$(recordings))))
 $(buildDir)/EthernetRecording/Manifest.txt: $(recordings) Tools/EthRecorder.py
@@ -442,6 +450,11 @@ top_PioLoadTopTb     := PioLoadTopDut
 src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 # the board top level with the PHY at its own 120 MHz (EthernetPLL's simulation clock, SIM_CLOCK_120), the pair looped back:
 # EthMacTX sends frames and EthMacRX gets them back (the RX words go to Build/EthernetRxWords.txt, which PioEthernet.py decodes)
+# the ASIC top level with the PHY on and the pair looped back: the same frames (short ones, Build/FramesAsic) out and back; the
+# MII between the 60 MHz PHY and the 30 MHz core (Build/EthernetAsicRxWords.txt for PioEthernet.py decode)
+top_PioAsicEthernetTb := PioAsicEthernetDut
+src_PioAsicEthernetTb := Fpga/Sim/PioAsicEthernetTb.cpp Fpga/Sim/PioAsicEthernetDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
+vlx_PioAsicEthernetTb := -DFUNCTIONAL -CFLAGS -DASIC_TARGET -CFLAGS -DPHY_MHZ=60
 top_PioLoadTopEthernetTb := PioLoadTopEthernetDut
 src_PioLoadTopEthernetTb := Fpga/Sim/PioLoadTopEthernetTb.cpp Fpga/Sim/PioLoadTopEthernetDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 vlx_PioLoadTopEthernetTb := -DSIM_CLOCK_120
@@ -467,6 +480,7 @@ loaderSim: asicFrames $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRxWords.txt --expect 2
 	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetRMIIRxWords.txt --expect 2
+	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetAsicRxWords.txt --expect 2
 	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingTX.txt --check tx
 	python3 Tools/EthRecorder.py decode --file $(buildDir)/RecordingRX.txt --check rx
 	for r in $(recordingTX); do python3 Tools/EthRecorder.py compare --file Fpga/Ethernet/Recordings/$$r.txt --ours $(buildDir)/EthernetRecording/$${r}Ours.txt || exit 1; done
@@ -487,6 +501,14 @@ $(foreach t,$(cppTbName),$(eval $(call cppTbRule,$(t))))
 loadTop: all
 loadTopProg: prog
 loadTopFlash: flash
+
+# ---- the same engines with our PHY at 60 MHz, 6 clocks a bit (the ASIC's PHY clock; Fpga/Ethernet/TODO.md, step 2) -> Build/Phy60/PioLoadTop.fs
+# (its own build directory, so the 120 MHz bitstream stays; the rPLL makes 27 * 20 / 9 = 60 MHz, Fpga/PioLoadTop60.sdc checks it)
+.PHONY: phy60Top phy60TopProg
+phy60Top:
+	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60
+phy60TopProg:
+	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60 prog
 
 # ---- the same engines with the Dock's RTL8201F (Fpga/PioLoadTopRMII.sv, .cst, .sdc) instead of our own PHY ----
 .PHONY: rmiiTop rmiiTopProg rmiiTopFlash
@@ -532,7 +554,7 @@ timingCheck: $(figureSrc)
 # renaming a file of the ASIC design; asicSrcCheck fails when info.yaml is not what make asicSrc would write (the fpga workflow's sim
 # job runs it after lint). make asicTest runs the cocotb test of the RTL (test/Makefile reads the files info.yaml lists).
 asicSv     := $(asicTopSv) $(sort $(filter %Pkg.sv,$(svIfaces))) $(sort $(filter-out %Pkg.sv,$(svIfaces))) \
-              $(sort $(filter-out %/PioPads.sv,$(pioEngineSv)))   # the pad cells are for the FPGA
+              $(sort $(filter-out %/PioPads.sv,$(pioEngineSv))) $(sort $(wildcard src/Ethernet/*.sv))   # the pad cells are for the FPGA
 .PHONY: asicSrc asicSrcCheck asicTest
 asicSrc:
 	@python3 -I Tools/AsicSources.py src info.yaml $(asicSv)

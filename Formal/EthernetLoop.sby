@@ -25,12 +25,12 @@ cover: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInput.
 prep -top EthernetLoopFormal
 
 [files]
-../Fpga/Ethernet/ManchesterTX.sv
-../Fpga/Ethernet/NLPGen.sv
-../Fpga/Ethernet/TXDriver.sv
-../Fpga/Ethernet/EthernetTX.sv
-../Fpga/Ethernet/PairInput.sv
-../Fpga/Ethernet/ManchesterRX.sv
-../Fpga/Ethernet/MIIRXAlign.sv
-../Fpga/Ethernet/EthernetRX.sv
+../src/Ethernet/ManchesterTX.sv
+../src/Ethernet/NLPGen.sv
+../src/Ethernet/TXDriver.sv
+../src/Ethernet/EthernetTX.sv
+../src/Ethernet/PairInput.sv
+../src/Ethernet/ManchesterRX.sv
+../src/Ethernet/MIIRXAlign.sv
+../src/Ethernet/EthernetRX.sv
 EthernetLoopFormal.sv

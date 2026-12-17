@@ -204,14 +204,37 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
      steps again. With `FRACTION` 64 (`phy60Fraction`) it matches the 120 MHz receiver on the recordings of the Dock's
      RTL8201F and the router (`EthernetRecording60Tb`, receive only): all as recorded and at ±200 ppm, 54 of 54 plays at
      ±10 ns of jitter (120 MHz: 54), 47 at ±12 (44), 25 at ±14 (27), and the highs −15 to +10 ns each side (the same);
-     on the synthetic line (`EthernetRX60Tb`) all 10 long frames to ±12 ns, 9 at ±14. The transmitter has no 60 MHz
-     version yet (`EthernetRecording60Tb` skips it). Costs: falling-edge flops (the clock tree's both edges, a half
-     clock path from them), and two pair-value updates in one clock.
-2. **FPGA at 60 MHz.** `EthernetPLL` can make exactly 60 MHz (27 × 20 / 9): run the 6-clock PHY on the board and
-   redo the T18 loopback. The only physical test of what goes on the chip.
-3. **RTL.** The PHY into `src/` (one copy for FPGA and ASIC), a clocks-a-bit parameter, the ÷2 core clock, the MII
-   crossing, the MII on engine pins 8–20 with `PioLoadTop`'s TX_EN gating, `EthMacTX` and `EthMacRX` retimed for
-   30 MHz.
+     on the synthetic line (`EthernetRX60Tb`) all 10 long frames to ±12 ns, 9 at ±14. The transmitter at 60 MHz (3 clocks
+     a half-bit) matches the RTL8201F's five transmit recordings as at 120 MHz (`make phy60Sim`, 41d0e83): bytes, 56
+     preamble bits, mid-bit edges within 1.12 samples, start of idle 300 ns. Costs: falling-edge flops (the clock
+     tree's both edges, a half clock path from them), and two pair-value updates in one clock.
+   - **Area: passed (2026-12-17, trial branch `ethAsicTrial`, not for merging).** The PHY on the chip (`src/Ethernet`,
+     `PioAsicEthernet`, enable strap on `ui[7]`) adds about 17,500 µm² to the second yosys `Chip area` line: 342,687
+     (`cmos5l`) to 360,219, +5 %; the SRAM macros are not in it. The gate-level cocotb test passes on the trial's
+     netlist (the `synth` job, 26a1802), with the PHY off (`ui[7]` low). **Timing and SDC: passed (2026-12-18, `gds` on
+     e28b103).** The flow takes the generated-clock SDC (`src/PioAsic.sdc`); after routing there are no setup or hold
+     violations in the three corners; the slow corner allows `clk` 137.3 MHz (60 needed) and `clkHalf` 33.5 MHz (30 needed,
+     about 11 % margin); KLayout DRC and LVS clear; `gl_test` passes on the routed netlist. Warnings left: max slew
+     (22 in the slow corner) and max capacitance (6 in each corner), see the list below.
+2. **FPGA at 60 MHz: done (2026-12-17).** `PioLoadTop` and `EthernetPLL` take `PHY_MHZ` (120, or 60: the rPLL at
+   27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` builds `Build/Phy60/PioLoadTop.fs` (the
+   PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` runs the whole top level
+   at 60 MHz (`PioLoadTopEthernet60Tb`: both frames out and back). On the board ([T19](../../docs/Site/HardwareTests.md#hwT19)):
+   the T18 loopback, 100 of 100 frames back unchanged (and 200 of 200 in a second run), the received line on the
+   analyser with the same burst lengths as at 120 MHz. The one physical test of what goes on the chip.
+3. **RTL: done (2026-12-17).** The PHY in `src/Ethernet` (one copy for FPGA and ASIC, 26a1802), the clocks-a-bit parameter
+   (`PHY_MHZ`), and on the chip (trial branch, 1ab3ea9): the chip clock 60 MHz (`info.yaml`, `CLOCK_PERIOD` 16.667), the PHY
+   on it, the engines on `clkHalf`, half of it (`src/ClockHalf.sv`: a toggle flop, the core's reset delayed 6 clocks so
+   that it sees clock edges), the generated-clock SDC (`src/PioAsic.sdc`, `PNR_SDC_FILE` and `SIGNOFF_SDC_FILE`), the MII on
+   engine pins 8–20 with TX_EN gating (`PioAsicEthernet`: TXD and TX_EN leave the engine domain from flops, the engines read
+   the PHY's outputs through their input synchronisers, `ui[7]` synchronised into both domains). Local flow (podman, up to
+   global routing): CTS builds a tree for `clkHalf` (461 buffers), no congestion (Metal2/3/4 45/49/6 %), typical corner
+   setup +4.85 ns, hold met after the repair (the `clk` to `clkHalf` crossings needed about 1 ns), 34,777 instances. The
+   MACs need no retiming: `EthMacTX` and `EthMacRX` (`clkDiv 1`, they follow TX_CLK and RX_CLK) work as they are at 30 MHz.
+   `PioAsicEthernetTb` (`make loaderSim`; the chip top, `ui[7]` high, TD looped into RD, PIO_TARGET=asic frames): two short
+   frames (25 and 38 bytes, `Tools/PioEthernet.py script` with `PIO_TARGET=asic`) out bit for bit on the line, and back
+   through the receiver (9 and 13 RX words, `decode --expect 2`: FCS good), TXD/TX_EN change at most 9 of the PHY's 24 clocks
+   after TX_CLK rises (limit 22). Open: the same on the gate-level netlist (step 5).
 4. **Frame sizes.** Transmit fits: 4 bytes a word, 64-word TX FIFO, frames up to about 244 bytes. Receive does not:
    `EthMacRX` stores 6 nibbles a word, so the 16-word RX FIFO holds 48 bytes, under the 64-byte minimum frame (22
    words). Either accept short received frames (a loopback with short frames), or pack 8 nibbles a word with a longer
@@ -220,6 +243,33 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    (TD to RD, as T18).
 6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
    2027-01-08, else ship `cmos5l` unchanged.
+
+**Status 2026-12-18, what is left** (the plan above is done up to step 3; everything below is open unless marked).
+- **Gate-level Ethernet test (step 5).** No frame has run through the PHY on the netlist: the gate-level tests keep the PHY in
+  reset. Extend `test/test.py` with a PHY-enabled loopback (`ui[7]` high, TD wired to RD) and short frames.
+- **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
+  logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
+  flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
+- **`EthernetLoop` formal at 6 clocks a bit (step 5).** The proof is at the old setting.
+- **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
+- **Precheck (step 6).** Not run: the Tiny Tapeout precheck is a manual trigger.
+- **Slow-corner margin.** `clkHalf` has about 11 % at the slow corner. Find the worst path (`gds` reports) and the reason
+  the worst setup slack fell from +10.2 ns on `cmos5l` to +4.86 ns; I have not looked at which path it is.
+- **Slew and capacitance warnings.** 135 slew and 11 capacitance violations before the repair; after routing 22 slew (slow
+  corner) and 6 capacitance (all three) remain, and LibreLane reports them as warnings. Read the per-corner reports
+  (`GDS_logs`, `57-openroad-stapostpnr`): which nets, by how much, and whether they are in the new logic or the macros.
+- **The 60 MHz input.** The demo board can supply it (1 Hz to 66.5 MHz, set in software), and `info.yaml` says
+  `clock_hz: 60000000`. Not found: whether whoever runs the chip sets the clock from `info.yaml`. With 30 MHz in, the core
+  runs at 15 MHz (UART baud and frame timeout wrong by 2). Also: the exactness of 60.000 MHz for the ±100 ppm of 10BASE-T.
+- **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
+  reads on the board (the default level of the input).
+- **Board regression (docs/Site/HardwareTests.md, the smoke set).** Passed once, on e28b103 (2026-12-17 to 18). Run again once on
+  the final RTL, and after any change to the engine, host link or PHY.
+- **What is on `cmos5l`.** The `idx` reset (be279c3), the receiver at 60 MHz in the FPGA's own copies (d5831b7) and the
+  write-up and architecture drafts (b8d07c3): none changes the chip beyond the reset. The ASIC trial commits (the PHY, the
+  strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) are only on `ethAsicTrial`.
+- **Write-up.** `docs/Writeup.md` has TODOs: the clocking story, which protocols to call unusual, what the formal proofs
+  found, the reason the RX FIFOs went back to flops, the warnings, the precheck, how to reproduce.
 
 Open: the pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
 802.3's ±100 ppm for the transmitter.

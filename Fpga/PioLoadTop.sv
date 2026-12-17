@@ -18,8 +18,13 @@
 // more, with RX_DV = 0, at the end of a frame), pin 20 = CRS.
 `default_nettype none
 
+`ifndef PHY_CLOCK_MHZ
+`define PHY_CLOCK_MHZ 120                    // make phy60Top builds with 60 (-DPHY_CLOCK_MHZ=60): the ASIC's PHY, 6 clocks a bit
+`endif
+
 module PioLoadTop #(
-    parameter int LED_STRETCH_BITS = 22      // activity LED hold time, 2^22 clocks = 155 ms
+    parameter int LED_STRETCH_BITS = 22,     // activity LED hold time, 2^22 clocks = 155 ms
+    parameter int PHY_MHZ          = `PHY_CLOCK_MHZ   // the PHY's clock: 120 (12 clocks a bit), or 60 (6, the receiver on both edges)
 ) (
     input  logic       clk,        // 27 MHz
     input  logic       keyRstN,    // key2, idle high, low = reset
@@ -115,12 +120,17 @@ module PioLoadTop #(
     // the 10BASE-T transmitter and receiver in the 120 MHz domain. Their MII outputs come from flops there, and the
     // engines read them through their input synchronisers.
     logic clk120, rst120N;
-    EthernetPLL pll (.clk27(clk), .rstN(rstN), .clk120(clk120), .rst120N(rst120N));
-    EthernetTX ethernetTX (
+    EthernetPLL #(.PHY_MHZ(PHY_MHZ)) pll (.clk27(clk), .rstN(rstN), .clk120(clk120), .rst120N(rst120N));
+    // the times in clocks of the PHY: 16 ms between link pulses, a 100 ns pulse, 50 ns half-bits, 300 ns start of idle
+    EthernetTX #(.NLP_PERIOD_CLOCKS(16_000 * PHY_MHZ), .NLP_PULSE_CLOCKS(PHY_MHZ / 10), .CLOCKS_PER_HALF_BIT(PHY_MHZ / 20),
+                 .START_OF_IDLE_CLOCKS(PHY_MHZ * 3 / 10)) ethernetTX (
         .clk(clk120), .rstN(rst120N), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(),
         .plusTD(plusTD), .minusTD(minusTD));
 
-    EthernetRX ethernetRX (
+    // the receiver's settings at 60 MHz are those of make phy60Sim (Fpga/Ethernet/TODO.md, the ASIC, step 1)
+    localparam bit IS_60 = (PHY_MHZ == 60);
+    EthernetRX #(.HALF_SAMPLES(IS_60), .CLOCKS_PER_BIT(PHY_MHZ / 10), .FRACTION(IS_60 ? 64 : 32),
+                 .HIGH_CLOCKS(PHY_MHZ / 6), .MIN_PERIOD(PHY_MHZ / 3)) ethernetRX (
         .clk(clk120), .rstN(rst120N), .plusRX(plusRD), .minusRX(minusRD), .lineRX(probeRX), .dataRX(dataRX),
         .validRX(validRX), .clockRX(clockRX), .carrier(carrierRX));
 endmodule

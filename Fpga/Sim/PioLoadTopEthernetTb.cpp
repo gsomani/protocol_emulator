@@ -27,7 +27,7 @@
 
 namespace {
 
-constexpr int     MAX_MII_DELAY = 40;          // 120 MHz clocks from a TX_CLK rise to a change of TXD or TX_EN
+constexpr int     MAX_MII_DELAY = 40 * PHY_MHZ / 120;   // PHY clocks from a TX_CLK rise to a change of TXD or TX_EN (40 at 120 MHz)
 constexpr int64_t FRAME_WAIT    = 400000;      // 27 MHz clocks to wait for a frame on the line after the go (15 ms)
 
 class Bench : public HostLinkBench<VPioLoadTopEthernetDut> {
@@ -151,7 +151,7 @@ int main(int argc, char **argv) {
     t.check("line errors", t.line.lineErrors.size(), 0);
     t.check("clocks with both pads high", t.bothHigh, 0);
     t.check("link pulses seen while idle", t.line.pulses.empty(), 0);
-    std::printf("MII: %d changes of TXD/TX_EN, the latest %d of 120 MHz clocks after TX_CLK rose (at most %d)\n",
+    std::printf("MII: %d changes of TXD/TX_EN, the latest %d of PHY clocks after TX_CLK rose (at most %d)\n",
                 t.miiChanges, t.maxDelay, MAX_MII_DELAY);
     t.check("MII changes too late after TX_CLK", t.lateChanges, 0);
     t.markConsumed();

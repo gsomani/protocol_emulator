@@ -1,4 +1,4 @@
-; 10BASE-T receive MAC for the board's PHY (Fpga/Ethernet/EthernetRX.sv, MIIRXAlign.sv): reads the MII receive signals
+; 10BASE-T receive MAC for the board's PHY (src/Ethernet/EthernetRX.sv, MIIRXAlign.sv): reads the MII receive signals
 ; at every rise of RX_CLK and pushes them to the host. Engine 1, so it runs beside the transmitter (EthMacTX on engine 0).
 ;
 ; The PHY's RX_CLK rises once per nibble of a frame (the preamble and SFD are not passed on), with RXD = the nibble and

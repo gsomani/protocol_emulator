@@ -12,27 +12,30 @@
 // 120 MHz clock instead (half period 4.167 ns), for a testbench of the whole board top level with the PHY at its own speed.
 `default_nettype none
 
-module EthernetPLL (
+module EthernetPLL #(
+    parameter int PHY_MHZ = 120      // 120, or 60 (the ASIC's PHY clock, 6 clocks a bit): 27 * 20 / 9 with the VCO still at 960 MHz
+) (
     input  logic clk27,          // board oscillator
     input  logic rstN,           // reset of the 27 MHz domain
-    output logic clk120,
+    output logic clk120,         // the PHY clock, PHY_MHZ (the name stays: Fpga/PioLoadTop.sdc and the benches use it)
     output logic rst120N         // low until the PLL has locked and rstN is high, synchronised to clk120
 );
     logic lock;
 `ifdef SIM_CLOCK_120
     logic clkSim = 1'b0;
-    always #4.167 clkSim = !clkSim;
+    always #(500.0 / PHY_MHZ) clkSim = !clkSim;   // half period: 4.167 ns at 120 MHz, 8.333 ns at 60
     assign clk120 = clkSim;
     assign lock   = 1'b1;
 `elsif VERILATOR
     assign clk120 = clk27;
     assign lock   = 1'b1;
+    wire unused = (PHY_MHZ == 0);                 // no PLL here: the parameter is only for the sim clock and the rPLL
 `else
     rPLL #(
         .FCLKIN("27.0"),
         .IDIV_SEL(8),            // 27 / 9 = 3 MHz phase detector
-        .FBDIV_SEL(39),          // 3 * 40 = 120 MHz out
-        .ODIV_SEL(8),            // 120 * 8 = 960 MHz VCO
+        .FBDIV_SEL(PHY_MHZ == 60 ? 19 : 39),   // 3 * 40 = 120 MHz out (60 MHz: 3 * 20)
+        .ODIV_SEL(PHY_MHZ == 60 ? 16 : 8),     // 120 * 8 = 60 * 16 = 960 MHz VCO
         .DEVICE("GW2A-18")
     ) pll (
         .CLKIN(clk27), .CLKFB(1'b0), .RESET(1'b0), .RESET_P(1'b0),
