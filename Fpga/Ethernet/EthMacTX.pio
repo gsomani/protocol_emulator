@@ -1,4 +1,4 @@
-; 10BASE-T transmit MAC for the board's PHY (Fpga/Ethernet/EthernetTX.sv): drives the MII transmit signals TXD and
+; 10BASE-T transmit MAC for the board's PHY (src/Ethernet/EthernetTX.sv): drives the MII transmit signals TXD and
 ; TX_EN in step with TX_CLK. Engine 0 only (the top level takes TXD and TX_EN from engine 0's pins).
 ;
 ; The host link (115200 baud) is about a hundred times slower than the line, so a frame is sent only once it is all

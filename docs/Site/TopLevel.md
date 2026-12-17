@@ -122,25 +122,25 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 `ManchesterTX` takes a nibble from TXD at the end of every TX_CLK period (48 clocks, 2.5 MHz) and sends it bit 0 first, 12 clocks a bit, a 1 low to high in the middle; after the last nibble it holds the line high for 300 ns (the start of idle) and releases it. `NLPGen` sends a 100 ns link pulse every 16 ms while no frame is on the line. `TXDriver` drives the two pads in antiphase, both low when idle. Checked by `EthernetTXTb` ([testing](Testing.md)) and on the board: link pulses 16.0014 ms apart, 2–3 samples of a 24 MS/s analyser wide (2026-12-10).
 
-<snip from="^module" src="Fpga/Ethernet/ManchesterTX.sv" title="ManchesterTX source"></snip>
+<snip from="^module" src="src/Ethernet/ManchesterTX.sv" title="ManchesterTX source"></snip>
 
 ### PairInput: the receive pair on two ordinary pins {#pairInput}
 
 The GW2A has differential input buffers, but with the open-source toolchain they did not work on the board (2026-12-11): with RD+ held at 1.2 V and RD− switched between 0 V and 3.3 V through 1 kΩ, both the emulated buffer (`ELVDS_IBUF` on C12/B12, the only kind these left-edge pins take) and the true one (`TLVDS_IBUF` on D14/E15) gave 0 both ways, while a plain input on the same pins followed RD−. The packer (apicula) configured both as intended, so the fault is in how it sets them up for this chip or bank, which Gowin's tools would be needed to find. So each wire is an ordinary 3.3 V input, and the logic combines the two bits after a two-flop synchroniser each: RD+ high and RD− low is a 1, RD+ low and RD− high a 0, anything else keeps the last value. Checked on the board (2026-12-11), with C12 and B12 wired to +3V3 or GND and B14 on a meter: 3.3 V for RD+ high and RD− low, 0 V for the opposite, and both low or both high kept the value before. A change needs both wires to cross the threshold in opposite directions, so noise on one wire, or on both together, cannot make one; `EthernetRXTb` puts a 10 ns glitch on RD+ alone next to a mid-bit edge, which a single input would take as noise and lose the frame. The price: each wire must swing past the threshold, which a 10BASE-T transmitter's ±1.25 V per wire does after a short cable but a long one would not, and the second wire's crossing is late by up to a few ns, which comes off the jitter margin.
 
-<snip from="^module" src="Fpga/Ethernet/PairInput.sv" title="PairInput source"></snip>
+<snip from="^module" src="src/Ethernet/PairInput.sv" title="PairInput source"></snip>
 
 ### ManchesterRX: clock recovery and squelch {#manchesterRX}
 
 The receive pair, as one bit from PairInput, sampled 12 times a bit. A phase counter in 32nds of a clock says where the middle of the current bit should be; an edge within 3 clocks of it is the mid-bit edge (its direction is the bit) and moves the reference 1/16 of the way to it, which follows a partner's clock 200 ppm off and averages out jitter and the 8.3 ns sampling step. Edges between the windows (boundary edges, glitches) are ignored. The input has no amplitude threshold, so the carrier only comes on after 16 bits of preamble that each had exactly one edge, within 2 clocks of where the one before said. It goes off when an expected middle passes with no edge, which ends every frame during its 300 ns start of idle. In `EthernetRXTb`, every 1518-byte frame at ±200 ppm comes through ±12 ns of jitter on every edge plus up to 3 ns of skew between the wires (IEEE 802.3 asks 13.5 ns in all at the end of 100 m of cable), and no link pulse or noise turns the carrier on.
 
-<snip from="^module" src="Fpga/Ethernet/ManchesterRX.sv" title="ManchesterRX source"></snip>
+<snip from="^module" src="src/Ethernet/ManchesterRX.sv" title="ManchesterRX source"></snip>
 
 ### MIIRXAlign: the delimiter and the nibbles {#miiRXAlign}
 
 While the carrier is on, the bits go through an 8-bit window until it holds the start frame delimiter `D5`; every 4 bits after it are a nibble on RXD, with a rise of RX_CLK. When the carrier goes off, RX_DV goes to 0 and RX_CLK rises once more, so a MAC program that waits for RX_CLK always learns that the frame ended. Rises are at least 40 clocks (333 ns) apart, long enough for the engine's 27 MHz synchroniser.
 
-<snip from="^module" src="Fpga/Ethernet/MIIRXAlign.sv" title="MIIRXAlign source"></snip>
+<snip from="^module" src="src/Ethernet/MIIRXAlign.sv" title="MIIRXAlign source"></snip>
 
 ### The round trip, proved {#ethernetLoop}
 

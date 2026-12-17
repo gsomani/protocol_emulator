@@ -84,7 +84,6 @@ module ManchesterRX #(
         assign lineEdge   = half[2] != sync[1] || sync[1] != half[1];
         assign lineDouble = half[2] != sync[1] && sync[1] != half[1];
         assign edgeLate   = half[2] == sync[1];
-        wire unused = &{sync[2], 1'b0};
     end else begin : wholeClocks
         assign level      = sync[1];
         assign lineEdge   = sync[2] != sync[1];

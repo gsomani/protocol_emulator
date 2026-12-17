@@ -134,11 +134,11 @@ Fpga/                    the FPGA board only, and the testbenches
     PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioCrcHwTb, PioAsicTb, PioLoadTopTb
                          UART link testbenches, up to the board top level (PioUsbCrcTb is PioUsbNrziTb.cpp built with USB_CRC);
                          make loaderSim also builds each link testbench a second time as <Name>SramTb (PROG_SRAM=1)
-    EthernetTXTb         the 10BASE-T transmitter (Fpga/Ethernet/EthernetTX) at 120 MHz; ManchesterLineCheck.h decodes its pads
+    EthernetTXTb         the 10BASE-T transmitter (src/Ethernet/EthernetTX) at 120 MHz; ManchesterLineCheck.h decodes its pads
     PioLoadTopEthernetTb the board top level, TD looped into RD: EthMacTX's frames out and back through EthMacRX
     PioLoadTopRMIITb     PioLoadTopRMII against a model of the RTL8201F's MDIO, RMII and line, with two recordings of EthRecorder
                          (EthMacWords.h: the decoding it shares with PioLoadTopEthernetTb)
-    EthernetRXTb         the 10BASE-T receiver (Fpga/Ethernet/EthernetRX) at 120 MHz, from a two-wire line model with jitter, skew, clock offset and noise
+    EthernetRXTb         the 10BASE-T receiver (src/Ethernet/EthernetRX) at 120 MHz, from a two-wire line model with jitter, skew, clock offset and noise
     EthernetRecordingTb  our PHY against recordings of a real line (Fpga/Ethernet/Recordings): the receiver as recorded, stretched to
                          +-200 ppm, with jitter and the threshold moved; the transmitter's pads for EthRecorder.py compare
     PioLoadCoreDut.sv    the one top level of the protocol testbenches: PioLoadCore + PioPads, pads and pulls set per testbench (Makefile)
