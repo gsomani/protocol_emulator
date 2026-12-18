@@ -54,10 +54,10 @@ def asicParameter(name):
 
 
 TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (asicParameter("CLK_HZ"), asicParameter("MAX_FRAME_WORDS"), 8)}
-# The host link's baud rate (8N1): 115200, what the chip and the FPGA build by default; PIO_BAUD sets the tools' rate for a build with
-# a faster link (make fastUartTop: PIO_BAUD=3000000). The --baud option of each tool defaults to it.
-LINK_BAUD = int(os.environ.get("PIO_BAUD") or 115200)
 TARGET = os.environ.get("PIO_TARGET", "fpga")
+# The host link's baud rate (8N1): the chip's BAUD for PIO_TARGET=asic, 115200 for the FPGA build; PIO_BAUD sets it (the FPGA at 3 Mbaud:
+# make fastUartTop, PIO_BAUD=3000000). The --baud option of each tool defaults to it.
+LINK_BAUD = int(os.environ.get("PIO_BAUD") or (asicParameter("BAUD") if TARGET == "asic" else 115200))
 if TARGET not in TARGETS:
     raise ValueError(f"PIO_TARGET is {TARGET!r}: one of {', '.join(TARGETS)}")
 CLOCK_HZ, MAX_DATA_WORDS, DEFAULT_DATA_WORDS = TARGETS[TARGET]

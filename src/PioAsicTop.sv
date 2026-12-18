@@ -2,7 +2,7 @@
 // The same design as the FPGA board top (PioLoadTop), scaled for the tile area (small FIFOs). The chip clock is 60 MHz: the 10BASE-T PHY
 // runs on it, the engines and the rest on half of it (30 MHz, ClockHalf).
 //
-// Pins:  ui[0]  = uartRx (115200 8N1, programs and data come in here)
+// Pins:  ui[0]  = uartRx (3 Mbaud 8N1, programs and data come in here)
 //        uo[0]  = uartTx
 //        uo[1]  = a program is running     uo[2] = last frame rejected
 //        uo[3]  = UART framing error seen  uo[4] = serial activity
@@ -12,7 +12,7 @@
 
 module tt_um_pioEmulator #(
     parameter int CLK_HZ           = 30_000_000,   // the core's clock: half the chip clock
-    parameter int BAUD             = 115_200,
+    parameter int BAUD             = 3_000_000,    // 10 core clocks a bit (30 MHz), exact; the Dock's FT2232H makes it from 120 MHz
     parameter int TIMEOUT_CLKS     = 300_000,    // 10 ms
     parameter int FIFO_DEPTH       = 64,
     parameter int MAX_FRAME_WORDS  = 64,
