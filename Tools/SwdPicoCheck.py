@@ -20,6 +20,7 @@ import sys
 
 from PicoSupport import loadProgram, withClkDiv
 from PioLoad import intArg
+from PioFrame import LINK_BAUD
 from PioLink import Link, LinkError
 from PioSwd import (
     DP_ABORT,
@@ -87,7 +88,7 @@ def tryConnect(link, targetsel, dormant):
 def main():
     parser = argparse.ArgumentParser(description="SWD test against the Pico's debug port")
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--load", action="store_true", help="load Swd.pio into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=None,
                         help="clock divider for --load (default 2: SWCLK 1.5 MHz; 64 gives about 47 kHz, for poor wiring)")

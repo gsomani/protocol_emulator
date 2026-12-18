@@ -22,7 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrames, writeFrames
+from PioFrame import DEFAULT_DATA_WORDS, LINK_BAUD, buildDataFrames, writeFrames
 from PioLink import Link, LinkError, exchangeGroups
 from PioLoad import intArg
 
@@ -273,7 +273,7 @@ def buildParser():
 
     def common(p):
         p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
         p.add_argument("--targetsel", type=intArg, default=None, help="TARGETSEL value for a multidrop target")
         p.add_argument("--dormant", action="store_true", help="send the dormant-to-SWD wake-up first")
         p.add_argument("--no-connect", action="store_true", help="skip the line reset sequence (already connected)")

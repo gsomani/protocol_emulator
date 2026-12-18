@@ -19,7 +19,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PioFrame import LoadConfig, buildFrame, frameToHex, loadMeta
+from PioFrame import LINK_BAUD, LoadConfig, buildFrame, frameToHex, loadMeta
 from PioLink import Link, LinkError
 
 ASSEMBLER = Path(__file__).resolve().parent / "PioToHex" / "target" / "release" / "PioToHex"
@@ -45,7 +45,7 @@ def buildParser():
     parser.add_argument("program", help=".pio file, or prefix of an assembled Build/<Name>")
     parser.add_argument("--name", help="program name when the .pio file holds several")
     parser.add_argument("--port", help="serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--dry-run", metavar="FILE", help="write the frame as hex text instead of sending")
     parser.add_argument("--clkDiv", type=float, default=1.0, help="clock divider, 1 .. 65535.996")
     for name in ("inBase", "outBase", "outCount", "setBase", "setCount", "sideBase", "jmpPin",

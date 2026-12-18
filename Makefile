@@ -510,6 +510,14 @@ phy60Top:
 phy60TopProg:
 	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60 prog
 
+# ---- the host link at 3 Mbaud (9 clocks a bit at 27 MHz, exact; docs/Site/HostLink.md) -> Build/FastUart/PioLoadTop.fs; the host tools take
+# the rate from PIO_BAUD (Tools/PioFrame.py LINK_BAUD): PIO_BAUD=3000000 python3 Tools/PioLoad.py ...
+.PHONY: fastUartTop fastUartTopProg
+fastUartTop:
+	$(MAKE) top=PioLoadTop buildDir=Build/FastUart verilogFlags=-DUART_BAUD=3000000
+fastUartTopProg:
+	$(MAKE) top=PioLoadTop buildDir=Build/FastUart verilogFlags=-DUART_BAUD=3000000 prog
+
 # ---- the same engines with the Dock's RTL8201F (Fpga/PioLoadTopRMII.sv, .cst, .sdc) instead of our own PHY ----
 .PHONY: rmiiTop rmiiTopProg rmiiTopFlash
 rmiiTop:

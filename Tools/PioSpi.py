@@ -16,7 +16,7 @@ import random
 import sys
 from pathlib import Path
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame, frameToHex
+from PioFrame import DEFAULT_DATA_WORDS, LINK_BAUD, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 
@@ -67,7 +67,7 @@ def buildParser():
 
     def common(p):
         p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
         p.add_argument("--justify", choices=["left", "right"], default="left",
                        help="left: byte << 24 (programs that shift left); right: byte as is")
     xfer = sub.add_parser("xfer", help="send bytes, print what comes back")

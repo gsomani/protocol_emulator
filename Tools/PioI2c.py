@@ -29,7 +29,7 @@ from I2cTransaction import (
     writeTransaction,
 )
 from PicoSupport import loadProgram
-from PioFrame import buildDataFrames, writeFrames
+from PioFrame import LINK_BAUD, buildDataFrames, writeFrames
 from PioLink import Link, LinkError
 
 
@@ -70,7 +70,7 @@ def buildParser():
 
     def common(p, dryRun=True):
         p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
         if dryRun:
             p.add_argument("--dry-run", metavar="PREFIX", help="write the data frames PREFIX0.hex, ... and stop")
         p.add_argument("address", type=hexInt, help="7-bit device address in hex, e.g. 50")

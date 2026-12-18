@@ -25,7 +25,7 @@ import sys
 import time
 from dataclasses import dataclass
 
-from PioFrame import CLOCK_HZ, buildDataFrame, parseDataFrame, writeFrames
+from PioFrame import CLOCK_HZ, LINK_BAUD, buildDataFrame, parseDataFrame, writeFrames
 from PioLink import Link, LinkError, sendWithResend
 
 # line symbols: bit 0 is D+, bit 1 is D-
@@ -461,7 +461,7 @@ def buildParser():
 
     def common(p):
         p.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
 
     common(sub.add_parser("load", help="load UsbHost.pio"))
     p = sub.add_parser("enumerate", help="enumerate the device and poll endpoint 1")

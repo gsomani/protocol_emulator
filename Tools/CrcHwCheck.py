@@ -20,7 +20,7 @@ from pathlib import Path
 
 import PioCrcModel as m
 from PicoSupport import loadProgram
-from PioFrame import MAX_DATA_WORDS, buildDataFrame, buildDataFrames, frameToHex
+from PioFrame import LINK_BAUD, MAX_DATA_WORDS, buildDataFrame, buildDataFrames, frameToHex
 
 MESSAGES = 24                      # random messages per CRC, each also run with its CRC appended where that is a whole number of bytes
 
@@ -139,7 +139,7 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run on the board")
     run.add_argument("--port", required=True, help="serial port of the Dock, e.g. /dev/ttyUSB1")
-    run.add_argument("--baud", type=int, default=115200)
+    run.add_argument("--baud", type=int, default=LINK_BAUD)
     script = sub.add_parser("script", help="write the frames and expected words for the simulation")
     script.add_argument("--dry-run", metavar="PREFIX", required=True)
     args = parser.parse_args()

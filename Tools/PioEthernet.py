@@ -32,7 +32,7 @@ import sys
 import zlib
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, TARGET, buildDataFrame, buildIrqFrame, frameToHex
+from PioFrame import LINK_BAUD, MAX_DATA_WORDS, TARGET, buildDataFrame, buildIrqFrame, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 TOOLS = Path(__file__).resolve().parent
@@ -330,7 +330,7 @@ def buildParser():
 
     def common(p):
         p.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
 
     p = sub.add_parser("load", help="load the transmit MAC (engine 0) and the receive MAC (engine 1)")
     common(p)

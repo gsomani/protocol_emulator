@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from PioFrame import LINK_BAUD
 
 TOOLS = Path(__file__).resolve().parent
 PROGRAM_DIR = TOOLS.parent / "Pico" / "src" / "PioPrograms"
@@ -109,7 +110,7 @@ def counterCheckParser(description, programFile, defaultClkDiv, clockNote):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--load", action="store_true", help=f"load {programFile} into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=defaultClkDiv,
                         help=f"clock divider for --load (default {defaultClkDiv}: {clockNote}; 2 gives 1.5 MHz)")

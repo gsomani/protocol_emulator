@@ -23,7 +23,7 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import CLOCK_HZ, DEFAULT_DATA_WORDS, buildDataFrame, buildDataFrames, frameToHex
+from PioFrame import CLOCK_HZ, DEFAULT_DATA_WORDS, LINK_BAUD, buildDataFrame, buildDataFrames, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 BAUD = 115200
@@ -128,7 +128,7 @@ def buildParser():
 
     def common(p):
         p.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
 
     p = sub.add_parser("load", help="load the receiver or the transmitter")
     common(p)
