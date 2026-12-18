@@ -248,8 +248,14 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 - **Gate-level Ethernet test (step 5): done (2026-12-18).** `test/test.py` `ethernetLoopback`: `ui[7]` high, TD wired to RD
   (driven a quarter clock after the falling edge), both MACs loaded over the UART pin, one 25-byte frame out through the
   PHY and back through the receiver with a good FCS, over 200 changes on the transmit pair, no X on `uo_out`. Passes on the RTL
-  (`make asicTest`, 100 s) and on the routed netlist of the e28b103 `gds` run (35 minutes for the four tests, this one 21).
-  Not yet in CI: the `synth` and `gds` workflows run `test/` as it stands, so it runs there on the next push.
+  (`make asicTest`) and on the routed netlist of the e28b103 `gds` run (35 minutes for the four tests, this one 21 at 115200
+  baud). In CI since the `fastUart` push: the `synth` run passes 4 of 4 in 44 s (this test 27.7 s) now that the chip's UART is
+  at 3 Mbaud.
+- **Host link at 3 Mbaud (branch `fastUart`, 2026-12-18).** `BAUD` 3_000_000 in `PioAsicTop` (10 core clocks a bit, exact).
+  On the FPGA (`make fastUartTop`): CRC check 252 of 252 four times and SPI loopback in both modes pass (HardwareTests.md,
+  "The host link at 3 Mbaud"). On the chip: `make sim` (71 benches), `make asicTest` (4 of 4) and the `synth` gate-level run
+  (4 of 4) pass; not on hardware. It found a stray start byte on `uo[0]` at reset (the core's flops are reset only after
+  `rst_n` is released), fixed with `bootN` from `ClockHalf` (8f23400, one gate). `gds` on that commit decides the merge.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
   flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
