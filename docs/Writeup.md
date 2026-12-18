@@ -95,7 +95,8 @@ the precheck all pass in time; otherwise `cmos5l` ships unchanged.
   the other end; the real-device checks above ran on the FPGA, not on the chip.
   **10BASE-T** runs on the chip top in simulation only on the trial branch (`PioAsicEthernetTb`, two short frames out
   and back through the PHY); it is not in the submitted `cmos5l` design. Gate level covers a load-and-run test only
-  (`test/test.py`: a blink program, a bad checksum, a pad input), not the protocols. TODO: decide whether to add a
+  (`test/test.py`: a blink program, a bad checksum, a pad input) and, on the trial branch, a 10BASE-T frame out through
+  the PHY and back with a good FCS (2026-12-18, on the routed netlist); not the other protocols. TODO: decide whether to add a
   gate-level protocol test (UART loopback is the cheapest).
 - **Two engines, so a protocol can use both.** USB host and full-duplex UART use one for each direction. Ethernet uses
   one as the transmit MAC and one as the receive MAC.

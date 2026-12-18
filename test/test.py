@@ -7,10 +7,13 @@ from pathlib import Path
 
 import cocotb
 from cocotb.clock import Clock
-from cocotb.triggers import ClockCycles
+from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Tools"))
-from PioFrame import LoadConfig, ProgramMeta, buildFrame, parseResponses  # noqa: E402
+from PioEthernet import (BROADCAST, DEFAULT_ETHER_TYPE, DEFAULT_SOURCE, RxDecoder, dataFrames, fcsOk,  # noqa: E402
+                         frameBytes, goFrame, withFcs, macWords)
+from PioFrame import (ENGINE_BIT, RESP_ACK, RESP_DATA, LoadConfig, ProgramMeta, buildFrame,  # noqa: E402
+                      loadMeta, parseResponses)
 
 CLOCKS_PER_BIT = 520         # chip clocks: the core runs on half of them, (30 MHz + 115200 / 2) / 115200 = 260 core clocks, as in HostUartRx
 UART_RX = 0                  # ui_in bit
@@ -22,10 +25,20 @@ BLINK = ProgramMeta(words=[0xE001, 0xE000], wrapBottom=0, wrapTop=1)
 BLINK_CFG = LoadConfig(setBase=0, setCount=1, pinsDirInit=0x1)
 
 
-async def startUp(dut):
+# what the testbench drives on ui_in: the UART's line (bit 0), the receive pair RD- and RD+ (bits 2 and 1) and the PHY enable
+# strap (bit 7); every writer goes through driveUi so that they do not overwrite one another
+uiState = {"uart": 1, "plus": 0, "minus": 0, "enable": 0}
+
+
+def driveUi(dut):
+    dut.ui_in.value = (uiState["enable"] << 7) | (uiState["minus"] << 2) | (uiState["plus"] << 1) | uiState["uart"]
+
+
+async def startUp(dut, enablePhy=False):
     cocotb.start_soon(Clock(dut.clk, 16666, unit="ps").start())  # 60 MHz (60.002: an even number of ps); the core runs on 30 MHz
     dut.ena.value = 1
-    dut.ui_in.value = 1          # UART idles high
+    uiState.update(uart=1, plus=0, minus=0, enable=int(enablePhy))      # UART idles high; the PHY stays in reset unless enabled
+    driveUi(dut)
     dut.uio_in.value = 0
     dut.rst_n.value = 0
     await ClockCycles(dut.clk, 30)           # the core's reset comes after the divided clock has run (ClockHalf)
@@ -35,7 +48,8 @@ async def startUp(dut):
 
 async def sendByte(dut, value):
     for bit in [0] + [(value >> i) & 1 for i in range(8)] + [1]:     # start, 8 data bits LSB first, stop
-        dut.ui_in.value = bit
+        uiState["uart"] = bit
+        driveUi(dut)
         await ClockCycles(dut.clk, CLOCKS_PER_BIT)
 
 
@@ -109,3 +123,118 @@ async def padInput(dut):
         await ClockCycles(dut.clk, 1)
         levels.add(int(dut.uio_out.value) & 1)
     assert levels == {0}, f"pin 1 high should keep pin 0 low: {levels}"
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 10BASE-T through the chip: the PHY on (ui[7] high), the transmit pair looped back into the receive pair, the two MAC programs
+# loaded over the UART pin, one short frame sent. Mirrors Fpga/Sim/PioAsicEthernetTb.cpp. The programs are Fpga/Ethernet/EthMacTX.pio
+# and EthMacRX.pio as assembled (Build/EthMac*.hex and .json); the settings are ethMacTXLoadArgs and ethMacRXLoadArgs of the Makefile.
+# When Build/ has the assembled programs, the words below are compared with them.
+
+ETH_MAC_TX = ProgramMeta(words=[0x90A0, 0xC040, 0x6020, 0x20C0, 0x2020, 0x20A0, 0x7804, 0x2020, 0x0045, 0x20A0, 0xB042],
+                         wrapBottom=0, wrapTop=10, sideSetCount=2, sideSetOpt=True)
+ETH_MAC_TX_CFG = LoadConfig(clkDiv=1.0, inBase=13, outBase=8, outCount=4, sideBase=12, autoPull=32, pinsOutInit=0x0, pinsDirInit=0x1F00)
+ETH_MAC_RX = ProgramMeta(words=[0xE025, 0x2025, 0x21A5, 0x4005, 0x00C7, 0x8020, 0x0000, 0x0041, 0x8020], wrapBottom=0, wrapTop=8)
+ETH_MAC_RX_CFG = LoadConfig(clkDiv=1.0, inBase=14, jmpPin=18, pinsDirInit=0x0)
+TX_ENGINE, RX_ENGINE = 0, 1
+PLUS_TD, MINUS_TD = 5, 6        # uo_out bits: the transmit pair
+
+
+async def uartMonitor(dut, sink):
+    """Collects every byte the chip sends on uo_out[0] into `sink`."""
+    while True:
+        while True:
+            level = dut.uo_out.value
+            assert level.is_resolvable, f"uo_out is not 0/1: {level}"
+            if not int(level) & (1 << UART_TX):
+                break
+            await ClockCycles(dut.clk, 1)
+        await ClockCycles(dut.clk, CLOCKS_PER_BIT + CLOCKS_PER_BIT // 2)
+        value = 0
+        for i in range(8):
+            value |= (int(dut.uo_out.value) & 1) << i
+            await ClockCycles(dut.clk, CLOCKS_PER_BIT)
+        sink.append(value)
+
+
+async def loopbackTD(dut, stats):
+    """TD+ and TD- go to RD+ and RD-: sampled and driven a quarter clock after the falling edge, so the change comes away from both
+    clock edges the receiver samples on. `stats` counts the changes of the pair and the times uo_out was not 0/1."""
+    last = (0, 0)
+    while True:
+        await FallingEdge(dut.clk)
+        await Timer(4000, unit="ps")
+        value = dut.uo_out.value
+        if value.is_resolvable:
+            word = int(value)
+            pair = ((word >> PLUS_TD) & 1, (word >> MINUS_TD) & 1)
+        else:
+            stats["unknown"] += 1
+            pair = (0, 0)
+        if pair != last:
+            stats["edges"] += 1
+            last = pair
+        uiState.update(plus=pair[0], minus=pair[1])
+        driveUi(dut)
+
+
+async def waitUntil(dut, sink, done, timeoutClocks, step=2000):
+    """Waits until done(frames) holds for the frames parsed from `sink`; returns them."""
+    waited = 0
+    while True:
+        frames, _ = parseResponses(bytes(sink))
+        if done(frames):
+            return frames
+        assert waited < timeoutClocks, f"timed out after {waited} clocks; frames so far: {frames}"
+        await ClockCycles(dut.clk, step)
+        waited += step
+
+
+async def sendAndAck(dut, sink, frame, engine):
+    """Sends a frame and waits for its acknowledgement from `engine`; the status must be 0."""
+    ackType = RESP_ACK | (ENGINE_BIT * engine)
+    before = sum(1 for kind, _ in parseResponses(bytes(sink))[0] if kind == ackType)
+    for value in frame:
+        await sendByte(dut, value)
+    frames = await waitUntil(dut, sink, lambda f: sum(1 for kind, _ in f if kind == ackType) > before, 300_000)
+    status = [payload[0] for kind, payload in frames if kind == ackType][before]
+    assert status == 0, f"engine {engine} refused a frame with status {status}"
+
+
+@cocotb.test()
+async def ethernetLoopback(dut):
+    for name, meta in (("EthMacTX", ETH_MAC_TX), ("EthMacRX", ETH_MAC_RX)):
+        built = Path(__file__).resolve().parent.parent / "Build" / name
+        if built.with_suffix(".hex").exists():
+            assert loadMeta(str(built)).words == meta.words, f"{name}: the words in test.py are not the assembled program's"
+
+    await startUp(dut, enablePhy=True)
+    sink, stats = bytearray(), {"edges": 0, "unknown": 0}
+    cocotb.start_soon(uartMonitor(dut, sink))
+    cocotb.start_soon(loopbackTD(dut, stats))
+
+    await sendAndAck(dut, sink, buildFrame(ETH_MAC_TX, ETH_MAC_TX_CFG, TX_ENGINE), TX_ENGINE)
+    await sendAndAck(dut, sink, buildFrame(ETH_MAC_RX, ETH_MAC_RX_CFG, RX_ENGINE), RX_ENGINE)
+
+    frame = withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + b"PioAsic")
+    for chunk in dataFrames(macWords(frame)):
+        await sendAndAck(dut, sink, chunk, TX_ENGINE)
+    edgesBefore = stats["edges"]
+    await sendAndAck(dut, sink, goFrame(), TX_ENGINE)
+
+    decoder, received = RxDecoder(), []
+
+    def gotFrame(frames):
+        decoder.nibbles = []
+        received.clear()
+        for kind, payload in frames:
+            if kind == RESP_DATA | ENGINE_BIT * RX_ENGINE:
+                for word in payload:
+                    received.extend(decoder.feed(word))
+        return bool(received)
+
+    await waitUntil(dut, sink, gotFrame, 1_200_000)
+    assert frameBytes(received[0]) == frame, f"sent {frame.hex()}, got {frameBytes(received[0]).hex()}"
+    assert fcsOk(frameBytes(received[0])), "bad FCS"
+    assert stats["edges"] - edgesBefore > 200, f"only {stats['edges'] - edgesBefore} changes on the transmit pair"
+    assert stats["unknown"] == 0, f"uo_out was not 0/1 {stats['unknown']} times"
