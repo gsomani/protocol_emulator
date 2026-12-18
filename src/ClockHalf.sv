@@ -13,7 +13,8 @@ module ClockHalf #(
     input  logic clk,
     input  logic rstN,         // synchronous to clk
     output logic clkHalf,
-    output logic rstHalfN      // synchronous to clkHalf; low while rstN is low and for RESET_CLOCKS clocks after
+    output logic rstHalfN,     // synchronous to clkHalf; low while rstN is low and for RESET_CLOCKS clocks after
+    output logic bootN         // on clk: low while rstN is low and for RESET_CLOCKS clocks after, known as soon as rstN has been low that long
 );
     always_ff @(posedge clk) begin
         if (!rstN) clkHalf <= 1'b0;
@@ -27,4 +28,7 @@ module ClockHalf #(
     logic [1:0] sync;
     always_ff @(posedge clkHalf) sync <= {sync[0], delay[RESET_CLOCKS-1]};
     assign rstHalfN = sync[1];
+    // clkHalf stands still while rstN is low, so the core's flops (the UART transmitter's too) are only reset a few clocks after rstN
+    // is released. bootN lets the top level keep the UART output high until then: at 3 Mbaud a 0.5 us low would be a start bit.
+    assign bootN = delay[RESET_CLOCKS-1];
 endmodule

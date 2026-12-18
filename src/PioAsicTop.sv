@@ -41,8 +41,8 @@ module tt_um_pioEmulator #(
     end
 
     // the core's clock (30 MHz) and its reset; the PHY keeps clk and rstN
-    logic clkHalf, rstHalfN;
-    ClockHalf clockHalf (.clk(clk), .rstN(rstN), .clkHalf(clkHalf), .rstHalfN(rstHalfN));
+    logic clkHalf, rstHalfN, bootN;
+    ClockHalf clockHalf (.clk(clk), .rstN(rstN), .clkHalf(clkHalf), .rstHalfN(rstHalfN), .bootN(bootN));
 
     PioPinsIf   pins ();
     logic [7:0] padOeInvert;
@@ -84,7 +84,11 @@ module tt_um_pioEmulator #(
     PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
         .clk(clkHalf), .rstN(rstHalfN), .pulse(byteValid || !uartTx), .stretched(activity));
 
-    assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTx};
+    // the UART output idles high through reset and until the core's own reset has run (ClockHalf holds clkHalf still in reset, so the
+    // transmitter's flop is not reset before): no stray start bit at 3 Mbaud
+    logic uartTxPin;
+    assign uartTxPin = uartTx || !bootN || !rstHalfN;
+    assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTxPin};
 
     wire unused = &{ena, ui_in[6:3], 1'b0};
 endmodule
