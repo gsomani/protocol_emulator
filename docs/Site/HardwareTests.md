@@ -12,7 +12,7 @@ The hardware tests T1 to T15 run the design on the Tang Primer 20K Dock against 
 
 The tests use **real UARTs as the far end** (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself. Every FPGA test runs on one bitstream, the chip itself (`ChipFpgaTop`, `make prog`; the PLL makes 60 MHz from the 27 MHz oscillator and the core runs at 30 MHz, 3 Mbaud on the host link); each test loads its own program over the USB serial port.
 
-> **Status of the results below.** All of them were measured on the earlier 27 MHz board build, `PioLoadTop` (host link 115200 baud, 8 UART cycles a bit, 18 USB cycles a bit, PS/2, I2C, SWD and JTAG dividers for 27 MHz). That build and its targets (`make`, `phy60Top`, `fastUartTop`) are gone; the board now runs `ChipFpgaTop`, and its programs are retimed for 30 MHz (UART 10 cycles a bit, divider 26; USB 20 cycles a bit, divider 1; PS/2 divider 30). The simulations pass on it (`make sim`, `make loaderSim`), but T1 to T15 and T19 have not been run on the board with `ChipFpgaTop` yet: the [smoke set](#hwSmoke) is the first run. T16 and T17 use `PioLoadTopRMII`, which is not converted and still runs at 27 MHz. Commands in the tests that say `make prog` mean `make prog` now; the dividers, baud rates and bit times in the results are those of 27 MHz.
+> **Status of the results below.** All of them were measured on the earlier 27 MHz board build, `PioLoadTop` (host link 115200 baud, 8 UART cycles a bit, 18 USB cycles a bit, PS/2, I2C, SWD and JTAG dividers for 27 MHz). That build and its targets (`make`, `phy60Top`, `fastUartTop`) are gone; the board now runs `ChipFpgaTop`, and its programs are retimed for 30 MHz (UART 10 cycles a bit, divider 26; USB 20 cycles a bit, divider 1; PS/2 divider 30). The simulations pass on it (`make sim`, `make loaderSim`), but only T4, T15 and T19 have been run on the board with `ChipFpgaTop` so far (2026-12-19, below, all PASS); T1 to T3, T5 to T14 have not. T16 and T17 use `PioLoadTopRMII`, which is not converted and still runs at 27 MHz. Commands in the tests that say `make prog` mean `make prog` now; the dividers, baud rates and bit times in the results are those of 27 MHz.
 
 | # | Test | Shows | Equipment | Result |
 |---|---|---|---|---|
@@ -627,6 +627,7 @@ last good commit (the date in the [results](#hwResults)) and this one shows othe
 | Commit | Date | S1 | S2 | S3 | S4 | S5 | S6 | Notes |
 |---|---|---|---|---|---|---|---|---|
 | `e28b103` | 2026-12-17 to 2026-12-18 | PASS 252 of 252 | PASS 256 and 512 bytes; corrupted frame status 1 | PASS 160 in and 400 out, plain and duplex | PASS probe, read, write, 32-byte roundtrip, absent device | PASS T11 and T12 | PASS 100 of 100 | First run of the set. The tree had only uncommitted documentation changes, so the RTL and the `.pio` programs were those of the commit; the bitstreams were built from it (`make` 23:12, `make phy60Top` 00:19). T6, T7, T9 variant B and T10 also passed on it. Findings: S5 needs the 10 kΩ D+ resistor and S2 and S4 need it off; a Pico that ignored the 1200 baud reboot needed BOOTSEL by hand once (a hung binary) and a software retry once (after `probe 52` left the I2C bus stuck); S2 failed while the Pico's five wires were still on J5 |
+| `371730b` | 2026-12-19 | PASS 252 of 252 (4 runs; the first after the load failed once) | PASS modes 0 and 1, 256 and 4 × 512 bytes; negative control FAIL as expected | not run | not run | not run | PASS 100 of 100, twice | First run on `ChipFpgaTop` (30 MHz core, 3 Mbaud). Bitstream built from `4105347`'s RTL (timing: `chip.clk` 119.79 MHz at 60, `chip.clkHalf` 41.76 MHz at 30, no hold violations), loaded with `--freq 2000000`; the tools are those of `371730b`. S6 first failed because `loopback` sent frames of up to 300 bytes, more than the 47 the chip's receive FIFO takes (tool fixed). The Pico tests S3 to S5 (retimed UART and USB programs) are still to run |
 
 ## The host link at 3 Mbaud {#hwFastUart}
 
@@ -706,7 +707,7 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 | T1 | Pico PIO to FPGA PIO | 2026-11-30, 2026-12-10 | PASS on the loadable-engine bitstream, 16 of 16; full duplex on two engines 4 of 4 |
 | T2 | Pico PIO to real UART | 2026-11-26 | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
 | T3 | Waveform comparison | 2026-11-26 | PASS, all three transmitters within 0.04 % |
-| T4 | UART-programmed SPI loopback | 2026-11-26, 2026-12-10 | PASS (Dock only, one jumper wire) |
+| T4 | UART-programmed SPI loopback | 2026-11-26, 2026-12-10, 2026-12-19 | PASS (Dock only, one jumper wire). On `ChipFpgaTop` (30 MHz, 3 Mbaud, SCK about 1.9 MHz at divider 4): modes 0 and 1, 256 bytes each, then 4 × 512 bytes; with MOSI moved to an unwired pad it fails (`sent 44, got ff`). The error-status steps were not repeated |
 | T5 | I2C against the Pico | 2026-11-27, 2026-11-30, 2026-12-10 | PASS at 20, 53 and 100 kHz |
 | T6 | SPI against the Pico | 2026-11-29, 2026-12-10 | PASS at dividers 2 to 20; divider 1 fails as documented |
 | T7 | PS/2 against the Pico | 2026-11-29, 2026-12-10 | PASS |
@@ -717,10 +718,10 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 | T12 | USB host on two engines | 2026-12-01, 2026-12-10 | PASS 42 of 42 |
 | T13 | USB host in one engine | 2026-12-03, 2026-12-10 | PASS 11 of 11 |
 | T14 | USB CRC16 by the engine | 2026-12-03, 2026-12-10 | PASS 11 of 11 |
-| T15 | CRC and XOR | 2026-12-03, 2026-12-10 | PASS 252 of 252 answers, on two bitstreams |
+| T15 | CRC and XOR | 2026-12-03, 2026-12-10, 2026-12-19 | PASS 252 of 252 answers, on two bitstreams; and on `ChipFpgaTop` at 3 Mbaud, 252 of 252 in four runs. The first run after the bitstream load failed with "no acknowledgement" (as once before at 3 Mbaud), the retry and the next three passed |
 | T16 | 10BASE-T through the Dock's PHY | 2026-12-11 | PASS: frames received with a good FCS, a frame sent seen by tcpdump |
 | T17 | Recording the line | 2026-12-12 | Done: 9 recordings, both pairs (the reference data in `Fpga/Ethernet/Recordings`) |
 | T18 | 10BASE-T through our own PHY, looped back | 2026-12-12 | PASS: frames on the pads at the right length, 120 of 120 frames back unchanged |
-| T19 | Our own PHY at 60 MHz, looped back | 2026-12-17 | PASS: 100 of 100 and 200 of 200 frames back unchanged, the received line's bursts as at 120 MHz |
+| T19 | Our own PHY at 60 MHz, looped back | 2026-12-17, 2026-12-19 | PASS: 100 of 100 and 200 of 200 frames back unchanged, the received line's bursts as at 120 MHz. On `ChipFpgaTop` (the chip's own top): 100 of 100, twice, with frames of 26 to 47 bytes (what the 16-word receive FIFO takes; the line was not captured, there is no `probeRX` any more) |
 
 Notes: T2 as originally specified (a USB-serial adapter) was not run; its adapter-free variant tests the same claim, that real UART silicon decodes the PIO transmitter's frames and the PIO receiver decodes real UART frames, but both ends share one chip and clock, so it does not test a different baud clock. The Pico tests send printable ASCII only. No test has used a real SPI or I2C device other than the Pico, and SCK, SCL and SDA have not been captured with a logic analyser.
