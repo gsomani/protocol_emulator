@@ -5,7 +5,7 @@ order: 6
 ---
 
 {.lead}
-The host link turns the FPGA into two generic PIO engines that a laptop controls over one USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.
+The host link turns the FPGA into two generic PIO engines that a laptop controls over one USB serial port at 8N1: 3 Mbaud on the chip and on `ChipFpgaTop`, and 115200, the default of the `BAUD` parameter, in the benches that do not set it. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.
 
 {.crumb}
 **Level 2 · FPGA top, one box.** Part of [PioLoadCore](TopLevel.md#pioLoadCore), which is part of the [board top level](TopLevel.md). Opens into one module (level 4) per section below, in the order a byte travels.

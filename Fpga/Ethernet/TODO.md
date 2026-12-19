@@ -256,7 +256,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   "The host link at 3 Mbaud"). On the chip: `make sim` (71 benches), `make asicTest` (4 of 4) and the `synth` gate-level run
   (4 of 4) pass; not on hardware. It found a stray start byte on `uo[0]` at reset (the core's flops are reset only after
   `rst_n` is released), fixed with `bootN` from `ClockHalf` (8f23400, one gate). `gds` on that commit decides the merge.
-- **FPGA build is the chip's top (branch `chipClockTop`, 2026-12-19, committed, not pushed).** `Fpga/ChipFpgaTop.sv` replaces
+- **FPGA build is the chip's top (branch `chipClockTop`, 2026-12-19, pushed).** `Fpga/ChipFpgaTop.sv` replaces
   `PioLoadTop`: the 27 MHz oscillator's rPLL makes 60 MHz (`EthernetPLL`, `PHY_MHZ=60`) and `tt_um_pioEmulator` runs on it
   with its 30 MHz `clkHalf` (a `BUFG` under `-DFPGA_CLOCK_BUFFER`, the only edit in `src/`, inert for the ASIC). One
   target: `PIO_TARGET`, `make loadTop`, `phy60Top` and `fastUartTop` are gone. The test programs are retimed for 30 MHz
@@ -264,10 +264,16 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   `make sim` 55 PASS, `loaderSim` 50 PASS, 330 tool tests, `make lint` and `asicSrcCheck` pass. Bitstream timing with the
   constraints attached (`ChipFpgaTop.sdc`): `chip.clk` 119.79 MHz at 60 required, `chip.clkHalf` 41.76 MHz at 30, no hold
   violations. On the board (2026-12-19, all PASS): T1 (plain and duplex), T4, T5, T6, T7, T9 (Pico TAP), T10, T11 to T14 (the
-  USB programs at 20 cycles a bit, 1.5 Mbit/s, `bad=0` on the Pico), T15, T19.
-  Still open: `gds` on the changed `src/ClockHalf.sv`, and the first run after a bitstream load that fails with
-  "no acknowledgement" (seen on T15 and T11; the retry passes). `PioLoadTopRMII`
-  (T16, T17) is not converted and still runs at 27 MHz.
+  USB programs at 20 cycles a bit, 1.5 Mbit/s, `bad=0` on the Pico), T15, T19 (T18 was folded into it). T3 on the analyser, the
+  three UARTs: at 115200 the Pico hardware UART 8.6807 µs, the Pico PIO UART 8.6812 µs, the FPGA 8.6677 µs a bit; at 3 Mbaud
+  all three 333.3 to 333.4 ns, the FPGA exact (divider 1). T1 at 3 Mbaud on the pads (`UartPicoCheck.py --uartBaud 3000000`, the
+  Pico partner built for 3 Mbaud): plain 5 of 5, duplex 10 of 11.
+  CI on the branch: all seven workflows passed on 521a43d (the first push with the `ClockHalf.sv` buffer), `gds` and `formal`
+  included; the runs on 06e355f (three more comment-only `src/` edits and docs) were still going when this was written.
+  Still open: the first run after a bitstream load that fails with "no acknowledgement" (seen on T15 and T11; the retry
+  passes), and the one duplex run at 3 Mbaud that counted 280 frames when 100 were sent (not reproduced in the next 10,
+  cause unknown). `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
+  re-run on the board.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
   flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
