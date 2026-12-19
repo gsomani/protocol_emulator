@@ -46,17 +46,27 @@ Each change, in order, with what the next run showed (details in each setting's 
 Routing is chaotic: a small RTL change reshuffles placement. Tried on the old floorplan before the new one, all still
 over at global routing: `GRT_ADJUSTMENT` 0.2 (3,524 cells), density 50 (2,020), both (954), density 45 and 0.2 (602).
 
-Sign-off of the chip with the PHY (the `gds` run on e28b103, 2026-12-18; the later runs passed): no setup or hold violations in
-the three corners; the slow corner allows `clk` 137.3 MHz (60 needed) and `clkHalf` 33.5 MHz (30 needed, about 11 % margin);
-KLayout DRC and LVS clear; max slew 22 and max capacitance 6 warnings in the slow corner (`Fpga/Ethernet/TODO.md`).
+Sign-off of the chip with the PHY, the `gds` run on the merge (259cac5, 2026-12-19; e28b103 on 2026-12-18 gave 137.3 and 33.5 MHz):
+no setup or hold violations in the three corners; the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf` 35.2 MHz (30
+needed, about 17 % margin); KLayout DRC, routing DRC, LVS (matches uniquely) and antenna (0 nets after the repair) clear; max slew
+and max capacitance warnings remain (`Fpga/Ethernet/TODO.md`). 344 PSM power-grid warnings (unconnected `VPWR` shapes on Metal4,
+`VDDARRAY` of the 12 macro pins) are expected: the checker runs before the stripes are extended onto the SRAM columns
+(`ERROR_ON_PDN_VIOLATIONS` 0, the comment in `src/config.json`); LVS and the IR-drop report are the checks of record.
 
 ## Still to do
 
 1. Start the Tiny Tapeout precheck on `cmos5l` (a manual `workflow_dispatch` run of the gds workflow, about 10 minutes after gds).
-2. `make formalNetlist` (`Formal/AsicNetlist.eqy`): equivalence of the routed netlist with the RTL, on the latest gds run
-   (`make gdsNetlist` fetches it). No result is recorded here.
-3. Review `RUN_KLAYOUT_DRC` 1 / `RUN_MAGIC_DRC` 0: they are in the part of `src/config.json` the template marks "DO NOT
-   CHANGE". The precheck, which runs the KLayout deck, passes.
+2. `make formalNetlist` (`Formal/AsicNetlist.eqy`): equivalence of the routed netlist with the RTL. **It fails on the SRAM build**
+   (run on the 259cac5 `gds` artifact, 2026-12-19): the source side does not know the macros `RM_IHPSG13_2P_64x32_c2` and
+   `RM_IHPSG13_1P_64x16_c2`, and the netlist side has no logic model for them. The flow was written for the build without macros
+   (4-word frames: it ties `responder.n[6:3]` and `payloadTotal[8]` on that basis) and its last full run, 2026-12-09, also ended in an
+   error after 1 h 19 min. It needs the macros as black boxes on both sides and the tied flip-flops worked out again for 64-word
+   frames. Open, and the chain from the RTL to the chip's cells is not proved until it passes (the gate-level test and LVS cover it
+   by simulation and layout).
+3. `RUN_KLAYOUT_DRC` 1 / `RUN_MAGIC_DRC` 0 are in the part of `src/config.json` the template marks "DO NOT CHANGE". Reviewed
+   2026-12-19: Magic's rules reject the IHP SRAM macros (76,906 errors, all inside them, 070edb1), the KLayout deck is the PDK's and
+   the one the Tiny Tapeout precheck runs, and on the 259cac5 `gds` run "KLayout DRC errors clear", LVS "match uniquely", antenna
+   and routing DRC clear. The precheck on the final `cmos5l` (item 1) is what settles it for the shuttle.
 4. Idea for later, not this tapeout: `BAUD` is fixed at synthesis, now 3 Mbaud (10 core clocks a bit at 30 MHz). `ui_in[6:1]` are
    unused (`ui_in[7]` is the PHY strap), so two of them read at reset could pick the host link's rate (for example 3 Mbaud as
    today, or 1 or 0.115 Mbaud for a bridge that cannot do 3). Needs a new gds run.

@@ -295,14 +295,24 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   ([Formal](../../docs/Site/Formal.md#formalEthernet60)).
 - **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
 - **Precheck (step 6).** Not run on the final `cmos5l`: the Tiny Tapeout precheck is a manual trigger (item 1 of the list above).
-- **Slow-corner margin.** `clkHalf` has about 11 % at the slow corner. Find the worst path (`gds` reports) and the reason
-  the worst setup slack fell from +10.2 ns on `cmos5l` to +4.86 ns; I have not looked at which path it is.
-- **Slew and capacitance warnings.** 135 slew and 11 capacitance violations before the repair; after routing 22 slew (slow
-  corner) and 6 capacitance (all three) remain, and LibreLane reports them as warnings. Read the per-corner reports
+- **Slow-corner margin.** On the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
+  35.2 MHz (30 needed): about 17 %, up from 11 % on e28b103 (33.5 MHz); typical 203 and 56.7 MHz, fast 300 and 88.2 MHz; no setup or
+  hold violations. Still not looked at: which path is the worst and why the worst setup slack fell from +10.2 ns on the build
+  before the PHY to about +4 ns (needs the per-corner reports in the `GDS_logs` artifact).
+- **Slew and capacitance warnings.** 131 slew, 744 fanout and 9 capacitance violations before the repair (`gds` on 259cac5). After
+  routing the checkers still warn: slew in the slow and typical corners (about 9 and 1 by the summary table, whose columns are cut
+  off in the log; 22 slow on e28b103), capacitance in all three. They are warnings, not errors. Read the per-corner reports
   (`GDS_logs`, `57-openroad-stapostpnr`): which nets, by how much, and whether they are in the new logic or the macros.
-- **The 60 MHz input.** The demo board can supply it (1 Hz to 66.5 MHz, set in software), and `info.yaml` says
-  `clock_hz: 60000000`. Not found: whether whoever runs the chip sets the clock from `info.yaml`. With 30 MHz in, the core
-  runs at 15 MHz (UART baud and frame timeout wrong by 2). Also: the exactness of 60.000 MHz for the ±100 ppm of 10BASE-T.
+- **The 60 MHz input: answered from the sources (2026-12-19), not tried on a board.** Read from the Tiny Tapeout demo-board firmware
+  (`tt-micropython-firmware`, `demoboard.py`, `project_design.py`) and the Commander app (`ttcontrol.py`):
+  - The board sets the clock from the shuttle index's `clock_hz` (our `info.yaml` value, 60000000) when a design is enabled with the
+    SDK, unless a `config.ini` entry overrides it. The Commander app's `select_design` turns that off and sets the clock only if the
+    app passes one, so with the app the clock may have to be set by hand (`set_clock_hz`). With 30 MHz in the core would run at 15 MHz
+    (UART baud and frame time-out wrong by 2).
+  - 60.000 MHz is exact: the RP2040's PWM divides its system clock by an even integer, and the search finds 120 MHz / 2. No rounding
+    error at the divider; the crystal's own accuracy is what is left against the ±100 ppm of 10BASE-T.
+  - Not known: the pin's waveform at 60 MHz (the duty cycle, which the PHY's falling-edge samples depend on) and the demo board's
+    clock tolerance. Look at it on a scope or the analyser, with the chip or the FPGA's clock input.
 - **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
   reads on the board (the default level of the input).
 - **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL (2026-12-19).** S1 to S6 (T15, T4, T1, T5,
