@@ -21,6 +21,7 @@ import sys
 
 from PicoSupport import loadProgram, withClkDiv
 from PioJtag import LOAD_ARGS, JtagError, readIdcode, scan, swdToJtag
+from PioFrame import LINK_BAUD
 from PioLink import Link, LinkError
 from PioSwd import (ABORT_CLEAR_ERRORS, ARM_DESIGNER, CTRLSTAT_POWERUP, DP_CTRLSTAT, DP_RDBUFF, DP_SELECT,   # the debug port behind JTAG is SWD's
                     checkPowerUp)
@@ -139,7 +140,7 @@ def runChecks(link, log=print):
 def main():
     parser = argparse.ArgumentParser(description="JTAG test against an Arduino Due's debug port")
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--load", action="store_true", help="load Jtag.pio into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
                         help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 64 gives about 47 kHz, for poor wiring)")

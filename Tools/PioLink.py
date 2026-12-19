@@ -2,7 +2,7 @@
 
 import time
 
-from PioFrame import ENGINE_BIT, ENGINES, RESP_ACK, RESP_DATA, STATUS_NAMES, buildDataFrame, parseResponses
+from PioFrame import ENGINE_BIT, ENGINES, LINK_BAUD, RESP_ACK, RESP_DATA, STATUS_NAMES, buildDataFrame, parseResponses
 
 
 class LinkError(Exception):
@@ -52,7 +52,7 @@ class Link:
         self.acks = [[] for _ in range(ENGINES)]          # acknowledgements that arrived early, per engine
 
     @classmethod
-    def open(cls, portName, baud=115200):
+    def open(cls, portName, baud=LINK_BAUD):
         try:
             import serial
         except ImportError:

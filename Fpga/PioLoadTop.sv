@@ -22,8 +22,13 @@
 `define PHY_CLOCK_MHZ 120                    // make phy60Top builds with 60 (-DPHY_CLOCK_MHZ=60): the ASIC's PHY, 6 clocks a bit
 `endif
 
+`ifndef UART_BAUD
+`define UART_BAUD 115200                     // make fastUartTop builds with 3000000 (-DUART_BAUD=3000000): 9 clocks a bit at 27 MHz
+`endif
+
 module PioLoadTop #(
     parameter int LED_STRETCH_BITS = 22,     // activity LED hold time, 2^22 clocks = 155 ms
+    parameter int UART_BAUD_RATE   = `UART_BAUD,      // the host link's baud rate (8N1)
     parameter int PHY_MHZ          = `PHY_CLOCK_MHZ   // the PHY's clock: 120 (12 clocks a bit), or 60 (6, the receiver on both edges)
 ) (
     input  logic       clk,        // 27 MHz
@@ -63,7 +68,7 @@ module PioLoadTop #(
     logic [7:0]  padOeInvert;
     /* verilator lint_on UNUSEDSIGNAL */
     logic        run, byteValid, frameOk, frameError, uartFrameError;
-    PioLoadCore core (
+    PioLoadCore #(.BAUD(UART_BAUD_RATE)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

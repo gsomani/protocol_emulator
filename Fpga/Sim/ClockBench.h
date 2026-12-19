@@ -37,7 +37,10 @@
 #include "verilated_vcd_c.h"
 #endif
 
-constexpr double UART_BIT_NS       = 8680.5556;     // the host link's bit time: 115200 baud
+#ifndef UART_BAUD
+#define UART_BAUD 115200                            // the chip benches are built with the chip's BAUD (-DUART_BAUD, Makefile)
+#endif
+constexpr double UART_BIT_NS       = 1e9 / UART_BAUD;   // the host link's bit time (8680.5556 ns at 115200 baud)
 constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // half the period of the board's 27 MHz clock
 
 // The testbenches of the loader run at the FPGA's settings, or, built with -DASIC_TARGET (the <Name>AsicTb builds), at

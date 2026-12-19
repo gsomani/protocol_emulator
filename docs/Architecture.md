@@ -10,7 +10,7 @@ The diagrams are Mermaid: GitHub draws them from this file. Module names are the
 
 ```mermaid
 flowchart LR
-    host["Host<br/>(laptop, USB-serial)"] -- "UART 115200 8N1<br/>programs + data" --> rx["ui[0] RX"]
+    host["Host<br/>(laptop, USB-serial)"] -- "UART 3 Mbaud 8N1<br/>programs + data" --> rx["ui[0] RX"]
     tx["uo[0] TX"] -- "acks + data" --> host
     subgraph chip["tt_um_pioEmulator"]
         core["Two PIO engines<br/>+ host link"]

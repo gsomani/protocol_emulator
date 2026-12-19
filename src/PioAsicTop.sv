@@ -2,7 +2,7 @@
 // The same design as the FPGA board top (PioLoadTop), scaled for the tile area (small FIFOs). The chip clock is 60 MHz: the 10BASE-T PHY
 // runs on it, the engines and the rest on half of it (30 MHz, ClockHalf).
 //
-// Pins:  ui[0]  = uartRx (115200 8N1, programs and data come in here)
+// Pins:  ui[0]  = uartRx (3 Mbaud 8N1, programs and data come in here)
 //        uo[0]  = uartTx
 //        uo[1]  = a program is running     uo[2] = last frame rejected
 //        uo[3]  = UART framing error seen  uo[4] = serial activity
@@ -12,7 +12,7 @@
 
 module tt_um_pioEmulator #(
     parameter int CLK_HZ           = 30_000_000,   // the core's clock: half the chip clock
-    parameter int BAUD             = 115_200,
+    parameter int BAUD             = 3_000_000,    // 10 core clocks a bit (30 MHz), exact; the Dock's FT2232H makes it from 120 MHz
     parameter int TIMEOUT_CLKS     = 300_000,    // 10 ms
     parameter int FIFO_DEPTH       = 64,
     parameter int MAX_FRAME_WORDS  = 64,
@@ -41,8 +41,8 @@ module tt_um_pioEmulator #(
     end
 
     // the core's clock (30 MHz) and its reset; the PHY keeps clk and rstN
-    logic clkHalf, rstHalfN;
-    ClockHalf clockHalf (.clk(clk), .rstN(rstN), .clkHalf(clkHalf), .rstHalfN(rstHalfN));
+    logic clkHalf, rstHalfN, bootN;
+    ClockHalf clockHalf (.clk(clk), .rstN(rstN), .clkHalf(clkHalf), .rstHalfN(rstHalfN), .bootN(bootN));
 
     PioPinsIf   pins ();
     logic [7:0] padOeInvert;
@@ -84,7 +84,11 @@ module tt_um_pioEmulator #(
     PulseStretch #(.BITS(LED_STRETCH_BITS)) stretch (
         .clk(clkHalf), .rstN(rstHalfN), .pulse(byteValid || !uartTx), .stretched(activity));
 
-    assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTx};
+    // the UART output idles high through reset and until the core's own reset has run (ClockHalf holds clkHalf still in reset, so the
+    // transmitter's flop is not reset before): no stray start bit at 3 Mbaud
+    logic uartTxPin;
+    assign uartTxPin = uartTx || !bootN || !rstHalfN;
+    assign uo_out = {1'b0, minusTD, plusTD, activity, uartError, rejected, run, uartTxPin};
 
     wire unused = &{ena, ui_in[6:3], 1'b0};
 endmodule

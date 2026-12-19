@@ -31,7 +31,7 @@ import sys
 from pathlib import Path
 
 from PioEthernet import SFD, fcsOk
-from PioFrame import buildDataFrame, frameToHex
+from PioFrame import LINK_BAUD, buildDataFrame, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 TOOLS = Path(__file__).resolve().parent
@@ -400,7 +400,7 @@ def buildParser():
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("record", help="arm the recorder, read the recording back, save and decode it")
     p.add_argument("--port", required=True)
-    p.add_argument("--baud", type=int, default=115200)
+    p.add_argument("--baud", type=int, default=LINK_BAUD)
     p.add_argument("--trigger", choices=sorted(TRIGGERS), default="both", help="a rise of TX_EN, of CRS_DV, or either")
     p.add_argument("--send", metavar="PAYLOAD", help="send a frame with this payload (hex) once armed")
     p.add_argument("--out", default="Build/Recording.txt", help="where to save the words (hex, one a line)")

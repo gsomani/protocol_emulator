@@ -100,13 +100,14 @@ endif
 # of `parameter int|bit <name>`, as a number (underscores and 1'b dropped).
 asicParam = $(shell sed -nE -e "s/^[[:space:]]*parameter[[:space:]]+bit[[:space:]]+$(1)[[:space:]]*=[[:space:]]*1.b([01]).*/\1/p" -e "s/^[[:space:]]*parameter[[:space:]]+int[[:space:]]+$(1)[[:space:]]*=[[:space:]]*([0-9_]+).*/\1/p" src/PioAsicTop.sv | tr -d _)
 asicClkHz       := $(call asicParam,CLK_HZ)
+asicBaud        := $(call asicParam,BAUD)
 asicFifoDepth   := $(call asicParam,FIFO_DEPTH)
 asicFrameWords  := $(call asicParam,MAX_FRAME_WORDS)
 asicRxFifoDepth ?= $(call asicParam,RX_FIFO_DEPTH)
 asicProgSram    := $(call asicParam,PROG_SRAM)
 asicFifoSram    := $(call asicParam,FIFO_SRAM)
 asicRxFifoSram  := $(call asicParam,RX_FIFO_SRAM)
-$(foreach v,asicClkHz asicFifoDepth asicFrameWords asicRxFifoDepth asicProgSram asicFifoSram asicRxFifoSram,$(if $($(v)),,$(error $(v): not found in src/PioAsicTop.sv)))
+$(foreach v,asicClkHz asicBaud asicFifoDepth asicFrameWords asicRxFifoDepth asicProgSram asicFifoSram asicRxFifoSram,$(if $($(v)),,$(error $(v): not found in src/PioAsicTop.sv)))
 # USB on the ASIC: the two-engine host sends a token and its DATA packet, 18 words, without a break, and an answer is 8 words.
 # With smaller FIFOs or frames the chip cannot run USB: its frames and <Name>AsicTb builds are left out (asicUsb empty).
 asicUsb := $(shell [ $(asicFrameWords) -ge 18 ] && [ $(asicFifoDepth) -ge 18 ] && [ $(asicRxFifoDepth) -ge 8 ] && echo yes)
@@ -402,10 +403,10 @@ vlx_PioFifoSramTb := -GDEPTH=64 -GSRAM=1 -DFUNCTIONAL -CFLAGS -DFIFO_DEPTH=64
 sramTbSrc    := $(wildcard Fpga/Sim/IhpSram/*.v)
 top_PioAsicTb        := PioAsicDut
 src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
-vlx_PioAsicTb        := -DFUNCTIONAL                # the SRAM macro model without the timing checks
+vlx_PioAsicTb        := -DFUNCTIONAL -CFLAGS -DUART_BAUD=$(asicBaud)                # the SRAM macro model without the timing checks
 # The same testbenches again with the program memories in the SRAM macro (PROG_SRAM=1, the ASIC's): protocol programs through the one-clock-late read
 $(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) -GPROG_SRAM=1 -DFUNCTIONAL)$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
-$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=$(asicProgSram) -DFUNCTIONAL -GCLK_HZ=$(asicClkHz) -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFrameWords) -GFIFO_SRAM=$(asicFifoSram) -GRX_FIFO_DEPTH=$(asicRxFifoDepth) -GRX_FIFO_SRAM=$(asicRxFifoSram) -CFLAGS -DASIC_TARGET -CFLAGS -DASIC_FRAME_WORDS=$(asicFrameWords) -CFLAGS -DASIC_FIFO_DEPTH=$(asicFifoDepth))$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t)) src/PioAsicTop.sv))
+$(foreach t,$(asicTbs),$(eval top_$(t:Tb=AsicTb) := $(top_$(t)))$(eval src_$(t:Tb=AsicTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=AsicTb) := $(vlx_$(t)) -GPROG_SRAM=$(asicProgSram) -DFUNCTIONAL -GCLK_HZ=$(asicClkHz) -GBAUD=$(asicBaud) -CFLAGS -DUART_BAUD=$(asicBaud) -GFIFO_DEPTH=$(asicFifoDepth) -GMAX_FRAME_WORDS=$(asicFrameWords) -GFIFO_SRAM=$(asicFifoSram) -GRX_FIFO_DEPTH=$(asicRxFifoDepth) -GRX_FIFO_SRAM=$(asicRxFifoSram) -CFLAGS -DASIC_TARGET -CFLAGS -DASIC_FRAME_WORDS=$(asicFrameWords) -CFLAGS -DASIC_FIFO_DEPTH=$(asicFifoDepth))$(eval dep_$(t:Tb=AsicTb) := $(dep_$(t)) src/PioAsicTop.sv))
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix src/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
@@ -454,7 +455,7 @@ src_PioLoadTopTb     := Fpga/Sim/PioLoadTopTb.cpp Fpga/Sim/PioLoadTopDut.sv Fpga
 # MII between the 60 MHz PHY and the 30 MHz core (Build/EthernetAsicRxWords.txt for PioEthernet.py decode)
 top_PioAsicEthernetTb := PioAsicEthernetDut
 src_PioAsicEthernetTb := Fpga/Sim/PioAsicEthernetTb.cpp Fpga/Sim/PioAsicEthernetDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
-vlx_PioAsicEthernetTb := -DFUNCTIONAL -CFLAGS -DASIC_TARGET -CFLAGS -DPHY_MHZ=60
+vlx_PioAsicEthernetTb := -DFUNCTIONAL -CFLAGS -DUART_BAUD=$(asicBaud) -CFLAGS -DASIC_TARGET -CFLAGS -DPHY_MHZ=60
 top_PioLoadTopEthernetTb := PioLoadTopEthernetDut
 src_PioLoadTopEthernetTb := Fpga/Sim/PioLoadTopEthernetTb.cpp Fpga/Sim/PioLoadTopEthernetDut.sv Fpga/PioLoadTop.sv $(pioEngineSv) $(ethernetSv)
 vlx_PioLoadTopEthernetTb := -DSIM_CLOCK_120
@@ -509,6 +510,14 @@ phy60Top:
 	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60
 phy60TopProg:
 	$(MAKE) top=PioLoadTop buildDir=Build/Phy60 sdc=Fpga/PioLoadTop60.sdc verilogFlags=-DPHY_CLOCK_MHZ=60 prog
+
+# ---- the host link at 3 Mbaud (9 clocks a bit at 27 MHz, exact; docs/Site/HostLink.md) -> Build/FastUart/PioLoadTop.fs; the host tools take
+# the rate from PIO_BAUD (Tools/PioFrame.py LINK_BAUD): PIO_BAUD=3000000 python3 Tools/PioLoad.py ...
+.PHONY: fastUartTop fastUartTopProg
+fastUartTop:
+	$(MAKE) top=PioLoadTop buildDir=Build/FastUart verilogFlags=-DUART_BAUD=3000000
+fastUartTopProg:
+	$(MAKE) top=PioLoadTop buildDir=Build/FastUart verilogFlags=-DUART_BAUD=3000000 prog
 
 # ---- the same engines with the Dock's RTL8201F (Fpga/PioLoadTopRMII.sv, .cst, .sdc) instead of our own PHY ----
 .PHONY: rmiiTop rmiiTopProg rmiiTopFlash

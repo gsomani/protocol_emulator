@@ -18,6 +18,7 @@ import re
 import sys
 
 from PicoSupport import ReportLog, loadProgram, parseCounters
+from PioFrame import LINK_BAUD
 from PioLink import Link, LinkError
 from PioUsb import LOAD_ARGS, RecordingLink, UsbError, UsbHost
 from UsbDeviceModel import CONFIG_DESCRIPTOR, DEVICE_DESCRIPTOR, UsbDevice
@@ -129,7 +130,7 @@ def checkMain(description, load, makeHost, passText, resetsBus=False):
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=LINK_BAUD)
     args = parser.parse_args()
 
     picoLog = ReportLog(args.pico, parsePicoLine)

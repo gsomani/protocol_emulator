@@ -12,10 +12,11 @@ from cocotb.triggers import ClockCycles, FallingEdge, Timer
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Tools"))
 from PioEthernet import (BROADCAST, DEFAULT_ETHER_TYPE, DEFAULT_SOURCE, RxDecoder, dataFrames, fcsOk,  # noqa: E402
                          frameBytes, goFrame, withFcs, macWords)
-from PioFrame import (ENGINE_BIT, RESP_ACK, RESP_DATA, LoadConfig, ProgramMeta, buildFrame,  # noqa: E402
+from PioFrame import (ENGINE_BIT, RESP_ACK, RESP_DATA, LoadConfig, ProgramMeta, asicParameter, buildFrame,  # noqa: E402
                       loadMeta, parseResponses)
 
-CLOCKS_PER_BIT = 520         # chip clocks: the core runs on half of them, (30 MHz + 115200 / 2) / 115200 = 260 core clocks, as in HostUartRx
+# chip clocks a bit: the core runs on half of them, (CLK_HZ + BAUD / 2) / BAUD core clocks as in HostUartRx (10 at 30 MHz and 3 Mbaud)
+CLOCKS_PER_BIT = 2 * ((asicParameter("CLK_HZ") + asicParameter("BAUD") // 2) // asicParameter("BAUD"))
 UART_RX = 0                  # ui_in bit
 UART_TX = 0                  # uo_out bit
 RUN_LED, REJECTED_LED = 1, 2  # uo_out bits

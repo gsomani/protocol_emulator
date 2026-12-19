@@ -19,7 +19,7 @@ import sys
 import time
 
 from PicoSupport import PicoSerial
-from PioFrame import DEFAULT_DATA_WORDS
+from PioFrame import DEFAULT_DATA_WORDS, LINK_BAUD
 from PioLink import Link, LinkError
 from PioSpi import transfer
 
@@ -89,7 +89,7 @@ def main():
     parser = argparse.ArgumentParser(description="SPI test against the Pico as a slave")
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
-    parser.add_argument("--baud", type=int, default=115200)
+    parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--bytes", type=int, default=64)
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()

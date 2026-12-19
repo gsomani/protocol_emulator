@@ -626,6 +626,29 @@ last good commit (the date in the [results](#hwResults)) and this one shows othe
 |---|---|---|---|---|---|---|---|---|
 | `e28b103` | 2026-12-17 to 2026-12-18 | PASS 252 of 252 | PASS 256 and 512 bytes; corrupted frame status 1 | PASS 160 in and 400 out, plain and duplex | PASS probe, read, write, 32-byte roundtrip, absent device | PASS T11 and T12 | PASS 100 of 100 | First run of the set. The tree had only uncommitted documentation changes, so the RTL and the `.pio` programs were those of the commit; the bitstreams were built from it (`make loadTop` 23:12, `make phy60Top` 00:19). T6, T7, T9 variant B and T10 also passed on it. Findings: S5 needs the 10 kΩ D+ resistor and S2 and S4 need it off; a Pico that ignored the 1200 baud reboot needed BOOTSEL by hand once (a hung binary) and a software retry once (after `probe 52` left the I2C bus stuck); S2 failed while the Pico's five wires were still on J5 |
 
+## The host link at 3 Mbaud {#hwFastUart}
+
+The FPGA build with the host link at 3 Mbaud (`make fastUartTop`, then `openFPGALoader -b tangprimer20k --freq 2000000 Build/FastUart/PioLoadTop.fs`),
+the same rate the chip's UART has. The tools take the rate from the environment: `PIO_BAUD=3000000`. Nothing is wired for the first
+check; the SPI loopback needs the J5 pin 5 to pin 7 jumper.
+
+| Check | Command | Pass line |
+|---|---|---|
+| CRC and XOR | `PIO_BAUD=3000000 python3 Tools/CrcHwCheck.py run --port /dev/ttyUSB1` | `PASS: 252 of 252 answers from the board equal the model's` |
+| SPI loopback, modes 0 and 1 | load `SpiCpha0.pio` (`SpiCpha1.pio`) with the [T4](#hwT4) arguments, then `PioSpi.py loopback --bytes 256` and `--bytes 512` | `PASS: 512 byte(s) came back unchanged through SPI` |
+
+Result on `26cf1b2` (2026-12-18, Dock with a USB-C to USB-C cable): the CRC check passed four times in a row (252 of 252, about 13.6 s
+each); the SPI loopback passed in both modes with 256 and 512 bytes. In a sweep of 2.6 to 3.5 Mbaud with a one-word frame,
+only 3.0 and 3.1 Mbaud were answered: the receiver has 9 clocks a bit and wants the rate within a few percent.
+
+Findings:
+
+* The Dock's FT2232H bridge dropped off USB several times before the cable was changed (`ftdi_sio: failed to set baudrate`
+  in the kernel log, `usb bulk write failed` from the loader, `/dev/ttyUSB0` gone). A direct USB-C to USB-C cable fixed it.
+* The first CRC run right after a bitstream load failed once with `no acknowledgement`; not explained (the later runs passed).
+* Not run: the SPI loopback with the wire off MISO (step 6 of T4), the Pico tests and the 10BASE-T tests at 3 Mbaud, and
+  the chip itself at 3 Mbaud (there is no chip on the table; the gate-level tests cover it).
+
 ## One wiring for the Pico tests {#hwWiring}
 
 The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them.

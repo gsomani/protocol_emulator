@@ -13,6 +13,7 @@
 module PioLoadCoreDut #(
     parameter bit PROG_SRAM       = 1'b0,          // program memories in SRAM macros (the *SramTb builds set it)
     parameter int CLK_HZ          = 27_000_000,    // the clock (the <Name>AsicTb builds set the ASIC's 30 MHz)
+    parameter int BAUD            = 115_200,       // the host link (the <Name>AsicTb builds set the ASIC's)
     parameter int FIFO_DEPTH      = 512,           // PioLoadCore's sizes
     parameter int MAX_FRAME_WORDS = 64,
     parameter bit FIFO_SRAM       = 1'b0,          // the TX FIFOs in dual-port SRAM macros (the <Name>AsicTb builds set it; FIFO_DEPTH 64)
@@ -41,7 +42,7 @@ module PioLoadCoreDut #(
     PioPads #(.N_PADS(N_PADS)) pads (
         .pad(bus), .enable(run), .oeInvert(padOeInvert[N_PADS-1:0]), .pinsOut(pins.pinsOut), .pinsDir(pins.pinsDir), .pinsIn(pins.pinsIn));
 
-    PioLoadCore #(.CLK_HZ(CLK_HZ), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM),
+    PioLoadCore #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .FIFO_DEPTH(FIFO_DEPTH), .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .PROG_SRAM(PROG_SRAM),
                   .FIFO_SRAM(FIFO_SRAM), .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .RX_FIFO_SRAM(RX_FIFO_SRAM)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),

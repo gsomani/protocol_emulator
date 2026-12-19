@@ -23,6 +23,9 @@
 
 namespace {
 
+// the UART under test is the PIO program UartTx/UartRx at 115200 baud (clock divider, Makefile uartClkDiv), whatever the host link runs at
+constexpr double PIO_UART_BIT_NS = 8680.5556;
+
 
 // the bytes the peer sends, and the bytes the host has the transmitter send (PioUart.py SIM_TX_BYTES)
 const uint8_t PEER_BYTES[12] = {0x41, 0x55, 0x20, 0x7E, 0x41, 0x55, 0x21, 0x7D, 0x00, 0xFF, 0x55, 0xAA};
@@ -53,8 +56,8 @@ protected:
     }
 
 private:
-    uartmodel::UartTxModel peer{UART_BIT_NS, waker()};       // the UART on the FPGA's RX pin
-    uartmodel::UartMonitor txMonitor{UART_BIT_NS};          // decodes the FPGA's TX pin
+    uartmodel::UartTxModel peer{PIO_UART_BIT_NS, waker()};       // the UART on the FPGA's RX pin
+    uartmodel::UartMonitor txMonitor{PIO_UART_BIT_NS};          // decodes the FPGA's TX pin
 };
 
 }  // namespace

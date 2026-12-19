@@ -36,7 +36,7 @@ import sys
 import time
 from pathlib import Path
 
-from PioFrame import MAX_DATA_WORDS, buildDataFrame, writeFrames
+from PioFrame import LINK_BAUD, MAX_DATA_WORDS, buildDataFrame, writeFrames
 from PioUsb import (CLK_DIV_ARG, PIO_HZ, PACKET_GAP, PID_ACK, PID_DATA0, PID_DATA1, PID_IN, PID_SETUP, SYNC_BITS, Packet, RecordingLink, UsbError, UsbHost,
                     bitsOf, bytesOf, dataPacket, encode, handshake, pidByte, receiveFields, sendWords, tokenPacket, writeRecording)
 from UsbDeviceModel import answerWords
@@ -413,7 +413,7 @@ def main():
                        ("run", "reset the bus, enumerate the device and poll endpoint 1")):
         sub_ = sub.add_parser(name, help=text)
         sub_.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
-        sub_.add_argument("--baud", type=int, default=115200)
+        sub_.add_argument("--baud", type=int, default=LINK_BAUD)
         if name == "run":
             sub_.add_argument("--polls", type=int, default=4)
     args = parser.parse_args()

@@ -146,7 +146,7 @@ int main(int argc, char **argv) {
     }
     std::fclose(rxFile);
 
-    t.clocks(20000);
+    t.clocks(1100000);                         // idle for more than one link pulse period (16 ms = 960000 chip clocks): the host link is fast now, the frames alone take less
     t.check("frames on the line", t.line.frames.size(), expected.size());
     for (const std::string &e : t.line.lineErrors) std::printf("line error: %s\n", e.c_str());
     t.check("line errors", t.line.lineErrors.size(), 0);

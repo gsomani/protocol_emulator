@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from PioFrame import CLOCK_HZ, buildDataFrame, frameToHex
+from PioFrame import CLOCK_HZ, LINK_BAUD, buildDataFrame, frameToHex
 from PioLink import Link, LinkError
 
 SEND_DONE = 0xFFFFFFFF
@@ -124,7 +124,7 @@ def buildParser():
     recv.add_argument("count", type=int)
     for p in (send, recv):
         p.add_argument("--port", help="serial port, e.g. /dev/ttyUSB1")
-        p.add_argument("--baud", type=int, default=115200)
+        p.add_argument("--baud", type=int, default=LINK_BAUD)
         p.add_argument("--timeout", type=float, default=2.0, help="seconds to wait for each reply word")
     return parser
 
