@@ -12,7 +12,7 @@ This page is the map and the reasoning. It states what the project has to do, sh
 1. **Run the same PIO program on two targets.** A protocol is written once in PIO assembly and runs on the Pico 2's hardware PIO and on an FPGA.
 2. **Be checkable against the real chip.** The Pico is the reference. If the FPGA and the Pico disagree, the FPGA is wrong.
 3. **Change the protocol without rebuilding the FPGA.** A laptop loads a program and its settings over the USB serial port, and exchanges data with it.
-4. **Use an open tool flow.** The design simulates in Verilator and builds with yosys and nextpnr on a Tang Primer 20K (27 MHz clock).
+4. **Use an open tool flow.** The design simulates in Verilator and builds with yosys and nextpnr on a Tang Primer 20K (27 MHz oscillator; the design runs from its 60 MHz PLL output and a 30 MHz core clock).
 
 Everything below follows from these four requirements. Where a decision costs something, the cost is stated too.
 
@@ -32,7 +32,7 @@ Two things travel separately, and the design keeps them apart on purpose.
 - **The program** is assembled on the laptop ([Build flow](BuildFlow.md)) and written into the engine's program RAM in a *load frame*, together with 26 settings (clock divider, pin mapping, shift configuration).
 - **The data** the program works on travels in *data frames* into the TX FIFO and comes back through the RX FIFO.
 
-The FPGA bitstream contains no protocol at all. That is why one bitstream, `PioLoadTop`, can run UART, SPI, I2C, PS/2, SWD, JTAG and USB in turn.
+The FPGA bitstream contains no protocol at all. That is why one bitstream, `ChipFpgaTop`, can run UART, SPI, I2C, PS/2, SWD, JTAG and USB in turn.
 
 ## Decisions and the reasons for them {#decisions}
 
@@ -43,7 +43,7 @@ The FPGA bitstream contains no protocol at all. That is why one bitstream, `PioL
 | One assembler for both targets | `PioToHex` uses `pio-parser`, the crate behind embassy's `pio_file!`, so the FPGA's instruction words are bit-identical to the Pico's and cannot drift. Wrap points and side-set settings come from the program itself (`.wrap_target`, `.wrap`, `.side_set`) into the `.json` that a load frame carries. | A Rust tool is part of the build. | [Build flow](BuildFlow.md) |
 | The engine does not contain its program memory | The engine reads `instr` from outside. A generated ROM can serve a fixed program and a writable RAM serves the generic block, so the same engine fits both. | With the program in RAM nothing folds away at synthesis, so the logic had to be written for speed (see the history below). | [PioBlock](TopLevel.md#pioBlock) |
 | No protocol in the bitstream | A new protocol is a new load frame, not a new synthesis and place-and-route run. | A program needs its 26 settings sent with it, and the host tools must know them. | [Host link](HostLink.md) |
-| One clock, with a 16.8 fractional `tick` | One clock domain keeps timing simple. The fractional divider reproduces the silicon's, so baud rates come out exact: 27 MHz / (8 × 115200) = 29 + 76/256 clocks. | The engine only changes state on ticks, so pin inputs pass through two flops and arrive late (see SPI below). | [Clock divider](Engine.md#clockDivider) |
+| One clock, with a 16.8 fractional `tick` | One clock domain keeps timing simple. The fractional divider reproduces the silicon's, so baud rates come out close: the test programs now use whole dividers at the 30 MHz core (UART: 10 cycles a bit, divider 26 for 115200 baud, +0.16 %; USB: 20 cycles a bit, divider 1, exact). | The engine only changes state on ticks, so pin inputs pass through two flops and arrive late (see SPI below). | [Clock divider](Engine.md#clockDivider) |
 | Fetch and next-state logic are combinational; the state is one registered struct | One instruction completes per tick without a pipeline. All updates sit in one place, so stalls, autopush and autopull are easy to reason about. | The program memory must read asynchronously, so it lives in distributed RAM (no block RAM), and `PioExecute` is a large block that is split into helpers. | [PioExecute](Engine.md#execute) |
 | A stalled instruction changes nothing and is retried | This is what silicon does, and it makes a stall safe by construction. Side-set is the one exception and is applied while stalled, as on silicon. | Autopush into a full FIFO has to stall *before* shifting, which differs from silicon internally (the pushed word is the same). | [Differences](Engine.md#differences) |
 | FIFOs read asynchronously | The engine can use the oldest word in the same cycle that it pops it. | Distributed RAM instead of block RAM, and a depth limit of 4 to 8 words per direction. | [PioFifo](Engine.md#fifo) |
@@ -63,7 +63,7 @@ Some decisions were reached by hitting a problem. These are the ones that are re
 
 <details class="detail" data-level="1"><summary>Timing: the pin writer was too slow</summary><div class="detailBody">
 
-The first generic engine reached only 25.5 MHz against the 27 MHz target. `PioPinMerge` wrote pin bits through a 32-iteration loop with variable indices, and with the program in RAM instead of a constant ROM nothing folds away. Rewriting it as a rotate plus a mask, and the input rotate as five mux stages, gave about 40 MHz and saved about 1,000 LUTs. Every simulation finished at the same time, so the cycle behaviour did not change. See [Pin logic](Engine.md#pinLogic).
+The first generic engine reached only 25.5 MHz against the 27 MHz target of the time (the board's oscillator; the chip's core now runs at 30 MHz). `PioPinMerge` wrote pin bits through a 32-iteration loop with variable indices, and with the program in RAM instead of a constant ROM nothing folds away. Rewriting it as a rotate plus a mask, and the input rotate as five mux stages, gave about 40 MHz and saved about 1,000 LUTs. Every simulation finished at the same time, so the cycle behaviour did not change. See [Pin logic](Engine.md#pinLogic).
 
 </div></details>
 

@@ -27,7 +27,7 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 | `PioUsbNrzi.py` | USB host for the NRZI programs: the words of `UsbHostNrzi.pio`, `UsbHostRx.pio`, `UsbHostNrziRx.pio` and `UsbHostNrziCrc.pio`, and `PioUsb.UsbHost` rebuilt for each, so the same enumeration runs on all of them | `PioUsb`, `PioFrame`, `PioLink` |
 | `PioUart.py` | UART through the loaded engine: load the receiver (`UartRx.pio`, pad 0) or the transmitter (`UartTx.pio`, pad 1), receive and send bytes; one on each engine makes a full-duplex UART. `UartPicoCheck.py` runs it against the Pico, both directions and `--duplex` ([T1](HardwareTests.md#hwT1)) | `PioFrame`, `PioLink` |
 | `CrcHwCheck.py` | Checks the engine's CRC unit and XOR instruction against the reference model `PioCrcModel.py`, on the board or as a simulation script | `PioCrcModel`, `PioFrame` |
-| `PioEthernet.py` | 10BASE-T frames through the FPGA's PHY (ours in `PioLoadTop`, or the RTL8201F in `PioLoadTopRMII`): loads the MACs `EthMacTX.pio` (engine 0) and `EthMacRX.pio` (engine 1), builds frames with their FCS, sends, receives and checks them, loops them back; decodes the simulation's RX words | `PioFrame`, `PioLink`, `PioLoad` |
+| `PioEthernet.py` | 10BASE-T frames through the FPGA's PHY (ours in the chip's top, `ChipFpgaTop`, or the RTL8201F in `PioLoadTopRMII`, which is not converted to the chip's clocks yet): loads the MACs `EthMacTX.pio` (engine 0) and `EthMacRX.pio` (engine 1), builds frames with their FCS, sends, receives and checks them, loops them back; decodes the simulation's RX words | `PioFrame`, `PioLink`, `PioLoad` |
 | `EthRecorder.py` | The recorder of `PioLoadTopRMII`: loads `EthRecRead.pio`, arms, reads a recording back, decodes the line (each pair as `PairInput` combines it, each wire alone, Manchester) and the RMII, writes a VCD; for `EthernetRecordingTb`, the list of recordings and the comparison of our transmitter with them | `PioEthernet`, `PioFrame`, `PioLink` |
 | `SwdCapture.py` | Decodes an SWD capture (from the Pico's `SwdCapture` firmware, a VCD or a CSV) into requests, acknowledges and data | — |
 | `Ps2PicoCheck.py`, `SwdPicoCheck.py` | Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8) | `PioPs2`, `PioSwd` |
@@ -58,17 +58,18 @@ Single source of truth for the byte layout on the Python side. It is deliberatel
 
 </div></details>
 
-<details class="detail" data-level="1"><summary>The target: FPGA or ASIC (<code>PIO_TARGET</code>)</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>The target: the chip</summary><div class="detailBody">
 
-The environment variable `PIO_TARGET` selects what the frames are for, `fpga` (the default) or `asic`, and every tool takes these values from `PioFrame.py`:
+There is one target, the chip. The FPGA build (`ChipFpgaTop`) is the same top, so every tool takes these values from `PioFrame.py`, which reads the parameters' defaults in `src/PioAsicTop.sv`:
 
-| | `fpga` | `asic` |
-|---|---|---|
-| `CLOCK_HZ`, the engines' clock | 27 MHz | 30 MHz (`CLK_HZ` of `tt_um_pioEmulator`) |
-| `MAX_DATA_WORDS`, the longest data frame | 64 | 64 (`MAX_FRAME_WORDS` of `tt_um_pioEmulator`) |
-| `DEFAULT_DATA_WORDS`, what the protocol tools group by | 8 | 8 |
+| | value |
+|---|---|
+| `CLOCK_HZ`, the engines' clock | 30 MHz (`CLK_HZ` of `tt_um_pioEmulator`) |
+| `MAX_DATA_WORDS`, the longest data frame | 64 (`MAX_FRAME_WORDS`) |
+| `DEFAULT_DATA_WORDS`, what the protocol tools group by | 8 |
+| `LINK_BAUD`, the host link | 3 Mbaud (`BAUD`); the environment variable `PIO_BAUD` overrides it |
 
-The `asic` column is read from the parameters' defaults in `src/PioAsicTop.sv`, so a change there reaches the frames, the host tools and `PioAsicTb`. The dividers that follow the clock (PS/2's 1 µs cycle, UART's 8 cycles a bit) are derived from `CLOCK_HZ`. The USB programs count 18 engine cycles a 1.5 Mbps bit, so they keep the engine at 27 MHz: divider 1 on the FPGA, 30/27 = 1.109375 on the ASIC (`PioUsb.CLK_DIV`; 1.502 Mbps, and the fraction moves an edge by at most one 33 ns clock, well inside the low-speed jitter budget). `make asicFrames` builds the testbenches' frames for the ASIC into `Build/FramesAsic` with `PIO_TARGET=asic`.
+A change in `src/PioAsicTop.sv` reaches the frames, the host tools and the testbenches. The dividers that follow the clock are derived from `CLOCK_HZ`: PS/2's 1 µs cycle (30), UART's 10 cycles a bit (divider 26 for 115200 baud: 115385, +0.16 %), USB's 20 cycles a 1.5 Mbit/s bit (divider 1, exact). I2C, SPI, SWD and JTAG keep their integer dividers, so their rates are those of 30 MHz (I2C about 22 kHz at divider 42, SWCLK 1.67 MHz at divider 2). The testbenches' frames are written to `Build/Frames` (`make frames`). The environment variable `PIO_TARGET` and the `fpga`/`asic` split no longer exist.
 
 </div></details>
 

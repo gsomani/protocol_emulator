@@ -5,7 +5,7 @@ order: 5
 ---
 
 {.lead}
-The board design is `PioLoadTop`: two PIO engines that a laptop controls completely over the USB serial port. This page opens the top level of the FPGA design and descends one level at a time: board, core, generic block, pads.
+The board design is `ChipFpgaTop`: the chip itself, `tt_um_pioEmulator` (two PIO engines and the 10BASE-T PHY), that a laptop controls completely over the USB serial port. This page opens the top level of the FPGA design and descends one level at a time: board, core, generic block, pads.
 
 {.crumb}
 **Level 2 · FPGA top.** Part of the [whole system](Design.md#architecture). Opens into the [UART host link](HostLink.md) and the [PIO engine](Engine.md).
@@ -14,18 +14,18 @@ The board design is `PioLoadTop`: two PIO engines that a laptop controls complet
 
 <figure class="diagram">
 <include src="docs/Site/Diagrams/TopLevelBlocks.svg"></include>
-<figcaption><code>PioLoadTop</code> wraps <code>PioLoadCore</code> with the things that belong to the board: reset, pads and LEDs. Everything inside <code>PioLoadCore</code> works on plain signals.</figcaption>
+<figcaption><code>ChipFpgaTop</code> wraps the chip (<code>tt_um_pioEmulator</code>, which holds <code>PioLoadCore</code>) with the things that belong to the board: the PLL, reset, pads and LEDs. Everything inside <code>PioLoadCore</code> works on plain signals. (The diagram still labels the board layer with the name of the earlier top, <code>PioLoadTop</code>.)</figcaption>
 </figure>
 
 <div class="why"><b class="whyTitle">Why it is layered this way</b>
 
-Each layer holds one kind of concern. `PioLoadTop` holds what belongs to this board: the reset, the pad cells, the LEDs and the pin constraints. `PioLoadCore` holds everything that does not, so the testbenches (`PioLoadTb`, `PioI2cTb`) can use it with plain signals and without tri-state pads. `PioBlock` holds the engine and a program memory that can be written, and has no protocol in it. A different board would replace only the top layer.
+Each layer holds one kind of concern. `ChipFpgaTop` holds what belongs to this board: the PLL, the reset, the pad cells, the LEDs and the pin constraints. `PioLoadCore` holds everything that does not, so the testbenches (`PioLoadTb`, `PioI2cTb`) can use it with plain signals and without tri-state pads. `PioBlock` holds the engine and a program memory that can be written, and has no protocol in it. A different board would replace only the top layer.
 
 </div>
 
-## PioLoadTop: the board top level {#pioLoadTop}
+## ChipFpgaTop: the board top level {#pioLoadTop}
 
-`Fpga/PioLoadTop.sv`, with the constraints in `Fpga/PioLoadTop.cst`, built by `make loadTop`. It is `PioLoadCore` on the Tang Primer 20K Dock: the BL702 USB-serial pins as the [host link](HostLink.md#hostPins), and it adds a power-on reset, a synchronised reset key, five tri-state pad cells (`PioPads`) on PMOD J5 (pins 5..9) and the status LEDs. **What it does for the level above:** it turns a Tang Primer 20K Dock into a programmable protocol engine whose only connection to the laptop is the USB serial cable.
+`Fpga/ChipFpgaTop.sv`, with the constraints in `Fpga/ChipFpgaTop.cst` and `Fpga/ChipFpgaTop.sdc`, built by `make` (`make prog`, `make flash`). The FPGA design is the chip: `tt_um_pioEmulator` from `src/PioAsicTop.sv`, unchanged, on the Tang Primer 20K Dock. The board adds only what the chip's pads do not have: the 27 MHz oscillator's PLL (27 × 20 / 9 = 60 MHz, `EthernetPLL` with `PHY_MHZ=60`), a reset (the PLL lock and the reset key, synchronised on the 60 MHz clock), the tri-state pad cells for the five bidirectional pins (`pad[i] = uioOe[i] ? uioOut[i] : 1'bz`), the BL702 USB-serial pins as the [host link](HostLink.md#hostPins), and the status LEDs. The chip makes its own 30 MHz core clock from the 60 MHz (`ClockHalf`); with `-DFPGA_CLOCK_BUFFER` (the Makefile's default) that clock goes through a Gowin `BUFG`, because the same clock made in ordinary routing had 119 hold violations from skew. The program memories and FIFOs are flops here (`PROG_SRAM=0`, `FIFO_SRAM=0`), not the chip's SRAM macros, and `ui[7]` (the PHY strap) is tied high. Nothing in the design runs on 27 MHz: after the PLL, everything is 60 MHz or 30 MHz. **What it does for the level above:** it turns a Tang Primer 20K Dock into the chip, a programmable protocol engine whose only connection to the laptop is the USB serial cable.
 
 <details class="detail" data-level="1"><summary>Pins and LEDs</summary><div class="detailBody">
 
@@ -47,21 +47,20 @@ J5 pins 10–12 are in bank 7 and are not used. The pin reference does not state
 
 Key 2 resets everything.
 
-All ports of `PioLoadTop` and their constraints (`Fpga/PioLoadTop.cst`):
+All ports of `ChipFpgaTop` and their constraints (`Fpga/ChipFpgaTop.cst`):
 
 | Port | Ball | Notes |
 |---|---|---|
-| `clk` | H11 | 27 MHz oscillator |
+| `clk` | H11 | 27 MHz oscillator, the only use of it is the PLL |
 | `keyRstN` | T3 | key 2, idle high, low = restart (LVCMOS15, pull-up) |
 | `ledN[3:0]` | N16 N14 L14 L16 | LEDs 2–5, active low |
 | `uartTx` | M11 | to the BL702 UART bridge |
 | `uartRx` | T13 | from the BL702 UART bridge (pull-up) |
 | `pad[0]` … `pad[4]` | L9 N8 N9 N7 N6 | PMOD J5 pins 5 to 9, LVCMOS33, pull-up |
 | `plusRD`, `minusRD` | C12 B12 | PMOD J6 pin 6 (RD+) and pin 5 (RD−): the 10BASE-T receive pair as two ordinary inputs, combined by `PairInput`; LVCMOS33, no pull; bank 7, 3.3 V |
-| `probeRX` | B14 | PMOD J6 pin 9: the receive pair as one bit (`PairInput`'s output, 1 = RD+ high and RD− low), a test point for a meter or the logic analyser; LVCMOS33 |
 | `plusTD`, `minusTD` | B13 A14 | PMOD J6 pins 7 and 8: the 10BASE-T transmit pair (TD+, TD−), each through a series resistor to the magnetics; LVCMOS33, `DRIVE=24`; bank 7, 3.3 V |
 
-**The 10BASE-T transmitter.** `EthernetPLL` (`Fpga/Ethernet/EthernetPLL.sv`) makes 120 MHz from the 27 MHz oscillator with the GW2A's `rPLL` (27 × 40 / 9: 3 MHz phase detector, 960 MHz VCO), with a reset synchronised to that clock that waits for the lock. `EthernetTX` runs on it (6 clocks per Manchester half-bit) and drives `plusTD` and `minusTD`: link pulses every 16 ms while idle, and the frames a MAC program on engine 0 sends. The engines and the host link stay on 27 MHz. On the board (2026-12-10, logic analyser), with a probe on these pins before the transmitter replaced it, the clock divided by 2<sup>26</sup> toggled every 0.55929 s (2<sup>26</sup> / 120 MHz = 0.55924 s) and divided by 16 ran at 7.4993 MHz: 120 MHz, with the board's crystal and the analyser's about 90 ppm apart. `Fpga/PioLoadTop.sdc` constrains `clk120` to 120 MHz (nextpnr does not derive a PLL's output frequency), and `Fpga/Gowin/GowinCells.sv` declares `rPLL` for yosys-slang, which needs a SystemVerilog declaration of a primitive that takes parameters.
+**The clocks and the 10BASE-T transmitter.** `EthernetPLL` (`Fpga/Ethernet/EthernetPLL.sv`) makes 60 MHz from the 27 MHz oscillator with the GW2A's `rPLL` (27 × 20 / 9: 3 MHz phase detector, 960 MHz VCO), with a reset synchronised to that clock that waits for the lock. The chip's `EthernetTX` runs on it (3 clocks per Manchester half-bit) and drives `plusTD` and `minusTD`: link pulses every 16 ms while idle, and the frames a MAC program on engine 0 sends. The engines and the host link run on the chip's 30 MHz. `Fpga/ChipFpgaTop.sdc` constrains the chip's nets after flattening, `chip.clk` to 60 MHz and `chip.clkHalf` to 30 MHz (nextpnr does not derive a PLL's output frequency, and `--freq` covers only the 27 MHz oscillator), and `Fpga/Gowin/GowinCells.sv` declares `rPLL` and `BUFG` for yosys-slang, which needs a SystemVerilog declaration of a primitive. The 120 MHz measurement of the PLL on the board (2026-12-10, logic analyser; the clock divided by 2<sup>26</sup> toggled every 0.55929 s against 0.55924 s expected) was made on the earlier `PioLoadTop`; the 60 MHz output has not been measured on the board yet.
 
 The MAC side of the transmitter is the transmit half of MII, on engine pins above the pads (which only engine 0 drives; the pads are pins 0–4):
 
@@ -80,7 +79,7 @@ The receiver (`EthernetRX`) puts its MII outputs on the engine pins above those;
 | 19 | RX_CLK | unlike MII, it only runs during a frame: one rise per nibble (at least 333 ns apart), one more at the end |
 | 20 | CRS | carrier: on after 16 bits of preamble, off at the end of the frame |
 
-TXD and TX_EN leave the 27 MHz domain from flops, and TX_CLK and the receiver's outputs leave the 120 MHz domain from flops, so no synchroniser can catch a glitch. **The receive input** is two ordinary pins, not a differential buffer: see [PairInput](#pairInput). The squelch is in the logic: [ManchesterRX](#manchesterRX) only turns the carrier on after 16 bits of clean preamble. Bias the receive centre tap (HR911105A pin 5) near the pins' threshold, about 1.4 V, and terminate RD+/RD− with 100 Ω.
+TXD and TX_EN leave the 30 MHz domain from flops, and TX_CLK and the receiver's outputs leave the 60 MHz domain from flops, so no synchroniser can catch a glitch. **The receive input** is two ordinary pins, not a differential buffer: see [PairInput](#pairInput). The squelch is in the logic: [ManchesterRX](#manchesterRX) only turns the carrier on after 16 bits of clean preamble. Bias the receive centre tap (HR911105A pin 5) near the pins' threshold, about 1.4 V, and terminate RD+/RD− with 100 Ω.
 
 The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5 and J6 are 2×6 sockets with pins 1–2 = +3V3 (an output, never connect it), pins 3–4 = GND, and pins 5–12 carrying the signals listed in `TangPrimer20KDock.cst`. Those nets are shared with the 40-pin LCD connector J7, which is why the LCD must stay unplugged. The schematic does not state bank voltages: bank 3 (where L9 and N8 live) also carries other 3.3 V peripherals and the pins are constrained `LVCMOS33`, but measure or confirm the VCCIO of your board revision before connecting a 3.3 V Pico. The key pin T3 is in a 1.5 V bank, hence `LVCMOS15`.
 
@@ -96,7 +95,7 @@ With no protocol in the bitstream, the board needs a way to say what the link is
 
 All figures are yosys and nextpnr-himbaechel builds for the GW2A-18 (20,736 LUT4, 15,552 FF, 46 BSRAM, 648 RAM16SDP4), against the 27 MHz clock. The multipliers are unused in every design. The design grew in steps; each row is the build recorded at that step.
 
-| `PioLoadTop` build | LUT4 | FF | Block RAM | Max freq |
+| `PioLoadTop` build (the earlier board top, 27 MHz; not re-measured on `ChipFpgaTop`) | LUT4 | FF | Block RAM | Max freq |
 |---|---|---|---|---|
 | Current: two engines, 512-word FIFOs, 64-word program memories, relative jumps, shared IRQ flags, CRC unit ([relative jumps](Engine.md#relativeJumps), [extensions](Engine.md#extensions)) | 14,598 (70 %) | 2,059 (13 %) | 12 of 46 | 47.1 MHz after routing (44.7 at placement) |
 | One generic engine (2026-11-27) | 4,078 (19 %), ALU 530 | 933 (5 %) | 0 (RAM16SDP4 40, 6 %) | about 40 MHz |
@@ -108,7 +107,7 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 </div></details>
 
-<snip from="^module" src="Fpga/PioLoadTop.sv" title="PioLoadTop source"></snip>
+<snip from="^module" src="Fpga/ChipFpgaTop.sv" title="ChipFpgaTop source"></snip>
 
 ### PulseStretch {#pulseStretch}
 
@@ -116,7 +115,7 @@ An unflattened yosys run of the one-engine build gives a rough ranking only (the
 
 ## The 10BASE-T PHY {#ethernetPhy}
 
-`Fpga/Ethernet/`, FPGA only (not in `src/`, so not on the ASIC), on the 120 MHz clock of `EthernetPLL`. It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop). It is checked against recordings of a real PHY's line ([below](#ethernetRecordings)); [PioLoadTopRMII](#pioLoadTopRMII) puts the Dock's own PHY in its place.
+`src/Ethernet/` (the PHY is on the chip), on the chip's 60 MHz clock (the FPGA's `EthernetPLL` makes it from the oscillator; the unit testbenches also run it at 120 MHz, 6 clocks per half-bit). It is the physical layer of 10BASE-T Ethernet and nothing more: Manchester coding, link pulses, clock recovery and squelch. The MAC (preamble, frame check sequence, what the frames mean) is left to programs on the engines, which reach the PHY through the MII pins [above the pads](#pioLoadTop). It is checked against recordings of a real PHY's line ([below](#ethernetRecordings)); [PioLoadTopRMII](#pioLoadTopRMII) puts the Dock's own PHY in its place.
 
 ### EthernetTX: the transmitter {#ethernetTX}
 
@@ -157,7 +156,7 @@ So the Manchester coding and the clock recovery are checked against a real PHY, 
 
 ## PioLoadTopRMII: the Dock's PHY instead of ours {#pioLoadTopRMII}
 
-`Fpga/PioLoadTopRMII.sv` (`make rmiiTop`, `make rmiiTopProg`): the two engines of `PioLoadTop` with the Dock's own Ethernet PHY, the RTL8201F on the jack J9, in place of [ours](#ethernetPhy). The engines see the same MII on the same pins, so the MAC programs (`EthMacTX.pio`, `EthMacRX.pio`) and `Tools/PioEthernet.py` work unchanged. It was a stepping stone: a known-good PHY to bring up the MACs on a real network, and to record a real line as reference data for ours.
+`Fpga/PioLoadTopRMII.sv` (`make rmiiTop`, `make rmiiTopProg`): the two engines with the Dock's own Ethernet PHY, still on the board's 27 MHz clock (not converted to the chip's 60/30 MHz clocks, its testbench is not built, and the bitstream is only built in CI), the RTL8201F on the jack J9, in place of [ours](#ethernetPhy). The engines see the same MII on the same pins, so the MAC programs (`EthMacTX.pio`, `EthMacRX.pio`) and `Tools/PioEthernet.py` work unchanged. It was a stepping stone: a known-good PHY to bring up the MACs on a real network, and to record a real line as reference data for ours.
 
 * `RMIITX` and `RMIIRX` turn the MII into the RTL8201F's RMII at 10 Mb/s, on the 50 MHz REF_CLK the PHY drives (each dibit held for 10 cycles; CRS_DV toggles at the end of a frame).
 * `MDIOSetup` resets the PHY, checks its ID (`001C`/`C816`), makes it advertise 10BASE-T only, turns off its link-down power saving (which stops REF_CLK) and restarts autonegotiation, then polls the link. led4: off = no PHY, blinking = set up, on = link.
@@ -179,8 +178,8 @@ Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) to
 
 | Name | Meaning |
 |---|---|
-| `CLK_HZ`, `BAUD` | 27 MHz, 115200 |
-| `TIMEOUT_CLKS` | Frame abandon time, 270 000 (10 ms) |
+| `CLK_HZ`, `BAUD` | 30 MHz, 115200 (the chip sets 30 MHz and 3 Mbaud) |
+| `TIMEOUT_CLKS` | Frame abandon time, 300 000 (10 ms) |
 | `FIFO_DEPTH` | Words in each engine FIFO, TX and RX: 512 (power of two, at most 512; block RAM from 64) |
 | `RX_FIFO_DEPTH`, `RX_FIFO_SRAM` | The RX FIFOs' depth and memory, when they differ from the TX FIFOs' (the ASIC: 16 words of flops). An RX data frame is at most `RX_FIFO_DEPTH` words |
 | `MAX_FRAME_WORDS` | Words in a data frame, both ways: 64 (at most 64, and at most `FIFO_DEPTH`) |

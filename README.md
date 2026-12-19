@@ -12,7 +12,7 @@ Needs an oss-cad-suite (`OSS_CAD_SUITE`, default `~/oss-cad-suite`), Rust and, f
 
 ```sh
 make sim                               # simulate: ISA tests, UART loopback, the host link
-make                                   # bitstream -> Build/PioLoadTop.fs
+make                                   # bitstream -> Build/ChipFpgaTop.fs (the chip itself on the Dock)
 make prog                              # load to FPGA SRAM   (make flash: persistent)
 make picoBuild BIN=PioUartPartner      # Pico firmware       (make picoFlash to flash)
 make pioHex                            # assemble the .pio programs only

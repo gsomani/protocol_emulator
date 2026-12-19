@@ -107,7 +107,7 @@ Produces `tick` once every `clkDivInt + clkDivFrac/256` clocks. The period alter
 
 <div class="why"><b class="whyTitle">Why a fractional divider</b>
 
-Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FPGA clocks. A divider with an 8-bit fraction reproduces the silicon’s, so the same `clock_divider_x256` value gives the same rate on both targets, and UART at 27 MHz is exact (29 + 76/256 clocks per PIO cycle for 115200 baud).
+Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FPGA clocks. A divider with an 8-bit fraction reproduces the silicon’s, so the same `clock_divider_x256` value gives the same rate on both targets, and any rate the Pico can make the FPGA can make. (The test programs at the chip's 30 MHz core clock no longer need the fraction: UART is 10 cycles a bit at divider 26, USB 20 cycles a bit at divider 1. The earlier 27 MHz board build used 29 + 76/256 clocks per PIO cycle for 115200 baud, 8 cycles a bit.)
 
 </div>
 
@@ -120,7 +120,7 @@ Protocols are timed in PIO cycles, and a bit time is rarely a whole number of FP
 
 <details class="detail" data-level="1"><summary>How the fraction works</summary><div class="detailBody">
 
-`fracAcc` accumulates `clkDivFrac` on every tick. When the 8-bit sum overflows (`fracSum[8]`), the next period is one clock longer. With `clkDivFrac = 76` the carry occurs 76 times in every 256 ticks. For UART at 27 MHz this yields 29 + 76/256 = 29.296875 clocks per PIO cycle, exact for 115200 baud.
+`fracAcc` accumulates `clkDivFrac` on every tick. When the 8-bit sum overflows (`fracSum[8]`), the next period is one clock longer. With `clkDivFrac = 76` the carry occurs 76 times in every 256 ticks. For example, UART at the earlier board's 27 MHz with 8 cycles a bit yielded 29 + 76/256 = 29.296875 clocks per PIO cycle, exact for 115200 baud.
 
 `tick` itself is combinational: `enable && divCnt + 1 >= divPeriod`, so a divider of 1 ticks every clock.
 
@@ -361,7 +361,7 @@ None of them affects the UART programs, and the SPI and I2C programs run with th
 
 </div>
 
-- FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4; the Pico's `FifoJoin::TxOnly` gives 8). The loadable engines of `PioLoadCore` use 512 words each, in block RAM ([PioFifo](#fifo)), and 64 on the ASIC, in SRAM macros. Measured when the FIFOs moved to block RAM: 6 of the 46 block RAMs of the chip together with the program RAM, and 48 MHz against the 27 MHz clock.
+- FIFOs cannot be joined; each is `FIFO_DEPTH` words (default 4; the Pico's `FifoJoin::TxOnly` gives 8). The loadable engines of `PioLoadCore` use 512 words each, in block RAM ([PioFifo](#fifo)), and 64 on the ASIC, in SRAM macros. Measured when the FIFOs moved to block RAM: 6 of the 46 block RAMs of the chip together with the program RAM, and 48 MHz against the 27 MHz clock (measured on the earlier `PioLoadTop` build).
 - Autopull refills **lazily**, when an `OUT` needs data, rather than right after the `OUT` that emptied the OSR. `jmp !osre` can therefore read "empty" one instruction earlier than on silicon.
 - An `IN` that would autopush into a full RX FIFO stalls **before** shifting and leaves the ISR and its count untouched, so the retry shifts exactly once, when the push can happen. Silicon shifts and then stalls; the pushed word is the same. Until this was fixed the stalled `IN` shifted the ISR on every clock and pushed a corrupted word; `PioAutopushStallTest` guards it ([engine tests](Testing.md#engineTests)).
 - IRQ index bit 3 is ignored. On the RP2350, bits [4:3] of the index select a mode (direct, previous PIO block, relative, next PIO block). Only direct and relative (bit 4) exist here, so an index with bit 3 set behaves as if it were clear. There is one state machine per engine and no neighbouring PIO block for the previous and next modes to address. The eight flags are shared between the two engines of [PioLoadCore](TopLevel.md#pioLoadCore), as the flags of the state machines of a PIO block are; a single `PioEngine` has its own.
@@ -395,7 +395,7 @@ Every encoding of JMP is already in use, so the mode is a property of the loaded
 
 **The reach of ±16 words** is the constraint to design around: a loop or a branch has to be local. A jump from the end of the program back to the start does not fit; let the wrap do it. The last word is the wrap source, and a forward jump to it ends a path early, as `UsbHostNrziRx.pio` does ([one engine](PioPrograms.md#usbOneEngine)).
 
-**What it costs.** `make loadTop` (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz), before and after:
+**What it costs.** The earlier `PioLoadTop` build (`make loadTop`, removed since: two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz), before and after; these figures were measured then, not on `ChipFpgaTop`:
 
 | | Before | After |
 |---|---|---|
@@ -406,9 +406,9 @@ Every encoding of JMP is already in use, so the mode is a property of the loaded
 | Block RAM | 12 of 46 | 12 of 46 |
 | Maximum clock (the two clock nets) | 47 and 52 MHz | 42.4 and 45.7 MHz |
 
-The program RAMs are distributed RAM and now twice as deep, read combinationally, so the instruction fetch is a wider mux. Both clocks pass at 27 MHz. A smaller `PROG_ADDR_BITS` gives part of that back.
+The program RAMs are distributed RAM and now twice as deep, read combinationally, so the instruction fetch is a wider mux. Both clocks passed at 27 MHz. A smaller `PROG_ADDR_BITS` gives part of that back.
 
-**Both together** (the 64-word memory, relative jumps, the two engines' shared IRQ flags and the [CRC unit](#extensions)): `make loadTop` gives LUT4 14,598 (70 %), flip-flops 2,059 (13 %), block RAM unchanged; the maximum clock is 47.1 MHz after routing (44.7 MHz at placement), passing at 27. The two costs add up: about 12,100 LUT4 for the wider memory and about 750 for the CRC unit and its settings on top of the earlier design, plus the doubled program RAMs of both engines.
+**Both together** (the 64-word memory, relative jumps, the two engines' shared IRQ flags and the [CRC unit](#extensions)): the `PioLoadTop` build gave LUT4 14,598 (70 %), flip-flops 2,059 (13 %), block RAM unchanged; the maximum clock was 47.1 MHz after routing (44.7 MHz at placement), passing at 27. The two costs add up: about 12,100 LUT4 for the wider memory and about 750 for the CRC unit and its settings on top of the earlier design, plus the doubled program RAMs of both engines.
 
 <details class="detail" data-level="1"><summary>Tests</summary><div class="detailBody">
 
@@ -437,7 +437,7 @@ The CRC register is a shift register beside the ISR and OSR. While it is on, eve
 
 <div class="why"><b class="whyTitle">Why the hardware keeps the register in its own domain</b>
 
-A first version took any width and any shift of up to 32 bits and did not fit: it used 88 % of the chip's LUTs and reached 21 MHz against the 27 MHz clock. Most of that was shifters and variable indexes, not the CRC itself. So the register lives in one 32-bit domain in which every CRC looks the same, with the feedback always bit 31 and one LUT level per step: an MSB-first CRC of `width` bits is shifted up by `32 - width` (left-aligned), a reflected one is bit-reversed (a reflected CRC is the MSB-first CRC of the reversed register, and reversing is only wiring). One chain of 8 steps serves all counts: its taps after 1, 2, 4 and 8 steps give those shifts, and no per-step enable is needed.
+A first version took any width and any shift of up to 32 bits and did not fit: it used 88 % of the chip's LUTs and reached 21 MHz against the 27 MHz clock of the `PioLoadTop` build. Most of that was shifters and variable indexes, not the CRC itself. So the register lives in one 32-bit domain in which every CRC looks the same, with the feedback always bit 31 and one LUT level per step: an MSB-first CRC of `width` bits is shifted up by `32 - width` (left-aligned), a reflected one is bit-reversed (a reflected CRC is the MSB-first CRC of the reversed register, and reversing is only wiring). One chain of 8 steps serves all counts: its taps after 1, 2, 4 and 8 steps give those shifts, and no per-step enable is needed.
 
 </div>
 
@@ -477,7 +477,7 @@ Bit stuffing needs no special case: a stuffed bit is put on the pin with `set pi
 
 ### What it costs {#crcCost}
 
-`make loadTop` (two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz):
+The earlier `PioLoadTop` build (`make loadTop`, removed since: two engines, 512-word FIFOs, place and route for the Tang Primer 20K, 27 MHz; not re-measured on `ChipFpgaTop`):
 
 | | Without | With the extensions |
 |---|---|---|
@@ -486,7 +486,7 @@ Bit stuffing needs no special case: a stuffed bit is put on the pin with `set pi
 | Block RAM | unchanged | unchanged |
 | Maximum clock | 50.5 and 47.6 MHz | 45.9 and 45.4 MHz |
 
-About 750 LUT4 go to the state, the 17 settings bytes, `xor`, the status mode and the chain, in both engines; the flip-flops are the 33-bit register (`crc` and `crcOn`) and the settings of each engine. Both clocks pass at 27 MHz. The first version (any width, any shift of up to 32 bits) was 18,347 LUT4 (88 %) and 21 MHz, which fails. Synthesis-only counts (yosys) for the loader top show where it went: no extension 3,941; this design 4,750; the first design with a 1-bit feed 5,470, with 8 bits 6,681, with 16 bits 9,226.
+About 750 LUT4 go to the state, the 17 settings bytes, `xor`, the status mode and the chain, in both engines; the flip-flops are the 33-bit register (`crc` and `crcOn`) and the settings of each engine. Both clocks passed at 27 MHz. The first version (any width, any shift of up to 32 bits) was 18,347 LUT4 (88 %) and 21 MHz, which fails. Synthesis-only counts (yosys) for the loader top show where it went: no extension 3,941; this design 4,750; the first design with a 1-bit feed 5,470, with 8 bits 6,681, with 16 bits 9,226.
 
 <details class="detail" data-level="1"><summary>Tests</summary><div class="detailBody">
 

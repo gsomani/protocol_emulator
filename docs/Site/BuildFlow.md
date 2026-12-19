@@ -41,7 +41,7 @@ Everything starts from a `.pio` file. This page follows it through the assembler
 
 A program of up to 32 instructions is assembled as on silicon, with absolute jumps. Up to 64 words need relative jumps: ask for them with `--relative` or with the line `; PioToHex: relative` in the source, and the `.json` then says `relativeJumps`, which `PioLoad.py` sends to the engine ([Relative jumps](Engine.md#relativeJumps)). The source may also use the engine's extensions `xor`, `crc` as a source and `set crc` (`Extensions.rs`), which are rewritten before `pio-parser` sees the source and patched into the assembled words ([Extensions](Engine.md#extensions)).
 
-Program-dependent settings (`.wrap_target`, `.wrap`, `.side_set`) come from the program. Settings the Pico sets in Rust (`Config`) are inputs of the engine, set by whoever drives it: a testbench, or the host over UART for `PioLoadTop`.
+Program-dependent settings (`.wrap_target`, `.wrap`, `.side_set`) come from the program. Settings the Pico sets in Rust (`Config`) are inputs of the engine, set by whoever drives it: a testbench, or the host over UART for `ChipFpgaTop`.
 
 <snip from="^#!\[allow" src="Tools/PioToHex/src/main.rs" title="PioToHex header and usage" to="^use "></snip>
 
@@ -83,7 +83,7 @@ Generic flow: `synth`, `pnr`, `pack`, `prog`, `flash`, `clean`, that is yosys `s
 
 <details class="detail" data-level="1"><summary>The ASIC's <code>src/</code></summary><div class="detailBody">
 
-The Tiny Tapeout flow only reads files in `src/`, so the design both targets share lives there: `src/Interfaces/`, `src/Pio/` and the ASIC top level (`src/PioAsicTop.sv`, `src/PioAsicPads.sv`). `Fpga/` keeps what only the board uses (`PioLoadTop.sv`, `PioPads.sv`, the constraints) and the testbenches. Tiny Tapeout synthesises the files that `source_files` in `info.yaml` lists; `make asicSrc` (`Tools/AsicSources.py`) writes that list, so run it after adding, removing or renaming a file of the ASIC design. The top level comes first, because tt-support-tools reads the design's ports from the first file alone with yosys's `read_verilog -sv`; that is also why the pin wiring of `tt_um_pioEmulator`, which reads the members of a `PioPinsIf`, is in a module of its own (`PioAsicPads`). Then come the packages, before the files that import them (LibreLane lints with Verilator, which needs that order), the interfaces and the modules. `make asicSrcCheck` fails when `info.yaml` differs from what `make asicSrc` writes; the `fpga` workflow runs it after lint. Until December 2026 the design lived in `Fpga/` and sv2v converted it to plain Verilog for `src/`.
+The Tiny Tapeout flow only reads files in `src/`, so the design both targets share lives there: `src/Interfaces/`, `src/Pio/` and the ASIC top level (`src/PioAsicTop.sv`, `src/PioAsicPads.sv`). `Fpga/` keeps what only the board uses (`ChipFpgaTop.sv`, which wraps the ASIC top level `tt_um_pioEmulator`, `PioPads.sv`, the constraints) and the testbenches. Tiny Tapeout synthesises the files that `source_files` in `info.yaml` lists; `make asicSrc` (`Tools/AsicSources.py`) writes that list, so run it after adding, removing or renaming a file of the ASIC design. The top level comes first, because tt-support-tools reads the design's ports from the first file alone with yosys's `read_verilog -sv`; that is also why the pin wiring of `tt_um_pioEmulator`, which reads the members of a `PioPinsIf`, is in a module of its own (`PioAsicPads`). Then come the packages, before the files that import them (LibreLane lints with Verilator, which needs that order), the interfaces and the modules. `make asicSrcCheck` fails when `info.yaml` differs from what `make asicSrc` writes; the `fpga` workflow runs it after lint. Until December 2026 the design lived in `Fpga/` and sv2v converted it to plain Verilog for `src/`.
 
 </div></details>
 
@@ -111,8 +111,7 @@ To lint the SystemVerilog itself: `make lint` (Verilator), or by hand `slang --i
 | `make sim` | Python tool tests, UART loader simulations and the PIO engine testbench |
 | `make loaderSim` | UART link testbenches from one module up to the board top level |
 | `make toolsTest` | Unit tests of the Python frame builder, serial link, and the I2C, PS/2 and SWD tools and board checks |
-| `make` / `prog` / `flash` | Bitstream for `PioLoadTop`; load to SRAM or flash |
-| `make loadTop`, `loadTopProg`, `loadTopFlash` | The same as `make`, `prog` and `flash`, under the name of the UART-programmed engine `PioLoadTop` |
+| `make` / `prog` / `flash` | Bitstream for `ChipFpgaTop` (`Build/ChipFpgaTop.fs`): the chip itself, 60 MHz from the 27 MHz oscillator's PLL and a 30 MHz core; load to SRAM or flash. The `loadTop`, `phy60Top`, `fastUartTop` and `chipFpgaTop` targets are gone: this is the only FPGA build of the chip |
 | `make rmiiTop`, `rmiiTopProg`, `rmiiTopFlash` | Bitstream for `PioLoadTopRMII` (the engines with the Dock's RTL8201F over RMII, 10BASE-T only); load to SRAM or flash |
 | `make pioHex` | Assemble the `.pio` programs only |
 | `make lint` | Verilator lint of the synthesisable SystemVerilog (not the testbenches), with the waivers in `Fpga/Lint/Lint.vlt` |
@@ -125,14 +124,14 @@ To lint the SystemVerilog itself: `make lint` (Verilator), or by hand `slang --i
 
 ## Useful overrides {#overrides}
 
-All of these are make variables, set on the command line (for example `make FREQ_MHZ=27 top=PioLoadTop`).
+All of these are make variables, set on the command line (for example `make top=PioLoadTopRMII`, the one other top, not converted to the chip's clocks yet). `FREQ_MHZ` is the board oscillator, 27 MHz; the chip's 60 MHz and 30 MHz clocks are constrained in `Fpga/ChipFpgaTop.sdc`.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `pioNames` | `UartTx UartRx` | Programs to assemble; each is `Pico/src/PioPrograms/<Name>.pio` |
 | `simPioNames` | the test programs and `SpiCpha0 SpiCpha1` | Programs the engine testbench and the timing diagrams read |
-| `src` | the interfaces, the engine (`src/Interfaces`, `src/Pio`), `Fpga/PioLoadTop.sv` and `Fpga/PioPads.sv` | SystemVerilog files given to yosys (yosys-slang) |
-| `top` | `PioLoadTop` | Top module; also names `Build/<top>.fs` and `Fpga/<top>.cst` |
+| `src` | the interfaces, the engine (`src/Interfaces`, `src/Pio`), `Fpga/ChipFpgaTop.sv`, the ASIC top level files (`src/PioAsicTop.sv` and the files it uses) and `Fpga/PioPads.sv` | SystemVerilog files given to yosys (yosys-slang) |
+| `top` | `ChipFpgaTop` | Top module; also names `Build/<top>.fs` and `Fpga/<top>.cst` |
 | `cst` | `Fpga/$(top).cst` | Pin constraints |
 | `FREQ_MHZ` | `27` | Timing target for nextpnr |
 | `DEVICE`, `FAMILY`, `PACK_DEV`, `BOARD` | `GW2A-LV18PG256C8/I7`, `GW2A-18`, `GW2A-18`, `tangprimer20k` | The Tang Primer 20K values (`Fpga.mk`) |

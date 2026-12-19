@@ -1,6 +1,6 @@
 # 10BASE-T: what is left
 
-The plan: a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
+The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
 
 ## Done
@@ -231,8 +231,8 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    global routing): CTS builds a tree for `clkHalf` (461 buffers), no congestion (Metal2/3/4 45/49/6 %), typical corner
    setup +4.85 ns, hold met after the repair (the `clk` to `clkHalf` crossings needed about 1 ns), 34,777 instances. The
    MACs need no retiming: `EthMacTX` and `EthMacRX` (`clkDiv 1`, they follow TX_CLK and RX_CLK) work as they are at 30 MHz.
-   `PioAsicEthernetTb` (`make loaderSim`; the chip top, `ui[7]` high, TD looped into RD, PIO_TARGET=asic frames): two short
-   frames (25 and 38 bytes, `Tools/PioEthernet.py script` with `PIO_TARGET=asic`) out bit for bit on the line, and back
+   `PioAsicEthernetTb` (`make loaderSim`; the chip top, `ui[7]` high, TD looped into RD): two short
+   frames (25 and 38 bytes, `Tools/PioEthernet.py script`, the chip's frames since `PIO_TARGET` was removed) out bit for bit on the line, and back
    through the receiver (9 and 13 RX words, `decode --expect 2`: FCS good), TXD/TX_EN change at most 9 of the PHY's 24 clocks
    after TX_CLK rises (limit 22). The same on the gate-level netlist: done 2026-12-18 (see the status list).
 4. **Frame sizes.** Transmit fits: 4 bytes a word, 64-word TX FIFO, frames up to about 244 bytes. Receive does not:
@@ -256,6 +256,14 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   "The host link at 3 Mbaud"). On the chip: `make sim` (71 benches), `make asicTest` (4 of 4) and the `synth` gate-level run
   (4 of 4) pass; not on hardware. It found a stray start byte on `uo[0]` at reset (the core's flops are reset only after
   `rst_n` is released), fixed with `bootN` from `ClockHalf` (8f23400, one gate). `gds` on that commit decides the merge.
+- **FPGA build is the chip's top (branch `chipClockTop`, 2026-12-19, not committed).** `Fpga/ChipFpgaTop.sv` replaces
+  `PioLoadTop`: the 27 MHz oscillator's rPLL makes 60 MHz (`EthernetPLL`, `PHY_MHZ=60`) and `tt_um_pioEmulator` runs on it
+  with its 30 MHz `clkHalf` (a `BUFG` under `-DFPGA_CLOCK_BUFFER`, the only edit in `src/`, inert for the ASIC). One
+  target: `PIO_TARGET`, `make loadTop`, `phy60Top` and `fastUartTop` are gone. The test programs are retimed for 30 MHz
+  (UART 10 cycles a bit, divider 26; USB 20 cycles a bit, divider 1; PS/2 divider 30), so no fractional divider is needed.
+  `make sim` 55 PASS, `loaderSim` 50 PASS, 330 tool tests, `make lint` and `asicSrcCheck` pass. Not yet: the bitstream
+  timing result (60 and 30 MHz constraints in `ChipFpgaTop.sdc`), T1 to T15 and T19 on the board with it, `gds` on the
+  changed `src/ClockHalf.sv`. `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
   flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
