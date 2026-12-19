@@ -263,9 +263,10 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   (UART 10 cycles a bit, divider 26; USB 20 cycles a bit, divider 1; PS/2 divider 30), so no fractional divider is needed.
   `make sim` 55 PASS, `loaderSim` 50 PASS, 330 tool tests, `make lint` and `asicSrcCheck` pass. Bitstream timing with the
   constraints attached (`ChipFpgaTop.sdc`): `chip.clk` 119.79 MHz at 60 required, `chip.clkHalf` 41.76 MHz at 30, no hold
-  violations. On the board (2026-12-19, all PASS): T1 (plain and duplex), T4, T5, T6, T7, T9 (Pico TAP), T10, T15, T19.
-  Still open: T11 to T14 (the USB programs at 20 cycles a bit, need the D+ resistor), `gds` on the changed
-  `src/ClockHalf.sv`, and the first run after a bitstream load that failed once with "no acknowledgement" (T15). `PioLoadTopRMII`
+  violations. On the board (2026-12-19, all PASS): T1 (plain and duplex), T4, T5, T6, T7, T9 (Pico TAP), T10, T11 to T14 (the
+  USB programs at 20 cycles a bit, 1.5 Mbit/s, `bad=0` on the Pico), T15, T19.
+  Still open: `gds` on the changed `src/ClockHalf.sv`, and the first run after a bitstream load that fails with
+  "no acknowledgement" (seen on T15 and T11; the retry passes). `PioLoadTopRMII`
   (T16, T17) is not converted and still runs at 27 MHz.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
