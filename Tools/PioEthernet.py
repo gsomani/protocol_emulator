@@ -233,8 +233,10 @@ def loopback(link, frames, timeout=10.0):
 
 
 def loopbackFrames(count):
-    """Test frames for loopback: lengths from the minimum up, a counter and a changing pattern in the payload."""
-    return [ethernetFrame(n.to_bytes(4, "big") + bytes((n + 5 * i) & 0xFF for i in range(46 + 37 * (n % 8))))
+    """Test frames for loopback: lengths from 26 to 47 bytes with their FCS (the most the chip's 16-word receive FIFO takes, and no
+    padding to 64 bytes: a loopback does not need the minimum length), a counter and a changing pattern in the payload."""
+    return [withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + n.to_bytes(4, "big")
+                    + bytes((n + 5 * i) & 0xFF for i in range(4 + 3 * (n % 8))))
             for n in range(count)]
 
 
