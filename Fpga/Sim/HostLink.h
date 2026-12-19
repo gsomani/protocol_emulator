@@ -21,7 +21,7 @@
 //   raw                        every byte the FPGA sent, in order
 //   markConsumed(), strayBytes()  everything received up to now is taken / bytes that came after that
 //   checkLinkQuiet()           at the end of a test: nothing stray or unread came back and no framing errors
-// UART_BIT_NS and CLK_27MHZ_HALF_NS (ClockBench.h) are the link's bit time and the half period of the board's clock.
+// UART_BIT_NS and CORE_HALF_NS (ClockBench.h) are the link's bit time and the half period of the core clock.
 // A testbench that overrides settle() calls HostLinkBench::settle() in it.
 //
 // LoadCoreBench is a HostLinkBench at those speeds for a design with an active-low reset rstN (PioLoadCoreDut and the

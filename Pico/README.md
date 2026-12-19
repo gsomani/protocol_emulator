@@ -26,7 +26,7 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `UartCompare`    | Sends `AU` on UART0 (GP0) and on embassy's stock `PioUartTx` (GP2). |
 | `PioUartCustom`  | Sends `AU` on UART0 (GP0) and on our own PIO program (GP2). |
 | `PioUartVsHwUart`| Our PIO UART (GP2 TX, GP3 RX) against the Pico's own UART0 (GP0 TX, GP1 RX) with two jumpers, GP2 to GP1 and GP0 to GP3: no adapter or FPGA needed. Same USB and LED reporting. |
-| `PioUartPartner` | The Pico's side of the FPGA UART test on the shared wires (T1, `docs/Site/HardwareTests.md#hwWiring`): a PIO UART sending test frames on GP16 and a PIO UART on GP18 checking the frames it receives, independently. The FPGA runs the ordinary `make loadTopProg` bitstream; `Tools/UartPicoCheck.py` loads its UART receiver and then its UART transmitter and checks both directions. Counters over USB serial. |
+| `PioUartPartner` | The Pico's side of the FPGA UART test on the shared wires (T1, `docs/Site/HardwareTests.md#hwWiring`): a PIO UART sending test frames on GP16 and a PIO UART on GP18 checking the frames it receives, independently. The FPGA runs the ordinary `make prog` bitstream (`ChipFpgaTop`, the chip's own top; T1 passes on it at 30 MHz, plain and duplex, 2026-12-19; the results of 2026-11 and 12-10 are from the earlier 27 MHz `PioLoadTop` build); `Tools/UartPicoCheck.py` loads its UART receiver and then its UART transmitter and checks both directions. Counters over USB serial. |
 | `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low) for testing the FPGA's PIO SPI master (T6 in `docs/Site/HardwareTests.md#hwT6`): it returns the counter 00 80 81 82 ... on MISO (the leading 00 is its empty shift register) and reports the bytes it received over USB serial. |
 | `Ps2Device` | PS/2 keyboard emulator on GP16 (CLK) and GP18 (DATA), open drain (the same wires as the SPI test), for testing the FPGA's PIO PS/2 host (T7 in `docs/Site/HardwareTests.md#hwT7`): it answers FF, ED, EE, F2, F4 and bad parity like a keyboard and reports what the host sent over USB serial. |
 | `JtagTapPio` | JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO), for testing the FPGA's PIO JTAG master (T9 in `docs/Site/HardwareTests.md#hwT9`): the pins are a PIO program (`JtagTap.pio`) and the TAP runs on core 1 (IDCODE `1BA00477`, a 32-bit scratch register and BYPASS); measured to work with a TCK up to 1.5 MHz. Counters and its own step time are reported over USB serial. |
@@ -102,7 +102,7 @@ instead, change the runner to `probe-rs run --chip RP235x`.
 * **PIO UART** (`CustomPioUartTx.rs` + `UartTx.pio`): a PIO state machine
   waits for a byte in its TX FIFO, then drives the pin itself: start bit, 8 data
   bits LSB first, stop bit. The state machine clock is divided down so every
-  bit lasts exactly 8 PIO cycles. `write()` only queues bytes into the FIFO;
+  bit lasts exactly 10 PIO cycles. `write()` only queues bytes into the FIFO;
   the state machine transmits on its own with no CPU involvement.
 
 For the cycle-by-cycle walkthrough and the clock divider maths, see

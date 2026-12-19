@@ -121,15 +121,13 @@ class PioEthernetTest(unittest.TestCase):
         link = FakeLink()
         frame = simFrames()[1]
         sendFrame(link, frame)
-        self.assertEqual(link.engines, [0, 0, 0])
+        self.assertEqual(link.engines, [0] * (len(dataFrames(macWords(frame))) + 1))   # the data frames, then the go
         self.assertEqual([w for f in link.frames[:-1] for w in parseDataFrame(f)], macWords(frame))
         self.assertEqual(link.frames[-1], goFrame())
 
-    def testSimFramesCoverAShortAndALongOddFrame(self):
+    def testSimFramesFitTheChipsReceiveFifoAndEndInTheMiddleOfAWord(self):
         short, long = simFrames()
-        self.assertEqual(len(short), 64)
-        self.assertEqual(len(long) % 2, 1)
-        self.assertGreater(len(macWords(long)), MAX_DATA_WORDS)
+        self.assertEqual((len(short), len(long)), (25, 38))               # not padded to 64: the chip's 16-word receive FIFO
         self.assertNotEqual(len(lineBytes(long)) % 4, 0)
 
     def testScriptFilesMatchTheFrames(self):

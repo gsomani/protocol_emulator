@@ -114,7 +114,9 @@ public:
     Feeder uartFeed[2];
     const uint8_t uartMsg[6] = {'H', 'e', 'l', 'l', 'o', 0x55};
 
-    // independent watch of the TX waveform of UART pair 0 (8 clocks per bit): the first frame
+    static constexpr int UART_CYCLES = 10;   // PIO cycles a bit in UartTx.pio and UartRx.pio
+
+    // independent watch of the TX waveform of UART pair 0 (UART_CYCLES clocks per bit): the first frame
     // must be 'H' = 0x48, LSB first, start low, stop high; it does not rely on the RX engine,
     // so a timing bug common to both cannot hide
     int     wfState = 0;       // 0 off, 1 waiting for the start edge, 2 counting, 3 done
@@ -193,10 +195,10 @@ private:
         program[ISA0] = PioProgram::load("TestIsaA");  setBlock(dut, ISA0, program[ISA0], isa);
         program[ISA1] = PioProgram::load("TestIsaB");  setBlock(dut, ISA1, program[ISA1], isa);
         program[AUTO] = PioProgram::load("TestAuto");  setBlock(dut, AUTO, program[AUTO], au);
-        for (int p = 0; p < 2; p++) {                   // pair 0 at divider 1, pair 1 at 29 + 76/256
+        for (int p = 0; p < 2; p++) {                   // pair 0 at divider 1, pair 1 at 26 + 77/256 (a fractional divider)
             BlockConfig tx, rx;
-            tx.clkDivInt = rx.clkDivInt = p ? 29 : 1;
-            tx.clkDivFrac = rx.clkDivFrac = p ? 76 : 0;
+            tx.clkDivInt = rx.clkDivInt = p ? 26 : 1;
+            tx.clkDivFrac = rx.clkDivFrac = p ? 77 : 0;
             tx.outCount = rx.outCount = 1;
             tx.setCount = rx.setCount = 1;
             tx.pinsOutInit = tx.pinsDirInit = 1;
@@ -241,9 +243,9 @@ private:
         } else if (wfState == 2) {
             wfCount++;
             if (wfCount == 3) check("tx start bit", line, 0);
-            else if (wfCount > 3 && wfCount <= 67 && (wfCount - 3) % 8 == 0)
-                wfByte |= line << ((wfCount - 3) / 8 - 1);
-            else if (wfCount == 75) {
+            else if (wfCount > 3 && wfCount <= 3 + 8 * UART_CYCLES && (wfCount - 3) % UART_CYCLES == 0)
+                wfByte |= line << ((wfCount - 3) / UART_CYCLES - 1);
+            else if (wfCount == 3 + 9 * UART_CYCLES) {
                 check("tx frame byte", wfByte, 0x48);
                 check("tx stop bit", line, 1);
                 wfState = 3;
@@ -294,12 +296,12 @@ void Bench::runAuto() {
 }
 
 // UartTx -> UartRx loopback on two engine pairs: pair 0 at divider 1.0, pair 1 at
-// 29 + 76/256 (115200 baud at 27 MHz). Also checks the TX waveform directly.
+// 26 + 77/256, the 16.8 fractional divider (about 115200 baud at 30 MHz with 10 cycles a bit). Also checks the TX waveform directly.
 void Bench::runUartLoop() {
     wfState = 1;
     wfPrev  = dut.pinsOut[UART_TX0] & 1;
     for (int s = UART_TX0; s <= UART_RX1; s++) dut.enable[s] = 1;
-    clocks(19999);
+    clocks(24999);
 
     check("uartA count", uartDrain[0].words.size(), 6);
     check("uartB count", uartDrain[1].words.size(), 6);
@@ -313,13 +315,14 @@ void Bench::runUartLoop() {
 }
 
 // UartRx framing error: a good byte, a byte with a low stop bit (dropped, IRQ flag 4 + SM_ID
-// raised), then another good byte. One UART frame at 16 clk per bit (divider 2 * 8 cycles/bit).
+// raised), then another good byte. One UART frame at 2 * UART_CYCLES clk per bit (divider 2).
 void Bench::runFrameErr() {
     auto sendFrame = [this](uint8_t b, int goodStop) {
-        dut.pinsIn[FE] = 0;  clocks(16);
-        for (int k = 0; k < 8; k++) { dut.pinsIn[FE] = (b >> k) & 1;  clocks(16); }
-        dut.pinsIn[FE] = goodStop;  clocks(16);
-        dut.pinsIn[FE] = 1;  clocks(32);
+        const int bit = 2 * UART_CYCLES;
+        dut.pinsIn[FE] = 0;  clocks(bit);
+        for (int k = 0; k < 8; k++) { dut.pinsIn[FE] = (b >> k) & 1;  clocks(bit); }
+        dut.pinsIn[FE] = goodStop;  clocks(bit);
+        dut.pinsIn[FE] = 1;  clocks(2 * bit);
     };
 
     dut.pinsIn[FE] = 1;

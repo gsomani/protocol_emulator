@@ -16,7 +16,7 @@ the CRC5 and CRC16 (the same functions as PioUsb.py) and the framing of the word
                 released the bus, and the receiver on the other engine listens)
   byte word:    bits 7:0 = the byte, least significant bit first on the wire; bit 8 = 1 on the last byte of the packet
 
-The expected waveform of a packet is PioUsb.encode(packet): the program has to put exactly those symbols on the bus, each 18 clocks long.
+The expected waveform of a packet is PioUsb.encode(packet): the program has to put exactly those symbols on the bus, each 20 clocks long.
 
 The receiver has no command: it is woken by the flag and always listens for the same time and captures the same 8 words (RX_WORDS) of raw
 symbols, which this side decodes (PioUsb.decode: NRZI, unstuffing, PID, CRC). On a time-out it pushes one word of all ones. TwoEngineUsbHost is

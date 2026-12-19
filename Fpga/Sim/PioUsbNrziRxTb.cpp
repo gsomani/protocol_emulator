@@ -1,5 +1,5 @@
 // UsbHostNrziRx (USB low-speed host in ONE engine: NRZI coding, bit stuffing and the EOP in the program, and the receiver; 42 words, so it is
-// loaded with relative jumps) through PioLoadCore at real timing (27 MHz clock, 115200 baud serial link, 1.5 Mbps bus). The program and the frames
+// loaded with relative jumps) through PioLoadCore at real timing (30 MHz clock, 115200 baud serial link, 1.5 Mbps bus). The program and the frames
 // come from Tools/PioLoad.py and Tools/PioUsbNrzi.py (Build/Frames/UsbHostNrziRxLoad.hex and the script UsbNrziRx_<n>.hex, UsbNrziRx_rx.txt,
 // UsbNrziRx_exp.txt): the host sends the bits of every packet as they are, one byte to a TX word, and the engine returns what it receives as raw
 // symbols. D+ is pad 1 and D- pad 2, on a bus (PioLoadCoreDut, UsbBench.h) with the host's pull-downs, the device's pull-up and a C++ device (UsbDeviceModel.h)

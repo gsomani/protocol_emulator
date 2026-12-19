@@ -1,4 +1,4 @@
-// The receive side of the PHY's MII: the bits of ManchesterRX into nibbles for the MAC (a PIO engine at 27 MHz).
+// The receive side of the PHY's MII: the bits of ManchesterRX into nibbles for the MAC (a PIO engine: 30 MHz on the chip, 27 MHz on the earlier FPGA top).
 //
 // While the carrier is on, the bits go through an 8-bit window until it holds the start frame delimiter D5 (the
 // preamble's 10101010 then 10101011, bit 0 of a byte first). The nibbles after it are the frame: bit 0 of a nibble

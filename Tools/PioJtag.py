@@ -28,7 +28,7 @@ from PioLoad import intArg
 
 # PioLoad.py arguments for Jtag.pio: TCK is pad 0 (side-set), TDI and TMS pads 1 and 2 (OUT pins), TDO
 # pad 3 (IN pin); 1.5 MHz TCK
-LOAD_ARGS = ("--clkDiv 2 --inBase 3 --outBase 1 --outCount 2 --sideBase 0 "
+LOAD_ARGS = (f"--clkDiv {2} --inBase 3 --outBase 1 --outCount 2 --sideBase 0 "
              "--inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x7")
 
 

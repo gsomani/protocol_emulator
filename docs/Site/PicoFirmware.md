@@ -113,7 +113,7 @@ The key line is `pio_file!`, which assembles the `.pio` file at compile time wit
 
 <details class="detail" data-level="1"><summary>Why a divider of <code>sysclk * 256 / (8 * baud)</code>?</summary><div class="detailBody">
 
-Each UART bit takes 8 PIO cycles, so the PIO clock must run at `8 × baud`. The divider is a 16.8 fixed-point number, hence the × 256. The FPGA computes the same value for its 27 MHz clock: 29 + 76/256.
+Each UART bit takes 10 PIO cycles, so the PIO clock must run at `10 × baud`. The divider is a 16.8 fixed-point number, hence the × 256. The FPGA tools compute it for the chip's 30 MHz core clock, as a whole number: 26 for 115200 baud (115385 baud, +0.16 %).
 
 </div></details>
 

@@ -33,15 +33,13 @@ ENGINES = 2
 PROG_ADDR_BITS = 6      # the same as PROG_ADDR_BITS in src/Interfaces/PioIsaPkg.sv (PioFrameTest.py checks that)
 MAX_WORDS = 1 << PROG_ADDR_BITS     # instruction words in a load frame: the engine's program memory (silicon has 32; more needs relativeJumps)
 SILICON_WORDS = 32
-# The target the frames are for: the environment variable PIO_TARGET, "fpga" (the default) or "asic". Every tool takes
-# the clock and the frame sizes from here, so PIO_TARGET=asic makes the same tools build frames for the chip.
-#   CLOCK_HZ            the engines' clock: the FPGA board's 27 MHz (Fpga/PioLoadTop.sv), the ASIC's 30 MHz (src/PioAsicTop.sv)
-#   MAX_DATA_WORDS      the longest data frame the loader takes: 64 on the FPGA (512-word FIFOs); on the ASIC MAX_FRAME_WORDS
-#   DEFAULT_DATA_WORDS  what the protocol tools group by: 8 (groups also fit the 8-word FIFO of the small test bench). On
-#                       the ASIC a group goes as frames of at most MAX_DATA_WORDS (buildDataFrames), each sent when the one
-#                       before is acknowledged
-# The ASIC's clock and frame size are read from tt_um_pioEmulator's parameters (CLK_HZ, MAX_FRAME_WORDS), so the frames,
-# the testbenches' frames (AsicFrames.py) and the host tools follow the RTL.
+# The chip is the only target: every tool takes the clock and the frame sizes from the defaults of tt_um_pioEmulator's parameters
+# (src/PioAsicTop.sv: CLK_HZ, MAX_FRAME_WORDS, BAUD), so the frames, the testbenches' frames and the host tools follow the RTL. The FPGA
+# build is the same top (Fpga/ChipFpgaTop.sv), clocked from the 27 MHz board oscillator through a PLL to 60 MHz and halved.
+#   CLOCK_HZ            the engines' clock: 30 MHz
+#   MAX_DATA_WORDS      the longest data frame the loader takes: MAX_FRAME_WORDS
+#   DEFAULT_DATA_WORDS  what the protocol tools group by: 8 (groups also fit the 8-word FIFO of the small test bench). A group goes as
+#                       frames of at most MAX_DATA_WORDS (buildDataFrames), each sent when the one before is acknowledged
 ASIC_TOP = Path(__file__).resolve().parent.parent / "src/PioAsicTop.sv"
 
 
@@ -53,14 +51,11 @@ def asicParameter(name):
     return int(match.group(1).replace("_", ""))
 
 
-TARGETS = {"fpga": (27_000_000, 64, 8), "asic": (asicParameter("CLK_HZ"), asicParameter("MAX_FRAME_WORDS"), 8)}
-TARGET = os.environ.get("PIO_TARGET", "fpga")
-# The host link's baud rate (8N1): the chip's BAUD for PIO_TARGET=asic, 115200 for the FPGA build; PIO_BAUD sets it (the FPGA at 3 Mbaud:
-# make fastUartTop, PIO_BAUD=3000000). The --baud option of each tool defaults to it.
-LINK_BAUD = int(os.environ.get("PIO_BAUD") or (asicParameter("BAUD") if TARGET == "asic" else 115200))
-if TARGET not in TARGETS:
-    raise ValueError(f"PIO_TARGET is {TARGET!r}: one of {', '.join(TARGETS)}")
-CLOCK_HZ, MAX_DATA_WORDS, DEFAULT_DATA_WORDS = TARGETS[TARGET]
+CLOCK_HZ = asicParameter("CLK_HZ")
+MAX_DATA_WORDS = asicParameter("MAX_FRAME_WORDS")
+DEFAULT_DATA_WORDS = 8
+# The host link's baud rate (8N1): the chip's BAUD; PIO_BAUD overrides it (a build with another BAUD). The --baud option of each tool defaults to it.
+LINK_BAUD = int(os.environ.get("PIO_BAUD") or asicParameter("BAUD"))
 HEADER_BYTES = 43        # 26 settings of the engine, then 17 of its CRC unit
 
 STATUS_NAMES = {0: "ok", 1: "bad checksum", 2: "bad frame type", 3: "bad length",

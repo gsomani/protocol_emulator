@@ -36,13 +36,13 @@ MAX_TX_WORDS = 15                      # data words one primitive sends (the 4-b
 MAX_RX_WORDS = 15                      # words one primitive receives (the 4-bit m)
 ANSWER_WORDS = 8                       # what the host listens for after an IN token: a data packet of 8 bytes is 7 words
 PACKET_GAP = 8                         # idle J symbols between two packets sent in one primitive (about 5 us)
-BIT_CYCLES = 18                          # PIO cycles per low-speed bit at 27 MHz: 1.5 Mbps
-# the programs count 18 engine cycles a bit, so the engine runs at 27 MHz on every target: divider 1 on the FPGA, 30/27 on
-# the ASIC (1.109375 in the 16.8 divider: 1.502 Mbps, 0.16 % fast; the fraction moves an edge by at most one 33 ns clock)
-USB_CYCLE_HZ = 27_000_000
-CLK_DIV = round(CLOCK_HZ / USB_CYCLE_HZ * 256) / 256
-CLK_DIV_ARG = f"{CLK_DIV:.10g}"
-PIO_HZ = CLOCK_HZ / CLK_DIV                # the engine's cycle rate: what the programs' cycle counts are counted in
+BIT_CYCLES = 20                          # PIO cycles per low-speed bit (the programs): 1.5 Mbit/s at the core's 30 MHz with divider 1
+USB_CYCLE_HZ = 1_500_000 * BIT_CYCLES    # the engine rate the programs need
+CLK_DIV = CLOCK_HZ // USB_CYCLE_HZ       # 1: a whole number, no fractional divider
+if CLK_DIV * USB_CYCLE_HZ != CLOCK_HZ:
+    raise ValueError(f"the USB programs need an engine clock of {USB_CYCLE_HZ} Hz, a whole division of the core clock {CLOCK_HZ} Hz")
+CLK_DIV_ARG = str(CLK_DIV)
+PIO_HZ = CLOCK_HZ // CLK_DIV              # the engine's cycle rate: what the programs' cycle counts are counted in
 
 # the pad pins of PioLoad.py for UsbHost.pio (D+ pad 1, D- pad 2; idle J on the output register, pins released)
 LOAD_ARGS = (f"--clkDiv {CLK_DIV_ARG} --inBase 1 --jmpPin 1 --outBase 1 --outCount 2 --setBase 1 --setCount 2 "

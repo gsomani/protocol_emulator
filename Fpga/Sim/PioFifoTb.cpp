@@ -26,7 +26,7 @@ constexpr int    DEPTH       = FIFO_DEPTH;
 
 class Bench : public ClockBench<VPioFifo> {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS), rng(12345) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, CORE_HALF_NS, TIMEOUT_NS), rng(12345) {
         dut.rstN = 0;
         dut.clear = 0;
         dut.wrEn = 0;

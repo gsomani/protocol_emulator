@@ -21,9 +21,9 @@
 `default_nettype none
 
 module PioLoadCore #(
-    parameter int CLK_HZ       = 27_000_000,
+    parameter int CLK_HZ       = 30_000_000,
     parameter int BAUD         = 115_200,
-    parameter int TIMEOUT_CLKS = 270_000,      // abandon a frame that stalls this long
+    parameter int TIMEOUT_CLKS = 300_000,      // 10 ms at 30 MHz: abandon a frame that stalls this long
     parameter int FIFO_DEPTH   = 512,          // engine FIFO depth, words, TX and RX (power of 2, at most 512; block RAM from 64)
     parameter int MAX_FRAME_WORDS = 64,        // words in a data frame, both ways (at most 64, and at most FIFO_DEPTH)
     parameter bit PROG_SRAM       = 1'b0,      // program memories in SRAM macros (ASIC) instead of flops

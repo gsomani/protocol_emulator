@@ -27,7 +27,7 @@ from PioLink import Link, LinkError, exchangeGroups
 from PioLoad import intArg
 
 # PioLoad.py arguments for Swd.pio: SWCLK is pad 0 (side-set), SWDIO pad 1; 1.5 MHz SWCLK
-LOAD_ARGS = ("--clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 "
+LOAD_ARGS = (f"--clkDiv {2} --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setCount 1 --sideBase 0 "
              "--inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x1")
 
 

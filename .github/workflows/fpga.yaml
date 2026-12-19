@@ -30,8 +30,9 @@ jobs:
     runs-on: ubuntu-26.04
     strategy:
       matrix:
-        # PioLoadTop: our own 10BASE-T PHY; PioLoadTopRMII: the Dock's RTL8201F instead
-        top: [PioLoadTop, PioLoadTopRMII]
+        # ChipFpgaTop: the chip itself (our own 10BASE-T PHY, 60/30 MHz from the PLL); PioLoadTopRMII: the Dock's RTL8201F instead
+        # (not converted to the chip's clocks yet, 27 MHz)
+        top: [ChipFpgaTop, PioLoadTopRMII]
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7

@@ -11,10 +11,10 @@ read by PioFrame.py).
 import sys
 from pathlib import Path
 
-from PioFrame import MAGIC, TARGETS, TYPE_DATA, LoadConfig, ProgramMeta, buildDataFrame, buildFrame, frameToHex
+from PioFrame import MAGIC, MAX_DATA_WORDS, TYPE_DATA, LoadConfig, ProgramMeta, buildDataFrame, buildFrame, frameToHex
 
 
-ASIC_FRAME_WORDS = TARGETS["asic"][1]
+ASIC_FRAME_WORDS = MAX_DATA_WORDS
 
 
 def tooLong(words):

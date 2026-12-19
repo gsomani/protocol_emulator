@@ -1,4 +1,4 @@
-// USB low-speed host through PioLoadCore at real timing (27 MHz clock, 115200 baud serial link, 1.5 Mbps bus): the UsbHost
+// USB low-speed host through PioLoadCore at real timing (30 MHz clock, 115200 baud serial link, 1.5 Mbps bus): the UsbHost
 // program and the frames of Tools/PioUsb.py (Build/Frames/UsbHostLoad.hex and the script Usb_<n>.hex, Usb_rx.txt, Usb_exp.txt)
 // go in bit by bit on uartRx; the RX words come out of uartTx. D+ is pad 1 and D- pad 2, on a bus (PioLoadCoreDut, UsbBench.h) with the host's
 // pull-downs, the device's pull-up and a C++ device (UsbDeviceModel.h) that decodes the host's packets and answers them.

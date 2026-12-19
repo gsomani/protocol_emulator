@@ -5,7 +5,7 @@ order: 6
 ---
 
 {.lead}
-The host link turns the FPGA into two generic PIO engines that a laptop controls over one USB serial port at 115200 8N1. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.
+The host link turns the FPGA into two generic PIO engines that a laptop controls over one USB serial port at 8N1: 3 Mbaud on the chip and on `ChipFpgaTop`, and 115200, the default of the `BAUD` parameter, in the benches that do not set it. No protocol is built in: the laptop loads a program and its settings, feeds data and reads results.
 
 {.crumb}
 **Level 2 · FPGA top, one box.** Part of [PioLoadCore](TopLevel.md#pioLoadCore), which is part of the [board top level](TopLevel.md). Opens into one module (level 4) per section below, in the order a byte travels.
@@ -60,7 +60,7 @@ The protocol is stop-and-wait: send a frame, read its acknowledgement, then send
 
 - Acknowledgements of the two engines never mix: each frame is acknowledged by the engine it was sent to. A frame that fails (bad checksum, bad length, timeout) is reported to the engine its type byte named and stops only that engine. A bad type byte names no engine and is reported by engine 0.
 - RX data frames alternate between the engines when both have words.
-- Both engines share the one 115200-baud link (the baud rate is the parameter `BAUD` of `PioLoadCore`). The default FPGA build is 115200; `make fastUartTop` builds it at 3 Mbaud (9 clocks a bit at 27 MHz, exact), and the tools then run with `PIO_BAUD=3000000` ([board results](HardwareTests.md#hwFastUart)). The ASIC's `BAUD` is 3 Mbaud (10 clocks a bit at its 30 MHz core clock), and the tools default to it for `PIO_TARGET=asic`.
+- Both engines share the one 115200-baud link (the baud rate is the parameter `BAUD` of `PioLoadCore`). The chip's `BAUD` is 3 Mbaud (10 clocks a bit at its 30 MHz core clock), and the FPGA build, `ChipFpgaTop`, is the same top, so the tools default to 3 Mbaud (`PIO_BAUD` overrides it). The earlier board results at 3 Mbaud ([board results](HardwareTests.md#hwFastUart)) are from the 27 MHz `PioLoadTop` build (9 clocks a bit, exact). On `ChipFpgaTop` (10 clocks a bit at 30 MHz, exact) every board test of 2026-12-19 ran over this link at 3 Mbaud and passed.
 - They also share the pads and the IRQ flags, as the state machines of a Pico do ([pads](TopLevel.md#sharedPads), [IRQ flags](TopLevel.md#sharedIrq)).
 
 <figure class="diagram">
@@ -139,7 +139,7 @@ The sections below follow this chain, in the order a byte travels: receive, pars
 | `ST_STOP` | Stop bit high: emit the byte. Low: `frameError` |
 | `ST_WAIT_HIGH` | After a framing error, wait until the line is idle |
 
-`CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = {{hostRx.clocksPerBit}}` at 27 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.
+`CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = {{hostRx.clocksPerBit}}` at 30 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.
 
 </div></details>
 
@@ -190,7 +190,7 @@ The largest load frame carries 171 payload bytes (43 settings bytes plus 64 word
 4. `ST_PAYLOAD`: each byte is announced with `payloadValid` and its index.
 5. `ST_SUM`: the running sum must be 0: `endOk`, else `endBad` with status 1.
 
-A frame that stalls for `TIMEOUT_CLKS` (270 000 clocks = 10 ms at 27 MHz) is abandoned with status 4. The timeout counter restarts on every byte.
+A frame that stalls for `TIMEOUT_CLKS` (300 000 clocks = 10 ms at 30 MHz) is abandoned with status 4. The timeout counter restarts on every byte.
 
 </div></details>
 

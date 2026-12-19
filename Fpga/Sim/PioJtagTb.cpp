@@ -1,4 +1,4 @@
-// JTAG master through PioLoadCore at real timing (27 MHz clock, 115200 baud) against a JtagTapModel, the device on
+// JTAG master through PioLoadCore at real timing (30 MHz core clock, the chip's baud) against a JtagTapModel, the device on
 // TDO (pad 3). The script and its checks are those of JtagScript.h, shared with PioJtagTapPioTb.
 //
 // C++ testbench for Verilator (top level PioLoadCoreDut).

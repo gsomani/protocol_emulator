@@ -1,4 +1,4 @@
-// The CRC unit and the XOR instruction through PioLoadCore at real timing (27 MHz clock, 115200 baud): the run that `Tools/CrcHwCheck.py run` does on the board, replayed in
+// The CRC unit and the XOR instruction through PioLoadCore at real timing (30 MHz core clock, the chip's baud): the run that `Tools/CrcHwCheck.py run` does on the board, replayed in
 // simulation. The script comes from `CrcHwCheck.py script` (Build/Frames/CrcHw_manifest.txt, the load and data frames it names, and CrcHw_exp.txt): for each of six scenarios (CRC-16/USB,
 // CRC-32, CRC-16/XMODEM with an MSB-first shift, CRC-5/USB over bytes, an odd parity bit, XOR) a load frame for CrcOffload.pio or XorProbe.pio, then one data frame per message (the
 // bytes of the message, one to a TX word); every message is answered with the CRC value and the status `CRC good` (the XOR probe with the XOR). Every word the engine returns

@@ -37,7 +37,7 @@ def loadArgs(sdaPad=0, clkDiv=2):
     """PioLoad.py arguments for I2c.pio with SDA on pad `sdaPad` and SCL on the next pad (the program wants SCL one pad
     above SDA; SDA is also the JMP pin, which reads the acknowledge, so it has to move with it). The pad outputs are open drain through an inverted output enable, so both pads start released
     (direction 1 and the pin value 0, see I2c.pio). One PIO cycle is clkDiv system clocks and a bit takes 32 of them:
-    42 gives about 20 kHz at 27 MHz. The simulation testbench uses sdaPad 0 at clkDiv 2 (Makefile, i2cLoadArgs)."""
+    42 gives about 22 kHz at the core's 30 MHz. The simulation testbench uses sdaPad 0 at clkDiv 2 (Makefile, i2cLoadArgs)."""
     mask = 3 << sdaPad
     return (f"--clkDiv {clkDiv} --inBase {sdaPad} --outBase {sdaPad} --outCount 1 --setBase {sdaPad} --setCount 1 "
             f"--sideBase {sdaPad + 1} --jmpPin {sdaPad} --inShift left --outShift left --autoPush 8 --autoPull 16 "
@@ -78,7 +78,7 @@ def buildParser():
     p = sub.add_parser("load", help="load I2c.pio into the FPGA with SDA and SCL on two adjacent pads")
     p.add_argument("--port", required=True, help="serial port, e.g. /dev/ttyUSB1")
     p.add_argument("--sdaPad", type=int, default=0, choices=range(0, 4), help="PIO pad of SDA; SCL is the next pad (default 0)")
-    p.add_argument("--clkDiv", type=float, default=42, help="clock divider (default 42: about 20 kHz at 27 MHz)")
+    p.add_argument("--clkDiv", type=float, default=42, help="clock divider (default 42: about 22 kHz at 30 MHz)")
 
     p = sub.add_parser("write", help="write bytes")
     common(p)

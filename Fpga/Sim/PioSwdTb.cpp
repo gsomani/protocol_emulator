@@ -1,4 +1,4 @@
-// SWD master through PioLoadCore at real timing (27 MHz clock, 115200 baud) against a SwdTargetModel, the debug port on
+// SWD master through PioLoadCore at real timing (30 MHz core clock, the chip's baud) against a SwdTargetModel, the debug port on
 // SWDIO (pad 1). The script and its checks are those of SwdScript.h, shared with PioSwdTargetPioTb. The samples of the
 // logic analyzer of the testbench go to Build/SwdCapture.txt (checked by Tools/SwdCapture.py).
 //

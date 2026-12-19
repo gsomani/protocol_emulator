@@ -55,7 +55,7 @@ netlist. The proofs found real bugs the testbenches had missed: the clock divide
 **Stretch: 10BASE-T Ethernet (from 10 December), with gates.** Not MII pins to an outside PHY: our own PHY in the chip.
 It was built in steps that each had a check, and the plan in `Fpga/Ethernet/TODO.md` lists a stop condition per step.
 Receiver and transmitter on the FPGA; recordings of a real PHY's line as reference data (T17); a formal round trip of
-transmitter into receiver; our PHY on the board, looped back (T18, then at 60 MHz, T19); then the chip trial on its own
+transmitter into receiver; our PHY on the board, looped back (T19, first at 120 MHz, then at 60 MHz); then the chip trial on its own
 branch with an area gate (+5 %) and a clock gate (the core's longest path is about 23 ns, the PHY needs 6 clocks a bit,
 so the PHY runs on the chip clock and the core on half of it). The trial was to merge only if gds, the gate-level test and
 the precheck all passed in time, otherwise `cmos5l` ships unchanged. gds and the gate-level test passed and it merged into
@@ -65,7 +65,7 @@ the precheck all passed in time, otherwise `cmos5l` ships unchanged. gds and the
 **A faster host link (18 to 19 December).** 115200 baud is slow next to an Ethernet engine: loading the two MAC programs and one
 frame took 16.5 ms of the 22 ms the gate-level Ethernet test simulates. So the chip's UART went to 3 Mbaud, which is exactly
 10 clocks a bit at the core's 30 MHz, and which the Dock's FT2232H makes from its own clock. It was tried on the FPGA first
-(`make fastUartTop`, 9 clocks a bit at 27 MHz): the CRC check passed four times (252 of 252) and the SPI loopback in both modes
+(`make fastUartTop`, 9 clocks a bit at 27 MHz; that target is gone, the FPGA build is now the chip's own top at 30 MHz): the CRC check passed four times (252 of 252) and the SPI loopback in both modes
 (`docs/Site/HardwareTests.md`). A sweep of 2.6 to 3.5 Mbaud was answered only at 3.0 and 3.1: the receiver has no slack to spare.
 The Dock's USB connection dropped several times until a USB-C cable was used, so a faster link needs a good cable. On the chip
 the change found something the slow link hid: `ClockHalf` holds the core clock still while `rst_n` is low, so the UART transmit
@@ -205,15 +205,15 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 From a checkout with the OSS CAD Suite and the IHP PDK as in `Asic/README.md`:
 
 ```
-make sim          # the Verilator benches, 71 of them, including the chip's own settings (*AsicTb)
+make sim          # the Verilator benches (55 on the chipClockTop branch), the protocol ones at the chip's settings and with its SRAM macros (*SramTb)
 make asicTest     # cocotb on the RTL: load and run, bad checksum, pad input, 10BASE-T through the PHY
 make formal       # 40 SymbiYosys tasks
 make asicSynth    # the gds flow up to synthesis, about a minute; the gate-level tests run in CI (synth and gds workflows)
-make loadTop && make loadTopProg    # the FPGA board build and load; then
+make && make prog    # the FPGA board build (the chip itself, ChipFpgaTop) and load; then
 python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 --clkDiv 4 --inBase 2 --outBase 0 \
         --outCount 1 --sideBase 1 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
 python3 Tools/PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256
 ```
 
-The 3 Mbaud FPGA build is `make fastUartTop` with the tools run as `PIO_BAUD=3000000 python3 Tools/...`. The board tests and
+The FPGA build (`ChipFpgaTop`) is the chip's own top at 3 Mbaud, and the tools default to that rate (`PIO_BAUD` overrides it). The board tests and
 their dated results are in `docs/Site/HardwareTests.md`.

@@ -1,5 +1,5 @@
 // Stretches a one-clock pulse into 2^BITS clocks so an LED shows it
-// (22 bits at 27 MHz is about 155 ms).
+// (22 bits at 30 MHz is about 140 ms).
 `default_nettype none
 
 module PulseStretch #(

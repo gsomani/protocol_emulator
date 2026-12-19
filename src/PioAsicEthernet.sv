@@ -1,7 +1,7 @@
-// The 10BASE-T PHY on the chip: TD+/TD- and RD+/RD- on pins, the MII on engine pins 8-20 inside (as PioLoadTop on the
-// FPGA). A module of its own, with plain vectors, so that tt_um_pioEmulator (PioAsicTop.sv) has no interface member access.
+// The 10BASE-T PHY on the chip: TD+/TD- and RD+/RD- on pins, the MII on engine pins 8-20 inside (the FPGA
+// build, ChipFpgaTop, is this same chip). A module of its own, with plain vectors, so that tt_um_pioEmulator (PioAsicTop.sv) has no interface member access.
 // The PHY runs on the chip clock (60 MHz, 6 clocks a bit, the receiver sampling on both edges: HALF_SAMPLES); the engines on clkEngine,
-// half of it (ClockHalf). The MII crosses as on the FPGA (PioLoadTop, 27 MHz to 120 MHz): TXD and TX_EN leave the engine domain from
+// half of it (ClockHalf). The MII crosses between the 30 MHz engines and the 60 MHz PHY: TXD and TX_EN leave the engine domain from
 // flops, the PHY's outputs come from flops of its own and the engines read them through their input synchronisers.
 `default_nettype none
 

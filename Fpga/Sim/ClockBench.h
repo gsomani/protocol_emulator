@@ -41,18 +41,12 @@
 #define UART_BAUD 115200                            // the chip benches are built with the chip's BAUD (-DUART_BAUD, Makefile)
 #endif
 constexpr double UART_BIT_NS       = 1e9 / UART_BAUD;   // the host link's bit time (8680.5556 ns at 115200 baud)
-constexpr double CLK_27MHZ_HALF_NS = 18.5185;       // half the period of the board's 27 MHz clock
+constexpr double CORE_HALF_NS      = 50.0 / 3.0;   // half the period of the core's 30 MHz clock (the chip's: 60 MHz halved by ClockHalf)
 
-// The testbenches of the loader run at the FPGA's settings, or, built with -DASIC_TARGET (the <Name>AsicTb builds), at
-// the ASIC's: its 30 MHz clock, and the frames that Tools/PioFrame.py's ASIC target (PIO_TARGET=asic) writes to
-// Build/FramesAsic, at most 64 words each. FRAME_DIR is where a testbench reads its frames.
-#ifdef ASIC_TARGET
-constexpr double LOAD_CORE_HALF_NS = 50.0 / 3.0;    // 30 MHz
-#define FRAME_DIR "Build/FramesAsic/"
-#else
-constexpr double LOAD_CORE_HALF_NS = CLK_27MHZ_HALF_NS;
+// The testbenches of the loader run at the chip's settings: its 30 MHz core clock and its frames (Tools/PioFrame.py writes them to
+// Build/Frames, at most 64 words each). FRAME_DIR is where a testbench reads its frames.
+constexpr double LOAD_CORE_HALF_NS = CORE_HALF_NS;
 #define FRAME_DIR "Build/Frames/"
-#endif
 
 template <class Model>
 class ClockBench {

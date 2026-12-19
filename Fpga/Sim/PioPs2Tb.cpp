@@ -1,4 +1,4 @@
-// PS/2 host through PioLoadCore at real timing (27 MHz clock, 115200 baud): the Ps2
+// PS/2 host through PioLoadCore at real timing (30 MHz core clock, the chip's baud): the Ps2
 // program and the bytes to send come from Tools/PioLoad.py and Tools/PioPs2.py
 // (Build/Frames/Ps2*.hex) and go in bit by bit on uartRx; acknowledgements and RX data
 // frames come out of uartTx. CLK and DATA are PioPads with inverted output enables on

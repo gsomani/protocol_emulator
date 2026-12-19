@@ -4,7 +4,7 @@
 `default_nettype none
 
 module HostUartRxDut #(
-    parameter int CLK_HZ = 27_000_000       // the clock of the design that is monitored
+    parameter int CLK_HZ = 30_000_000       // the clock of the design that is monitored
 ) (
     input  logic       clk,
     input  logic       rstN,

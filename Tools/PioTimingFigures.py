@@ -25,8 +25,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from PioFrame import HEADER_BYTES, PROG_ADDR_BITS, RESP_ACK, RESP_DATA, TYPE_DATA, TYPE_LOAD
-from PioUsb import BIT_CYCLES as USB_BIT, J, K, SE0, SE1       # USB_BIT: PIO cycles per low-speed bit at 27 MHz
+from PioFrame import CLOCK_HZ, HEADER_BYTES, PROG_ADDR_BITS, RESP_ACK, RESP_DATA, TYPE_DATA, TYPE_LOAD
+from PioUsb import BIT_CYCLES as USB_BIT, J, K, SE0, SE1       # USB_BIT: PIO cycles per low-speed bit (20, at the core's 30 MHz)
 
 root = Path(__file__).resolve().parent.parent
 buildDir = root / "Build"
@@ -40,9 +40,9 @@ oss = Path.home() / "oss-cad-suite" / "environment"
 # the flags of the simulations in the Makefile (vlSimFlags), plus the tracing
 vlFlags = ["--timing", "--timescale", "1ns/1ps", "-j", "0", "-fno-gate", "-Wno-fatal", "-Wno-lint", "-Wno-style",
            "-Wno-TIMESCALEMOD", "-Wno-ZERODLY", "-IFpga/Sim"]
-interfaces = sorted((root / "Fpga" / "Interfaces").glob("*.sv"))
+interfaces = sorted((root / "src" / "Interfaces").glob("*.sv"))
 sim = root / "Fpga" / "Sim"
-pio = root / "Fpga" / "Pio"
+pio = root / "src" / "Pio"
 
 
 def run(args):
@@ -681,7 +681,7 @@ I2C_WINDOW_NS = 11166000       # where the recording of the I2C test starts, a l
 
 
 def i2cTrace():
-    sources = [sim / "PioLoadCoreDut.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / "PioLoadCoreDut.sv", root / "Fpga" / "PioPads.sv"] + sorted(pio.glob("*.sv"))
     # the first transaction of PioI2cTb starts at about 11.187 ms: 9.711 ms, and 1.476 ms more since the load frame has 17 more bytes (the CRC settings)
     return simulate("I2cWin", "PioLoadCoreDut", sources,
                     [("PioLoadCoreDut.core.slice0.block.engine", 1), ("PioLoadCoreDut.core.slice0.block.engine.execute", 1), ("PioLoadCoreDut.bus", 0)],
@@ -935,7 +935,7 @@ def hostRxFigure(w):
     fact("hostRx.clocksPerBit", bitClocks)
     fact("hostRx.startClocks", startLen)
     return figure(d, "HostUartRx timing",
-                  f"<code>HostUartRx</code> receiving 0x{byte:02X} at 27 MHz and 115200 baud: {bitClocks} clocks per bit. The falling edge takes {startRun - edge} clocks to move the receiver out of "
+                  f"<code>HostUartRx</code> receiving 0x{byte:02X} at {CLOCK_HZ // 1_000_000} MHz and 115200 baud: {bitClocks} clocks per bit. The falling edge takes {startRun - edge} clocks to move the receiver out of "
                   f"<code>ST_IDLE</code> (two flops), <code>ST_START</code> lasts {startLen} clocks (about half a bit) and checks that the line is still low (the glitch filter), and then "
                   f"<code>ST_DATA</code> samples every {bitClocks} clocks. The first sample is {shifts[0] - edge} clocks after the edge, {shifts[0] - edge - bitClocks} clocks into its bit "
                   f"(a bit is {bitClocks}), and every later sample sits at the same place. <code>ST_STOP</code> checks the stop bit in clock {stopCheck - edge} and the byte leaves "
@@ -981,7 +981,7 @@ def frames(bytesList):
 
 
 def sessionTrace():
-    sources = [sim / "PioLoadCoreDut.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / "PioLoadCoreDut.sv", root / "Fpga" / "PioPads.sv"] + sorted(pio.glob("*.sv"))
     return simulate("I2cUart", "PioLoadCoreDut", sources, [("PioLoadCoreDut.uartRx", 0), ("PioLoadCoreDut.uartTx", 0), ("PioLoadCoreDut.bus", 0)],
                     cpp=sim / "PioI2cTb.cpp", params=I2C_PARAMS)
 
@@ -1057,7 +1057,7 @@ def twoStageTrace(nPads, name, find, lead, length, extraScopes=()):
     The testbench is Fpga/Sim/Pio<name>Tb.cpp (which has the model of the device), its top level PioLoadCoreDut with
     nPads pads."""
     tb = "PioLoadCoreDut"
-    sources = [sim / f"{tb}.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / f"{tb}.sv", root / "Fpga" / "PioPads.sv"] + sorted(pio.glob("*.sv"))
     cpp = sim / f"Pio{name}Tb.cpp"
     params = [f"-GN_PADS={nPads}"]
     bus = f"{tb}.bus"
@@ -1129,7 +1129,7 @@ def ps2SendFigure(w):
                   f"releases CLK; that is the request to send. From then on the keyboard owns the clock ({period} us per clock) and the program "
                   f"changes DATA while CLK is low: eight data bits least significant first, an odd parity bit and a stop bit. The keyboard reads each one on the rising "
                   f"edge (marks). It acknowledges by pulling DATA low for one more clock; the program waits for that, for DATA and CLK to be released, "
-                  f"and only then pushes its 0xFFFFFFFF marker. One sample is {round(us, 2):g} us, one PIO cycle at a clock divider of 27.")
+                  f"and only then pushes its 0xFFFFFFFF marker. One sample is {round(us, 2):g} us, one PIO cycle at a clock divider of {CLOCK_HZ // 1_000_000}.")
 
 
 def swdTrace():
@@ -1281,7 +1281,7 @@ def jtagFigure(w):
 def usbBursts(w, dp, dm):
     """The packets on the bus of a trace: (time of the K that starts SYNC, symbols to the EOP, decoded packet or None)."""
     import PioUsb as U
-    bitPs = USB_BIT / 27e6 * 1e12
+    bitPs = USB_BIT / CLOCK_HZ * 1e12
     out, busy = [], 0
     times, values = w.changes[dp]
     for t, v in zip(times, values):
@@ -1330,7 +1330,7 @@ def usbLines(w, tb):
 def usbTrace():
     import PioUsb as U
     tb = "PioLoadCoreDut"
-    sources = [sim / f"{tb}.sv"] + sorted(pio.glob("*.sv"))
+    sources = [sim / f"{tb}.sv", root / "Fpga" / "PioPads.sv"] + sorted(pio.glob("*.sv"))
     cpp = sim / "PioUsbTb.cpp"
     first = simulate("UsbBus", tb, sources, [(f"{tb}.busValue", 0)], cpp=cpp, params=USB_PARAMS)
     packets = usbBursts(first, *usbLines(first, tb))
@@ -1441,7 +1441,7 @@ def usbTokenFigure(w):
     return figure(d, "USB low-speed IN token",
                   f"The host sends the IN token of the status stage of SET_ADDRESS (address {address}, endpoint {endpoint}) in the USB test; the device model is the one that answers in the next figure. "
                   f"The program <code>UsbHost.pio</code> takes one command word and three data words of 16 symbols each (48 symbols, bits 1:0 = D+ and D-). It sets both pins to outputs and sends every symbol with "
-                  f"<code>out pins, 2 [16]</code>, which is {USB_BIT} PIO cycles, so one low-speed bit is {USB_BIT} cycles at 27 MHz (1.5 Mbps). The first {idleJ} symbols are idle J, the padding, so that the packet ends on the end of the last word; "
+                  f"<code>out pins, 2 [{USB_BIT - 2}]</code>, which is {USB_BIT} PIO cycles, so one low-speed bit is {USB_BIT} cycles at {CLOCK_HZ // 1_000_000} MHz (1.5 Mbps). The first {idleJ} symbols are idle J, the padding, so that the packet ends on the end of the last word; "
                   f"then the K that starts SYNC, and SYNC is 0000 0001 in NRZI (every 0 toggles the line, a 1 keeps it: KJKJKJKK). The line symbols are the NRZI code of the bit lane: "
                   f"the PID byte {token.pid | (~token.pid & 0xF) << 4:#04x} (the PID and its complement), the 7-bit address, the 4-bit endpoint and the CRC5, all least significant bit first. "
                   f"The EOP is two SE0 symbols and a J. After the last word the program executes <code>set pindirs, 0</code> and releases the bus: the host's pull-downs and the device's pull-up on D- hold J.")
@@ -1477,7 +1477,7 @@ def usbAnswerFigure(w):
     return figure(d, "USB low-speed answer",
                   f"The device's answer to the IN token: a DATA1 packet with no data (the status stage of SET_ADDRESS), that is SYNC, the PID, and the CRC16 of nothing, which is 0000. The figure starts in the host's EOP. "
                   f"With the last word sent the program is in <code>listen</code>: <code>jmp pin sop</code> looks at D+ every other cycle (the time-out in X counts down, here 250 &micro;s). "
-                  f"The device model starts {wait} PIO cycles ({wait / 27:.1f} &micro;s) after the host's EOP ended. The first K of its SYNC takes the program to <code>sop</code>, a delay of five cycles that puts the first sample at cycle {firstSample} of that bit; "
+                  f"The device model starts {wait} PIO cycles ({wait / (CLOCK_HZ / 1e6):.1f} &micro;s) after the host's EOP ended. The first K of its SYNC takes the program to <code>sop</code>, a delay of five cycles that puts the first sample at cycle {firstSample} of that bit; "
                   f"from there <code>in pins, 2 [16]</code> samples the two pins every {USB_BIT} cycles, so a sample falls near the middle of every following bit (the marks), and "
                   f"after 16 symbols the autopush hands the first word to the RX FIFO. The program reads for as many words as the command said (eight here, so after the EOP it keeps sampling idle J); "
                   f"the Python side decodes the symbols that come back.")

@@ -1,4 +1,4 @@
-// PioLoadCore end to end at real timing (27 MHz clock, 115200 baud), nothing
+// PioLoadCore end to end at real timing (30 MHz core clock, the chip's baud), nothing
 // but the serial lines: frames made by Tools/PioLoad.py and Tools/PioSpi.py
 // (Build/Frames/*.hex) go in bit by bit on uartRx, and the acknowledgements and
 // data frames coming out of uartTx are decoded here. The loaded SPI master
@@ -73,18 +73,11 @@ private:
 int main(int argc, char **argv) {
     Bench t(argc, argv);
 
-#ifdef ASIC_TARGET
     // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 the longest frame the ASIC
     // takes (ASIC_FRAME_WORDS, its MAX_FRAME_WORDS; as deep as its TX FIFO), 7 four words
     constexpr int MAX_WORDS = ASIC_FRAME_WORDS;
     static_assert(ASIC_FIFO_DEPTH == ASIC_FRAME_WORDS, "the fifo-full check below fills the TX FIFO with one longest frame");
     const char *files[8] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataFull", "DataFour"};
-#else
-    // slot: 0 load SpiCpha0, 1 load SpiCpha1, 2 load slow SpiCpha0, 3..5 four-byte transfers, 6 eight words (this build's
-    // longest frame and FIFO), 7 four words
-    constexpr int MAX_WORDS = 8;
-    const char *files[8] = {"SpiCpha0", "SpiCpha1", "SpiSlow", "DataA", "DataB", "DataC", "DataEight", "DataFour"};
-#endif
     t.loadFrames({files, files + 8});
     t.releaseReset();
     t.check("frames read", t.frames[0].size() > 20 && t.frames[3].size() == 21 && t.frames[6].size() == 5 + 4 * MAX_WORDS, 1);

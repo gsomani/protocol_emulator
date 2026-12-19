@@ -127,7 +127,7 @@ class CodecTest(unittest.TestCase):
 
     def testCommandWord(self):
         word = commandWord(3, 2, 100)
-        self.assertEqual((word & 15, (word >> 4) & 15, word >> 8), (3, 2, round(100e-6 * 27e6 / 2)))
+        self.assertEqual((word & 15, (word >> 4) & 15, word >> 8), (3, 2, round(100e-6 * usb.PIO_HZ / 2)))
         with self.assertRaisesRegex(UsbError, "at most 15"):
             commandWord(16, 0, 10)
         with self.assertRaises(UsbError):
@@ -154,9 +154,9 @@ class MakefileTest(unittest.TestCase):
         continued = makefile.splitlines()[makefile.splitlines().index(line) + 1]
         self.assertEqual((line.split(":=", 1)[1].rstrip("\\") + continued).replace("$(usbClkDiv)", usb.CLK_DIV_ARG).split(),
                          usb.LOAD_ARGS.split())
-        # the Makefile's divider for each target is the one PioUsb computes from that target's clock
+        # the Makefile's divider is the one PioUsb computes from the core clock
         divs = [l.split(":=", 1)[1].split("#")[0].strip() for l in makefile.splitlines() if l.startswith("usbClkDiv ")]
-        self.assertEqual([float(d) for d in divs], [round(hz / usb.USB_CYCLE_HZ * 256) / 256 for hz in (30_000_000, 27_000_000)])
+        self.assertEqual([float(d) for d in divs], [usb.CLK_DIV])
 
 
 class DeviceTest(unittest.TestCase):

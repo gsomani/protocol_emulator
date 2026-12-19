@@ -57,7 +57,7 @@ Python tools assemble a program, load it into the FPGA over UART and exchange da
 
 The same `.pio` file also goes to the Pico build through embassy's `pio_file!` macro, at compile time, and runs on the RP2350's PIO block. Both builds use the same assembler crate, `pio-parser`, so the instruction words on the FPGA are bit-identical to the ones on the Pico, and the two builds cannot drift apart because they start from one source file.
 
-On the FPGA route, `Tools/PioToHex` writes `Build/<Name>.hex` (the instruction words, one per line) and `Build/<Name>.json` (wrap, side-set, origin, `relativeJumps`). The testbenches, and the board top level `PioLoadTop` over the UART with `Tools/PioLoad.py`, write them into a `PioBlock`'s program RAM and settings. The bitstream itself contains no program: yosys, nextpnr-himbaechel and gowin_pack build `Build/PioLoadTop.fs`, and openFPGALoader loads it into the Tang Primer 20K Dock (Gowin GW2A-18). See [Build flow](BuildFlow.md).
+On the FPGA route, `Tools/PioToHex` writes `Build/<Name>.hex` (the instruction words, one per line) and `Build/<Name>.json` (wrap, side-set, origin, `relativeJumps`). The testbenches, and the board top level `ChipFpgaTop` (the chip's own top) over the UART with `Tools/PioLoad.py`, write them into a `PioBlock`'s program RAM and settings. The bitstream itself contains no program: yosys, nextpnr-himbaechel and gowin_pack build `Build/ChipFpgaTop.fs`, and openFPGALoader loads it into the Tang Primer 20K Dock (Gowin GW2A-18). See [Build flow](BuildFlow.md).
 
 For the reasons behind each choice, and a map that opens the design one level at a time, read [Design and reasoning](Design.md).
 
@@ -71,9 +71,9 @@ Around these sit the [build flow](BuildFlow.md), the [Python tools](HostTools.md
 
 </div></details>
 
-## The board design: PioLoadTop {#loadTopView}
+## The board design: ChipFpgaTop {#loadTopView}
 
-The most capable FPGA design is `PioLoadTop`: an engine that is completely controlled over UART. This is how its pieces connect:
+The FPGA design is the chip itself, `ChipFpgaTop` around `tt_um_pioEmulator`: an engine that is completely controlled over UART. This is how its pieces connect:
 
 <div class="flow col">
 <div class="lane"><div class="node hw"><b>HostUartRx</b><small>bits to bytes</small></div><span class="arrow">→</span><div class="node hw"><b>FrameParser</b><small>A5 5A type len payload sum</small></div>
@@ -90,7 +90,7 @@ The most capable FPGA design is `PioLoadTop`: an engine that is completely contr
 | `Pico/src/PioPrograms/` | The shared `.pio` programs | [PIO programs](PioPrograms.md) |
 | `src/Pio/` | The engine (shared by the FPGA and the ASIC), host-link modules and generic block, one module per file | [Engine](Engine.md), [Host link](HostLink.md) |
 | `src/Interfaces/` | SystemVerilog interfaces that carry signals between modules, plus the packages (frame constants, instruction fields, state-machine struct) | [Interfaces](Interfaces.md) |
-| `Fpga/PioLoadTop.sv` | Board top level | [PioLoadTop](TopLevel.md#pioLoadTop) |
+| `Fpga/ChipFpgaTop.sv` | Board top level: the chip's `tt_um_pioEmulator` on the Dock, 60 MHz from the board oscillator's PLL | [ChipFpgaTop](TopLevel.md#pioLoadTop) |
 | `src/PioAsicTop.sv` | Tiny Tapeout ASIC top level `tt_um_pioEmulator` | [PioAsicTop](TopLevel.md#asicTop) |
 | `src/PioAsicPads.sv` | the ASIC's PIO pins on the `uio` pins (`PioAsicPads`) | [PioAsicTop](TopLevel.md#asicTop) |
 | `Fpga/Sim/` | Testbenches, device models, test programs | [Tests](Testing.md) |
@@ -117,10 +117,10 @@ src/                     the design both targets share (Tiny Tapeout reads this 
   PioAsicPads.sv         its PIO pins on the uio pins (PioPinsIf to uio_out / uio_oe / uio_in)
   config.json            LibreLane settings
 Fpga/                    the FPGA board only, and the testbenches
-  PioLoadTop.sv/.cst     board top level for the UART-programmed engine
-  PioLoadTopRMII.sv/.cst the same with the Dock's own Ethernet PHY (RTL8201F, RMII) instead of ours (make rmiiTop)
+  ChipFpgaTop.sv/.cst/.sdc  board top level: the chip's own top (tt_um_pioEmulator, memories as flops) with the 27 MHz oscillator's PLL
+  PioLoadTopRMII.sv/.cst the engines with the Dock's own Ethernet PHY (RTL8201F, RMII) instead of ours (make rmiiTop); not converted to the chip's 60/30 MHz clocks yet, still the 27 MHz board clock, and its testbench is not built
   PioPads.sv             its pad cells (tri-state, read back)
-  Ethernet/              the 10BASE-T PHY at 120 MHz: EthernetPLL, EthernetTX (ManchesterTX, NLPGen, TXDriver),
+  Ethernet/              the 10BASE-T PHY (the chip runs it at 60 MHz; the unit benches also run 120 MHz): EthernetPLL, EthernetTX (ManchesterTX, NLPGen, TXDriver),
                          EthernetRX (PairInput, ManchesterRX, MIIRXAlign); for the Dock's PHY: RMIITX, RMIIRX, MDIOSetup,
                          and EthRecorder (the line and the RMII at 120 MHz, read out by EthRecRead.pio; Tools/EthRecorder.py)
   Gowin/GowinCells.sv    Gowin primitives (rPLL) declared for yosys-slang (synthesis only)
@@ -131,13 +131,13 @@ Fpga/                    the FPGA board only, and the testbenches
     FrameBuild.h         hand-built frames for ProgramLoaderTb and DataPushTb
     HostUartRxTb, HostUartTxTb, ProgramLoaderTb, DataPushTb, HostResponderTb    one module each (.cpp + Dut.sv)
     PioLoadTb, PioI2cTb, PioPs2Tb, PioSwdTb, PioJtagTb, PioJtagTapPioTb, PioSwdTargetPioTb, PioUartTb, PioUsbTb,
-    PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioCrcHwTb, PioAsicTb, PioLoadTopTb
-                         UART link testbenches, up to the board top level (PioUsbCrcTb is PioUsbNrziTb.cpp built with USB_CRC);
-                         make loaderSim also builds each link testbench a second time as <Name>SramTb (PROG_SRAM=1)
+    PioUsbNrziTb, PioUsbTwoTb, PioUsbNrziRxTb, PioUsbCrcTb, PioCrcHwTb, PioAsicTb
+                         UART link testbenches at the chip's settings (30 MHz core, its baud, FIFOs and frame size, memories as flops; PioAsicTb is the chip's top; PioUsbCrcTb is PioUsbNrziTb.cpp built with USB_CRC);
+                         make loaderSim also builds each link testbench a second time as <Name>SramTb (the chip's SRAM macros)
     EthernetTXTb         the 10BASE-T transmitter (src/Ethernet/EthernetTX) at 120 MHz; ManchesterLineCheck.h decodes its pads
-    PioLoadTopEthernetTb the board top level, TD looped into RD: EthMacTX's frames out and back through EthMacRX
+    PioAsicEthernetTb    the chip's top with the PHY on, TD looped into RD: EthMacTX's frames out and back through EthMacRX
     PioLoadTopRMIITb     PioLoadTopRMII against a model of the RTL8201F's MDIO, RMII and line, with two recordings of EthRecorder
-                         (EthMacWords.h: the decoding it shares with PioLoadTopEthernetTb)
+                         (not built by make sim: the top is not converted to the chip's clocks yet; EthMacWords.h: the decoding it shares with PioAsicEthernetTb)
     EthernetRXTb         the 10BASE-T receiver (src/Ethernet/EthernetRX) at 120 MHz, from a two-wire line model with jitter, skew, clock offset and noise
     EthernetRecordingTb  our PHY against recordings of a real line (Fpga/Ethernet/Recordings): the receiver as recorded, stretched to
                          +-200 ppm, with jitter and the threshold moved; the transmitter's pads for EthRecorder.py compare
@@ -203,10 +203,9 @@ The USB tools are explained with [the USB programs](PioPrograms.md#usb): [NRZI a
 Requirements: an [oss-cad-suite](https://github.com/YosysHQ/oss-cad-suite-build) (yosys with the yosys-slang plugin, nextpnr-himbaechel, gowin_pack, openFPGALoader), Verilator (simulations, timing diagrams and lint), Rust, and for the Pico `picotool`. Set `OSS_CAD_SUITE` to the suite directory; if it is unset the build uses `~/oss-cad-suite`.
 
 <pre class="plain">make sim                               # simulate everything, no hardware needed
-make                                   # synth + place&amp;route + bitstream -&gt; Build/PioLoadTop.fs
+make                                   # synth + place&amp;route + bitstream -&gt; Build/ChipFpgaTop.fs
 make prog                              # load the bitstream into FPGA SRAM (lost at power-off)
 make flash                             # write it to the board's flash (persistent)
-make loadTop                           # the same bitstream under its own name (also loadTopProg, loadTopFlash)
 
 make picoBuild BIN=PioUartPartner      # build Pico firmware
 make picoFlash BIN=PioUartPartner      # flash it (a running test binary is rebooted into BOOTSEL; else hold BOOTSEL)

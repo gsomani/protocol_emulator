@@ -1,5 +1,5 @@
 // UsbHostNrzi (engine 0, the transmitter: NRZI coding, bit stuffing and the EOP in the program) and UsbHostRx (engine 1, the receiver) on the two engines of
-// PioLoadCore, at real timing (27 MHz clock, 115200 baud serial link, 1.5 Mbps bus). The two engines share the IRQ flags: the transmitter sets flag 0 when it has
+// PioLoadCore, at real timing (30 MHz clock, 115200 baud serial link, 1.5 Mbps bus). The two engines share the IRQ flags: the transmitter sets flag 0 when it has
 // sent a packet that wants an answer and released the bus, and the receiver, waiting for it, listens and captures 8 words of raw symbols, with fixed settings (no
 // command word, a fixed time-out). The programs and the frames come from Tools/PioLoad.py and Tools/PioUsbNrzi.py (Build/Frames/UsbHostRxLoad.hex and
 // UsbHostNrziLoad.hex, the script UsbTwo_<n>.hex, UsbTwo_rx.txt, UsbTwo_exp.txt). D+ is pad 1 and D- pad 2, on a bus (PioLoadCoreDut, UsbBench.h) with the host's pull-downs, the

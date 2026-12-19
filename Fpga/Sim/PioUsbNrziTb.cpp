@@ -1,4 +1,4 @@
-// UsbHostNrzi (USB low-speed transmitter with NRZI and bit stuffing in the PIO program) through PioLoadCore at real timing (27 MHz clock,
+// UsbHostNrzi (USB low-speed transmitter with NRZI and bit stuffing in the PIO program) through PioLoadCore at real timing (30 MHz clock,
 // 115200 baud serial link, 1.5 Mbps bus). The program and the data frames come from Tools/PioLoad.py and Tools/PioUsbNrzi.py
 // (Build/Frames/UsbHostNrziLoad.hex, UsbNrzi_<n>.hex, UsbNrzi_exp.txt): the host sends the bits of every packet as they are, one
 // byte to a TX word, and the program has to put the NRZI-coded, bit-stuffed packet and its EOP on D+ and D-; a bus reset is a command word
@@ -9,11 +9,11 @@
 // The bus is the one of UsbBench.h with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
 // and cuts the recording into one episode per command (the program releases the bus after every EOP and every reset). For every packet it checks:
 //   * the first run is idle J, for the fixed idle time of the program (about 40 clocks);
-//   * every other run is a whole number of bit times, 18 clocks each: so every pass through the loop took 18 clocks, with a bit
+//   * every other run is a whole number of bit times, 20 clocks each: so every pass through the loop took 18 clocks, with a bit
 //     stuffed in or not, and the pins changed in the same cycle of every pass;
-//   * the symbols, one per 18 clocks, are exactly PioUsb.encode(packet): SYNC, the NRZI-coded and stuffed PID, payload and CRC, the EOP
+//   * the symbols, one per 20 clocks, are exactly PioUsb.encode(packet): SYNC, the NRZI-coded and stuffed PID, payload and CRC, the EOP
 //     (SE0 SE0 J) and nothing else, including the packets whose last bit is a stuffed 0.
-// For a bus reset: a short J, then SE0 for the cycles the command asked for (plus a few of the program's own), then one bit time of J (18 clocks).
+// For a bus reset: a short J, then SE0 for the cycles the command asked for (plus a few of the program's own), then one bit time of J (20 clocks).
 // Then the bus must idle as J with the host not driving.
 //
 // C++ testbench for Verilator (top level PioLoadCoreDut).
@@ -25,17 +25,17 @@
 #include <vector>
 
 #include "UsbBench.h"
+#include "UsbDeviceModel.h"
 #include "VPioLoadCoreDut.h"
 
 namespace {
 
-constexpr double BIT_TIME    = 18 * USB_CLK_DIV;   // clocks a bit: 18 at 27 MHz (1.5 Mbps); 19.97 on the ASIC
-constexpr double EDGE_SLACK  = USB_CLK_DIV == 1.0 ? 0.0 : 1.0;   // the fractional divider moves an edge by up to a clock
+constexpr double BIT_TIME    = usbmodel::BIT_CLOCKS;   // clocks a bit: 20 at the core's 30 MHz, divider 1 (1.5 Mbps)
 
 // a run of `length` clocks as a whole number of bits, or -1 if it is not one
 int wholeBits(int length) {
     const int bits = static_cast<int>(length / BIT_TIME + 0.5);
-    return std::abs(length - bits * BIT_TIME) <= EDGE_SLACK ? bits : -1;
+    return std::abs(length - bits * BIT_TIME) == 0 ? bits : -1;
 }
 constexpr int    SYM_J = 2, SYM_K = 1, SYM_SE0 = 0;
 #ifdef USB_CRC
@@ -138,7 +138,7 @@ int main(int argc, char **argv) {
             // J (the pins are driven before SE0), SE0 for the cycles asked for and a few more, J for one bit time
             resets++;
             bool ok = runs.size() == 3 && runs[0].symbol == SYM_J && runs[1].symbol == SYM_SE0 && runs[2].symbol == SYM_J && wholeBits(runs[2].length) == 1 &&
-                      runs[1].length >= e.cycles * USB_CLK_DIV - EDGE_SLACK && runs[1].length <= (e.cycles + 8) * USB_CLK_DIV + EDGE_SLACK;
+                      runs[1].length >= e.cycles && runs[1].length <= (e.cycles + 8);
             if (runs.size() == 3) {
                 if (runs[1].length - e.cycles < se0Min) se0Min = runs[1].length - e.cycles;
                 if (runs[1].length - e.cycles > se0Max) se0Max = runs[1].length - e.cycles;
@@ -155,7 +155,7 @@ int main(int argc, char **argv) {
         if (ok) {
             if (runs[0].length < firstRunMin) firstRunMin = runs[0].length;
             if (runs[0].length > firstRunMax) firstRunMax = runs[0].length;
-            if (runs[0].length < 30 * USB_CLK_DIV - EDGE_SLACK || runs[0].length > 50 * USB_CLK_DIV + EDGE_SLACK) {
+            if (runs[0].length < 30 || runs[0].length > 50) {
                 firstRunWrong++;
                 ok = false;
             }

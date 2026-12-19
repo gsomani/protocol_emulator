@@ -12,12 +12,12 @@
 
 module PioLoadCoreDut #(
     parameter bit PROG_SRAM       = 1'b0,          // program memories in SRAM macros (the *SramTb builds set it)
-    parameter int CLK_HZ          = 27_000_000,    // the clock (the <Name>AsicTb builds set the ASIC's 30 MHz)
-    parameter int BAUD            = 115_200,       // the host link (the <Name>AsicTb builds set the ASIC's)
-    parameter int FIFO_DEPTH      = 512,           // PioLoadCore's sizes
+    parameter int CLK_HZ          = 30_000_000,    // the core clock (the Makefile sets the chip's, chipTbVars)
+    parameter int BAUD            = 115_200,       // the host link (the Makefile sets the chip's)
+    parameter int FIFO_DEPTH      = 512,           // PioLoadCore's sizes (the Makefile sets the chip's)
     parameter int MAX_FRAME_WORDS = 64,
-    parameter bit FIFO_SRAM       = 1'b0,          // the TX FIFOs in dual-port SRAM macros (the <Name>AsicTb builds set it; FIFO_DEPTH 64)
-    parameter int RX_FIFO_DEPTH   = FIFO_DEPTH,    // the RX FIFOs (the <Name>AsicTb builds set the ASIC's)
+    parameter bit FIFO_SRAM       = 1'b0,          // the TX FIFOs in dual-port SRAM macros (the *SramTb builds set it; FIFO_DEPTH 64)
+    parameter int RX_FIFO_DEPTH   = FIFO_DEPTH,    // the RX FIFOs (the Makefile sets the chip's)
     parameter bit RX_FIFO_SRAM    = FIFO_SRAM,
     parameter int N_PADS          = 2,             // at most 8 (the pad settings of the load frame have 8 bits)
     parameter logic [N_PADS-1:0] PULL_DOWN = '0    // pads pulled down instead of up
