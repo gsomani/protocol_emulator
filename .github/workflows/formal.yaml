@@ -1,7 +1,10 @@
 name: formal
 
-# The SymbiYosys proofs (make formal: Formal/*.sby, the tasks in formalTasks of the Makefile, about 12 minutes), on every push, with the
-# same oss-cad-suite build as the fpga workflow (sby, the yosys-slang frontend, the solvers). The logs are uploaded either way.
+# The SymbiYosys proofs, on every push, with the same oss-cad-suite build as the fpga workflow (sby, the yosys-slang frontend, the solvers).
+# The logs are uploaded either way. Two kinds of job, in parallel:
+#   formal      make formal: Formal/*.sby, the tasks in formalTasks of the Makefile (a few minutes)
+#   ethernet    one job for each task of formalEthernetTasks (the 10BASE-T PHY's round trip at 120 MHz and at the chip's 60 MHz, the cover that
+#               shows the 60 MHz proof is not vacuous, and PairInputEquiv): 7 to 25 minutes each, so they do not hold up the rest
 on:
   push:
   workflow_dispatch:
@@ -38,6 +41,51 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: formal_logs
+          path: |
+            Build/Formal/*.log
+            Build/Formal/*/status
+            Build/Formal/*/engine_*/*.vcd
+
+  ethernet:
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [EthernetLoop:bmc, EthernetLoop:bmc60, EthernetLoop:cover60, PairInputEquiv:bmc]
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: oss-cad-suite
+        uses: ./.github/actions/OssCadSuite
+
+      - name: Formal proof ${{ matrix.task }}
+        run: make formalEthernet formalEthernetTasks=${{ matrix.task }}
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Formal proof ${{ matrix.task }}"
+            echo '| task | result |'
+            echo '|---|---|'
+            for f in Build/Formal/*_*/status; do
+              [ -f "$f" ] || continue
+              task=$(basename "$(dirname "$f")")
+              echo "| $task | $(awk '{print $1}' "$f") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Artifact name
+        if: always()
+        id: artifact
+        run: echo "name=formal_logs_$(echo '${{ matrix.task }}' | tr ':' '_')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
           path: |
             Build/Formal/*.log
             Build/Formal/*/status

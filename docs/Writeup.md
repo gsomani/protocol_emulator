@@ -207,7 +207,7 @@ From a checkout with the OSS CAD Suite and the IHP PDK as in `Asic/README.md`:
 ```
 make sim          # the Verilator benches (55 on the chipClockTop branch), the protocol ones at the chip's settings and with its SRAM macros (*SramTb)
 make asicTest     # cocotb on the RTL: load and run, bad checksum, pad input, 10BASE-T through the PHY
-make formal       # 40 SymbiYosys tasks
+make formal       # 39 SymbiYosys tasks (and make formalEthernet: 4 more, the PHY's round trip at the chip's 60 MHz among them)
 make asicSynth    # the gds flow up to synthesis, about a minute; the gate-level tests run in CI (synth and gds workflows)
 make && make prog    # the FPGA board build (the chip itself, ChipFpgaTop) and load; then
 python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 --clkDiv 4 --inBase 2 --outBase 0 \

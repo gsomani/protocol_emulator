@@ -237,30 +237,43 @@ lint:
 	$(foreach t,$(lintTops),verilator --lint-only -Wall -fno-gate -Wno-DECLFILENAME --top-module $(t) Fpga/Lint/Lint.vlt $(lintSrc) &&) true
 
 # Formal: SymbiYosys (from the oss-cad-suite, with its yosys-slang frontend) on Formal/<Name>.sby, one run per task, results in
-# Build/Formal/. Each entry is <Name>:<task>. Three slow tasks are left out (run them by hand, see the README):
-# PioProgSram:bmc (about 35 minutes) and HostLink:deep (about 20 minutes), whose checkers' unbounded proofs are in, and
-# EthernetLoop:cover (about 20 minutes; the bmc's latency assertions already make every frame come through).
-.PHONY: formal
+# Build/Formal/. Each entry is <Name>:<task>.
+#   make formal           formalTasks: the quick set (a few minutes)
+#   make formalEthernet   formalEthernetTasks: the 10BASE-T PHY's round trip at 120 MHz and at the chip's 60 MHz, with the cover that shows the
+#                         60 MHz proof is not vacuous and the equivalence that lets it use PairInputIdeal; about an hour in all, which is why the
+#                         formal workflow runs each of them as a job of its own, in parallel (make formalEthernet formalEthernetTasks=<entry>)
+# Two slow tasks are left out of both (run them by hand, see the README): PioProgSram:bmc (about 35 minutes) and HostLink:deep (about
+# 20 minutes), whose checkers' unbounded proofs are in. EthernetLoop:cover (the 120 MHz one, about 20 minutes) is also by hand: the bmc's
+# latency assertions already make every frame come through.
+.PHONY: formal formalEthernet
 formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioFifo:prove8 PioFifo:proveBram PioFifo:cover \
                PioFifo:s4 PioFifo:proveS4 PioFifo:proveS8 PioFifo:coverS \
                PioClockDivider:prove PioClockDivider:bmc PioClockDivider:cover \
                $(foreach t,op0 op1 op2 op3 op4 op5 op6 op7 rel1 rel6 idle,PioExecute:$(t)) \
                PioProgSram:prove PioProgSram:cover \
                HostLink:prove HostLink:bmc HostLink:cover \
-               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover \
-               EthernetLoop:bmc
+               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover
+# bmc: 120 MHz (about 7 minutes). bmc60 and cover60: the chip's PHY, 60 MHz (about 25 and 20 minutes). PairInputEquiv: PairInputIdeal, which
+# those two use in place of PairInput, equals it for wires that change on a rising edge.
+formalEthernetTasks ?= EthernetLoop:bmc EthernetLoop:bmc60 EthernetLoop:cover60 PairInputEquiv:bmc
 # The SRAM macro's behavioural model without `celldefine (read_slang keeps a cell's boundary, so the miter could not look inside it).
 formalSram := $(addprefix $(buildDir)/Formal/Sram/,RM_IHPSG13_1P_64x16_c2.v RM_IHPSG13_1P_core_behavioral.v)
 $(buildDir)/Formal/Sram/%.v: Fpga/Sim/IhpSram/%.v
 	@mkdir -p $(dir $@)
 	@sed '/`celldefine\|`endcelldefine/d' $< > $@
-formal: $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(wildcard src/Ethernet/*.sv) $(formalSram)
+formalDeps := $(wildcard Formal/*.sby Formal/*.sv) $(svIfaces) $(wildcard src/Pio/*.sv) $(wildcard src/Ethernet/*.sv) $(formalSram)
+define runFormalTasks
 	@mkdir -p $(buildDir)/Formal
-	@for entry in $(formalTasks); do \
+	@for entry in $(1); do \
 	    name=$${entry%:*}; task=$${entry#*:}; echo "== formal $$name $$task"; \
 	    (cd Formal && $(fpgaEnv) sby -f -d ../$(buildDir)/Formal/$${name}_$$task $$name.sby $$task) > $(buildDir)/Formal/$${name}_$$task.log 2>&1 \
 	        && echo "   PASS" || { echo "   FAIL (see $(buildDir)/Formal/$${name}_$$task.log)"; exit 1; }; \
 	done
+endef
+formal: $(formalDeps)
+	$(call runFormalTasks,$(formalTasks))
+formalEthernet: $(formalDeps)
+	$(call runFormalTasks,$(formalEthernetTasks))
 
 # Equivalence check (EQY), an unbounded proof over every flip-flop; it links the SystemVerilog in src/ to the cells on the chip:
 #   formalNetlist  a GDS run's src/ (the files in its info.yaml, through yosys-slang) against the routed gate-level netlist it produced (Formal/AsicNetlist.eqy),

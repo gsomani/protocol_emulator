@@ -270,12 +270,22 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   Pico partner built for 3 Mbaud): plain 5 of 5, duplex 10 of 11.
   CI: all seven workflows passed on 521a43d on the branch (the first push with the `ClockHalf.sv` buffer), `gds` and `formal`
   included. On 06e355f `gds` was cancelled by the next push. On the merge, 259cac5 on `cmos5l`, at 15:06 UTC: `docs`, `formal`,
-  `fpga`, `site`, `synth` and `test` passed and `gds` was still running (the same on 53c5714 on the branch); its result is the
-  one still to read. The Tiny Tapeout precheck has to be started by hand on `cmos5l`.
+  `fpga`, `site`, `synth` and `test` passed, and `gds` passed too (14:14 to 15:41 UTC, 1 h 26 min). The Tiny Tapeout precheck has to
+  be started by hand on `cmos5l`.
   Still open: the first run after a bitstream load that fails with "no acknowledgement" (seen on T15 and T11; the retry
   passes), and the one duplex run at 3 Mbaud that counted 280 frames when 100 were sent (not reproduced in the next 10,
   cause unknown). `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
   re-run on the board.
+- **Left to do after the merge (2026-12-19).** In order of importance:
+  1. Start the Tiny Tapeout precheck on `cmos5l` (the manual job of the `gds` workflow; the token cannot).
+  2. Decide the submission by 2027-01-08: `cmos5l` as it is, or the tag `cmos5lFallback` (`fe5f416`, the last state before the
+     chip's own top reached the FPGA flow; the chip's RTL differs only in the `ClockHalf.sv` buffer and in defaults and comments).
+  3. The demo board's UART bridge at 3 Mbaud: expected to work (the board supplies the 60 MHz clock); not tried.
+  4. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
+     old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
+  5. The two unexplained failures above (the first run after a bitstream load, the 280-frame duplex run).
+  6. Housekeeping, done 2026-12-19: `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
+     `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
   flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
