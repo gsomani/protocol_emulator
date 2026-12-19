@@ -51,13 +51,13 @@ The tests use **real UARTs as the far end** (the Dock's BL702 bridge, the RP2350
 
 **On the shared wires, on the loadable-engine bitstream (2026-11-30); again on 2026-12-10** with the yosys-slang bitstream: 4 of 4 runs and 4 of 4 duplex. The link is checked as two halves on the ordinary `make prog` bitstream like every other Pico test (an engine has one state machine, so it cannot be a receiver and a transmitter at once); the two halves can also run at once on the loader's two engines. The Pico runs `PioUartPartner` (`Pico/src/bin/PioUartPartner.rs`): a PIO UART transmitter on GP16 (to J5 pin 5, the FPGA's RX, pad 0) sending a test frame every 25 ms, and a PIO UART receiver on GP18 (from J5 pin 6, the FPGA's TX, pad 1) that checks every frame it gets (`Pico/src/UartFrames.rs`); these are [the wires of T5 to T10](#hwWiring). The frames are the Pico's `testFrame`: `'A'`, `'U'`, a printable character c that goes up by one each frame, and `0x9E - c`, so a lost, repeated or damaged byte shows.
 
-Both ends run the same `UartTx.pio` and `UartRx.pio` ([UART TX](PioPrograms.md#uartTx), [UART RX](PioPrograms.md#uartRx)): the Pico clocks them at `sysclk / (8 * 115200)` and the FPGA at `27 MHz / (8 * 115200)`. The receiver samples mid-bit, so a small baud mismatch is tolerated.
+Both ends run the same `UartTx.pio` and `UartRx.pio` ([UART TX](PioPrograms.md#uartTx), [UART RX](PioPrograms.md#uartRx)): the Pico clocks them at `sysclk / (10 * 115200)` and the FPGA at `30 MHz / (10 * 115200)` (divider 26, 115385 baud, 0.16 % fast). The programs use 10 PIO cycles a bit since 2026-12-19; the results of 2026-11-30 and 2026-12-10 below are from the 27 MHz build with 8 cycles a bit. The receiver samples mid-bit, so a small baud mismatch is tolerated.
 
 <details class="detail" data-level="1"><summary>T1 procedure</summary><div class="detailBody">
 
 1. FPGA: `make prog`. Pico: `make -C Pico flash BIN=PioUartPartner`.
 2. `python3 Tools/UartPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0` runs both halves, each with its own program load:
-   * **Pico → FPGA:** it loads `UartRx.pio` (the receiver on pad 0, divider 29.296875 = 27 MHz / (8 × 115200)); the Pico's frames arrive at the laptop as RX words (the byte in bits 31:24) and the script checks 160 bytes: every whole frame is `A U c 9E-c` and c follows the frame before.
+   * **Pico → FPGA:** it loads `UartRx.pio` (the receiver on pad 0, divider 26 = 30 MHz / (10 × 115200), rounded; 29.296875 = 27 MHz / (8 × 115200) on the 27 MHz build); the Pico's frames arrive at the laptop as RX words (the byte in bits 31:24) and the script checks 160 bytes: every whole frame is `A U c 9E-c` and c follows the frame before.
    * **FPGA → Pico:** it loads `UartTx.pio` (the transmitter on pad 1, driven high at start), sends 100 frames (400 bytes) from the laptop, and compares the Pico's report line before and after: 400 bytes and 100 frames received, none bad, at most one sequence break (the numbering starts again).
 
    Expected: `PASS: 160 bytes from the Pico and 400 bytes to it, every frame intact, on one bitstream`.
@@ -68,7 +68,7 @@ Both ends run the same `UartTx.pio` and `UartRx.pio` ([UART TX](PioPrograms.md#u
 
 **Result (2026-11-30).** `UartPicoCheck.py` passed on the first run and in 15 more runs out of 15: 160 bytes from the Pico and 400 bytes to it each time, every frame intact, 0 bad bytes. The simulation (`PioUartTb`: a UART peer on pad 0 and a monitor on pad 1, both halves loaded through the loader) passes too.
 
-**Full duplex on two engines (2026-11-30).** The loader has [two engines](TopLevel.md#pioLoadCore). `UartPicoCheck.py --duplex` passed 4 runs out of 4 (160 bytes in while 400 bytes went out, every frame intact, the Pico counting 400 bytes and 100 frames with none bad), and the two-halves run still passes on the same bitstream. The simulation (`PioUartTb`) has the same duplex run in both role assignments. The serial link to the laptop is shared by both engines and stays at 115200 baud, which this test does not stress; a faster link is a `BAUD` parameter of `PioLoadCore`, untested.
+**Full duplex on two engines (2026-11-30).** The loader has [two engines](TopLevel.md#pioLoadCore). `UartPicoCheck.py --duplex` passed 4 runs out of 4 (160 bytes in while 400 bytes went out, every frame intact, the Pico counting 400 bytes and 100 frames with none bad), and the two-halves run still passes on the same bitstream. The simulation (`PioUartTb`) has the same duplex run in both role assignments. The serial link to the laptop is shared by both engines. On the 27 MHz build it was 115200 baud, which this test did not stress; `ChipFpgaTop` runs it at 3 Mbaud (see [the host link at 3 Mbaud](#hwFastUart)), and the duplex run passed there on 2026-12-19.
 
 An earlier T1, on the UART echo bitstream that has since been removed, ran over 1000 rounds with 0 failures.
 
@@ -89,7 +89,7 @@ This shows the PIO UART's frames are decoded by real UART silicon and vice versa
 
 Probe GP0 (hardware UART TX), GP2 (PIO UART TX) and the FPGA's TX pad (pad 1, J5 pin 6) with a scope or logic analyser. Flash `PioUartCustom`, which sends `AU` on GP0 and GP2 together; for the FPGA, load `UartTx.pio` ([T1](#hwT1)) and send bytes while probing the FPGA's TX pad.
 
-Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` = `0x41` = `1000 0010` as seen on the wire after the start bit, `U` = `0x55` alternating); a high stop bit; **bit time 8.68 µs** (115200 baud) and frame time 86.8 µs. The FPGA divider gives exactly 8.6806 µs per bit. A logic analyser with sigrok or PulseView can decode the UART directly: choose UART, 115200, 8N1, LSB first, and compare the decoded bytes.
+Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` = `0x41` = `1000 0010` as seen on the wire after the start bit, `U` = `0x55` alternating); a high stop bit; **bit time 8.68 µs** (115200 baud) and frame time 86.8 µs. On the 27 MHz build the FPGA divider gave exactly 8.6806 µs per bit; on `ChipFpgaTop` (divider 26, 10 PIO cycles at 30 MHz) it is 8.667 µs per bit (0.16 % short), computed, not captured. A logic analyser with sigrok or PulseView can decode the UART directly: choose UART, 115200, 8N1, LSB first, and compare the decoded bytes.
 
 **Result (2026-11-26).** Measured with a Saleae Logic (8 channel) read with sigrok, 24 MS/s capture, UART decode of `A` then `U`, 8N1, LSB first:
 
@@ -97,7 +97,7 @@ Check on all three: idle high; a low start bit; 8 data bits LSB first (`A` = `0x
 |---|---|---|
 | Pico hardware UART | 8.681 µs | 86.81 µs |
 | Pico PIO UART | 8.681 µs | 86.83 µs |
-| FPGA PIO UART (TX pad, J5 pin 6) | 8.684 µs | 86.82 µs |
+| FPGA PIO UART (TX pad, J5 pin 6; the 27 MHz build) | 8.684 µs | 86.82 µs |
 | Ideal at 115200 baud | 8.681 µs | 86.81 µs |
 
 All three agree within 0.04 %, about the resolution of a 24 MS/s capture, so differences smaller than roughly 0.05 % cannot be excluded. The Pico and FPGA traces were captured separately, not in one trace, and the bytes were decoded by a script sampling mid-bit rather than by the sigrok UART decoder.
@@ -143,7 +143,7 @@ Steps 6 and 7 below were done from software (moving MOSI to an unwired pin and s
 
 </div></details>
 
-SCK is about 1.7 MHz at `--clkDiv 4` (27 MHz / (4 × 4)). A divider of 1 is not used: the [input synchroniser](Engine.md#inputSync) delays MISO by two clocks, so SPI reads one bit late.
+SCK is about 1.9 MHz at `--clkDiv 4` (30 MHz / (4 × 4) = 1.875 MHz; it was 1.7 MHz on the 27 MHz build of the first results). A divider of 1 is not used: the [input synchroniser](Engine.md#inputSync) delays MISO by two clocks, so SPI reads one bit late.
 
 ### T6: FPGA SPI master against the Pico as an SPI slave {#hwT6}
 
@@ -180,7 +180,7 @@ Wiring (all 3.3 V; take off the I2C wires first; the [shared wires](#hwWiring)):
 
 </div></details>
 
-**Results (2026-11-29).** `SpiPicoCheck.py` passed, both directions, in every case below (program `SpiCpha1.pio` at the given `--clkDiv`, which is the number of system clocks per PIO cycle, so SCK = 27 MHz / (4 × clkDiv)):
+**Results (2026-11-29).** `SpiPicoCheck.py` passed, both directions, in every case below (program `SpiCpha1.pio` at the given `--clkDiv`, which is the number of system clocks per PIO cycle, so SCK = 27 MHz / (4 × clkDiv) on that build, 30 MHz / (4 × clkDiv) now):
 
 | clkDiv | SCK | Bytes (seed) | Result |
 |---|---|---|---|
@@ -200,7 +200,7 @@ Wiring (all 3.3 V; take off the I2C wires first; the [shared wires](#hwWiring)):
 
 ### T5: FPGA I2C master against the Pico as an I2C slave {#hwT5}
 
-**Passed on 2026-11-27, again on 2026-11-30 on the shared wires, and on 2026-12-10** with the yosys-slang bitstream (every check below at `--clkDiv` 42, 16 and 8.4; after `probe 52` the next command printed `no answer (reload the program to recover)`) (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`. The FPGA runs `PioLoadTop` with the `I2c.pio` program ([I2C](PioPrograms.md#i2c)) and the laptop drives it with [PioI2c.py](HostTools.md#pioI2c).
+**Passed on 2026-11-27, again on 2026-11-30 on the shared wires, and on 2026-12-10** with the yosys-slang bitstream (every check below at `--clkDiv` 42, 16 and 8.4, a fractional divider that the 30 MHz flow no longer uses: 42, 16 and 8 on 2026-12-19; after `probe 52` the next command printed `no answer (reload the program to recover)`) (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`. The FPGA runs `PioLoadTop` (now `ChipFpgaTop`) with the `I2c.pio` program ([I2C](PioPrograms.md#i2c)) and the laptop drives it with [PioI2c.py](HostTools.md#pioI2c).
 
 Wiring (all 3.3 V). **Moved on 2026-11-30 to the [shared wires](#hwWiring)**, so the same wiring serves T5 to T10: the Pico's I2C1 on GP18 and GP19 (the first test used I2C0 on GP4 and GP5). SDA and SCL have to be pins of the same I2C block on the RP2350, and GP16 and GP18 are not a pair; GP18 and GP19 are. The FPGA's I2C program wants SCL one pad above SDA, which pads 1 and 2 are:
 
@@ -216,7 +216,7 @@ Both sides have weak internal pull-ups (about 50 kΩ each), so start at 20 kHz. 
 
 1. FPGA: `make`, then `make prog`.
 2. Pico: `make -C Pico flash BIN=I2cSlaveRegisters`. Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50, SDA GP18, SCL GP19` and a counter line every second.
-3. Load the I2C program at 20 kHz (`--clkDiv 42` = 27 MHz / 42 / 32 PIO cycles per bit) with SDA on pad 1 and SCL on pad 2:
+3. Load the I2C program at about 22 kHz (`--clkDiv 42` = 30 MHz / 42 / 32 PIO cycles per bit; 20 kHz at 27 MHz) with SDA on pad 1 and SCL on pad 2:
 
    ```
    python3 Tools/PioI2c.py load --sdaPad 1 --clkDiv 42 --port /dev/ttyUSB1
@@ -450,13 +450,13 @@ The CPU has most of a clock period, from the sample to its answer, before the ma
 
 ### T11: FPGA USB low-speed host against the Pico as a low-speed device {#hwT11}
 
-**Passed on the board on 2026-11-30, and again on 2026-12-10** with the yosys-slang bitstream. The FPGA ran `PioLoadTop` (now `ChipFpgaTop`) with `UsbHost.pio` ([USB](PioPrograms.md#usb)); the Pico runs `UsbDevicePio` (`Pico/src/bin/UsbDevicePio.rs`), a vendor-specific low-speed device with an 8-byte control endpoint and an interrupt IN endpoint 1 that returns an 8-byte report (counter, its complement, `55 AA`, zeros). The Pico's USB controller is full speed only, so the device is two PIO state machines and a core-1 loop, at 1.5 Mbps. It also passes in simulation (`PioUsbTb`: the FPGA's host program against a C++ device, every RX word equal to the Python model's prediction), and the Pico's device logic agrees with the same model word for word in host-side tests.
+**Passed on the board on 2026-11-30, and again on 2026-12-10** with the yosys-slang bitstream. The FPGA ran `PioLoadTop` (now `ChipFpgaTop`) with `UsbHost.pio` ([USB](PioPrograms.md#usb)); the Pico runs `UsbDevicePio` (`Pico/src/bin/UsbDevicePio.rs`), a vendor-specific low-speed device with an 8-byte control endpoint and an interrupt IN endpoint 1 that returns an 8-byte report (counter, its complement, `55 AA`, zeros). The Pico's USB controller is full speed only, so the device is two PIO state machines and a core-1 loop, at 1.5 Mbps. It also passes in simulation (`PioUsbTb`: the FPGA's host program against a C++ device, every RX word equal to the Python model's prediction), and the Pico's device logic agrees with the same model word for word in host-side tests. The FPGA's USB programs run 20 PIO cycles a bit at divider 1 on the 30 MHz core, exactly 1.5 Mbit/s, since 2026-12-19 (18 cycles at 27 MHz before; the results of 2026-11-30 to 2026-12-10 are from that build).
 
 Wiring (all 3.3 V): the same two wires as the I2C test, and **one resistor**:
 
 | Signal | FPGA | Pico | Resistor |
 |---|---|---|---|
-| D+ | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) | **10 kΩ from D+ to GND** (anything from 4.7 kΩ to about 22 kΩ; at either end) |
+| D+ | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) | **10 kΩ from D+ to GND** (anything from 4.7 kΩ to about 22 kΩ; at either end; 5.6 kΩ, bands green, purple, red, passed on 2026-12-19) |
 | D- | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) | none |
 | GND | GND | GND | |
 

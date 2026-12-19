@@ -14,7 +14,7 @@ The board design is `ChipFpgaTop`: the chip itself, `tt_um_pioEmulator` (two PIO
 
 <figure class="diagram">
 <include src="docs/Site/Diagrams/TopLevelBlocks.svg"></include>
-<figcaption><code>ChipFpgaTop</code> wraps the chip (<code>tt_um_pioEmulator</code>, which holds <code>PioLoadCore</code>) with the things that belong to the board: the PLL, reset, pads and LEDs. Everything inside <code>PioLoadCore</code> works on plain signals. (The diagram still labels the board layer with the name of the earlier top, <code>PioLoadTop</code>.)</figcaption>
+<figcaption><code>ChipFpgaTop</code> wraps the chip (<code>tt_um_pioEmulator</code>, which holds <code>PioLoadCore</code>) with the things that belong to the board: the PLL, reset, pads and LEDs. Everything inside <code>PioLoadCore</code> works on plain signals.</figcaption>
 </figure>
 
 <div class="why"><b class="whyTitle">Why it is layered this way</b>
