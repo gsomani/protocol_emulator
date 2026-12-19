@@ -55,7 +55,7 @@ netlist. The proofs found real bugs the testbenches had missed: the clock divide
 **Stretch: 10BASE-T Ethernet (from 10 December), with gates.** Not MII pins to an outside PHY: our own PHY in the chip.
 It was built in steps that each had a check, and the plan in `Fpga/Ethernet/TODO.md` lists a stop condition per step.
 Receiver and transmitter on the FPGA; recordings of a real PHY's line as reference data (T17); a formal round trip of
-transmitter into receiver; our PHY on the board, looped back (T18, then at 60 MHz, T19); then the chip trial on its own
+transmitter into receiver; our PHY on the board, looped back (T19, first at 120 MHz, then at 60 MHz); then the chip trial on its own
 branch with an area gate (+5 %) and a clock gate (the core's longest path is about 23 ns, the PHY needs 6 clocks a bit,
 so the PHY runs on the chip clock and the core on half of it). The trial was to merge only if gds, the gate-level test and
 the precheck all passed in time, otherwise `cmos5l` ships unchanged. gds and the gate-level test passed and it merged into
