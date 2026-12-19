@@ -1,0 +1,24 @@
+# The real PairInput against its ideal-wires replacement (PairInputIdeal.sv), for wires that change only on a rising edge:
+# what lets EthernetLoop.sby's bmc60 and cover60 use the single-clock replacement. multiclock on: both clock edges occur.
+#   bmc     40 steps (20 clocks) of any wire sequence; the modules remember two samples, so the state is the same long before.
+
+[tasks]
+bmc
+
+[options]
+mode bmc
+depth 40
+multiclock on
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+read_slang PairInput.sv PairInputIdeal.sv PairInputEquivFormal.sv --top PairInputEquivFormal
+prep -top PairInputEquivFormal
+
+[files]
+../src/Ethernet/PairInput.sv
+PairInputIdeal.sv
+PairInputEquivFormal.sv
