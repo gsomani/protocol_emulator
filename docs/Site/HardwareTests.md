@@ -70,6 +70,14 @@ Both ends run the same `UartTx.pio` and `UartRx.pio` ([UART TX](PioPrograms.md#u
 
 **Full duplex on two engines (2026-11-30).** The loader has [two engines](TopLevel.md#pioLoadCore). `UartPicoCheck.py --duplex` passed 4 runs out of 4 (160 bytes in while 400 bytes went out, every frame intact, the Pico counting 400 bytes and 100 frames with none bad), and the two-halves run still passes on the same bitstream. The simulation (`PioUartTb`) has the same duplex run in both role assignments. The serial link to the laptop is shared by both engines. On the 27 MHz build it was 115200 baud, which this test did not stress; `ChipFpgaTop` runs it at 3 Mbaud (see [the host link at 3 Mbaud](#hwFastUart)), and the duplex run passed there on 2026-12-19.
 
+**At 3 Mbaud on the pads (2026-12-19, `ChipFpgaTop`).** The same test with the PIO UART at 3 Mbaud, the chip's own host-link rate: the FPGA's `UartRx.pio` and `UartTx.pio` at divider 1 (10 PIO cycles a bit at 30 MHz, exact), against `PioUartPartner` built for 3 Mbaud (`BAUD_RATE` in `Pico/src/Board.rs` set to 3,000,000 for one build, loaded with `picotool`; the file was put back to 115200 and that build is not committed; the Pico's PIO divider is then exactly 5.0). The check takes the PIO UART's baud as `UartPicoCheck.py --uartBaud 3000000` (default 115200, so the commands above are unchanged). The Pico's report line comes over USB as before. The wiring is the shared wires with only GP16 to J5 pin 5, GP18 to J5 pin 6 and a ground, the D+ resistor and the analyser probes off.
+
+* **Plain (two halves):** 5 of 5 PASS, each 160 bytes from the Pico and 400 bytes to it, the Pico counting 100 frames with `rxBad=0`.
+* **Duplex on two engines:** 10 of 11 PASS. The one failure was the first duplex run of the session, which came after several plain runs: `FAIL: FPGA -> Pico: the Pico saw 280 whole frame(s), 100 were sent`, that is 180 more frames than the FPGA sent. No frame was lost or damaged in any run; the Pico's `rxBad` stayed 0. The next 10 duplex runs passed, with the counters logged around the last eight: each added exactly 100 frames and 400 bytes. The cause is not known and the failure did not repeat; it may be state left over from the mode before it, like the failed first run after a bitstream load (T11, T15).
+* `rxSeqBreaks` on the Pico rises by one per run: each run restarts the frame sequence at 0, so it is not a lost frame.
+
+So the PIO UART's receiver, which samples 10 times a bit behind the two-flop input synchroniser, decodes 3 Mbaud, and so does the transmitter (its bit time was measured in [T3](#hwT3)).
+
 An earlier T1, on the UART echo bitstream that has since been removed, ran over 1000 rounds with 0 failures.
 
 ### T2: Pico PIO to a real UART {#hwT2}
@@ -720,7 +728,7 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 
 | # | Test | Date | Result |
 |---|---|---|---|
-| T1 | Pico PIO to FPGA PIO | 2026-11-30, 2026-12-10, 2026-12-19 | PASS on the loadable-engine bitstream, 16 of 16; full duplex on two engines 4 of 4. On `ChipFpgaTop` (UART at 10 cycles a bit, divider 26 at 30 MHz, 115385 baud) with the retimed `PioUartPartner`: one run plain (160 bytes in, 400 out, 100 frames, 0 bad) and one duplex (the same on two engines), both PASS on the first run |
+| T1 | Pico PIO to FPGA PIO | 2026-11-30, 2026-12-10, 2026-12-19 | PASS on the loadable-engine bitstream, 16 of 16; full duplex on two engines 4 of 4. On `ChipFpgaTop` (UART at 10 cycles a bit, divider 26 at 30 MHz, 115385 baud) with the retimed `PioUartPartner`: one run plain (160 bytes in, 400 out, 100 frames, 0 bad) and one duplex (the same on two engines), both PASS on the first run. And at 3 Mbaud on the pads (PIO UART divider 1, the Pico partner built for 3 Mbaud): plain 5 of 5, duplex 10 of 11 (the one failure counted 280 frames when 100 were sent, not reproduced in the next 10 runs, cause unknown) |
 | T2 | Pico PIO to real UART | 2026-11-26 | PASS, adapter-free variant: `PioUartVsHwUart` (PIO UART against the Pico's UART0) |
 | T3 | Waveform comparison | 2026-11-26, 2026-12-19 | PASS, all three transmitters within 0.04 %. On 2026-12-19 on `ChipFpgaTop`, at 115200: Pico hardware 8.6807 µs, Pico PIO 8.6812 µs, FPGA 8.6677 µs (+0.012 % against its computed 8.6667 µs, −0.15 % against 115200); at 3 Mbaud: all three 333.3 to 333.4 ns, the FPGA 0.000 % |
 | T4 | UART-programmed SPI loopback | 2026-11-26, 2026-12-10, 2026-12-19 | PASS (Dock only, one jumper wire). On `ChipFpgaTop` (30 MHz, 3 Mbaud, SCK about 1.9 MHz at divider 4): modes 0 and 1, 256 bytes each, then 4 × 512 bytes; with MOSI moved to an unwired pad it fails (`sent 44, got ff`). The error-status steps were not repeated |

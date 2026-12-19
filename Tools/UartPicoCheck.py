@@ -22,7 +22,7 @@ import sys
 from PicoSupport import ReportLog, loadProgram, parseCounters
 from PioFrame import LINK_BAUD
 from PioLink import Link, LinkError
-from PioUart import checkStream, loadArgsRx, loadArgsTx, receiveBytes, sendBytes, testBytes, uartClkDiv
+from PioUart import BAUD, checkStream, loadArgsRx, loadArgsTx, receiveBytes, sendBytes, testBytes, uartClkDiv
 
 LINE = re.compile(r"PioUartPartner: sent=(\d+) rxBytes=(\d+) rxFrames=(\d+) rxBad=(\d+) rxSeqBreaks=(\d+)")
 FIELDS = ("sent", "rxBytes", "rxFrames", "rxBad", "rxSeqBreaks")
@@ -67,7 +67,9 @@ def main():
     parser.add_argument("--pico", required=True, help="Pico USB serial port, e.g. /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=LINK_BAUD, help="the serial link to the FPGA")
     parser.add_argument("--duplex", action="store_true", help="both directions at once, on the two engines")
+    parser.add_argument("--uartBaud", type=int, default=BAUD, help="the PIO UART's baud (the Pico binary must be built for the same one); default %(default)s")
     args = parser.parse_args()
+    clkDiv = uartClkDiv(baud=args.uartBaud)
 
     log = ReportLog(args.pico, parsePicoLine)
     problems = []
@@ -77,8 +79,8 @@ def main():
         try:
             if args.duplex:
                 print(f"duplex: transmitter on engine 0, receiver on engine 1; {TX_ROUNDS} frames out while {RX_BYTES} bytes come in")
-                loadProgram("UartTx.pio", args.port, loadArgsTx() + " --engine 0")
-                loadProgram("UartRx.pio", args.port, loadArgsRx() + " --engine 1")
+                loadProgram("UartTx.pio", args.port, loadArgsTx(clkDiv) + " --engine 0")
+                loadProgram("UartRx.pio", args.port, loadArgsRx(clkDiv) + " --engine 1")
                 before = log.latest(1.0)
                 with Link.open(args.port, args.baud) as link:
                     sendBytes(link, testBytes(0, TX_ROUNDS), engine=0, pace=0.015)       # the Pico's frames arrive meanwhile
@@ -88,8 +90,8 @@ def main():
                 print(f"  received {data[:8].hex()}... {len(data)} bytes while sending: {'ok' if not half1 else '; '.join(half1)}")
                 problems += [f"Pico -> FPGA: {p}" for p in half1]
             else:
-                print(f"half 1: Pico -> FPGA: loading the receiver (divider {uartClkDiv()}), reading {RX_BYTES} bytes")
-                loadProgram("UartRx.pio", args.port, loadArgsRx())
+                print(f"half 1: Pico -> FPGA: loading the receiver (divider {clkDiv}), reading {RX_BYTES} bytes")
+                loadProgram("UartRx.pio", args.port, loadArgsRx(clkDiv))
                 with Link.open(args.port, args.baud) as link:
                     data = receiveBytes(link, RX_BYTES, timeout=15.0)
                 half1 = checkPicoToFpga(data, RX_BYTES)
@@ -97,7 +99,7 @@ def main():
                 problems += [f"Pico -> FPGA: {p}" for p in half1]
 
                 print(f"half 2: FPGA -> Pico: loading the transmitter, sending {TX_ROUNDS} frames")
-                loadProgram("UartTx.pio", args.port, loadArgsTx())
+                loadProgram("UartTx.pio", args.port, loadArgsTx(clkDiv))
                 before = log.latest(1.0)
                 with Link.open(args.port, args.baud) as link:
                     sendBytes(link, testBytes(0, TX_ROUNDS))
