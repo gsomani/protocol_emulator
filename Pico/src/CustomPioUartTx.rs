@@ -13,7 +13,7 @@ use embassy_rp::pio::{
 };
 
 /// PIO cycles per UART bit. Must match the delays in `UartTx.pio`.
-const CYCLES_PER_BIT: u32 = 8;
+const CYCLES_PER_BIT: u32 = 10;
 
 /// UART transmitter on one PIO state machine.
 pub struct CustomPioUartTx<'d, PIO: Instance, const SM: usize> {

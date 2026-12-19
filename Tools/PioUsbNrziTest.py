@@ -23,8 +23,9 @@ class WordsTest(unittest.TestCase):
         self.assertEqual(nrzi.packetWords(handshake(PID_ACK), answer=False)[0], 0)
 
     def testAResetIsBit0AndTheCyclesLessOne(self):
-        self.assertEqual(nrzi.resetCycles(12000), 324000)
-        self.assertEqual(nrzi.resetWord(12000), 1 | (323999 << 1))
+        cycles = round(12000e-6 * nrzi.PIO_HZ)                    # 324000 at 27 MHz; the engine's cycle rate is 27 MHz to the divider's 1/256
+        self.assertEqual(nrzi.resetCycles(12000), cycles)
+        self.assertEqual(nrzi.resetWord(12000), 1 | ((cycles - 1) << 1))
         self.assertEqual(nrzi.resetWord(12000) & 1, 1)
         self.assertEqual(nrzi.commandWord(True) & 1, 0, "a packet's command word has bit 0 clear")
         with self.assertRaises(ValueError):
@@ -158,9 +159,9 @@ class CrcTransmitterTest(unittest.TestCase):
         self.assertEqual(words[nrzi.CRC_START], 0xE0A3)                 # set crc, 3
         self.assertEqual(words[nrzi.CRC_APPEND], 0xE0A0)                # set crc, 0
         self.assertEqual(words[nrzi.CRC_HI] & 0xFFF8, 0xA0E0 & 0xFFF8)  # mov osr, crc: the first word of hiPrep
-        self.assertEqual(words[nrzi.CRC_LAST], 0xAC42)                  # nop [12]
-        self.assertEqual(words[nrzi.CRC_CONT] >> 13, 0)                 # jmp bit [10]
-        self.assertEqual(words[nrzi.CRC_CONT] & 0x1F00, 10 << 8)
+        self.assertEqual(words[nrzi.CRC_LAST], 0xAE42)                  # nop [14]
+        self.assertEqual(words[nrzi.CRC_CONT] >> 13, 0)                 # jmp bit [12]
+        self.assertEqual(words[nrzi.CRC_CONT] & 0x1F00, 12 << 8)
 
 
 if __name__ == "__main__":

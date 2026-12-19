@@ -4,7 +4,7 @@
   CrcHwCheck.py run --port /dev/ttyUSB1                    on the board: load each program, send messages, compare every answer with the reference model
   CrcHwCheck.py script --dry-run Build/Frames/CrcHw_       write the frames and the expected words for the simulation testbench PioCrcHwTb
 
-No wiring is needed: only the Dock's USB-serial port and a bitstream with the extensions (`make loadTopProg`). Each CRC is computed by CrcOffload.pio in the FPGA over bytes the
+No wiring is needed: only the Dock's USB-serial port and a bitstream with the extensions (`make prog`). Each CRC is computed by CrcOffload.pio in the FPGA over bytes the
 laptop sends, one word to a byte, and the answer (the CRC value, and the status `CRC good`) is compared with Tools/PioCrcModel.py, which PioCrcModelTest.py checks against
 zlib, binascii and the USB CRC functions. Every CRC is also run over a message that ends with its own CRC, which must leave the register at the residue: the status all ones.
 XorProbe.pio does the same for the XOR instruction with random 32-bit pairs.

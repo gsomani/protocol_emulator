@@ -6,6 +6,13 @@
 `default_nettype none
 
 (* blackbox *)
+module BUFG (
+    input  wire I,
+    output wire O
+);
+endmodule
+
+(* blackbox *)
 module rPLL #(
     parameter string FCLKIN         = "100.0",
     parameter string DYN_IDIV_SEL   = "false",

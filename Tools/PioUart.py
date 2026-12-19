@@ -11,7 +11,7 @@ An engine has one state machine, so it is a receiver or a transmitter, not both 
 (--engine 0 or 1, sharing the pads): the transmitter on one and the receiver on the other make a full-duplex UART on pads 0 and 1
 (UartPicoCheck.py --duplex runs both against the Pico at the same time; without it, the two halves one after the other). Everything the receiver gets arrives at
 the laptop as RX words (the byte is in bits 31:24 of the word); a byte for the transmitter is a TX word (the byte is in
-the low 8 bits). 8N1, 115200 baud: a bit is 8 PIO cycles, so the divider is the clock / (8 * baud).
+the low 8 bits). 8N1, 115200 baud: a bit is 10 PIO cycles, so the divider is the clock / (10 * baud), a whole number (26 at 30 MHz: 115385 baud, +0.16 %).
 
 The test traffic is the Pico's (Board.rs testFrame): frames of 4 bytes, 'A', 'U', a printable character c that goes up by one
 from frame to frame and wraps from '~' to ' ', and 0x9E - c (the mirror image of c in the printable range), so a lost,
@@ -40,9 +40,12 @@ class UartError(Exception):
     pass
 
 
+CYCLES_PER_BIT = 10          # UartTx.pio and UartRx.pio
+
+
 def uartClkDiv(clockHz=CLOCK_HZ, baud=BAUD):
-    """The state machine clock divider for 8 PIO cycles per bit (29.296875 at 27 MHz and 115200: exact in the 16.8 divider)."""
-    return clockHz / (8 * baud)
+    """The state machine clock divider for 10 PIO cycles per bit: a whole number (26 at the chip's 30 MHz and 115200 baud)."""
+    return round(clockHz / (CYCLES_PER_BIT * baud))
 
 
 def loadArgsRx(clkDiv=None):
@@ -134,7 +137,7 @@ def buildParser():
     common(p)
     p.add_argument("which", choices=["rx", "tx"])
     p.add_argument("--engine", type=int, default=None, choices=[0, 1], help="engine to load (default: 0, so a receiver and a transmitter are the two halves)")
-    p.add_argument("--clkDiv", type=float, default=None, help=f"clock divider (default {uartClkDiv()}: 115200 baud at 27 MHz)")
+    p.add_argument("--clkDiv", type=float, default=None, help=f"clock divider (default {uartClkDiv()}: 115200 baud at {CLOCK_HZ // 1_000_000} MHz)")
     p = sub.add_parser("receive", help="print the next bytes the receiver gets")
     common(p)
     p.add_argument("count", type=int)

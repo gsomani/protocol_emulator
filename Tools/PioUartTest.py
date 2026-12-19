@@ -48,9 +48,10 @@ class PioUartTest(unittest.TestCase):
         self.assertEqual([frame[2] for frame in link.frames], [0x12])
         self.assertEqual(link.engines, [1])
 
-    def testDividerIsExactAt27MHzAnd115200(self):
-        self.assertEqual(uartClkDiv(), 29.296875)
-        self.assertEqual(uartClkDiv() * 256, 7500)            # a whole number of 1/256ths: the loader's 16.8 divider holds it
+    def testDividerIsAWholeNumberAt30MHzAnd115200(self):
+        self.assertEqual(uartClkDiv(30_000_000), 26)                    # 10 cycles a bit: 30 MHz / 1152000 = 26.04
+        baud = 30_000_000 / (26 * 10)
+        self.assertLess(abs(baud / 115200 - 1), 0.002)                  # 115385 baud, +0.16 %
 
     def testLoadArgsPutTheUartOnItsPads(self):
         rx, tx = loadArgsRx().split(), loadArgsTx().split()
@@ -58,19 +59,18 @@ class PioUartTest(unittest.TestCase):
         self.assertEqual((value(rx, "--inBase"), value(rx, "--jmpPin"), value(rx, "--pinsDirInit")), ("0", "0", "0x0"))
         self.assertEqual((value(tx, "--setBase"), value(tx, "--outBase"), value(tx, "--pinsOutInit"), value(tx, "--pinsDirInit")),
                          ("1", "1", "0x2", "0x2"))                  # driven high (idle) on pad 1
-        self.assertEqual(value(rx, "--clkDiv"), "29.296875")
+        self.assertEqual(value(rx, "--clkDiv"), str(uartClkDiv()))
 
     def testMakefileUsesTheSameLoadSettings(self):
         # the simulation's load frames are built from the Makefile's strings: they must be what the board test loads
         # (the divider is $(uartClkDiv): the FPGA's value here, the ASIC's checked below)
         makefile = (Path(__file__).resolve().parent.parent / "Makefile").read_text()
         divs = [l.split(":=", 1)[1].split("#")[0].strip() for l in makefile.splitlines() if l.startswith("uartClkDiv ")]
-        asicDiv, fpgaDiv = divs                       # ifeq ($(target),asic) comes first
+        (makefileDiv,) = divs
         for name, expected in (("uartRxLoadArgs", loadArgsRx()), ("uartTxLoadArgs", loadArgsTx())):
             line = next(l for l in makefile.splitlines() if l.startswith(f"{name} :="))
-            self.assertEqual(line.split(":=", 1)[1].replace("$(uartClkDiv)", fpgaDiv).split(), expected.split(), name)
-        # the ASIC's divider: 115200 baud at 30 MHz, to the 1/256 of the divider's fraction
-        self.assertEqual(float(asicDiv), round(uartClkDiv(30_000_000) * 256) / 256)
+            self.assertEqual(line.split(":=", 1)[1].replace("$(uartClkDiv)", makefileDiv).split(), expected.split(), name)
+        self.assertEqual(int(makefileDiv), uartClkDiv(30_000_000))         # the core's 30 MHz: 26
 
     def testTestFramesFollowTheBoardPattern(self):
         self.assertEqual(testFrame(0), bytes([0x41, 0x55, 0x20, 0x7E]))

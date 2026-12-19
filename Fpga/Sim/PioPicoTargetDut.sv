@@ -12,6 +12,13 @@
 
 module PioPicoTargetDut #(
     parameter bit PROG_SRAM   = 1'b0,    // program memories in SRAM macros (the *SramTb builds set it)
+    parameter bit FIFO_SRAM   = 1'b0,    // the chip's memories and sizes, set by the Makefile (chipTbVars) and passed on to PioLoadCoreDut
+    parameter bit RX_FIFO_SRAM = FIFO_SRAM,
+    parameter int CLK_HZ          = 30_000_000,
+    parameter int BAUD            = 115_200,
+    parameter int FIFO_DEPTH      = 512,
+    parameter int MAX_FRAME_WORDS = 64,
+    parameter int RX_FIFO_DEPTH   = FIFO_DEPTH,
     parameter int N_PADS      = 2,       // 2 to 4: the pads of the bus
     parameter int PUSH_THRESH = 1        // the target's autopush threshold (bits per RX word)
 ) (
@@ -44,7 +51,8 @@ module PioPicoTargetDut #(
     // ---------------------------------------------------------------- the master
     // the bus: the master's pads, pulled up; the target drives the last pad as the device
     logic [N_PADS-1:0] bus, targetOe, targetOut;
-    PioLoadCoreDut #(.PROG_SRAM(PROG_SRAM), .N_PADS(N_PADS)) master (
+    PioLoadCoreDut #(.PROG_SRAM(PROG_SRAM), .FIFO_SRAM(FIFO_SRAM), .RX_FIFO_SRAM(RX_FIFO_SRAM), .CLK_HZ(CLK_HZ), .BAUD(BAUD), .FIFO_DEPTH(FIFO_DEPTH),
+                         .MAX_FRAME_WORDS(MAX_FRAME_WORDS), .RX_FIFO_DEPTH(RX_FIFO_DEPTH), .N_PADS(N_PADS)) master (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .devOe(targetOe), .devOut(targetOut),
         .uartTx(uartTx), .run(run), .uartFrameError(uartFrameError), .busValue(bus), .hostOe(), .padOeInvertOut(padOeInvertOut));
     assign busValue = bus;

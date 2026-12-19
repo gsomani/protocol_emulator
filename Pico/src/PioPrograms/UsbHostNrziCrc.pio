@@ -1,6 +1,6 @@
 ; PioToHex: relative
 ; USB low-speed host, transmit side with the CRC16 of a data packet computed IN the engine (the CRC unit, docs/Site/Engine.md#extensions). Otherwise it is UsbHostNrzi.pio
-; (NRZI coding, bit stuffing, the EOP; one bit is 18 PIO cycles at 27 MHz on every path), without the bus reset (use UsbHostNrzi.pio for that) and with a 64-word
+; (NRZI coding, bit stuffing, the EOP; one bit is 20 PIO cycles at 30 MHz on every path), without the bus reset (use UsbHostNrzi.pio for that) and with a 64-word
 ; program with relative jumps: 43 words, so it needs the wider memory (docs/Site/Engine.md#relativeJumps).
 ;
 ; The host sends SYNC, the PID byte and the DATA bytes of a packet; for a data packet the program appends the two CRC bytes (CRC-16/USB over the data bytes, not
@@ -25,8 +25,8 @@
 ; --pinsDirInit 0x0) and the CRC-16/USB unit fed by OUT: --crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out.
 ; Pins: D+ is pad 1 and D- pad 2, as in UsbHostNrzi.pio.
 ;
-; Timing: every pass of the bit loop is 18 cycles: out (1), the jump (2), the toggle in the 3rd cycle, the test (5); at a byte end the test falls through and the
-; block starts in cycle 8 and reaches the next `out` in cycle 19 (cont: 1 + 10 cycles of delay; crcStart 1 + 1 + 9; append and hiPrep 5 instructions + 1 jump with 5 cycles of delay; last starts the EOP in
+; Timing: every pass of the bit loop is 20 cycles: out (1), the jump (2), the toggle in the 3rd cycle, the test (5); at a byte end the test falls through and the
+; block starts in cycle 8 and reaches the next `out` in cycle 21 (cont: 1 + 12 cycles of delay; crcStart 1 + 1 + 11; append and hiPrep 5 instructions + 1 jump with 7 cycles of delay; last starts the EOP in
 ; the 3rd cycle of the next pass).
 
 .program usbHostNrziCrc
@@ -46,7 +46,7 @@ hiPrep:                         ; address 7: the low CRC byte is out
     mov x, osr
     pull                        ; the placeholder word of the host (bits 13:8 = the address of `last`)
     xor osr, x                  ; high CRC byte | placeholder
-    jmp bit [5]
+    jmp bit [7]
 
 append:                         ; address 13: the last DATA byte is out
     set crc, 0                  ; stop feeding
@@ -54,17 +54,17 @@ append:                         ; address 13: the last DATA byte is out
     out x, 8
     pull                        ; the placeholder word of the host (bits 13:8 = the address of `hiPrep`)
     xor osr, x                  ; low CRC byte | placeholder
-    jmp bit [5]
+    jmp bit [7]
 
 crcStart:                       ; address 19: the PID byte is out
     set crc, 3                  ; reset the CRC unit and start feeding
-    jmp bit [9]
+    jmp bit [11]
 
 bit:                            ; address 21
     out x, 1                    ; the next data bit (an autopull brings the next byte; the CRC unit takes the bit when it is on)
     jmp !x zero                 ; a 0 toggles the line
     jmp y-- oneCont             ; a 1: fewer left before a stuffed 0
-    jmp stuffEntry [14]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
+    jmp stuffEntry [16]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
 oneCont:
     jmp tail
 stuffEntry:
@@ -77,15 +77,15 @@ tail:                           ; address 29
     mov x, osr                  ; byte end: what is above the byte (bits 13:8 of the TX word) is where to go
     mov pc, x
 cont:                           ; address 32: another byte follows
-    jmp bit [10]
-skip:                           ; address 33: the rest of the pass
     jmp bit [12]
+skip:                           ; address 33: the rest of the pass
+    jmp bit [14]
 
 last:                           ; address 34: the last byte is out: EOP, which also changes the pins in the 3rd cycle of its pass
-    nop [12]
-    set pins, 0 [17]            ; SE0, 1st bit time
-    nop [17]                    ;      2nd bit time
-    set pins, 2 [17]            ; J, one bit time: the EOP ends and the bus is left as it should idle
+    nop [14]
+    set pins, 0 [19]            ; SE0, 1st bit time
+    nop [19]                    ;      2nd bit time
+    set pins, 2 [19]            ; J, one bit time: the EOP ends and the bus is left as it should idle
     set pindirs, 0              ; release the bus
     mov x, isr                  ; was an answer expected?
     jmp !x end                  ; no: the next command

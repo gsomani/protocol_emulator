@@ -1,4 +1,4 @@
-// HostUartRx at real 27 MHz / 115200 timing: back-to-back bytes, transmitters
+// HostUartRx at real 30 MHz / 115200 timing: back-to-back bytes, transmitters
 // 3 % slow and 3 % fast, a bad stop bit, a break, and a glitch on the idle line.
 //
 // C++ testbench for Verilator (top level HostUartRxDut). The timing diagram of the website
@@ -16,7 +16,7 @@ constexpr double TIMEOUT_NS  = 50000000.0;
 
 class Bench : public ClockBench<VHostUartRxDut> {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, CORE_HALF_NS, TIMEOUT_NS) {
         dut.rstN = 0;
         dut.rx   = 1;
     }

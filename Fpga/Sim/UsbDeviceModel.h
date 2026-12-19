@@ -1,8 +1,8 @@
-// A low-speed USB device for the testbench, clocked at 27 MHz (18 clocks a bit, 1.5 Mbps). It is the C++ twin of
+// A low-speed USB device for the testbench, clocked at the core's 30 MHz (20 clocks a bit, 1.5 Mbps). It is the C++ twin of
 // Tools/UsbDeviceModel.py: the same descriptors and the same answers, written independently so that the testbench, which
 // compares what the engine returns with the words the Python model predicts, checks both.
 //
-//  * it watches D+ and D-: a K after idle starts a packet; every 18 clocks from the middle of the first bit it samples a
+//  * it watches D+ and D-: a K after idle starts a packet; every 20 clocks from the middle of the first bit it samples a
 //    symbol until it sees SE0 (EOP); a long SE0 (400 clocks, 22 bit times) is a bus reset;
 //  * the packet is decoded (SYNC, NRZI, bit unstuffing, PID, CRC5 and CRC16) and answered 4.5 bit times after the EOP
 //    began; the answer is driven symbol by symbol and the device then releases the line (its pull-up on D- and the host's
@@ -18,11 +18,7 @@ namespace usbmodel {
 constexpr int J = 2, K = 1, SE0 = 0;                       // symbols: bit 0 is D+, bit 1 is D-
 constexpr int PID_OUT = 1, PID_IN = 9, PID_SOF = 5, PID_SETUP = 13, PID_DATA0 = 3, PID_DATA1 = 11;
 constexpr int PID_ACK = 2, PID_NAK = 10, PID_STALL = 14;
-#ifdef ASIC_TARGET
-constexpr int BIT_CLOCKS = 20;                             // 1.5 Mbps at the ASIC's 30 MHz
-#else
-constexpr int BIT_CLOCKS = 18;
-#endif
+constexpr int BIT_CLOCKS = 20;                             // 1.5 Mbps at the core's 30 MHz
 
 using Bytes = std::vector<uint8_t>;
 
@@ -274,7 +270,7 @@ private:
     bool   applyAddress = false, applyConfig = false;
 };
 
-// The device on the wire: clocked once per 27 MHz clock with the levels it sees, it returns the levels it drives.
+// The device on the wire: clocked once per core clock with the levels it sees, it returns the levels it drives.
 class Wire {
 public:
     struct Out { bool oe, dp, dm; };

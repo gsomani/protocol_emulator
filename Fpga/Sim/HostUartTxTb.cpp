@@ -1,4 +1,4 @@
-// HostUartTx at 27 MHz / 115200: every bit lasts 234 clocks with the right start, data
+// HostUartTx at 30 MHz / 115200: every bit lasts 260 clocks with the right start, data
 // (LSB first) and stop levels, ready is low while a byte is on the wire, and back-to-back
 // bytes are accepted as soon as ready returns. An independent receiver (UartMonitor, UartModel.h) decodes the line.
 //
@@ -14,11 +14,11 @@
 namespace {
 
 constexpr double TIMEOUT_NS  = 50000000.0;
-constexpr int    BIT_CLKS    = 234;
+constexpr int    BIT_CLKS    = 260;
 
 class Bench : public ClockBench<VHostUartTxDut> {
 public:
-    Bench(int argc, char **argv) : ClockBench(argc, argv, CLK_27MHZ_HALF_NS, TIMEOUT_NS) {
+    Bench(int argc, char **argv) : ClockBench(argc, argv, CORE_HALF_NS, TIMEOUT_NS) {
         dut.rstN  = 0;
         dut.data  = 0;
         dut.valid = 0;
@@ -65,7 +65,7 @@ protected:
 
 private:
     bool readyAtEdge = false;
-    uartmodel::UartMonitor monitor{2 * CLK_27MHZ_HALF_NS * BIT_CLKS};
+    uartmodel::UartMonitor monitor{2 * CORE_HALF_NS * BIT_CLKS};
 };
 
 }  // namespace

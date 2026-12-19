@@ -1,7 +1,7 @@
 ; USB low-speed host, transmit side (engine 0), with NRZI coding and bit stuffing in the program (UsbHost.pio leaves both to the laptop), and the bus reset.
 ; The host sends the bits of a packet as they are (SYNC, PID, payload, CRC: Tools/PioUsbNrzi.py) and this program puts them on D+ and D-:
 ; every 0 toggles the line (NRZI), after six 1s in a row it inserts a 0 that is not a data bit (bit stuffing), and at the end it
-; sends the EOP (two SE0 and a J) and releases the bus. A bit is 18 PIO cycles at 27 MHz (1.5 Mbps) with a divider of 1, on every path.
+; sends the EOP (two SE0 and a J) and releases the bus. A bit is 20 PIO cycles at 30 MHz (1.5 Mbps) with a divider of 1, on every path.
 ;
 ; There is no receiver here: this program and the receiver of UsbHost.pio do not fit in the 32 words of one engine together. The receiver is
 ; UsbHostRx.pio on the other engine, which listens when this program tells it to: after the EOP and the release of the bus it sets IRQ flag 0
@@ -13,19 +13,19 @@
 ; Shift settings: OUT shifts right, autopull at 8 bits (--autoPull 8).
 ;
 ; A command is one command word. Bit 0 says what it is:
-;   bit 0 = 1: a bus reset. Bits 31:1 are the number of cycles to hold SE0 (12 ms = 324000 cycles at 27 MHz); then J for one bit time and the bus is released.
+;   bit 0 = 1: a bus reset. Bits 31:1 are the number of cycles to hold SE0 (12 ms = 360000 cycles at 30 MHz); then J for one bit time and the bus is released.
 ;              There are no byte words, and no answer.
 ;   bit 0 = 0: a packet. Bit 1 = 1: an answer is expected, set IRQ flag 0 when the bus is released (0: a token before its data packet, an ACK). Bits 31:2 are 0.
 ;              The command word is followed by one TX word per byte of the packet: bits 7:0 = the byte, sent least significant bit first; bit 8 = 1 on the
 ;              last byte of the packet. 40 clocks (about 2.2 bit times) of idle J, fixed, go before the packet, after the J bit time of the previous EOP (together about 3.4 bit times between packets: USB asks 2 to 6.5).
 ; The command of the next packet can already be in the FIFO: nothing here looks at the FIFO, the last-byte flag ends the packet.
 ;
-; Timing: every pass through the bit loop (a data bit, or the stuffed 0 after six 1s) takes exactly 18 cycles, and the pins change at
+; Timing: every pass through the bit loop (a data bit, or the stuffed 0 after six 1s) takes exactly 20 cycles, and the pins change at
 ; the same cycle of every pass (the third), so two changes are always a whole number of bit times apart. The paths are balanced:
 ;   data 0:      out, jmp (taken), mov pins, set y, then the loop test                    -> the test starts in cycle 4
 ;   data 1:      out, jmp, jmp y-- (taken), jmp                                           -> the test starts in cycle 4
-;   sixth 1:     out, jmp, jmp y-- (not taken), jmp with a delay of 14 = 18 cycles, then the stuffed 0 as a pass of its own
-;   loop test:   `jmp !osre skip [11]` + `nop [1]` = 14 cycles after cycle 4; at a byte end the `mov` and `jmp` take their place
+;   sixth 1:     out, jmp, jmp y-- (not taken), jmp with a delay of 16 = 20 cycles, then the stuffed 0 as a pass of its own
+;   loop test:   `jmp !osre skip [13]` + `nop [1]` = 16 cycles after cycle 4; at a byte end the `mov` and `jmp` take their place
 ; Registers: X holds the data bit, then the last-byte flag (the length of the reset); Y the reset flag, then the 1s still allowed in a row (5, 4, ... 0);
 ; the ISR keeps the answer-expected bit while the packet goes out.
 ; All 32 words are used.
@@ -49,12 +49,12 @@ packet:
     set y, 5                    ; ones allowed before a stuffed 0
     nop [31]                    ; idle J before the packet
 skip:
-    nop [1]                     ; the loop test's jump lands here: pads the pass to 18 cycles
+    nop [1]                     ; the loop test's jump lands here: pads the pass to 20 cycles
 bit:
     out x, 1                    ; the next data bit (an autopull brings the next byte)
     jmp !x zero                 ; a 0 toggles the line
     jmp y-- oneCont             ; a 1: fewer left before a stuffed 0
-    jmp stuffEntry [14]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
+    jmp stuffEntry [16]         ; the sixth 1 in a row: its pass ends here, the stuffed 0 follows
 oneCont:
     jmp tail
 stuffEntry:
@@ -63,14 +63,14 @@ zero:
     mov pins, ~pins             ; NRZI: J <-> K
     set y, 5                    ; a 0 starts the count again
 tail:
-    jmp !osre skip [11]         ; bits left in this byte: next pass
+    jmp !osre skip [13]         ; bits left in this byte: next pass
     mov x, osr                  ; byte end: what is above the byte is the last-byte flag
     jmp !x bit                  ; 0: another byte follows
     nop [1]                     ; the last byte is out: EOP, which also changes the pins in the third cycle of its pass
-    set pins, 0 [17]            ; SE0, 1st bit time
-    nop [17]                    ;      2nd bit time
+    set pins, 0 [19]            ; SE0, 1st bit time
+    nop [19]                    ;      2nd bit time
 eopJ:
-    set pins, 2 [17]            ; J, one bit time: the EOP ends and the bus is left as it should idle
+    set pins, 2 [19]            ; J, one bit time: the EOP ends and the bus is left as it should idle
     set pindirs, 0              ; release the bus
     mov x, isr                  ; was an answer expected?
     jmp !x cmd                  ; no: the next command

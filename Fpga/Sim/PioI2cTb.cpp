@@ -1,4 +1,4 @@
-// I2C through PioLoadCore at real timing (27 MHz clock, 115200 baud): the I2c
+// I2C through PioLoadCore at real timing (30 MHz core clock, the chip's baud): the I2c
 // program and the transactions come from Tools/PioLoad.py and Tools/PioI2c.py
 // (Build/Frames/I2c*.hex) and go in bit by bit on uartRx; the acknowledgements and
 // RX data frames come out of uartTx. The pads are PioPads with inverted output

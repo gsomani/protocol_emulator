@@ -5,7 +5,7 @@
 `default_nettype none
 
 module HostUartTx #(
-    parameter int CLK_HZ = 27_000_000,
+    parameter int CLK_HZ = 30_000_000,
     parameter int BAUD   = 115_200
 ) (
     input  logic        clk,

@@ -1,7 +1,7 @@
-// A UART through PioLoadCore at real timing (27 MHz clock, 115200 baud on the serial link and on the UART under test): the
+// A UART through PioLoadCore at real timing (the chip's 30 MHz core clock; the chip's baud on the serial link, 115200 on the UART under test): the
 // receiver and the transmitter are loaded one after the other, as on the board (the engine has one state machine), with the
 // frames of Tools/PioLoad.py and Tools/PioUart.py (Build/Frames/UartRxLoad.hex, UartTxLoad.hex, Uart_tx.hex). The settings are
-// those of the board test: the state machine clocked at 27 MHz / 29.296875 (8 cycles per bit), the FPGA's RX on pad 0 and its
+// those of the board test: the state machine clocked at the core clock / Makefile uartClkDiv (10 cycles per bit), the FPGA's RX on pad 0 and its
 // TX on pad 1.
 //   1. UartRx.pio loaded: a peer UART (UartTxModel, UartModel.h) sends 12 bytes, among them 00, FF, 55 and AA, and every byte comes back to
 //      the host as an RX word with the byte in bits 31:24, in order.
@@ -24,7 +24,7 @@
 namespace {
 
 // the UART under test is the PIO program UartTx/UartRx at 115200 baud (clock divider, Makefile uartClkDiv), whatever the host link runs at
-constexpr double PIO_UART_BIT_NS = 8680.5556;
+constexpr double PIO_UART_BIT_NS = 1e9 * 26 * 10 / 30e6;   // the engine's real bit: divider 26 x 10 cycles at 30 MHz = 115385 baud (Makefile uartClkDiv)
 
 
 // the bytes the peer sends, and the bytes the host has the transmitter send (PioUart.py SIM_TX_BYTES)

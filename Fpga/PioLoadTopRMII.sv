@@ -75,7 +75,8 @@ module PioLoadTopRMII #(
     logic [7:0]  padOeInvert;
     /* verilator lint_on UNUSEDSIGNAL */
     logic        run, byteValid, frameOk, frameError;
-    PioLoadCore core (
+    // not converted to the chip's 60/30 MHz clocks yet: its engines run at the 27 MHz board clock
+    PioLoadCore #(.CLK_HZ(27_000_000), .TIMEOUT_CLKS(270_000)) core (
         .clk(clk), .rstN(rstN), .uartRx(uartRx), .uartTx(uartTx),
         .pins(pins), .padOeInvert(padOeInvert),
         .run(run), .byteValid(byteValid), .frameOk(frameOk), .frameError(frameError),

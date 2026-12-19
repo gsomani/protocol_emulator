@@ -39,6 +39,7 @@
 namespace {
 
 constexpr int      MAX_MII_DELAY    = 15;      // REF_CLK cycles from a TX_CLK rise to a change of TXD or TX_EN
+constexpr double   CLK_27MHZ_HALF_NS = 18.5185;   // this bench is not converted to the chip's clocks yet (not built): the 27 MHz board clock
 constexpr int64_t  FRAME_WAIT       = 400000;  // 27 MHz clocks to wait for a frame on the line after the go (15 ms)
 constexpr int      DIBIT_CYCLES     = 10;      // REF_CLK cycles of a dibit at 10 Mb/s
 constexpr double   MDIO_DELAY_NS    = 250;     // the model's read data after a rise of MDC

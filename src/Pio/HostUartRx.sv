@@ -7,11 +7,11 @@
 // bytes.valid pulses for one clock with the byte in bytes.data; frameError pulses instead
 // when the stop bit is low, after which the receiver waits for the line to
 // return high (so a break condition reports one error, not a stream of bytes).
-// The bit time is rounded to whole clocks: 27 MHz / 115200 = 234 (0.16 % off).
+// The bit time is rounded to whole clocks: 30 MHz / 115200 = 260 (0.16 % off).
 `default_nettype none
 
 module HostUartRx #(
-    parameter int CLK_HZ = 27_000_000,
+    parameter int CLK_HZ = 30_000_000,
     parameter int BAUD   = 115_200
 ) (
     input  logic        clk,

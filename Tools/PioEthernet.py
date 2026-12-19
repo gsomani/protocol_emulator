@@ -10,7 +10,7 @@ the receive MAC on engine 1 (EthMacRX.pio).
   PioEthernet.py receive 2 --port /dev/ttyUSB1                 print the next 2 frames the receiver gets, with their FCS check
   PioEthernet.py loopback 10 --port /dev/ttyUSB1                send 10 frames, each must come back through the receiver
   PioEthernet.py decode --file Build/EthernetRxWords.txt        the frames in RX words saved by the simulation (hex, one a line)
-  PioEthernet.py script --dry-run Build/Frames/Eth_             write the frames of the simulation (PioLoadTopEthernetTb)
+  PioEthernet.py script --dry-run Build/Frames/Eth_             write the frames of the simulation (PioAsicEthernetTb)
 
 A frame on the line is the preamble (55 x 7), the SFD (D5), the frame (destination, source, EtherType, payload of at
 least 46 bytes) and its FCS: the CRC-32 of the frame, least significant byte first. The MAC sends every byte low
@@ -32,7 +32,7 @@ import sys
 import zlib
 from pathlib import Path
 
-from PioFrame import LINK_BAUD, MAX_DATA_WORDS, TARGET, buildDataFrame, buildIrqFrame, frameToHex
+from PioFrame import LINK_BAUD, MAX_DATA_WORDS, buildDataFrame, buildIrqFrame, frameToHex
 from PioLink import Link, LinkError, sendWithResend
 
 TOOLS = Path(__file__).resolve().parent
@@ -258,22 +258,16 @@ def loadPrograms(port, which=("tx", "rx")):
             sys.exit(f"loading {program} failed: {result.stderr.strip() or result.stdout.strip()}")
 
 
-# the frames of the simulation script (PioLoadTopEthernetTb.cpp): a short frame (padded to the minimum), and a long one
-# with an odd number of bytes that needs two data frames and ends in the middle of a word
+# the frames of the simulation script (PioAsicEthernetTb.cpp)
 ASIC_RX_FIFO_WORDS = 16             # the chip's receive FIFO: six samples a word, so a frame back must be at most 47 bytes
 
 
 def simFrames():
-    if TARGET == "asic":
-        # frames the chip's 16-word receive FIFO can take, with their FCS and without the padding to 64 bytes (a loopback
-        # does not need the minimum length): 25 and 38 bytes, 9 and 13 RX words
-        return [withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + b"PioAsic"),
-                withFcs(bytes.fromhex("001122334455") + DEFAULT_SOURCE + (0x0800).to_bytes(2, "big")
-                        + bytes((i * 7 + 3) & 0xFF for i in range(20)))]
-    short = ethernetFrame(b"PioEthernet", etherType=DEFAULT_ETHER_TYPE)
-    long = ethernetFrame(bytes((i * 7 + 3) & 0xFF for i in range(301)), dst=bytes.fromhex("001122334455"),
-                         etherType=0x0800)
-    return [short, long]
+    """Frames the chip's 16-word receive FIFO can take, with their FCS and without the padding to 64 bytes (a loopback does not need the
+    minimum length): 25 and 38 bytes, 9 and 13 RX words."""
+    return [withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + b"PioAsic"),
+            withFcs(bytes.fromhex("001122334455") + DEFAULT_SOURCE + (0x0800).to_bytes(2, "big")
+                    + bytes((i * 7 + 3) & 0xFF for i in range(20)))]
 
 
 def writeScript(prefix):
