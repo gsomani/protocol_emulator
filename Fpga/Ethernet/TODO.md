@@ -1,5 +1,33 @@
 # 10BASE-T: what is left
 
+## Open tasks (2026-12-20)
+
+What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
+"below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
+
+**For you (the repo cannot do these):**
+1. Start the Tiny Tapeout precheck on `cmos5l`: the manual `workflow_dispatch` run of the `gds` workflow (the token cannot), about
+   10 minutes after `gds`. It also settles the KLayout-only DRC setting (`Asic/TODO.md`).
+2. Decide the submission by 2027-01-08: `cmos5l` as it is, or the tag `cmos5lFallback` (`b8d07c3`, 2026-12-18): the chip before the
+   10BASE-T PHY went on it (no PHY, a 30 MHz chip clock, the host link before the 3 Mbaud change). `cmos5l` has 42 more commits;
+   19 files of `src/` and `info.yaml` differ (the PHY, `ClockHalf.sv`, the SDC, the pad and top changes, the 3 Mbaud link).
+
+**Checks not done yet:**
+3. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
+   flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
+4. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
+   old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
+5. The two unexplained failures: the first run after a bitstream load ("no acknowledgement" on T15 and T11), and the 280-frame
+   duplex run at 3 Mbaud (in the "FPGA build is the chip's top" entry).
+6. The gate-level X sweep (below).
+7. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
+8. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
+
+**Decisions and unknowns:**
+9. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
+10. What a floating `ui[7]` reads on the board (below).
+11. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
 
@@ -215,7 +243,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
      e28b103).** The flow takes the generated-clock SDC (`src/PioAsic.sdc`); after routing there are no setup or hold
      violations in the three corners; the slow corner allows `clk` 137.3 MHz (60 needed) and `clkHalf` 33.5 MHz (30 needed,
      about 11 % margin); KLayout DRC and LVS clear; `gl_test` passes on the routed netlist. Warnings left: max slew
-     (22 in the slow corner) and max capacitance (6 in each corner), see the list below.
+     (22 in the slow corner) and max capacitance (6 in each corner), see "Open, in detail" at the end.
 2. **FPGA at 60 MHz: done (2026-12-17).** `PioLoadTop` and `EthernetPLL` take `PHY_MHZ` (120, or 60: the rPLL at
    27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` builds `Build/Phy60/PioLoadTop.fs` (the
    PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` runs the whole top level
@@ -243,9 +271,9 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    (TD to RD, as T19).
 6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
    2027-01-08, else ship the tag `cmos5lFallback`. Merged (2026-12-18 and 19); `gds` and `gl_test` pass on `cmos5l` (259cac5); the
-   precheck on the final `cmos5l` and the choice of what to ship are open (the list below).
+   precheck on the final `cmos5l` and the choice of what to ship are open ("Open tasks" at the top).
 
-**Status 2026-12-19, what is left** (steps 1 to 5 of the plan are done and merged; the precheck of step 6 and the choice of what to ship are open; the entries below say which).
+**Status 2026-12-19, what was done** (steps 1 to 5 of the plan are done and merged; the precheck of step 6 and the choice of what to ship are open: "Open tasks" at the top).
 - **Gate-level Ethernet test (step 5): done (2026-12-18).** `test/test.py` `ethernetLoopback`: `ui[7]` high, TD wired to RD
   (driven a quarter clock after the falling edge), both MACs loaded over the UART pin, one 25-byte frame out through the
   PHY and back through the receiver with a good FCS, over 200 changes on the transmit pair, no X on `uo_out`. Passes on the RTL
@@ -277,24 +305,25 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   passes), and the one duplex run at 3 Mbaud that counted 280 frames when 100 were sent (not reproduced in the next 10,
   cause unknown). `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
   re-run on the board.
-- **Left to do after the merge (2026-12-19).** In order of importance:
-  1. Start the Tiny Tapeout precheck on `cmos5l` (the manual job of the `gds` workflow; the token cannot).
-  2. Decide the submission by 2027-01-08: `cmos5l` as it is, or the tag `cmos5lFallback` (`b8d07c3`, 2026-12-18): the chip before the
-     10BASE-T PHY went on it (no PHY, a 30 MHz chip clock, the host link before the 3 Mbaud change). `cmos5l` has 42 more commits;
-     19 files of `src/` and `info.yaml` differ (the PHY, `ClockHalf.sv`, the SDC, the pad and top changes, the 3 Mbaud link).
-  3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
-     old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-  4. The two unexplained failures above (the first run after a bitstream load, the 280-frame duplex run).
-  5. Housekeeping, done 2026-12-19: `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
-     `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
-- **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
-  logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
-  flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
 - **`EthernetLoop` formal at 6 clocks a bit (step 5): done (2026-12-19).** `bmc60` (700 clocks), `cover60` and `PairInputEquiv` pass, locally
   and in CI (`make formalEthernet`, one parallel job each). Ideal wires and bounded: jitter and clock offset stay with the simulations
   ([Formal](../../docs/Site/Formal.md#formalEthernet60)).
+- **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL (2026-12-19).** S1 to S6 (T15, T4, T1, T5,
+  T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top. Run it again after any change to the engine, host link or PHY.
+- **What is on `cmos5l`.** All of it: the ASIC trial (the PHY, the `ui[7]` strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) was
+  merged on 2026-12-18 (123e60a), the 3 Mbaud link on 2026-12-19 (43f11ba) and the FPGA's own top on 2026-12-19 (259cac5).
+- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread it for numbers once the precheck result is in.
+- **Housekeeping, done 2026-12-19:** `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
+  `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
+
+### Open, in detail
+
+The list is at the top of this file ("Open tasks"); these are the entries it points to.
+
+- **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
+  logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
+  flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
 - **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
-- **Precheck (step 6).** Not run on the final `cmos5l`: the Tiny Tapeout precheck is a manual trigger (item 1 of the list above).
 - **Slow-corner margin.** On the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
   35.2 MHz (30 needed): about 17 %, up from 11 % on e28b103 (33.5 MHz); typical 203 and 56.7 MHz, fast 300 and 88.2 MHz; no setup or
   hold violations. Still not looked at: which path is the worst and why the worst setup slack fell from +10.2 ns on the build
@@ -315,11 +344,6 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
     clock tolerance. Look at it on a scope or the analyser, with the chip or the FPGA's clock input.
 - **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
   reads on the board (the default level of the input).
-- **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL (2026-12-19).** S1 to S6 (T15, T4, T1, T5,
-  T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top. Run it again after any change to the engine, host link or PHY.
-- **What is on `cmos5l`.** All of it: the ASIC trial (the PHY, the `ui[7]` strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) was
-  merged on 2026-12-18 (123e60a), the 3 Mbaud link on 2026-12-19 (43f11ba) and the FPGA's own top on 2026-12-19 (259cac5).
-- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread it for numbers once the precheck result is in.
-
-Open: the pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
+- **Pad threshold and clock tolerance.** The pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
 802.3's ±100 ppm for the transmitter.
+
