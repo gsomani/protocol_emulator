@@ -2,8 +2,8 @@
 
 Entry to the Jane Street protocol emulator ASIC competition (IHP SG13CMOS5L, 8x4 tiles, deadline 2027-01-18 AoE).
 
-> **Draft, started 2026-12-17.** Every `TODO` is a number or a result that is not in yet. Nothing here claims silicon: the
-> chip is simulated, formally checked and hardened in CI, and its protocols have run on an FPGA and against a Pico 2.
+> **Draft, started 2026-12-17, updated 2026-12-19.** What is not in yet is written as *open* (section 8). Nothing here claims
+> silicon: the chip is simulated, formally checked and hardened in CI, and its protocols have run on an FPGA and against a Pico 2.
 
 ## 1. The idea in one paragraph
 
@@ -42,8 +42,8 @@ netlist. The proofs found real bugs the testbenches had missed: the clock divide
 2. *The gate-level test.* Added early (9 December), because the netlist is what is fabricated. Its first catch was a
    receiver counter without a reset.
 3. *Memory.* The program memories went into IHP SRAM macros and the TX FIFOs into dual-port macros (64 words, so a
-   USB packet fits). The RX FIFOs were tried in macros too and went back to flops (16 words, 12 December); TODO: the
-   reason (the commit does not say; I believe the floorplan).
+   USB packet fits). The RX FIFOs were tried in macros too and went back to flops (16 words, 12 December): with four macros
+   the routing did not fit (`Asic/README.md`).
 4. *Clock.* 10 MHz, then 30 MHz (12 December), with the UART divider, frame timeout and LED stretch scaled to match.
 5. *Routing.* The build with macros first failed global routing while a reference build passed (13 December). It
    closed through a chain of small flow changes, each recorded with its reason: area-first synthesis, a lower global
@@ -57,8 +57,22 @@ It was built in steps that each had a check, and the plan in `Fpga/Ethernet/TODO
 Receiver and transmitter on the FPGA; recordings of a real PHY's line as reference data (T17); a formal round trip of
 transmitter into receiver; our PHY on the board, looped back (T18, then at 60 MHz, T19); then the chip trial on its own
 branch with an area gate (+5 %) and a clock gate (the core's longest path is about 23 ns, the PHY needs 6 clocks a bit,
-so the PHY runs on the chip clock and the core on half of it). The trial merges only if gds, the gate-level test and
-the precheck all pass in time; otherwise `cmos5l` ships unchanged.
+so the PHY runs on the chip clock and the core on half of it). The trial was to merge only if gds, the gate-level test and
+the precheck all passed in time, otherwise `cmos5l` ships unchanged. gds and the gate-level test passed and it merged into
+`cmos5l` on 2026-12-18; the precheck has not been run on it (open, section 8). The tag `cmos5lFallback` marks the last
+`cmos5l` without the PHY, so the submission can go back to it.
+
+**A faster host link (18 to 19 December).** 115200 baud is slow next to an Ethernet engine: loading the two MAC programs and one
+frame took 16.5 ms of the 22 ms the gate-level Ethernet test simulates. So the chip's UART went to 3 Mbaud, which is exactly
+10 clocks a bit at the core's 30 MHz, and which the Dock's FT2232H makes from its own clock. It was tried on the FPGA first
+(`make fastUartTop`, 9 clocks a bit at 27 MHz): the CRC check passed four times (252 of 252) and the SPI loopback in both modes
+(`docs/Site/HardwareTests.md`). A sweep of 2.6 to 3.5 Mbaud was answered only at 3.0 and 3.1: the receiver has no slack to spare.
+The Dock's USB connection dropped several times until a USB-C cable was used, so a faster link needs a good cable. On the chip
+the change found something the slow link hid: `ClockHalf` holds the core clock still while `rst_n` is low, so the UART transmit
+flop was not reset until a few clocks after release, and `uo[0]` showed a 0.5 us low pulse, invisible at 115200 and a stray
+start bit at 3 Mbaud. `bootN`, from the reset delay chain `ClockHalf` already had, keeps the pin high until the core's reset has
+run (one gate). Two benches had assumed the old rate and were corrected, not worked around: the PIO UART under test keeps its
+own 115200, and the Ethernet bench now idles for a full link pulse period. The gate-level suite went from 2,138 s to 44 s.
 
 **What stayed the same throughout**
 - *Check against an independent reference* before trusting a model: the Pico for protocols, recordings for Ethernet.
@@ -89,50 +103,67 @@ the precheck all pass in time; otherwise `cmos5l` ships unchanged.
   | 10BASE-T Ethernet | a real PHY and our own PHY looped back, 200 of 200 frames (T16 to T19) |
 
   **On the chip's own settings** (30 MHz core, 64-word FIFOs, program memory in the SRAM macros, frames of the ASIC
-  target; the `<Name>AsicTb` benches of `make loaderSim`, all passing on 2026-12-17): SPI (the loader bench's two
+  target; the `<Name>AsicTb` benches of `make loaderSim`, at 3 Mbaud, all passing on 2026-12-19: `make sim` runs 71 benches): SPI (the loader bench's two
   master programs against slave models), I2C, PS/2, SWD, JTAG, UART, the CRC and XOR unit, and USB low-speed host in
   all four variants (one engine, two engines, NRZI, CRC16). These are simulations of the loader core against models of
   the other end; the real-device checks above ran on the FPGA, not on the chip.
-  **10BASE-T** runs on the chip top in simulation only on the trial branch (`PioAsicEthernetTb`, two short frames out
-  and back through the PHY); it is not in the submitted `cmos5l` design. Gate level covers a load-and-run test only
-  (`test/test.py`: a blink program, a bad checksum, a pad input) and, on the trial branch, a 10BASE-T frame out through
-  the PHY and back with a good FCS (2026-12-18, on the routed netlist); not the other protocols. TODO: decide whether to add a
-  gate-level protocol test (UART loopback is the cheapest).
+  **10BASE-T** runs on the chip top in simulation (`PioAsicEthernetTb`, two short frames out and back through the PHY) and is in
+  `cmos5l` since 2026-12-18. Gate level covers four tests (`test/test.py`): a blink program, a bad checksum, a pad input, and a
+  10BASE-T frame out through the PHY and back through the receiver with a good FCS, on the synthesised and on the routed
+  netlist; not the other protocols. A gate-level UART loopback would be the cheapest to add; it is not there.
 - **Two engines, so a protocol can use both.** USB host and full-duplex UART use one for each direction. Ethernet uses
   one as the transmit MAC and one as the receive MAC.
 - **Reprogramming is the test.** The Ethernet and USB programs were written after the loader was frozen, with no change
-  to the engine. TODO: one sentence on what had to change in the hardware for each new protocol (for Ethernet: a PHY
-  next to the engines, because PIO is too slow for 10 Mb/s Manchester on its own at this clock).
+  to the engine. What the protocols did change in the hardware is short and recorded in `Design.md`: I2C showed that an EXEC'd
+  instruction ignored its delay and side-set (fixed in `PioExecute`); USB and Ethernet use the engine's CRC unit for CRC16 and the
+  FCS; and Ethernet needed a PHY next to the engines, because PIO is too slow for 10 Mb/s Manchester on its own at this clock.
 
 ## 4. The architecture
 
-TODO: one figure (the block diagram in `docs/Site/Diagrams`). Points to make:
+Block diagrams of the chip from outside, the top level and clocks, the core, one engine slice and the 10BASE-T path are in
+`docs/Architecture.md`, with a review of the trade-offs. In short:
 
 - `PioEngine`: the state machine; FIFOs as SRAM macros (64 words); the CRC unit that offloads checksums
   (what it saves: USB CRC16 and Ethernet FCS).
 - `PioLoadCore`: UART receiver, frame parser, loader, responder (acks every frame with a status). Frames can start and
   stop an engine, set its pins, push words, read words, and raise the IRQ flags the programs use to hand over.
-- Clocking: TODO after the Ethernet decision (section 7). If Ethernet goes in: a 60 MHz chip clock, the PHY on it, the
-  engines on half (`src/ClockHalf.sv`), and why (the core's longest path is about 23 ns; the PHY needs 6 clocks a bit).
-- Pins: `ui[0]` UART RX, `uo[0]` UART TX, `uio[7:0]` PIO pins 0 to 7, `uo[1..4]` status LEDs.
+- Clocking: a 60 MHz chip clock in. The PHY runs on it (6 clocks a bit, the receiver on both edges); the engines and the host
+  link run on half of it, 30 MHz (`src/ClockHalf.sv`), because the core's longest path is about 23 ns. The UART baud divider is
+  derived from the 30 MHz. `ClockHalf` holds the core clock still in reset; `bootN` keeps the UART output high until the core's own
+  reset has run.
+- Pins: `ui[0]` UART RX and `uo[0]` UART TX (3 Mbaud, 8N1), `uio[7:0]` PIO pins 0 to 7, `uo[1..4]` status LEDs (running,
+  rejected, UART error, activity). Ethernet: `uo[5]` TD+, `uo[6]` TD-, `ui[1]` RD+, `ui[2]` RD-, and the strap `ui[7]`: low holds
+  the PHY in reset and the chip behaves as it did before the PHY.
 
 ## 5. What is unusual
 
-TODO: pick the three that hold up. Candidates: (a) one source, three targets, with the Pico as an independent reference
-for every protocol; (b) the engine's own CRC unit, and the host tools that check its answers against a software model;
-(c) an own 10BASE-T PHY (Manchester, link pulses, clock recovery) in 8 small modules, measured against recordings of a
-real PHY's line; (d) the SRAM macro flow additions (`Asic/README.md`) that the stock Tiny Tapeout flow lacks.
+1. **One source, three targets, and a free independent reference.** The FPGA, the chip and (through the same assembled words)
+   a Pico 2 run the same programs, so every protocol was checked against hardware that is not ours before the chip's testbenches
+   were written.
+2. **An own 10BASE-T PHY in the chip.** Manchester coding, link pulses and clock recovery in a few small modules, checked against
+   recordings of a real PHY's line and by a formal round trip, and run on the board at the chip's 60 MHz. Only the analog side
+   (line driver, magnetics) is outside.
+3. **The SRAM macro flow additions** (`Asic/README.md`) that the stock Tiny Tapeout flow lacks: the macro placement, halo,
+   antenna passes and KLayout DRC that let a design with program and FIFO memories in IHP macros close routing.
+
+Smaller: the engine's CRC and XOR unit, whose answers the host tools check against a software model (T15).
 
 ## 6. Verification
 
 - **Simulation:** Verilator testbenches for the engine, the host link, each protocol and the chip top
   (`make sim`, `make loaderSim`), at the chip's own settings (`*AsicTb`).
-- **Formal:** SymbiYosys proofs, 36 tasks, run on every push (`docs/Site/Formal.md`). TODO: list what is proven (FIFO,
-  host protocol, Ethernet loop) and the bugs the proofs found.
+- **Formal:** SymbiYosys proofs, 40 tasks, run on every push (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks),
+  the clock divider's tick timing, the instruction set against a model written from the datasheets (11), the program SRAM
+  against the flop version, the host link's frame parser (3) and responder (8), and the Ethernet transmitter into receiver round
+  trip. The proofs found three bugs that every simulation had missed: a clock divider of 65535 with a fraction (a 16-bit wrap),
+  an `out exec` with a delay, and an EXEC'd instruction that was itself an EXEC. Open: the Ethernet proof still runs at the old
+  clock setting, not at 6 clocks a bit.
 - **Equivalence:** EQY of the source against the synthesised and the routed netlist (`make formalSynth`,
   `make formalNetlist`).
-- **Gate level:** cocotb on the synthesised netlist, on every push. TODO: say what it caught (a flop without a reset
-  that stayed X, found 2026-12-17) and what it covers (UART load and run, bad checksum, pad input).
+- **Gate level:** cocotb on the synthesised netlist and on the routed one, on every push. It covers four tests: load and run, a bad
+  checksum, a pad input, and a 10BASE-T frame through the PHY and back. It has caught two flops without a reset that the gate
+  simulator could never clear (a receiver counter on 9 December, `core.responder.idx` on 17 December); a reset fixed both. It checks
+  only the paths its four tests reach.
 - **Hardware:** T1 to T19 on the FPGA and a Pico 2, dated, in `docs/Site/HardwareTests.md`.
 
 ## 7. Implementation results
@@ -141,27 +172,48 @@ real PHY's line; (d) the SRAM macro flow additions (`Asic/README.md`) that the s
 |---|---|
 | Process, tiles | IHP SG13CMOS5L, 8x4 |
 | Area, without the PHY | 342,687 µm² (yosys, second "Chip area" line, macros not included) |
-| Area, with the PHY | 361,279 µm² (+5.4 %), trial branch `ethAsicTrial`, commit `e28b103` (the first PHY estimate was 360,219) |
-| Utilisation | 52.6 % of the core |
-| Clock | 30 MHz on `cmos5l`; trial: 60 MHz in, the PHY on it, the core on half (30 MHz) |
-| Timing, typical corner | worst setup slack +4.86 ns at synthesis and placement (`synth`) |
-| Timing, three corners, after routing | no setup and no hold violations (`gds`, corners nom_fast 1.32 V −40 °C, nom_typ 1.20 V 25 °C, nom_slow 1.08 V 125 °C) |
-| Highest clock the paths allow, slow corner | `clk` 137.3 MHz (60 MHz needed); `clkHalf` 33.5 MHz (30 MHz needed: about 11 % margin, the thinnest figure here) |
-| Highest clock the paths allow, fast corner | `clk` 311.0 MHz, `clkHalf` 83.2 MHz |
-| DRC, LVS, antenna | KLayout DRC clear; LVS clear; antenna violations repaired to 0 in routing. Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
-| Warnings left | max slew in the slow corner (22 violations) and max capacitance in all three corners (6): reported as warnings by LibreLane, not failures; TODO: say whether they matter |
-| Gate-level test | 3 of 3 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`) |
-| Tiny Tapeout precheck | TODO: manual trigger, not run yet |
+| Area, with the PHY | 360,204 µm² (+5.1 %), `cmos5l` at `75f8fdb` (361,279 at `e28b103`, before the 3 Mbaud change; the first PHY estimate was 360,219) |
+| Utilisation | about 52 % of the core |
+| Clock | 60 MHz in, the PHY on it, the core and the host link on half (30 MHz) |
+| Host link | 3 Mbaud 8N1, 10 core clocks a bit |
+| Timing, typical corner | worst setup slack +4.86 ns at synthesis and placement (`synth` at `e28b103`; not re-read for `75f8fdb`) |
+| Timing, three corners, after routing | no setup and no hold violations at `75f8fdb` (`gds`, corners nom_fast 1.32 V −40 °C, nom_typ 1.20 V 25 °C, nom_slow 1.08 V 125 °C) |
+| Highest clock the paths allow, slow corner | at `e28b103`: `clk` 137.3 MHz (60 MHz needed); `clkHalf` 33.5 MHz (30 MHz needed: about 11 % margin, the thinnest figure here); not re-read for `75f8fdb` |
+| Highest clock the paths allow, fast corner | at `e28b103`: `clk` 311.0 MHz, `clkHalf` 83.2 MHz |
+| DRC, LVS, antenna | at `75f8fdb`: KLayout DRC clear; LVS clear; antenna violations repaired to 0 (0 net, 0 pin). Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
+| Warnings left | max slew in two corners (slow and typical) and max capacitance in all three, reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on, and whether they matter, is open: the per-corner reports are in the `GDS_logs` artifact (330 MB), not read |
+| Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take 44 s |
+| Tiny Tapeout precheck | not run on the Ethernet design (a manual trigger); it passed on 15 December, before the PHY |
 
 ## 8. Limits, stated plainly
 
 - No silicon yet; results are simulation, CI and FPGA.
-- TODO after step 4: Ethernet frames the chip can pass (the receive FIFO holds 47 bytes today, under the 64-byte
-  minimum frame).
-- 60 MHz clock input and the PHY's tolerance (about ±100 ppm) on the demo board: TODO.
+- The chip at 3 Mbaud has not been on hardware; the FPGA at 3 Mbaud has (CRC check and SPI loopback only), and the chip is checked
+  in simulation and at gate level.
+- Open, a decision: Ethernet frames the chip can pass. The receive FIFO holds 16 words, 47 bytes, under the 64-byte minimum
+  frame, so today it passes short frames only.
+- Open: the 60 MHz clock input. The demo board can make it (1 Hz to 66.5 MHz, set in software) and `info.yaml` says 60 MHz, but
+  whether whoever runs the chip sets the clock from `info.yaml` is not known. With 30 MHz in, the core runs at 15 MHz and the UART
+  baud and the frame timeout are wrong by 2. The PHY's tolerance (about ±100 ppm) needs the board's 60 MHz to be that exact.
+- Open: what a floating `ui[7]` reads on the board (low holds the PHY in reset).
+- Open: the Tiny Tapeout precheck on the final commit, the slew and capacitance warnings, and the board smoke set on the final RTL.
+- Not checked: other internal flops without a reset; the gate-level tests see only what reaches `uo_out` on their four paths.
 - Analog parts of 10BASE-T (line driver, magnetics, receive bias) are outside the chip.
 
 ## 9. How to reproduce
 
-TODO: five commands: `make sim`, `make asicTest`, `make formal`, `make asicSynth`, and the board flow
-(`make prog`, then `Tools/PioLoad.py`).
+From a checkout with the OSS CAD Suite and the IHP PDK as in `Asic/README.md`:
+
+```
+make sim          # the Verilator benches, 71 of them, including the chip's own settings (*AsicTb)
+make asicTest     # cocotb on the RTL: load and run, bad checksum, pad input, 10BASE-T through the PHY
+make formal       # 40 SymbiYosys tasks
+make asicSynth    # the gds flow up to synthesis, about a minute; the gate-level tests run in CI (synth and gds workflows)
+make loadTop && make loadTopProg    # the FPGA board build and load; then
+python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 --clkDiv 4 --inBase 2 --outBase 0 \
+        --outCount 1 --sideBase 1 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3
+python3 Tools/PioSpi.py loopback --port /dev/ttyUSB1 --bytes 256
+```
+
+The 3 Mbaud FPGA build is `make fastUartTop` with the tools run as `PIO_BAUD=3000000 python3 Tools/...`. The board tests and
+their dated results are in `docs/Site/HardwareTests.md`.
