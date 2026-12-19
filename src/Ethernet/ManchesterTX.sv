@@ -1,7 +1,7 @@
-// The 10BASE-T transmitter's bit timing: nibbles from the MAC in, Manchester line levels out, at 120 MHz.
+// The 10BASE-T transmitter's bit timing: nibbles from the MAC in, Manchester line levels out (the numbers below are for 12 clocks a bit, 120 MHz, the default; the chip uses 6 at 60 MHz).
 //
 // The MAC side is the transmit half of MII: clockTX (TX_CLK) runs at 2.5 MHz, one nibble period = 4 bits = 48 clocks,
-// high for the first 24. The MAC (the PIO engine at 27 MHz) sets dataTX (TXD) and enableTX (TX_EN) after it sees
+// high for the first 24. The MAC (a PIO engine: 30 MHz on the chip, 27 MHz on the earlier FPGA top) sets dataTX (TXD) and enableTX (TX_EN) after it sees
 // clockTX rise. Both come from another clock domain, so they go through two flops here, and they are taken at the end
 // of the period (clock 47), about 390 ns after the rise: the MAC has that long to change them. The nibble taken at
 // the end of one period goes on the line during the next.

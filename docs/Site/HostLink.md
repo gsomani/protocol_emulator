@@ -60,7 +60,7 @@ The protocol is stop-and-wait: send a frame, read its acknowledgement, then send
 
 - Acknowledgements of the two engines never mix: each frame is acknowledged by the engine it was sent to. A frame that fails (bad checksum, bad length, timeout) is reported to the engine its type byte named and stops only that engine. A bad type byte names no engine and is reported by engine 0.
 - RX data frames alternate between the engines when both have words.
-- Both engines share the one 115200-baud link (the baud rate is the parameter `BAUD` of `PioLoadCore`). The chip's `BAUD` is 3 Mbaud (10 clocks a bit at its 30 MHz core clock), and the FPGA build, `ChipFpgaTop`, is the same top, so the tools default to 3 Mbaud (`PIO_BAUD` overrides it). The earlier board results at 3 Mbaud ([board results](HardwareTests.md#hwFastUart)) are from the 27 MHz `PioLoadTop` build (9 clocks a bit, exact), to be re-run on `ChipFpgaTop`.
+- Both engines share the one 115200-baud link (the baud rate is the parameter `BAUD` of `PioLoadCore`). The chip's `BAUD` is 3 Mbaud (10 clocks a bit at its 30 MHz core clock), and the FPGA build, `ChipFpgaTop`, is the same top, so the tools default to 3 Mbaud (`PIO_BAUD` overrides it). The earlier board results at 3 Mbaud ([board results](HardwareTests.md#hwFastUart)) are from the 27 MHz `PioLoadTop` build (9 clocks a bit, exact). On `ChipFpgaTop` (10 clocks a bit at 30 MHz, exact) every board test of 2026-12-19 ran over this link at 3 Mbaud and passed.
 - They also share the pads and the IRQ flags, as the state machines of a Pico do ([pads](TopLevel.md#sharedPads), [IRQ flags](TopLevel.md#sharedIrq)).
 
 <figure class="diagram">

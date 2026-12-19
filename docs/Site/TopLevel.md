@@ -137,7 +137,7 @@ The receive pair, as one bit from PairInput, sampled 12 times a bit. A phase cou
 
 ### MIIRXAlign: the delimiter and the nibbles {#miiRXAlign}
 
-While the carrier is on, the bits go through an 8-bit window until it holds the start frame delimiter `D5`; every 4 bits after it are a nibble on RXD, with a rise of RX_CLK. When the carrier goes off, RX_DV goes to 0 and RX_CLK rises once more, so a MAC program that waits for RX_CLK always learns that the frame ended. Rises are at least 40 clocks (333 ns) apart, long enough for the engine's 27 MHz synchroniser.
+While the carrier is on, the bits go through an 8-bit window until it holds the start frame delimiter `D5`; every 4 bits after it are a nibble on RXD, with a rise of RX_CLK. When the carrier goes off, RX_DV goes to 0 and RX_CLK rises once more, so a MAC program that waits for RX_CLK always learns that the frame ended. Rises are at least 333 ns apart (`MIN_PERIOD`: 20 clocks at the chip's 60 MHz, 40 at 120 MHz, the module's default), long enough for the engine's two-flop synchroniser on the 30 MHz core clock (33 ns a clock).
 
 <snip from="^module" src="src/Ethernet/MIIRXAlign.sv" title="MIIRXAlign source"></snip>
 
