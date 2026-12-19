@@ -12,11 +12,11 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 2 | Transmitter in the bitstream on PMOD J6 (B13 TD+, A14 TD−); link pulses 16.0014 ms apart on the analyser | 79c1ad8 |
 | 3 | Receiver RTL and bench (`EthernetRX`: ManchesterRX, MIIRXAlign; `EthernetRXTb`) | e7360ad |
 | 3 | Receive pair on two ordinary inputs (`PairInput`, C12 RD+, B12 RD−); levels and hold checked on the board | c8ed15d, 9df89f8 |
-| 4 | Formal round trip (`Formal/EthernetLoop.sby`, `bmc`, 700 clocks, abc `bmc3`, in `make formal`): every nibble out in order with RX_DV, 99 + 48 k clocks, one end rise, nothing else; needs ≥ 6 preamble nibbles | 563a316 |
+| 4 | Formal round trip (`Formal/EthernetLoop.sby`, `bmc`, 700 clocks, abc `bmc3`, in `make formalEthernet`): every nibble out in order with RX_DV, 99 + 48 k clocks, one end rise, nothing else; needs ≥ 6 preamble nibbles. Again at the chip's 60 MHz in step 5 (`bmc60`, `cover60`, `PairInputEquiv`) | 563a316 |
 | 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. On the board: through the Dock's PHY (step D) and through ours (T19 at 120 MHz, 2026-12-12) | 1713d18 |
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
 | 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves). On the board: through the Dock's PHY (step D) and looped through ours (step 8) | 00a8a1b |
-| 11 | Docs and CI: the MACs in `PioPrograms.md` (`#ethMac`: the MII pins, both programs, tests and limits, the row in the host-or-FPGA table), the PHY in `TopLevel.md`, the tools in `HostTools.md`, T16, T17 and T19 in `HardwareTests.md` (T18 was folded into T19). CI: the Ethernet benches, the recordings, `PioEthernetTest.py` and `EthRecorderTest.py` in `make sim` (fpga workflow), `EthernetLoop` in `make formal`; no new workflow, so no new badge | (docs) |
+| 11 | Docs and CI: the MACs in `PioPrograms.md` (`#ethMac`: the MII pins, both programs, tests and limits, the row in the host-or-FPGA table), the PHY in `TopLevel.md`, the tools in `HostTools.md`, T16, T17 and T19 in `HardwareTests.md` (T18 was folded into T19). CI: the Ethernet benches, the recordings, `PioEthernetTest.py` and `EthRecorderTest.py` in `make sim` (fpga workflow), the `EthernetLoop` proofs in `make formalEthernet`; no new workflow, so no new badge | (docs) |
 | D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump), T16. Straight to the laptop's port it did not link (no carrier with the laptop at 10BASE-T only); not pursued, the router link is enough | da61e7d |
 | 5 | On the board through our PHY (`PioLoadTop`, T19 at 120 MHz, 2026-12-12): `EthMacTX` with `EthernetTX`, three 64-byte frames on TD+/TD− (24 MS/s analyser), each a 57.8–57.9 µs burst (the frame, its preamble and the 300 ns start of idle) with 1033 edges on each pad; link pulses on TD+ only, 2–3 samples wide, 16.0014 ms apart, the first 16.001 ms after each frame | (board) |
 | 8 | Loopback on the board (T19 at 120 MHz, 2026-12-12): J6 pin 7 to 6 (TD+ to RD+), 8 to 5 (TD− to RD−), plain jumpers; `PioEthernet.py loopback`: 10, 100 and 10 frames (68 to 327 bytes) back unchanged through `PairInput`, `ManchesterRX`, `EthMacRX`. `probeRX` (B14) shows a burst of each frame's length, high between frames. The first `PairInput` test at 10 Mb/s; one clock for both halves, so no clock offset | (board) |
@@ -166,8 +166,8 @@ words a byte); a timed trigger for link pulses.
 - **Preamble margin.** The formal round trip (step 4) shows the receiver needs 6 nibbles of `5` before the `D`, not
   5: a frame right after a link pulse (or another frame's start of idle) loses a bit, because `PairInput` holds the
   line high and the first edge is a bit boundary. A real frame has 15, so 9 to spare with ideal timing; with jitter
-  each lost or rejected preamble bit comes off that (`EthernetRXTb` with a 24-bit preamble: ±8 ns). The `cover`
-  task (about 20 minutes) is not in `make formal`.
+  each lost or rejected preamble bit comes off that (`EthernetRXTb` with a 24-bit preamble: ±8 ns). The 120 MHz `cover`
+  task (about 20 minutes) is run by hand; `cover60` is in `make formalEthernet`.
 - **The GW2A's differential input does not work with apicula.** On the board, both `ELVDS_IBUF` (C12/B12) and
   `TLVDS_IBUF` (D14/E15, a true pair) read 0 whatever RD− did. Worth confirming with Gowin's IDE (to tell a toolchain
   fault from a board or bank one) and reporting to apicula. If it can be made to work, it would let long cables work.
@@ -191,7 +191,7 @@ Not MII pins for an external PHY: the PHY itself (`EthernetTX`, `EthernetRX`, `P
 pulses, clock recovery, squelch) goes into the chip, with the line pairs on pins (TD± on `uo_out[6:5]`, RD± on
 `ui_in[2:1]`, all four free) and the MII internal, on engine pins 8–20 as in `PioLoadTop`. Only the line driver
 parts stay outside (series resistors, magnetics, receive bias): a digital flow has no analog cells. Written
-2026-12-17; deadline 2027-01-18, and `cmos5l` as it is stays the fallback submission.
+2026-12-17; deadline 2027-01-18. The tag `cmos5lFallback` (`b8d07c3`) is the chip without the PHY.
 
 1. **Gates** (stop here if one fails): jitter margin at 6 clocks a bit; `make asicSynth` area and timing of the PHY
    at 60 MHz (16.7 ns period); whether the Tiny Tapeout flow takes a generated-clock SDC (`PNR_SDC_FILE`,
@@ -220,7 +220,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` builds `Build/Phy60/PioLoadTop.fs` (the
    PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` runs the whole top level
    at 60 MHz (`PioLoadTopEthernet60Tb`: both frames out and back). On the board ([T19](../../docs/Site/HardwareTests.md#hwT19)):
-   the T19 loopback at 120 MHz, 100 of 100 frames back unchanged (and 200 of 200 in a second run), the received line on the
+   the T19 loopback at 60 MHz, 100 of 100 frames back unchanged (and 200 of 200 in a second run), the received line on the
    analyser with the same burst lengths as at 120 MHz. The one physical test of what goes on the chip.
 3. **RTL: done (2026-12-17).** The PHY in `src/Ethernet` (one copy for FPGA and ASIC, 26a1802), the clocks-a-bit parameter
    (`PHY_MHZ`), and on the chip (trial branch, 1ab3ea9): the chip clock 60 MHz (`info.yaml`, `CLOCK_PERIOD` 16.667), the PHY
@@ -242,20 +242,21 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 5. **Tests.** An ASIC testbench (`PioAsicEthernetTb`), `EthernetLoop` formal at 6 clocks, `gl_test` with the loopback
    (TD to RD, as T19).
 6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
-   2027-01-08, else ship `cmos5l` unchanged.
+   2027-01-08, else ship the tag `cmos5lFallback`. Merged (2026-12-18 and 19); `gds` and `gl_test` pass on `cmos5l` (259cac5); the
+   precheck on the final `cmos5l` and the choice of what to ship are open (the list below).
 
-**Status 2026-12-18, what is left** (the plan above is done up to step 3; everything below is open unless marked).
+**Status 2026-12-19, what is left** (steps 1 to 5 of the plan are done and merged; the precheck of step 6 and the choice of what to ship are open; the entries below say which).
 - **Gate-level Ethernet test (step 5): done (2026-12-18).** `test/test.py` `ethernetLoopback`: `ui[7]` high, TD wired to RD
   (driven a quarter clock after the falling edge), both MACs loaded over the UART pin, one 25-byte frame out through the
   PHY and back through the receiver with a good FCS, over 200 changes on the transmit pair, no X on `uo_out`. Passes on the RTL
   (`make asicTest`) and on the routed netlist of the e28b103 `gds` run (35 minutes for the four tests, this one 21 at 115200
   baud). In CI since the `fastUart` push: the `synth` run passes 4 of 4 in 44 s (this test 27.7 s) now that the chip's UART is
   at 3 Mbaud.
-- **Host link at 3 Mbaud (branch `fastUart`, 2026-12-18).** `BAUD` 3_000_000 in `PioAsicTop` (10 core clocks a bit, exact).
+- **Host link at 3 Mbaud (merged as 43f11ba, 2026-12-19).** `BAUD` 3_000_000 in `PioAsicTop` (10 core clocks a bit, exact).
   On the FPGA (`make fastUartTop`): CRC check 252 of 252 four times and SPI loopback in both modes pass (HardwareTests.md,
-  "The host link at 3 Mbaud"). On the chip: `make sim` (71 benches), `make asicTest` (4 of 4) and the `synth` gate-level run
-  (4 of 4) pass; not on hardware. It found a stray start byte on `uo[0]` at reset (the core's flops are reset only after
-  `rst_n` is released), fixed with `bootN` from `ClockHalf` (8f23400, one gate). `gds` on that commit decides the merge.
+  "The host link at 3 Mbaud"). On the chip: `make sim` (71 benches then), `make asicTest` (4 of 4) and the `synth` gate-level run
+  (4 of 4) pass; on the board since, on `ChipFpgaTop`: T1, T3 and T15 at 3 Mbaud (2026-12-19). It found a stray start byte on `uo[0]` at reset (the core's flops are reset only after
+  `rst_n` is released), fixed with `bootN` from `ClockHalf` (8f23400, one gate). `gds` passed on it.
 - **FPGA build is the chip's top (merged into `cmos5l` as 259cac5 on 2026-12-19, from branch `chipClockTop`).** `Fpga/ChipFpgaTop.sv` replaces
   `PioLoadTop`: the 27 MHz oscillator's rPLL makes 60 MHz (`EthernetPLL`, `PHY_MHZ=60`) and `tt_um_pioEmulator` runs on it
   with its 30 MHz `clkHalf` (a `BUFG` under `-DFPGA_CLOCK_BUFFER`, the only functional edit in `src/` and inert for the ASIC; the other `src/` edits are the default `CLK_HZ` and timeouts of the host-link modules, which the chip overrides, and comments). One
@@ -289,9 +290,11 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
   flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
-- **`EthernetLoop` formal at 6 clocks a bit (step 5).** The proof is at the old setting.
+- **`EthernetLoop` formal at 6 clocks a bit (step 5): done (2026-12-19).** `bmc60` (700 clocks), `cover60` and `PairInputEquiv` pass, locally
+  and in CI (`make formalEthernet`, one parallel job each). Ideal wires and bounded: jitter and clock offset stay with the simulations
+  ([Formal](../../docs/Site/Formal.md#formalEthernet60)).
 - **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
-- **Precheck (step 6).** Not run: the Tiny Tapeout precheck is a manual trigger.
+- **Precheck (step 6).** Not run on the final `cmos5l`: the Tiny Tapeout precheck is a manual trigger (item 1 of the list above).
 - **Slow-corner margin.** `clkHalf` has about 11 % at the slow corner. Find the worst path (`gds` reports) and the reason
   the worst setup slack fell from +10.2 ns on `cmos5l` to +4.86 ns; I have not looked at which path it is.
 - **Slew and capacitance warnings.** 135 slew and 11 capacitance violations before the repair; after routing 22 slew (slow
@@ -302,13 +305,11 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   runs at 15 MHz (UART baud and frame timeout wrong by 2). Also: the exactness of 60.000 MHz for the ±100 ppm of 10BASE-T.
 - **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
   reads on the board (the default level of the input).
-- **Board regression (docs/Site/HardwareTests.md, the smoke set).** Passed once, on e28b103 (2026-12-17 to 18). Run again once on
-  the final RTL, and after any change to the engine, host link or PHY.
-- **What is on `cmos5l`.** The `idx` reset (be279c3), the receiver at 60 MHz in the FPGA's own copies (d5831b7) and the
-  write-up and architecture drafts (b8d07c3): none changes the chip beyond the reset. The ASIC trial commits (the PHY, the
-  strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) are only on `ethAsicTrial`.
-- **Write-up.** `docs/Writeup.md` has TODOs: the clocking story, which protocols to call unusual, what the formal proofs
-  found, the reason the RX FIFOs went back to flops, the warnings, the precheck, how to reproduce.
+- **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL (2026-12-19).** S1 to S6 (T15, T4, T1, T5,
+  T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top. Run it again after any change to the engine, host link or PHY.
+- **What is on `cmos5l`.** All of it: the ASIC trial (the PHY, the `ui[7]` strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) was
+  merged on 2026-12-18 (123e60a), the 3 Mbaud link on 2026-12-19 (43f11ba) and the FPGA's own top on 2026-12-19 (259cac5).
+- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread it for numbers once the precheck result is in.
 
 Open: the pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
 802.3's ±100 ppm for the transmitter.
