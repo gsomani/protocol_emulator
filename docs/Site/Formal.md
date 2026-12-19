@@ -5,7 +5,7 @@ order: 13
 ---
 
 {.lead}
-Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 39 SymbiYosys tasks in a few minutes; most are unbounded proofs. `make formalEthernet` runs four more, the 10BASE-T PHY's round trip, which take up to 25 minutes each, so the workflow gives each its own job. An equivalence check (`make formalNetlist`) links the SystemVerilog to the cells on the chip.
+Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 39 SymbiYosys tasks in a few minutes; most are unbounded proofs. `make formalEthernet` runs four more, the 10BASE-T PHY's round trip at 120 MHz and at the chip's 60 MHz, which take up to 16 minutes each, so the workflow gives each its own job. An equivalence check (`make formalNetlist`) links the SystemVerilog to the cells on the chip.
 
 {.crumb}
 **Level 1 · System.** Beside [the simulation tests](Testing.md): the FIFO, the clock divider, the whole instruction set, the SRAM program memory, both sides of the host link and the 10BASE-T PHY's round trip, each against a reference model or a set of properties.
@@ -52,7 +52,8 @@ A testbench checks the cases someone thought of. The three bugs the proofs found
 | `PioProgSram` | A `PioBlock` with the program in flops (FPGA) against one with it in the IHP SRAM macro (ASIC, registered read): pins, FIFO ports and IRQ flags equal on every clock | unbounded |
 | `HostLink` | [FrameParser](HostLink.md) against a model of the frame format (every event, index, byte, status and time-out); `ProgramLoader` writes only while the engine is stopped, never in the clock before it starts, every byte where it belongs; `DataPush` writes every word of a data frame into the staged TX FIFO the clock after its fourth byte (the frame's own word, never into a full FIFO), one `done` per frame with the right status, a commit hands over exactly the frame's words, a refused or failed frame's words are dropped, and nothing waits between frames | unbounded |
 | `HostTx` | [HostResponder](HostLink.md) against a reader of the frames it sends, for any byte sink: only whole, well-formed frames with a correct checksum; each acknowledgement sent once with its status and engine; each engine's RX words sent in FIFO order, once, unchanged, a FIFO popped only for the word about to go out; a waiting acknowledgement goes next; data alternates between the engines when both have words; a byte on offer stays until taken. `HostUartTx`: the line is the 8N1 waveform of each byte, `ready` exactly when idle | unbounded (the UART at the ASIC's 43 clocks per bit, and at 2 and 3) |
-| `EthernetLoop` | The [10BASE-T PHY](TopLevel.md#ethernetLoop): `EthernetTX` into `EthernetRX`, any frame from a MAC model (6 to 15 preamble nibbles, up to 4 data nibbles, link pulses before and after): every data nibble comes out on RXD in order with RX_DV, within 99 + 48 k clocks, then one end rise with RX_DV = 0 within 100 clocks of TX_EN going low, and no other rise of RX_CLK | 700 clocks (`abc bmc3`) |
+| `EthernetLoop` | The [10BASE-T PHY](TopLevel.md#ethernetLoop): `EthernetTX` into `EthernetRX`, any frame from a MAC model (6 to 15 preamble nibbles, up to 4 data nibbles, link pulses before and after): every data nibble comes out on RXD in order with RX_DV, within 99 + 48 k clocks, then one end rise with RX_DV = 0 within 100 clocks of TX_EN going low, and no other rise of RX_CLK; again at the chip's own settings (60 MHz, 6 clocks a bit, the receiver on both clock edges), within 70 + 24 k clocks | 700 clocks (`abc bmc3`) |
+| `PairInputEquiv` | `PairInputIdeal`, which the 60 MHz round trip uses in place of the receiver's input stage, equals the real `PairInput` for wires that change on a rising edge | 20 clocks |
 
 ## The instruction set in one step {#formalIsa}
 
@@ -88,6 +89,14 @@ The PHY's transmitter and receiver are joined pad to pad with ideal timing, and 
 
 The check found how much preamble the receiver needs. With 5 nibbles of `5` before the `D` it fails, in a frame that starts right after a link pulse: the pulse leaves the line reading high, so the frame's first edge is a bit boundary, the receiver loses a bit while it locks, and 16 bits to raise the carrier plus 8 for the delimiter no longer fit. From 6 nibbles on, every frame comes through; a real frame has 15.
 
+### At the chip's settings {#formalEthernet60}
+
+The chip's PHY is not the 120 MHz one: it runs on the 60 MHz chip clock with 6 clocks a bit (`PHY_60` in the checker, the settings of `src/PioAsicEthernet.sv`), so a nibble is 24 clocks, and its receiver samples the pair on both clock edges (`PairInput` with `HALF_SAMPLES`) to place an edge to half a clock. `bmc60` runs the same checker at those settings: it passes at 700 clocks with latency bounds of 70 clocks for the first data nibble and for the end rise (and 90; a bound of 50 fails at clock 245, since a data nibble can take 51 clocks), and a nibble `k` within 70 + 24 `k` clocks. `cover60` (frames of 2 data nibbles at most) reaches a frame with no data (step 232), a whole frame (293) and a link pulse after a frame (326), so `bmc60` cannot pass vacuously.
+
+The falling-edge flops are the one thing the single-clock proof (`abc bmc3`) cannot hold; turning on multiclock made each step take minutes by step 147. So these two tasks read `PairInputIdeal.sv`, the same module with the two falling-edge flops replaced by a wire. In the proof the transmitter's flops drive the wires, which change only just after a rising edge, so a falling-edge sample half a clock later sees what the first rising-edge flop takes one clock after it: at a rising edge the two falling-edge flops hold what `syncA` holds. `PairInputEquiv` proves that against the real `PairInput` for any wires that change on a rising edge (40 steps; a deliberately broken copy fails it).
+
+What the stand-in leaves out is what the falling-edge flops are for: a partner whose clock is not locked to ours, whose edges land at any point in a clock. Jitter tolerance, clock offset and skew are checked by simulation (`EthernetRX60Tb`, `EthernetRecording60Tb` with recordings of a real PHY), not by this proof.
+
 <snip src="Formal/EthernetLoopFormal.sv" title="EthernetLoopFormal.sv: the MAC model and the scoreboard"></snip>
 
 ## From the SystemVerilog to the chip {#formalEquiv}
@@ -107,7 +116,8 @@ The netlist is only as recent as the last GDS run. For a quicker check, `make as
 - A new acknowledgement is requested only when none is waiting: the host waits for each one, and `HostResponder` holds one request while another frame goes out (a second would overwrite it).
 - Host bytes arrive at least 2 clocks apart; the UART gives hundreds. With back-to-back bytes the last program word would be written in the very clock before the engine starts, too late for the SRAM.
 - Parameters are scaled down where the real ones would only slow the solver: FIFO depths 2 to 8, a time-out of 5 clocks, 2 words per data frame, a link pulse every 100 clocks instead of 16 ms. A load frame keeps its real 43 setting bytes and up to 64 words.
-- Three slow tasks pass but are not in `make formal`: `PioProgSram` `bmc` (20 clocks, about 35 minutes), `HostLink` `deep` (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes) and `EthernetLoop` `cover` (a frame with no data at clock 453, a link pulse after a frame at 551, a whole frame of 2 data nibbles at 575; about 20 minutes). The `EthernetLoop` `bmc` cannot pass vacuously: its latency assertions fail unless every frame comes through.
+- Three slow tasks pass but are in neither `make formal` nor `make formalEthernet`: `PioProgSram` `bmc` (20 clocks, about 35 minutes), `HostLink` `deep` (70 clocks with back-to-back bytes: a whole load frame, then data frames; about 20 minutes) and the 120 MHz `EthernetLoop` `cover` (a frame with no data at clock 453, a link pulse after a frame at 551, a whole frame of 2 data nibbles at 575; about 20 minutes). The `EthernetLoop` `bmc` cannot pass vacuously: its latency assertions fail unless every frame comes through. The 60 MHz `cover60` is in `make formalEthernet`.
+- The 60 MHz round trip has ideal wires and is bounded (700 clocks, a frame of up to 4 data nibbles). Jitter, skew and a partner's clock offset are not in it; `EthernetRX60Tb` and `EthernetRecording60Tb` cover them ([testing](Testing.md)).
 
 <details class="detail" data-level="1"><summary>Running one task by hand</summary><div class="detailBody">
 

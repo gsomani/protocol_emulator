@@ -240,8 +240,8 @@ lint:
 # Build/Formal/. Each entry is <Name>:<task>.
 #   make formal           formalTasks: the quick set (a few minutes)
 #   make formalEthernet   formalEthernetTasks: the 10BASE-T PHY's round trip at 120 MHz and at the chip's 60 MHz, with the cover that shows the
-#                         60 MHz proof is not vacuous and the equivalence that lets it use PairInputIdeal; about an hour in all, which is why the
-#                         formal workflow runs each of them as a job of its own, in parallel (make formalEthernet formalEthernetTasks=<entry>)
+#                         60 MHz proof is not vacuous and the equivalence that lets it use PairInputIdeal; half an hour in all (in CI: 6, 16, 7 and
+#                         under 1 minute), so the formal workflow runs each as a job of its own, in parallel (formalEthernetTasks=<entry>)
 # Two slow tasks are left out of both (run them by hand, see the README): PioProgSram:bmc (about 35 minutes) and HostLink:deep (about
 # 20 minutes), whose checkers' unbounded proofs are in. EthernetLoop:cover (the 120 MHz one, about 20 minutes) is also by hand: the bmc's
 # latency assertions already make every frame come through.
@@ -253,7 +253,7 @@ formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioF
                PioProgSram:prove PioProgSram:cover \
                HostLink:prove HostLink:bmc HostLink:cover \
                HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover
-# bmc: 120 MHz (about 7 minutes). bmc60 and cover60: the chip's PHY, 60 MHz (about 25 and 20 minutes). PairInputEquiv: PairInputIdeal, which
+# bmc: 120 MHz. bmc60 and cover60: the chip's PHY, 60 MHz. PairInputEquiv: PairInputIdeal, which
 # those two use in place of PairInput, equals it for wires that change on a rising edge.
 formalEthernetTasks ?= EthernetLoop:bmc EthernetLoop:bmc60 EthernetLoop:cover60 PairInputEquiv:bmc
 # The SRAM macro's behavioural model without `celldefine (read_slang keeps a cell's boundary, so the miter could not look inside it).

@@ -32,7 +32,7 @@ and [hardware tests](docs/Site/HardwareTests.md).
 
 ```sh
 make formal           # SymbiYosys proofs of Formal/*.sby, 39 tasks (a few minutes; the formal workflow runs it on every push)
-make formalEthernet   # the 10BASE-T PHY's round trip at 120 and 60 MHz, with the cover and the equivalence it needs: 4 tasks, up to 25 minutes each (one parallel job of the workflow each)
+make formalEthernet   # the 10BASE-T PHY's round trip at 120 and 60 MHz, with the cover and the equivalence it needs: 4 tasks, up to 16 minutes each (one parallel job of the workflow each)
 make gdsNetlist       # fetch the tt_submission artifact of the latest successful gds run into Build/Gds/
 make formalNetlist    # equivalence: that run's src/*.sv against its routed gate-level netlist (EQY)
 make asicSynth        # the gds workflow's flow up to synthesis, locally (~1 minute; same LibreLane as CI, no container)

@@ -278,13 +278,13 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   re-run on the board.
 - **Left to do after the merge (2026-12-19).** In order of importance:
   1. Start the Tiny Tapeout precheck on `cmos5l` (the manual job of the `gds` workflow; the token cannot).
-  2. Decide the submission by 2027-01-08: `cmos5l` as it is, or the tag `cmos5lFallback` (`fe5f416`, the last state before the
-     chip's own top reached the FPGA flow; the chip's RTL differs only in the `ClockHalf.sv` buffer and in defaults and comments).
-  3. The demo board's UART bridge at 3 Mbaud: expected to work (the board supplies the 60 MHz clock); not tried.
-  4. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
+  2. Decide the submission by 2027-01-08: `cmos5l` as it is, or the tag `cmos5lFallback` (`b8d07c3`, 2026-12-18): the chip before the
+     10BASE-T PHY went on it (no PHY, a 30 MHz chip clock, the host link before the 3 Mbaud change). `cmos5l` has 42 more commits;
+     19 files of `src/` and `info.yaml` differ (the PHY, `ClockHalf.sv`, the SDC, the pad and top changes, the 3 Mbaud link).
+  3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
      old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-  5. The two unexplained failures above (the first run after a bitstream load, the 280-frame duplex run).
-  6. Housekeeping, done 2026-12-19: `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
+  4. The two unexplained failures above (the first run after a bitstream load, the 280-frame duplex run).
+  5. Housekeeping, done 2026-12-19: `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
      `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
 - **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
   logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other

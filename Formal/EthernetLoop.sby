@@ -1,12 +1,13 @@
-# The 10BASE-T PHY's round trip: EthernetTX into EthernetRX (see EthernetLoopFormal.sv).  Run: make formal
+# The 10BASE-T PHY's round trip: EthernetTX into EthernetRX (see EthernetLoopFormal.sv).  Run: make formalEthernet
 # bmc60 and cover60: the same at the chip's settings (60 MHz, 6 clocks a bit, the receiver on both edges, as src/PioAsicEthernet.sv), with
 #   PairInputIdeal.sv in place of PairInput.sv (single clock: the falling-edge flops are their ideal-wire equivalent, proved in
-#   PairInputEquiv.sby) and latency bounds of 70 clocks. bmc60 passes at 700 clocks with 70 and with 90 (about 25 minutes);
-#   50 fails (a nibble can take 51 clocks). cover60 has not been run.
+#   PairInputEquiv.sby) and latency bounds of 70 clocks. bmc60 passes at 700 clocks with 70 and with 90 (about 16 minutes in CI);
+#   50 fails (a nibble can take 51 clocks). cover60 (2 data nibbles at most; about 7 minutes in CI) reaches a frame with no data (step 232),
+#   a whole frame (293) and a link pulse after a frame (326), so bmc60 is not vacuous.
 #   bmc     700 clocks: one frame (6-15 preamble nibbles, up to 4 data nibbles) with link pulses before and after it;
-#           abc bmc3 (about 7 minutes; smtbmc with bitwuzla took over 15 minutes for 100 clocks at this depth)
+#           abc bmc3 (about 6 minutes in CI; smtbmc with bitwuzla took over 15 minutes for 100 clocks at this depth)
 #   cover   (2 data nibbles at most) a whole frame, a frame with no data, a link pulse after a frame; about 20 minutes,
-#           not in make formal
+#           by hand (cover60 is in make formalEthernet)
 
 [tasks]
 bmc
