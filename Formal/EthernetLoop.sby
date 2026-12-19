@@ -1,4 +1,8 @@
 # The 10BASE-T PHY's round trip: EthernetTX into EthernetRX (see EthernetLoopFormal.sv).  Run: make formal
+# bmc60 and cover60: the same at the chip's settings (60 MHz, 6 clocks a bit, the receiver on both edges, as src/PioAsicEthernet.sv), with
+#   PairInputIdeal.sv in place of PairInput.sv (single clock: the falling-edge flops are their ideal-wire equivalent, proved in
+#   PairInputEquiv.sby) and latency bounds of 70 clocks. bmc60 passes at 700 clocks with 70 and with 90 (about 25 minutes);
+#   50 fails (a nibble can take 51 clocks). cover60 has not been run.
 #   bmc     700 clocks: one frame (6-15 preamble nibbles, up to 4 data nibbles) with link pulses before and after it;
 #           abc bmc3 (about 7 minutes; smtbmc with bitwuzla took over 15 minutes for 100 clocks at this depth)
 #   cover   (2 data nibbles at most) a whole frame, a frame with no data, a link pulse after a frame; about 20 minutes,
@@ -7,21 +11,31 @@
 [tasks]
 bmc
 cover
+bmc60
+cover60
 
 [options]
 bmc: mode bmc
 bmc: depth 700
 cover: mode cover
 cover: depth 650
+bmc60: mode bmc
+bmc60: depth 700
+cover60: mode cover
+cover60: depth 650
 
 [engines]
 bmc: abc bmc3
 cover: smtbmc bitwuzla
+bmc60: abc bmc3
+cover60: smtbmc bitwuzla
 
 [script]
 plugin -i slang
 bmc: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv EthernetLoopFormal.sv --top EthernetLoopFormal
 cover: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInput.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv EthernetLoopFormal.sv --top EthernetLoopFormal -G MAX_DATA=2
+bmc60: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInputIdealWrapper.sv PairInputIdeal.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv EthernetLoopFormal.sv --top EthernetLoopFormal -G PHY_60=1 -G DATA_LATENCY=70 -G END_LATENCY=70
+cover60: read_slang ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv PairInputIdealWrapper.sv PairInputIdeal.sv ManchesterRX.sv MIIRXAlign.sv EthernetRX.sv EthernetLoopFormal.sv --top EthernetLoopFormal -G MAX_DATA=2 -G PHY_60=1 -G DATA_LATENCY=70 -G END_LATENCY=70
 prep -top EthernetLoopFormal
 
 [files]
@@ -30,6 +44,8 @@ prep -top EthernetLoopFormal
 ../src/Ethernet/TXDriver.sv
 ../src/Ethernet/EthernetTX.sv
 ../src/Ethernet/PairInput.sv
+PairInputIdeal.sv
+PairInputIdealWrapper.sv
 ../src/Ethernet/ManchesterRX.sv
 ../src/Ethernet/MIIRXAlign.sv
 ../src/Ethernet/EthernetRX.sv

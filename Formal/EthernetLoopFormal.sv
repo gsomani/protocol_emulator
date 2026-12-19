@@ -1,4 +1,5 @@
-// Formal round trip of the 10BASE-T PHY: EthernetTX's pads wired straight into EthernetRX's inputs, at 120 MHz, ideal
+// Formal round trip of the 10BASE-T PHY: EthernetTX's pads wired straight into EthernetRX's inputs, at 120 MHz (PHY_60 = 1: at the
+// chip's 60 MHz, 6 clocks a bit, with the settings of src/PioAsicEthernet.sv), ideal
 // timing (no jitter, no skew between the wires, no delay on the line).
 //
 // A MAC model drives TXD / TX_EN as the PIO engine would, changing them one clock after each rise of TX_CLK: an idle
@@ -32,7 +33,8 @@ module EthernetLoopFormal #(
     parameter int MAX_DATA          = 4,          // data nibbles in the frame, at most
     parameter int NLP_PERIOD_CLOCKS = 100,        // link pulses: scaled down from 16 ms so that they come into the bound
     parameter int DATA_LATENCY      = 100,        // clocks from the first data nibble on TXD to its rise of RX_CLK, at most (99)
-    parameter int END_LATENCY       = 100         // clocks from TX_EN low at the MAC to the end rise of RX_CLK, at most (66-92)
+    parameter int END_LATENCY       = 100,        // clocks from TX_EN low at the MAC to the end rise of RX_CLK, at most (66-92)
+    parameter bit PHY_60            = 1'b0        // 1: the chip's PHY (src/PioAsicEthernet.sv): 60 MHz, 6 clocks a bit, the receiver on both edges
 ) (
     input  logic       clk,
     input  logic       rstN,
@@ -41,7 +43,7 @@ module EthernetLoopFormal #(
     input  logic       stopIn,                    // free: end the frame here (instead of another data nibble)
     input  logic [3:0] nibbleIn                   // free: the data nibble to send
 );
-    localparam int CLOCKS_PER_NIBBLE = 48;
+    localparam int CLOCKS_PER_NIBBLE = PHY_60 ? 24 : 48;       // four bits of 12 or 6 clocks
     localparam int COUNT_BITS        = $clog2(MAX_DATA + 1);
 
     logic pastValid = 1'b0;
@@ -54,13 +56,15 @@ module EthernetLoopFormal #(
     // ---------------------------------------------------------------- the PHY, transmitter into receiver
     logic       enableTX, clockTX, busyTX, plusTD, minusTD;
     logic [3:0] dataTX;
-    EthernetTX #(.NLP_PERIOD_CLOCKS(NLP_PERIOD_CLOCKS)) transmitter (
+    EthernetTX #(.NLP_PERIOD_CLOCKS(NLP_PERIOD_CLOCKS), .NLP_PULSE_CLOCKS(PHY_60 ? 6 : 12), .CLOCKS_PER_HALF_BIT(PHY_60 ? 3 : 6),
+                 .START_OF_IDLE_CLOCKS(PHY_60 ? 18 : 36)) transmitter (
         .clk(clk), .rstN(rstN), .enableTX(enableTX), .dataTX(dataTX), .clockTX(clockTX), .busy(busyTX),
         .plusTD(plusTD), .minusTD(minusTD));
 
     logic       lineRX, validRX, clockRX, carrier;
     logic [3:0] dataRX;
-    EthernetRX receiver (
+    EthernetRX #(.HALF_SAMPLES(PHY_60), .CLOCKS_PER_BIT(PHY_60 ? 6 : 12), .FRACTION(PHY_60 ? 64 : 32), .HIGH_CLOCKS(PHY_60 ? 10 : 20),
+                 .MIN_PERIOD(PHY_60 ? 20 : 40)) receiver (
         .clk(clk), .rstN(rstN), .plusRX(plusTD), .minusRX(minusTD), .lineRX(lineRX), .dataRX(dataRX),
         .validRX(validRX), .clockRX(clockRX), .carrier(carrier));
 
