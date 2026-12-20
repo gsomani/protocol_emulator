@@ -59,7 +59,7 @@ transmitter into receiver; our PHY on the board, looped back (T19, first at 120 
 branch with an area gate (+5 %) and a clock gate (the core's longest path is about 23 ns, the PHY needs 6 clocks a bit,
 so the PHY runs on the chip clock and the core on half of it). The trial was to merge only if gds, the gate-level test and
 the precheck all passed in time, otherwise `cmos5l` ships unchanged. gds and the gate-level test passed and it merged into
-`cmos5l` on 2026-12-18; the precheck has not been run on it (open, section 8). The tag `cmos5lFallback` marks the last
+`cmos5l` on 2026-12-18; the precheck, run on it on 2026-12-20 (d1fb541), passed. The tag `cmos5lFallback` marks the last
 `cmos5l` without the PHY, so the submission can go back to it.
 
 **A faster host link (18 to 19 December).** 115200 baud is slow next to an Ethernet engine: loading the two MAC programs and one
@@ -183,7 +183,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 | DRC, LVS, antenna | at `75f8fdb`: KLayout DRC clear; LVS clear; antenna violations repaired to 0 (0 net, 0 pin). Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
 | Warnings left | max slew in two corners (slow and typical) and max capacitance in all three, reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on, and whether they matter, is open: the per-corner reports are in the `GDS_logs` artifact (330 MB), not read |
 | Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take 44 s |
-| Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December, before the PHY |
+| Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December (before the PHY) and on 20 December on the final `cmos5l` (d1fb541): 10 min, the KLayout DRC with the PDK deck 7 min 52 s |
 
 ## 8. Limits, stated plainly
 
@@ -196,8 +196,8 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
   whether whoever runs the chip sets the clock from `info.yaml` is not known. With 30 MHz in, the core runs at 15 MHz and the UART
   baud and the frame timeout are wrong by 2. The PHY's tolerance (about ±100 ppm) needs the board's 60 MHz to be that exact.
 - Open: what a floating `ui[7]` reads on the board (low holds the PHY in reset).
-- Open: the Tiny Tapeout precheck on the final commit, the slew and capacitance warnings, and the board smoke set on the final RTL.
-- Not checked: other internal flops without a reset; the gate-level tests see only what reaches `uo_out` on their four paths.
+- Open: the slew and capacitance warnings, and the board smoke set on the final RTL.
+- Checked 2026-12-20: every flop of the routed netlist for a value that never becomes known in the four gate-level tests (`Tools/GateLevelXCensus.py`): 859 of 2,994 never do, all storage and data paths the tests do not reach, none a counter, pointer, state or flag. Not shown: a flop an untested scenario leaves X.
 - Analog parts of 10BASE-T (line driver, magnetics, receive bias) are outside the chip.
 
 ## 9. How to reproduce

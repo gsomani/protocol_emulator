@@ -8,9 +8,9 @@ precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/4
 
 ## Open (2026-12-20)
 
-1. Read the precheck result of the `gds` run on the head of `cmos5l` (`gds` passed on 24f0d26, and `cmos5l` is the submission, decided
-   2026-12-20). The `precheck` job runs after `gds` on every push now (about 10 minutes; it was a manual job until 2026-12-20). The
-   last pass was on the SRAM build alone (2026-12-15); the PHY, the clocking and the 3 Mbaud link are new since.
+1. **Done (2026-12-20): the precheck passed on `d1fb541`, the head of `cmos5l` (run 2026-12-20, `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s).** All eight checks pass (KLayout pin label, PDK DRC deck, zero area, top macro
+   name, forbidden layers, prBoundary, pins, Verilog syntax). It runs after `gds` on every push now (it was a manual job until 2026-12-20).
+   The earlier pass was on the SRAM build alone (2026-12-15); this one has the PHY, the clocking and the 3 Mbaud link.
 2. `make formalNetlist` (`Formal/AsicNetlist.eqy`): equivalence of the routed netlist with the RTL. **It fails on the SRAM build**
    (run on the 259cac5 `gds` artifact, 2026-12-19): the source side does not know the macros `RM_IHPSG13_2P_64x32_c2` and
    `RM_IHPSG13_1P_64x16_c2`, and the netlist side has no logic model for them. The flow was written for the build without macros
@@ -32,7 +32,7 @@ duty cycle, the frame size, a floating `ui[7]`, the ship decision) are in `Fpga/
 - `RUN_KLAYOUT_DRC` 1 / `RUN_MAGIC_DRC` 0 are in the part of `src/config.json` the template marks "DO NOT CHANGE". Reviewed
   2026-12-19: Magic's rules reject the IHP SRAM macros (76,906 errors, all inside them, 070edb1), the KLayout deck is the PDK's and
   the one the Tiny Tapeout precheck runs, and on the 259cac5 `gds` run "KLayout DRC errors clear", LVS "match uniquely", antenna
-  and routing DRC clear. The precheck on the final `cmos5l` (item 1) is what settles it for the shuttle.
+  and routing DRC clear. The precheck on the final `cmos5l` (item 1) passed, which settles it for the shuttle.
 
 ## Where things stand
 

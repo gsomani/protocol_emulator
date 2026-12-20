@@ -5,14 +5,13 @@
 What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
 
-**Waiting on CI:**
-1. Read the Tiny Tapeout precheck result of the `gds` run on the head of `cmos5l` (if it fails, the way back is the tag `cmos5lFallback`). The
-   `precheck` job runs after `gds` on every push since 2026-12-20, about 10 minutes (it was a manual job before). It also settles the
-   KLayout-only DRC setting (`Asic/TODO.md`).
+**CI, done:**
+1. **The Tiny Tapeout precheck passed on `d1fb541`, the head of `cmos5l` (run 2026-12-20, `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s)**, so it settles the KLayout-only DRC setting too (`Asic/TODO.md`). All seven workflows pass on
+   that commit. The precheck runs after `gds` on every push since 2026-12-20; the tag `cmos5lFallback` is not needed.
 
 **Decided (2026-12-20): ship `cmos5l`.** `gds` passed on the head 24f0d26 (the first attempt of the run, 18:44 to 20:29 UTC on
 2026-12-19, 1 h 45 min), and on the merge 259cac5 before it; the other six workflows pass too. The tag `cmos5lFallback` (`b8d07c3`,
-the chip without the PHY) stays as a record and is not the submission; it was the way back if the precheck or `gds` failed.
+the chip without the PHY) stays as a record and is not the submission; it was the way back if the precheck or `gds` failed; neither did.
 
 **Checks not done yet:**
 2. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
@@ -270,7 +269,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    (TD to RD, as T19).
 6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
    2027-01-08, else ship the tag `cmos5lFallback`. Merged (2026-12-18 and 19); `gds` and `gl_test` pass on `cmos5l` (259cac5); the
-   precheck on the final `cmos5l` and the choice of what to ship are open ("Open tasks" at the top).
+   precheck passed on the final `cmos5l` (d1fb541) and the choice is made: ship `cmos5l` ("Open tasks" at the top).
 
 **Status 2026-12-19, what was done** (steps 1 to 5 of the plan are done and merged; the precheck of step 6 and the choice of what to ship are open: "Open tasks" at the top).
 - **Gate-level Ethernet test (step 5): done (2026-12-18).** `test/test.py` `ethernetLoopback`: `ui[7]` high, TD wired to RD
@@ -298,8 +297,8 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   Pico partner built for 3 Mbaud): plain 5 of 5, duplex 10 of 11.
   CI: all seven workflows passed on 521a43d on the branch (the first push with the `ClockHalf.sv` buffer), `gds` and `formal`
   included. On 06e355f `gds` was cancelled by the next push. On the merge, 259cac5 on `cmos5l`, at 15:06 UTC: `docs`, `formal`,
-  `fpga`, `site`, `synth` and `test` passed, and `gds` passed too (14:14 to 15:41 UTC, 1 h 26 min). The Tiny Tapeout precheck has to
-  be started by hand on `cmos5l`.
+  `fpga`, `site`, `synth` and `test` passed, and `gds` passed too (14:14 to 15:41 UTC, 1 h 26 min). The Tiny Tapeout precheck was a manual job
+  then; it passed on d1fb541 (2026-12-20).
   The first run after a bitstream load that failed with "no acknowledgement" (seen on T15 and T11; the retry passed) is explained
   (2026-12-20): `openFPGALoader`'s USB access to the FT2232, not the bitstream or the chip; any open and close of the port first
   cures it (HardwareTests.md, troubleshooting). The one duplex run at 3 Mbaud that counted 280 frames when 100 were sent did not recur in 58 clean duplex runs since
@@ -312,7 +311,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top. Run it again after any change to the engine, host link or PHY.
 - **What is on `cmos5l`.** All of it: the ASIC trial (the PHY, the `ui[7]` strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) was
   merged on 2026-12-18 (123e60a), the 3 Mbaud link on 2026-12-19 (43f11ba) and the FPGA's own top on 2026-12-19 (259cac5).
-- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread it for numbers once the precheck result is in.
+- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread for numbers done 2026-12-20, with the precheck result in.
 - **Housekeeping, done 2026-12-19:** `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
   `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
 
