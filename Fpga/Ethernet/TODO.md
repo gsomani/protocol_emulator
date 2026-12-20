@@ -6,27 +6,28 @@ What is left, in order of importance. The rest of the file is the record of what
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
 
 **For you (the repo cannot do these):**
-1. Start the Tiny Tapeout precheck on `cmos5l`: the manual `workflow_dispatch` run of the `gds` workflow (the token cannot), about
+1. Start the Tiny Tapeout precheck on `cmos5l` (if it fails, the way back is the tag `cmos5lFallback`): the manual `workflow_dispatch` run of the `gds` workflow (the token cannot), about
    10 minutes after `gds`. It also settles the KLayout-only DRC setting (`Asic/TODO.md`).
-2. Decide the submission by 2027-01-08: `cmos5l` as it is, or the tag `cmos5lFallback` (`b8d07c3`, 2026-12-18): the chip before the
-   10BASE-T PHY went on it (no PHY, a 30 MHz chip clock, the host link before the 3 Mbaud change). `cmos5l` has 42 more commits;
-   19 files of `src/` and `info.yaml` differ (the PHY, `ClockHalf.sv`, the SDC, the pad and top changes, the 3 Mbaud link).
+
+**Decided (2026-12-20): ship `cmos5l`.** `gds` passed on the head 24f0d26 (the first attempt of the run, 18:44 to 20:29 UTC on
+2026-12-19, 1 h 45 min), and on the merge 259cac5 before it; the other six workflows pass too. The tag `cmos5lFallback` (`b8d07c3`,
+the chip without the PHY) stays as a record and is not the submission; it was the way back if the precheck or `gds` failed.
 
 **Checks not done yet:**
-3. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
+2. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
    flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
-4. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
+3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-5. The two unexplained failures: the first run after a bitstream load ("no acknowledgement" on T15 and T11), and the 280-frame
+4. The two unexplained failures: the first run after a bitstream load ("no acknowledgement" on T15 and T11), and the 280-frame
    duplex run at 3 Mbaud (in the "FPGA build is the chip's top" entry).
-6. The gate-level X sweep (below).
-7. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
-8. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
+5. The gate-level X sweep (below).
+6. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
+7. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
 
 **Decisions and unknowns:**
-9. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
-10. What a floating `ui[7]` reads on the board (below).
-11. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+8. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
+9. What a floating `ui[7]` reads on the board (below).
+10. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.

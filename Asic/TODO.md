@@ -8,7 +8,7 @@ precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/4
 
 ## Open (2026-12-20)
 
-1. **For you:** start the Tiny Tapeout precheck on `cmos5l`: a manual `workflow_dispatch` run of the gds workflow, about 10 minutes
+1. **For you:** start the Tiny Tapeout precheck on `cmos5l` (`gds` passed on 24f0d26, and `cmos5l` is the submission, decided 2026-12-20): a manual `workflow_dispatch` run of the gds workflow, about 10 minutes
    after gds. The last one passed on the SRAM build alone (2026-12-15); the PHY, the clocking and the 3 Mbaud link are new since.
 2. `make formalNetlist` (`Formal/AsicNetlist.eqy`): equivalence of the routed netlist with the RTL. **It fails on the SRAM build**
    (run on the 259cac5 `gds` artifact, 2026-12-19): the source side does not know the macros `RM_IHPSG13_2P_64x32_c2` and
