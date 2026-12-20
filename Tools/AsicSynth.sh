@@ -121,7 +121,12 @@ cp "$work/$synthDir/yosys-synthesis.log" "$gdsDir/tt_submission/" 2> /dev/null |
 printf '{"commit": "%s", "dirty": %s}\n' "$(git rev-parse HEAD)" "$(git diff --quiet HEAD -- src info.yaml && echo false || echo true)" \
     > "$gdsDir/tt_submission/commit_id.json"
 echo "netlist: $gdsDir/tt_submission/$DESIGN.v (from $netlist)"
-grep -h -m1 "Chip area for" "$work/$synthDir"/reports/*.rpt "$work/$synthDir"/*.log 2> /dev/null | head -1 || true
+# the area of the final mapped netlist: reports/stat.rpt (the log's last "Chip area"); the log's first one, also in post_dff.rpt, is an
+# early estimate, about 2.5 times too small. The SRAM macros are not in it ("Area ... is unknown"): see their .lib files.
+area=$(grep -h "Chip area for" "$work/$synthDir/reports/stat.rpt" 2> /dev/null | tail -1)
+[ -n "$area" ] || area=$(grep -h "Chip area for" "$work/$synthDir"/*.log 2> /dev/null | tail -1)
+[ -n "$area" ] && echo "standard cells, the SRAM macros not included: ${area#"${area%%[! ]*}"}"
+true
 if [ "$lastDir" != "$synthDir" ]; then
     mkdir -p "$gdsDir/tt_submission/stats"
     python3 -I -c 'import json, sys; json.dump(json.load(open(sys.argv[1]))["metrics"], open(sys.argv[2], "w"), indent=1)' \

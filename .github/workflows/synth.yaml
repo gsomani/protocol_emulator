@@ -38,7 +38,8 @@ jobs:
           {
             echo "## Synthesis"
             echo '```'
-            grep -h -m1 "Chip area for" "$dir"/reports/*.rpt 2> /dev/null || true
+            # stat.rpt: the final mapped netlist (post_dff.rpt's figure is an early estimate); the SRAM macros are not in it
+            echo "standard cells, the SRAM macros not included: $(grep -h "Chip area for" "$dir"/reports/stat.rpt 2> /dev/null | tail -1 | sed 's/^ *//')"
             echo "cells: $(grep -cE '^\s*sg13cmos5l_' Build/Gds/local/tt_submission/tt_um_pioEmulator.v 2> /dev/null || echo none)"
             echo '```'
             echo "## Placement, CTS and global routing"
