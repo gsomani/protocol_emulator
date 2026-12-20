@@ -18,8 +18,8 @@ the chip without the PHY) stays as a record and is not the submission; it was th
    flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
 3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-4. The two unexplained failures: the first run after a bitstream load ("no acknowledgement" on T15 and T11), and the 280-frame
-   duplex run at 3 Mbaud (in the "FPGA build is the chip's top" entry).
+4. One unexplained failure: the duplex run at 3 Mbaud that counted 280 frames when 100 were sent (in the "FPGA build is the chip's
+   top" entry). Needs the Pico wired as S3 and a 3 Mbaud partner image; the soak script is ready.
 5. The gate-level X sweep (below).
 6. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
 7. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
@@ -302,9 +302,10 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   included. On 06e355f `gds` was cancelled by the next push. On the merge, 259cac5 on `cmos5l`, at 15:06 UTC: `docs`, `formal`,
   `fpga`, `site`, `synth` and `test` passed, and `gds` passed too (14:14 to 15:41 UTC, 1 h 26 min). The Tiny Tapeout precheck has to
   be started by hand on `cmos5l`.
-  Still open: the first run after a bitstream load that fails with "no acknowledgement" (seen on T15 and T11; the retry
-  passes), and the one duplex run at 3 Mbaud that counted 280 frames when 100 were sent (not reproduced in the next 10,
-  cause unknown). `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
+  The first run after a bitstream load that failed with "no acknowledgement" (seen on T15 and T11; the retry passed) is explained
+  (2026-12-20): `openFPGALoader`'s USB access to the FT2232, not the bitstream or the chip; any open and close of the port first
+  cures it (HardwareTests.md, troubleshooting). Still open: the one duplex run at 3 Mbaud that counted 280 frames when 100 were sent
+  (not reproduced in the next 10, cause unknown). `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
   re-run on the board.
 - **`EthernetLoop` formal at 6 clocks a bit (step 5): done (2026-12-19).** `bmc60` (700 clocks), `cover60` and `PairInputEquiv` pass, locally
   and in CI (`make formalEthernet`, one parallel job each). Ideal wires and bounded: jitter and clock offset stay with the simulations

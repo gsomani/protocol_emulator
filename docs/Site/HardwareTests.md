@@ -673,7 +673,7 @@ Findings:
 
 * The Dock's FT2232H bridge dropped off USB several times before the cable was changed (`ftdi_sio: failed to set baudrate`
   in the kernel log, `usb bulk write failed` from the loader, `/dev/ttyUSB0` gone). A direct USB-C to USB-C cable fixed it.
-* The first CRC run right after a bitstream load failed once with `no acknowledgement`; not explained (the later runs passed).
+* The first host session after a bitstream load fails with `no acknowledgement`, and the next passes. Explained on 2026-12-20: it is `openFPGALoader`'s access to the FT2232, not the bitstream. The first session after a load (12 of 12, whatever the pause, 0 to 10 s) and after `openFPGALoader --detect` alone, which does not reconfigure the FPGA (3 of 3), fails; a session that only opens and closes the port (9 of 9) makes the next one pass. Open and close `/dev/ttyUSB1` once after each load (or run the test twice).
 * Not run: the SPI loopback with the wire off MISO (step 6 of T4), the Pico tests and the 10BASE-T tests at 3 Mbaud, and
   the chip itself at 3 Mbaud (there is no chip on the table; the gate-level tests cover it).
 
@@ -717,6 +717,7 @@ The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pin
 | T1 wrong bytes, not timeouts | Bank voltage or signal integrity (long wires, no ground), wrong baud |
 | Only some byte values fail | Check wiring noise first; the rotating test character makes failures periodic every 95 rounds |
 | Pico LED stays off | Pico 2 W (no GP25 LED), wrong binary flashed, or the first round has not finished |
+| `no acknowledgement` on the first run after `openFPGALoader`, the next run passes | The loader's USB access leaves the FT2232's serial channel needing one open and close (the bitstream is not at fault: `--detect` alone does it). Open and close the port once, or run again |
 | `Input/output error`, `bad checksum`, `no acknowledgement` in bursts | A stuck FT2232 channel of the Dock's serial bridge: `usbreset 0403:6010`, or unplug the Dock for about 10 s; a flash write can stop the same way ([T13](#hwT13)) |
 | `make -C Pico flash` prints `rebooting the Pico ... into BOOTSEL` and then `No accessible RP-series devices in BOOTSEL mode were found`; the Pico still lists as `c0de:cafe` and even `stty -F /dev/ttyACM0` never returns | The test binary on the Pico has hung, so it cannot take the 1200 baud reboot request. Unplug the Pico, hold BOOTSEL while plugging the cable back in (it lists as `2e8a:000f`), release, and run the flash again |
 | `openFPGALoader` shows no progress for minutes (a load takes about a minute) and `/dev/ttyUSB0` is missing | The Dock's bridge is stuck, usually after the logic analyser re-enumerated on the same bus. Kill the load, unplug the analyser, replug the Dock, check that both `/dev/ttyUSB0` and `/dev/ttyUSB1` are back, and load again with `timeout 150 openFPGALoader -b tangprimer20k --freq 2000000 <bitstream>` |
