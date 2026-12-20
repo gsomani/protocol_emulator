@@ -4,12 +4,13 @@ Status on 2026-12-19: **`cmos5l` is the submission and passes `gds`.** The SRAM 
 (`synthArea-fp-ant`, merged: the gds workflow, the gate-level test of the routed netlist (`gl_test`) and the Tiny Tapeout
 precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/49472308517). Since then the 10BASE-T PHY, the
 60 MHz chip clock with the core on its half (`ClockHalf`) and the 3 Mbaud host link went on, and `gds` passes on the merge
-(259cac5, 1 h 26 min). The precheck has not been run on the final `cmos5l`: it is a manual job, and the first item below.
+(259cac5, 1 h 26 min). The precheck (Tiny Tapeout's submission checks) runs in every `gds` run since 2026-12-20; its result on the final `cmos5l` is the first item below.
 
 ## Open (2026-12-20)
 
-1. **For you:** start the Tiny Tapeout precheck on `cmos5l` (`gds` passed on 24f0d26, and `cmos5l` is the submission, decided 2026-12-20): a manual `workflow_dispatch` run of the gds workflow, about 10 minutes
-   after gds. The last one passed on the SRAM build alone (2026-12-15); the PHY, the clocking and the 3 Mbaud link are new since.
+1. Read the precheck result of the `gds` run on the head of `cmos5l` (`gds` passed on 24f0d26, and `cmos5l` is the submission, decided
+   2026-12-20). The `precheck` job runs after `gds` on every push now (about 10 minutes; it was a manual job until 2026-12-20). The
+   last pass was on the SRAM build alone (2026-12-15); the PHY, the clocking and the 3 Mbaud link are new since.
 2. `make formalNetlist` (`Formal/AsicNetlist.eqy`): equivalence of the routed netlist with the RTL. **It fails on the SRAM build**
    (run on the 259cac5 `gds` artifact, 2026-12-19): the source side does not know the macros `RM_IHPSG13_2P_64x32_c2` and
    `RM_IHPSG13_1P_64x16_c2`, and the netlist side has no logic model for them. The flow was written for the build without macros
@@ -95,4 +96,4 @@ and max capacitance warnings remain (`Fpga/Ethernet/TODO.md`). 344 PSM power-gri
 - A `gds` run takes about 1 h 30 min on `cmos5l`; the `gl_test` of the routed netlist about 35 minutes for its four cocotb tests.
 - A push cancels the in-progress gds run on the same branch (`concurrency` in `.github/workflows/gds.yaml`).
 - Timing is signed off for the chip with the PHY (60 MHz `clk`, 30 MHz `clkHalf`, above) and was for the SRAM build alone (+4.25 ns in the
-  slow corner at 30 MHz). The precheck runs only in manual (`workflow_dispatch`) gds runs and takes about 10 min after gds.
+  slow corner at 30 MHz). The precheck runs after `gds` in every run (it was manual until 2026-12-20) and takes about 10 min.

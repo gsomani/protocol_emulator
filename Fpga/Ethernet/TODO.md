@@ -5,9 +5,10 @@
 What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
 
-**For you (the repo cannot do these):**
-1. Start the Tiny Tapeout precheck on `cmos5l` (if it fails, the way back is the tag `cmos5lFallback`): the manual `workflow_dispatch` run of the `gds` workflow (the token cannot), about
-   10 minutes after `gds`. It also settles the KLayout-only DRC setting (`Asic/TODO.md`).
+**Waiting on CI:**
+1. Read the Tiny Tapeout precheck result of the `gds` run on the head of `cmos5l` (if it fails, the way back is the tag `cmos5lFallback`). The
+   `precheck` job runs after `gds` on every push since 2026-12-20, about 10 minutes (it was a manual job before). It also settles the
+   KLayout-only DRC setting (`Asic/TODO.md`).
 
 **Decided (2026-12-20): ship `cmos5l`.** `gds` passed on the head 24f0d26 (the first attempt of the run, 18:44 to 20:29 UTC on
 2026-12-19, 1 h 45 min), and on the merge 259cac5 before it; the other six workflows pass too. The tag `cmos5lFallback` (`b8d07c3`,

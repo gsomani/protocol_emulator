@@ -183,7 +183,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 | DRC, LVS, antenna | at `75f8fdb`: KLayout DRC clear; LVS clear; antenna violations repaired to 0 (0 net, 0 pin). Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
 | Warnings left | max slew in two corners (slow and typical) and max capacitance in all three, reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on, and whether they matter, is open: the per-corner reports are in the `GDS_logs` artifact (330 MB), not read |
 | Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take 44 s |
-| Tiny Tapeout precheck | not run on the Ethernet design (a manual trigger); it passed on 15 December, before the PHY |
+| Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December, before the PHY |
 
 ## 8. Limits, stated plainly
 

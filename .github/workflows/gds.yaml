@@ -25,8 +25,8 @@ jobs:
           pdk: ihp-sg13cmos5l # or ihp-sg13g2
 
   precheck:
-    # precheck (DRC) takes ~4-5 hours, so it runs only when started by hand
-    if: github.event_name == 'workflow_dispatch'
+    # Tiny Tapeout's submission checks (KLayout DRC with the PDK deck, pin labels, pin positions, forbidden layers, boundary, names).
+    # About 10 minutes on this design (3.5 to 5 hours on the first design this guard was written for), so it runs on every push.
     needs: gds
     runs-on: ubuntu-26.04
     steps:
