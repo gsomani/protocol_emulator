@@ -19,7 +19,7 @@ the chip without the PHY) stays as a record and is not the submission; it was th
 3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
 4. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
-5. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
+5. The 60 MHz clock on a scope (not the analyser: its 24 Msps maximum cannot show a 60 MHz edge): its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
 
 **Decisions and unknowns:**
 6. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
@@ -348,7 +348,7 @@ The list is at the top of this file ("Open tasks"); these are the entries it poi
   - 60.000 MHz is exact: the RP2040's PWM divides its system clock by an even integer, and the search finds 120 MHz / 2. No rounding
     error at the divider; the crystal's own accuracy is what is left against the ±100 ppm of 10BASE-T.
   - Not known: the pin's waveform at 60 MHz (the duty cycle, which the PHY's falling-edge samples depend on) and the demo board's
-    clock tolerance. Look at it on a scope or the analyser, with the chip or the FPGA's clock input.
+    clock tolerance. Look at it on a scope (the analyser samples at 24 Msps at most, under the 120 MHz Nyquist rate of a 60 MHz clock), with the chip or the FPGA's clock input.
 - **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
   reads on the board (the default level of the input).
 - **Pad threshold and clock tolerance.** The pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
