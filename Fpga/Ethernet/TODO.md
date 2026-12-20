@@ -18,16 +18,14 @@ the chip without the PHY) stays as a record and is not the submission; it was th
    flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
 3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-4. One unexplained failure: the duplex run at 3 Mbaud that counted 280 frames when 100 were sent (in the "FPGA build is the chip's
-   top" entry). Needs the Pico wired as S3 and a 3 Mbaud partner image; the soak script is ready.
-5. The gate-level X sweep (below).
-6. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
-7. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
+4. The gate-level X sweep (below).
+5. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
+6. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
 
 **Decisions and unknowns:**
-8. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
-9. What a floating `ui[7]` reads on the board (below).
-10. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+7. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
+8. What a floating `ui[7]` reads on the board (below).
+9. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
@@ -304,8 +302,8 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   be started by hand on `cmos5l`.
   The first run after a bitstream load that failed with "no acknowledgement" (seen on T15 and T11; the retry passed) is explained
   (2026-12-20): `openFPGALoader`'s USB access to the FT2232, not the bitstream or the chip; any open and close of the port first
-  cures it (HardwareTests.md, troubleshooting). Still open: the one duplex run at 3 Mbaud that counted 280 frames when 100 were sent
-  (not reproduced in the next 10, cause unknown). `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
+  cures it (HardwareTests.md, troubleshooting). The one duplex run at 3 Mbaud that counted 280 frames when 100 were sent did not recur in 58 clean duplex runs since
+  (2026-12-20: 50 in a row and 8 cycles of three plain runs then a duplex run, the Pico partner rebuilt for 3 Mbaud); the cause is not known. `PioLoadTopRMII` (T16, T17) is not converted and still runs at 27 MHz, kept as it is by decision and not
   re-run on the board.
 - **`EthernetLoop` formal at 6 clocks a bit (step 5): done (2026-12-19).** `bmc60` (700 clocks), `cover60` and `PairInputEquiv` pass, locally
   and in CI (`make formalEthernet`, one parallel job each). Ideal wires and bounded: jitter and clock offset stay with the simulations
