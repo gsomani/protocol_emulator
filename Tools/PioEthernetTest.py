@@ -13,7 +13,13 @@ from PioEthernet import (
     MAC_RX_LOAD_ARGS,
     MAC_TX_LOAD_ARGS,
     MAX_FRAME_BYTES,
+    MAX_STORED_BYTES,
+    RECORD_WORDS,
     EthernetError,
+    RecordDecoder,
+    badFcs,
+    crcGood,
+    decodeRecord,
     dataFrames,
     ethernetFrame,
     fcs,
@@ -26,12 +32,10 @@ from PioEthernet import (
     loopback,
     loopbackFrames,
     parseLine,
-    RxDecoder,
     receiveFrames,
-    rxWords,
+    rxRecord,
     sendFrame,
     simFrames,
-    wordNibbles,
     withFcs,
     writeScript,
 )
@@ -91,7 +95,7 @@ class PioEthernetTest(unittest.TestCase):
             sent = [(w >> (4 * k)) & 0xF for w in words[1:] for k in range(8)][:words[0] + 1]
             self.assertEqual(sent, nibbles(lineBytes(frame)))
             self.assertEqual(parseLine(sent), frame)
-            self.assertTrue(fcsOk(parseLine(sent)))
+            self.assertEqual(fcsOk(parseLine(sent)), fcsOk(frame))
 
     def testParseLineRefusesABadStart(self):
         with self.assertRaises(EthernetError):
@@ -99,10 +103,10 @@ class PioEthernetTest(unittest.TestCase):
         with self.assertRaises(EthernetError):
             parseLine([5, 5, 5])
 
-    def testTheLargestFrameFillsTheFifo(self):
+    def testTheLargestFrameFillsTheChipsTxFifo(self):
         words = macWords(withFcs(bytes(MAX_FRAME_BYTES - 4)))
-        self.assertEqual(len(words), 512)
-        self.assertGreaterEqual(MAX_FRAME_BYTES, 1518)
+        self.assertEqual(len(words), 64)
+        self.assertEqual(MAX_FRAME_BYTES, 244)
         with self.assertRaises(EthernetError):
             withFcs(bytes(MAX_FRAME_BYTES - 3))
 
@@ -125,10 +129,11 @@ class PioEthernetTest(unittest.TestCase):
         self.assertEqual([w for f in link.frames[:-1] for w in parseDataFrame(f)], macWords(frame))
         self.assertEqual(link.frames[-1], goFrame())
 
-    def testSimFramesFitTheChipsReceiveFifoAndEndInTheMiddleOfAWord(self):
-        short, long = simFrames()
-        self.assertEqual((len(short), len(long)), (25, 38))               # not padded to 64: the chip's 16-word receive FIFO
-        self.assertNotEqual(len(lineBytes(long)) % 4, 0)
+    def testSimFramesEndInDifferentPlacesOfAWord(self):
+        frames = simFrames()
+        self.assertEqual([len(f) for f in frames], [25, 64, 101, 244, 70])
+        self.assertEqual([len(nibbles(f)) % 8 for f in frames], [2, 0, 2, 0, 4])
+        self.assertEqual([fcsOk(f) for f in frames], [True, True, True, True, False])
 
     def testScriptFilesMatchTheFrames(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -155,71 +160,89 @@ class PioEthernetTest(unittest.TestCase):
             self.assertEqual(line.split(":=", 1)[1].split(), expected.split(), name)
 
     def decode(self, words):
-        decoder, frames = RxDecoder(), []
+        decoder, frames = RecordDecoder(), []
         for word in words:
             frames += decoder.feed(word)
-        self.assertEqual(decoder.nibbles, [])
+        self.assertEqual(decoder.words, [])
         return frames
 
-    def testRxWordsOfThreeNibbles(self):
-        # samples 11 12 13 and the end 03 (RXD left at the last nibble), shifted in from the top
-        word = rxWords([1, 2, 3])
-        self.assertEqual(word, [0x03 << 27 | 0x13 << 22 | 0x12 << 17 | 0x11 << 12])
-        self.assertEqual(wordNibbles(word[0]), ([1, 2, 3], True))
+    def testCrcGoodIsTheFcsCheck(self):
+        for frame in simFrames():
+            self.assertEqual(crcGood(nibbles(frame)), fcsOk(frame))
+        self.assertFalse(crcGood(nibbles(badFcs(simFrames()[0]))))
 
-    def testAFullWordHasSixNibblesInBits31To2(self):
-        words = rxWords(list(range(1, 8)))
-        self.assertEqual(len(words), 2)
-        self.assertEqual(words[0] & 3, 0)
-        self.assertEqual(wordNibbles(words[0]), ([1, 2, 3, 4, 5, 6], False))
-        self.assertEqual(wordNibbles(words[1]), ([7], True))
+    def testARecordOfThreeNibbles(self):
+        record = rxRecord([1, 2, 3])
+        self.assertEqual(len(record), RECORD_WORDS)
+        self.assertEqual(record[0], 0x321 << 20)                   # at the top of the word, the first lowest
+        self.assertEqual(record[1:63], [0] * 62)
+        self.assertEqual(record[63], (7 - 3) | 62 << 4)            # 3 nibbles in the last word, 62 words of padding, FCS bad
+
+    def testAFullWordHasTheFirstNibbleInBits3To0(self):
+        record = rxRecord(list(range(1, 9)))
+        self.assertEqual(record[0], 0x87654321)
+        self.assertEqual(record[63] & 0x3FF, 7 | 62 << 4)          # ended with the word
 
     def testEveryLengthComesBack(self):
-        # the end sample alone in a word (a multiple of 6 nibbles), as the sixth sample (5 more), and between
-        for count in range(0, 20):
+        for count in list(range(0, 20)) + [500, 503, 504, 505, 600]:
             nibbleList = [(3 * i + 1) & 0xF for i in range(count)]
-            self.assertEqual(self.decode(rxWords(nibbleList)), [nibbleList], count)
-        self.assertEqual(len(rxWords([1] * 6)), 2)
-        self.assertEqual(len(rxWords([1] * 5)), 1)
+            got = self.decode(rxRecord(nibbleList))[0]
+            if count <= 504:
+                self.assertEqual((got.nibbles, got.cut), (nibbleList, False), count)
+            else:
+                self.assertEqual((got.nibbles, got.cut), (nibbleList[:504], True), count)
+                self.assertEqual(rxRecord(nibbleList)[63] & 0x3FF, 15)
+
+    def testTheFcsIsCheckedWhenTheFrameIsCut(self):
+        body = bytes(range(256)) + bytes(44)                          # 304 bytes with the FCS: more than our TX FIFO, as from a network
+        long = body + fcs(body)
+        got = self.decode(rxRecord(nibbles(long)))[0]
+        self.assertTrue(got.cut and got.fcsGood)
+        self.assertEqual(got.data(), long[:MAX_STORED_BYTES])
+        self.assertFalse(self.decode(rxRecord(nibbles(badFcs(long))))[0].fcsGood)
 
     def testSeveralFramesInOneStream(self):
         frames = [nibbles(f) for f in simFrames()]
-        self.assertEqual(self.decode(rxWords(frames[0]) + rxWords(frames[1]) + rxWords(frames[0])),
-                         [frames[0], frames[1], frames[0]])
+        got = self.decode(rxRecord(frames[0]) + rxRecord(frames[1]) + rxRecord(frames[4]))
+        self.assertEqual([g.nibbles for g in got], [frames[0], frames[1], frames[4]])
+        self.assertEqual([g.fcsGood for g in got], [True, True, False])
 
-    def testTheLargestFrameFitsTheRxFifo(self):
-        self.assertLessEqual(len(rxWords(nibbles(bytes(1518)))), 512)
-
-    def testBadWordsAreRefused(self):
-        with self.assertRaises(EthernetError):
-            wordNibbles(0x80000000)                    # full, but samples without RX_DV
-        with self.assertRaises(EthernetError):
-            wordNibbles(0x03 << 27 | 1)                # bits below the last nibble
+    def testBadRecordsAreRefused(self):
+        good = rxRecord([1, 2, 3])
+        for broken in (good[:-1] + [good[-1] | 1 << 11],              # status bits 31:11
+                       good[:-1] + [good[-1] & ~0xF | 9],              # bits 3:0 neither 0-7 nor 15
+                       good[:5] + [1] + good[6:],                      # a padding word not zero
+                       [good[0] | 1] + good[1:],                       # bits below the last nibbles
+                       good[:-1] + [15 | 3 << 4]):                     # cut with padding
+            with self.assertRaises(EthernetError):
+                decodeRecord(broken)
         with self.assertRaises(EthernetError):
             frameBytes([1, 2, 3])
 
     def testReceivedFramesComeBackWithTheirFcs(self):
         frame = simFrames()[1]
-        link = FakeLink(rxWords(nibbles(frame)))
+        link = FakeLink(rxRecord(nibbles(frame)))
         got = receiveFrames(link, 1)
         self.assertEqual(link.readEngines, {1})
-        self.assertEqual(frameBytes(got[0]), frame)
-        self.assertTrue(fcsOk(frameBytes(got[0])))
+        self.assertEqual(got[0].data(), frame)
+        self.assertTrue(got[0].fcsGood and not got[0].cut)
 
     def testLoopbackComparesEachFrameWithWhatCameBack(self):
-        frames = loopbackFrames(3)
-        self.assertEqual(len({len(f) for f in frames}), 3)
+        frames = loopbackFrames(8)
+        self.assertEqual(sorted({len(f) for f in frames}), [26, 47, 64, 65, 101, 128, 200, 244])
         self.assertTrue(all(fcsOk(f) for f in frames))
-        good = FakeLink([w for f in frames for w in rxWords(nibbles(f))])
+        good = FakeLink([w for f in frames for w in rxRecord(nibbles(f))])
         self.assertEqual(loopback(good, frames), [])
-        self.assertEqual(good.engines, [0, 0, 0, 0, 0, 0])            # one data frame and the go for each
         damaged = bytearray(frames[1])
         damaged[20] ^= 1
-        bad = FakeLink(rxWords(nibbles(frames[0])) + rxWords(nibbles(bytes(damaged))) + rxWords(nibbles(frames[2])[:-1]))
+        crcBad = rxRecord(nibbles(frames[2]))
+        crcBad[-1] &= ~(1 << 10)                                       # the bytes as sent, but the engine's CRC check failed
+        bad = FakeLink(rxRecord(nibbles(frames[0])) + rxRecord(nibbles(bytes(damaged))) + crcBad
+                       + [w for f in frames[3:] for w in rxRecord(nibbles(f))])
         problems = loopback(bad, frames)
         self.assertEqual(len(problems), 2)
         self.assertIn("frame 1: sent", problems[0])
-        self.assertIn("frame 2:", problems[1])
+        self.assertEqual(problems[1], "frame 2: bad FCS")
 
     def testZlibResidue(self):
         frame = ethernetFrame(b"x" * 100)

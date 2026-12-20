@@ -120,7 +120,7 @@ the Pico is the reference for every protocol.
 flowchart LR
     subgraph core["core, 30 MHz"]
         m0["engine 0<br/>EthMacTX.pio"]
-        m1["engine 1<br/>EthMacRX.pio"]
+        m1["engine 1<br/>EthMacRXFcs.pio<br/>FIFOs joined"]
     end
     subgraph phy["PHY, 60 MHz"]
         etx["EthernetTX<br/>Manchester, link pulses"]
@@ -169,13 +169,14 @@ flow additions that make this work: `Asic/README.md`).
 |---|---|
 | Asynchronous reads of program memory and FIFOs | One instruction per tick without a pipeline, but a longest path of about 23 ns, which caps the core at about 30 MHz |
 | Host link in RTL, not PIO | A second UART implementation sits next to the PIO one |
-| RX FIFOs in flops, 16 words | Frames received through the chip are limited to about 47 bytes, under the 64-byte Ethernet minimum |
+| RX FIFOs in flops, 16 words | An engine that receives much joins its FIFOs (`joinRx`, the RP2040's FJOIN_RX): the TX FIFO's 64-word macro becomes its RX FIFO and it can take no data from the host. The Ethernet receiver does, so it keeps the first 252 bytes of a frame; the multiplexers cost about 1,360 µm² (0.4 %) |
 | Two clock domains for Ethernet | A 60 MHz clock input; hold repair on the crossing; worst setup slack fell from +10.2 to +4.85 ns |
 | Bit-level protocols in PIO | High-rate ones (10 Mb/s Manchester) need a hardware PHY next to the engines |
 | No analog cells in a digital flow | Line driver, magnetics and receive bias stay off chip |
 
-**Open items:** the RX FIFO size against real Ethernet frames (a decision: 47 bytes today); the 60 MHz clock source and
+**Open items:** the 60 MHz clock source and
 its tolerance on the demo board (802.3 allows ±100 ppm); what a floating `ui[7]` reads on the board; the pads' input
 threshold, which sets the receive bias. Done since the first draft: timing in the three corners after routing (no setup or
-hold violations), and a gate-level run of a protocol (a 10BASE-T frame through the PHY and back, one of the four
-gate-level tests).
+hold violations), a gate-level run of a protocol (a 10BASE-T frame through the PHY and back, one of the four
+gate-level tests), and the received frame size: 252 bytes kept and the FCS checked on chip, with engine 1's FIFOs joined
+(2026-12-20, T19 on the FPGA: 100 of 100 frames of 26 to 244 bytes, bad FCS detected).

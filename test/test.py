@@ -10,8 +10,8 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, Timer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "Tools"))
-from PioEthernet import (BROADCAST, DEFAULT_ETHER_TYPE, DEFAULT_SOURCE, RxDecoder, dataFrames, fcsOk,  # noqa: E402
-                         frameBytes, goFrame, withFcs, macWords)
+from PioEthernet import (BROADCAST, DEFAULT_ETHER_TYPE, DEFAULT_SOURCE, RecordDecoder, dataFrames, fcsOk,  # noqa: E402
+                         goFrame, withFcs, macWords)
 from PioFrame import (ENGINE_BIT, RESP_ACK, RESP_DATA, LoadConfig, ProgramMeta, asicParameter, buildFrame,  # noqa: E402
                       loadMeta, parseResponses)
 
@@ -129,14 +129,22 @@ async def padInput(dut):
 # ---------------------------------------------------------------------------------------------------------------------
 # 10BASE-T through the chip: the PHY on (ui[7] high), the transmit pair looped back into the receive pair, the two MAC programs
 # loaded over the UART pin, one short frame sent. Mirrors Fpga/Sim/PioAsicEthernetTb.cpp. The programs are Fpga/Ethernet/EthMacTX.pio
-# and EthMacRX.pio as assembled (Build/EthMac*.hex and .json); the settings are ethMacTXLoadArgs and ethMacRXLoadArgs of the Makefile.
+# and EthMacRXFcs.pio as assembled (Build/EthMac*.hex and .json); the settings are ethMacTXLoadArgs and ethMacRXLoadArgs of the
+# Makefile. The receiver's FIFOs are joined (64 words): it gives one record of 64 words per frame, with the FCS check of the chip.
 # When Build/ has the assembled programs, the words below are compared with them.
 
 ETH_MAC_TX = ProgramMeta(words=[0x90A0, 0xC040, 0x6020, 0x20C0, 0x2020, 0x20A0, 0x7804, 0x2020, 0x0045, 0x20A0, 0xB042],
                          wrapBottom=0, wrapTop=10, sideSetCount=2, sideSetOpt=True)
 ETH_MAC_TX_CFG = LoadConfig(clkDiv=1.0, inBase=13, outBase=8, outCount=4, sideBase=12, autoPull=32, pinsOutInit=0x0, pinsDirInit=0x1F00)
-ETH_MAC_RX = ProgramMeta(words=[0xE025, 0x2025, 0x21A5, 0x4005, 0x00C7, 0x8020, 0x0000, 0x0041, 0x8020], wrapBottom=0, wrapTop=8)
-ETH_MAC_RX_CFG = LoadConfig(clkDiv=1.0, inBase=14, jmpPin=18, pinsDirInit=0x0)
+ETH_MAC_RX = ProgramMeta(words=[0x2024, 0xA04B, 0x4046, 0xA056, 0xA0C3, 0xA0E3, 0xE027, 0xE0A3, 0x2025, 0x21A5, 0x00C2,
+                         0x001D, 0x4004, 0x0047, 0xE027, 0x0084, 0xE040, 0x6060, 0x0002, 0x8020, 0x2025, 0x21A5, 0x00D6,
+                         0xE0A0, 0x00E2, 0x000B, 0xA0E2, 0xE047, 0x00A2, 0x000A, 0xA047, 0x0082, 0x0004, 0x8020, 0xA0E2,
+                         0x0004, 0xA02B, 0xE040, 0xA0E2, 0xA047, 0xA0C3, 0x0082, 0x0003, 0x8020, 0x001D, 0x4024, 0x40E6,
+                         0xA045, 0x4041, 0x4075, 0x8020],
+                         wrapBottom=0, wrapTop=50, relativeJumps=True)
+ETH_MAC_RX_CFG = LoadConfig(clkDiv=1.0, inBase=14, jmpPin=18, pinsDirInit=0x0, joinRx=True, statusSel=2, crcWidth=32,
+                            crcPoly=0xEDB88320, crcInit=0xFFFFFFFF, crcXorOut=0xFFFFFFFF, crcResidue=0xDEBB20E3, crcReflected=True,
+                            crcFeedIn=True)
 TX_ENGINE, RX_ENGINE = 0, 1
 PLUS_TD, MINUS_TD = 5, 6        # uo_out bits: the transmit pair
 
@@ -204,7 +212,7 @@ async def sendAndAck(dut, sink, frame, engine):
 
 @cocotb.test()
 async def ethernetLoopback(dut):
-    for name, meta in (("EthMacTX", ETH_MAC_TX), ("EthMacRX", ETH_MAC_RX)):
+    for name, meta in (("EthMacTX", ETH_MAC_TX), ("EthMacRXFcs", ETH_MAC_RX)):
         built = Path(__file__).resolve().parent.parent / "Build" / name
         if built.with_suffix(".hex").exists():
             assert loadMeta(str(built)).words == meta.words, f"{name}: the words in test.py are not the assembled program's"
@@ -223,10 +231,10 @@ async def ethernetLoopback(dut):
     edgesBefore = stats["edges"]
     await sendAndAck(dut, sink, goFrame(), TX_ENGINE)
 
-    decoder, received = RxDecoder(), []
+    decoder, received = RecordDecoder(), []
 
     def gotFrame(frames):
-        decoder.nibbles = []
+        decoder.words = []
         received.clear()
         for kind, payload in frames:
             if kind == RESP_DATA | ENGINE_BIT * RX_ENGINE:
@@ -235,7 +243,8 @@ async def ethernetLoopback(dut):
         return bool(received)
 
     await waitUntil(dut, sink, gotFrame, 1_200_000)
-    assert frameBytes(received[0]) == frame, f"sent {frame.hex()}, got {frameBytes(received[0]).hex()}"
-    assert fcsOk(frameBytes(received[0])), "bad FCS"
+    assert received[0].data() == frame and not received[0].cut, f"sent {frame.hex()}, got {received[0].data().hex()}"
+    assert fcsOk(received[0].data()), "bad FCS"
+    assert received[0].fcsGood, "the chip's FCS check says bad"
     assert stats["edges"] - edgesBefore > 200, f"only {stats['edges'] - edgesBefore} changes on the transmit pair"
     assert stats["unknown"] == 0, f"uo_out was not 0/1 {stats['unknown']} times"

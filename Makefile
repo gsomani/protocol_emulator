@@ -212,12 +212,16 @@ endif
 $(eval $(call scriptFrames,CrcHw_manifest.txt CrcHw_exp.txt,$(pioTool) Tools/CrcHwCheck.py Tools/PioCrcModel.py Pico/src/PioPrograms/CrcOffload.pio Pico/src/PioPrograms/XorProbe.pio,python3 Tools/CrcHwCheck.py script --dry-run $$(frameDir)/CrcHw_))
 
 # 10BASE-T: the transmit MAC on engine 0 and the receive MAC on engine 1 (settings in Tools/PioEthernet.py), the frames' words
-# and the go (an IRQ frame). On the ASIC target the frames are short (the chip's receive FIFO holds 47 bytes of a frame)
+# and the go (an IRQ frame): frames of 25 to 244 bytes, one with a bad FCS (PioEthernet.simFrames)
 ethMacTXLoadArgs := --clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 --pinsOutInit 0x0 --pinsDirInit 0x1F00
-ethMacRXLoadArgs := --engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0
+# the receive MAC of the RMII side demo (PioLoadTopRMII: 5-bit samples, no FCS check) and the chip's (EthMacRXFcs: records, the FCS
+# checked by the CRC unit, the FIFOs joined)
+ethMacRXRmiiLoadArgs := --engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0
+ethMacRXLoadArgs := --engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0 --joinRx --statusSel 2 --crcWidth 32 --crcPoly 0xEDB88320 --crcInit 0xFFFFFFFF --crcXorOut 0xFFFFFFFF --crcResidue 0xDEBB20E3 --crcReflected --crcFeed in
 $(eval $(call loadFrame,EthMacTX,$(ethMacTXLoadArgs)))
-$(eval $(call loadFrame,EthMacRX,$(ethMacRXLoadArgs)))
-$(eval $(call scriptFrames,$(foreach i,0 1 2,Eth_$(i).hex) Eth_go.hex Eth_go1.hex Eth_frames.txt,Tools/PioEthernet.py,python3 Tools/PioEthernet.py script --dry-run $$(frameDir)/Eth_))
+$(eval $(call loadFrame,EthMacRX,$(ethMacRXRmiiLoadArgs)))
+$(eval $(call loadFrame,EthMacRXFcs,$(ethMacRXLoadArgs)))
+$(eval $(call scriptFrames,$(foreach i,0 1 2 3 4,Eth_$(i).hex) Eth_go.hex Eth_go1.hex Eth_frames.txt,Tools/PioEthernet.py,python3 Tools/PioEthernet.py script --dry-run $$(frameDir)/Eth_))
 
 # the recorder of PioLoadTopRMII (EthRecorder): its reader on engine 1 (settings in Tools/EthRecorder.py) and the trigger words
 ethRecReadLoadArgs := --engine 1 --clkDiv 1 --inBase 21 --jmpPin 30 --setBase 6 --setCount 1 --sideBase 5 --outBase 5 --outCount 3 --inShift right --autoPush 32 --outShift right --pinsOutInit 0x0 --pinsDirInit 0xE0
@@ -433,18 +437,20 @@ recordingTX  := $(notdir $(basename $(filter Fpga/Ethernet/Recordings/TX%,$(reco
 $(buildDir)/EthernetRecording/Manifest.txt: $(recordings) Tools/EthRecorder.py
 	python3 Tools/EthRecorder.py manifest --out $@ $(recordings)
 
-# the ASIC top level with the PHY on and the pair looped back: the same frames (short ones, Build/FramesAsic) out and back; the
-# MII between the 60 MHz PHY and the 30 MHz core (Build/EthernetAsicRxWords.txt for PioEthernet.py decode)
+# the ASIC top level with the PHY on and the pair looped back: the frames of PioEthernet.py script out and back (EthMacRXFcs: the
+# FCS checked on the chip); the MII between the 60 MHz PHY and the 30 MHz core (Build/EthernetAsicRxWords.txt for PioEthernet.py decode)
 top_PioAsicEthernetTb := PioAsicEthernetDut
 src_PioAsicEthernetTb := Fpga/Sim/PioAsicEthernetTb.cpp Fpga/Sim/PioAsicEthernetDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
 vlx_PioAsicEthernetTb := -DFUNCTIONAL -CFLAGS -DUART_BAUD=$(asicBaud) -CFLAGS -DPHY_MHZ=60
-# the engine tests: PioBlockDut with 18 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
-# FIFOs of 16 words for the CRC blocks 11 to 15); the testbench writes the programs (Build/<Name>.hex and .json)
+# the engine tests: PioBlockDut with 19 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
+# FIFOs of 16 words for the CRC blocks 11 to 15, and for JOIN = 18 a TX FIFO of 16 words and an RX FIFO of 4, as the
+# chip's 64 and 16); the testbench writes the programs (Build/<Name>.hex and .json)
 engineSlotsSmIds  := 64'h104000
-engineSlotsFifos  := 128'h22222222222222224444422222222222
+engineSlotsFifos  := 128'h22222222222224224444422222222222
+engineSlotsRxFifos := 128'h22222222222222224444422222222222
 top_PioEngineTb      := PioBlockDut
 src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp Fpga/Sim/PioBlockDut.sv $(pioEngineSv)
-vlx_PioEngineTb      := -GN_BLOCKS=18 -GSM_IDS="$(engineSlotsSmIds)" -GFIFO_LOG2="$(engineSlotsFifos)"
+vlx_PioEngineTb      := -GN_BLOCKS=19 -GSM_IDS="$(engineSlotsSmIds)" -GFIFO_LOG2="$(engineSlotsFifos)" -GRX_FIFO_LOG2="$(engineSlotsRxFifos)"
 dep_PioEngineTb      := $(pioPrograms)
 
 $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $(frameDir)/AsicDataFull.hex $(frameDir)/AsicDataLong.hex &: Tools/AsicFrames.py Tools/PioFrame.py src/PioAsicTop.sv
@@ -452,7 +458,7 @@ $(frameDir)/AsicBlink.hex $(frameDir)/AsicBlinkBad.hex $(frameDir)/AsicPin.hex $
 
 loaderSim: $(frameDir)/AsicBlink.hex $(foreach t,$(tbName),$(simDir)/$(t)/V$(t)) $(loaderFrames) $(buildDir)/EthernetRecording/Manifest.txt
 	$(foreach t,$(tbName),$(call vlRun,$(t)))
-	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetAsicRxWords.txt --expect 2
+	python3 Tools/PioEthernet.py decode --file $(buildDir)/EthernetAsicRxWords.txt --expect 5
 	for r in $(recordingTX); do python3 Tools/EthRecorder.py compare --file Fpga/Ethernet/Recordings/$$r.txt --ours $(buildDir)/EthernetRecording/$${r}Ours.txt || exit 1; done
 	python3 Tools/SwdCapture.py --file $(buildDir)/SwdCapture.txt | grep -q "the target answered: 4 OK acknowledge(s), 1 WAIT, 0 FAULT" && echo "PASS: SwdCapture decodes the testbench's SWD waveform"
 

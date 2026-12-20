@@ -470,7 +470,7 @@ The words of a data packet are the command word, SYNC (32), PID (19), the data b
 
 <snip src="Pico/src/PioPrograms/UsbHostNrziCrc.pio" title="UsbHostNrziCrc.pio"></snip>
 
-## EthMacTX.pio and EthMacRX.pio: 10BASE-T MAC <span class="tag">MII nibbles, the frame and its FCS built on the host</span> {#ethMac}
+## EthMacTX.pio and EthMacRXFcs.pio: 10BASE-T MAC <span class="tag">MII nibbles, the frame built on the host, the FCS checked on the chip</span> {#ethMac}
 
 Ethernet at 10 Mb/s splits into a PHY, which puts bits on the wire (Manchester coding, link pulses, clock recovery), and a MAC, which builds and checks frames. The PHY is RTL on the chip's 60 MHz clock ([ours](TopLevel.md#ethernetPhy); on the FPGA in `ChipFpgaTop` the same, or the Dock's RTL8201F in [PioLoadTopRMII](TopLevel.md#pioLoadTopRMII), which is not converted to the chip's clocks yet), and the two engines are the MAC. They meet at the **MII**, as a real MAC and PHY do: a nibble at a time, at 2.5 MHz, with a clock from the PHY for each direction. Both programs need a PHY (the Pico has none), and both fit in 32 words with absolute jumps.
 
@@ -483,7 +483,7 @@ Ethernet at 10 Mb/s splits into a PHY, which puts bits on the wire (Manchester c
 | 18 | RX_DV | from the PHY (engine 1's `jmp pin`) |
 | 19 | RX_CLK | from the PHY |
 
-**The link is the bottleneck.** The host link carries about 11 kB/s at 115200 baud (about 300 kB/s at the chip's 3 Mbaud) and the line 1.25 MB/s, so neither program can stream: a frame goes out only once it is all in the TX FIFO, and a received frame waits in the RX FIFO until the host has read it. On the chip the TX FIFO is 64 words and the RX FIFO 16 (six samples a word, so a frame back is at most 47 bytes); the earlier board build had 512 words each, which held the longest frame either way.
+**The link is the bottleneck.** The host link carries about 11 kB/s at 115200 baud (about 300 kB/s at the chip's 3 Mbaud) and the line 1.25 MB/s, so neither program can stream: a frame goes out only once it is all in the TX FIFO, and a received frame waits in the RX FIFO until the host has read it. On the chip the TX FIFO is 64 words, so a frame sent is at most 244 bytes with its FCS. Engine 1 runs with its FIFOs joined (`--joinRx`, the RP2040's FJOIN_RX): its RX FIFO is then the TX FIFO's 64-word macro, not its own 16 words of flops, and it can take no data from the host, which a receiver does not need.
 
 ### EthMacTX.pio: transmit, engine 0 {#ethMacTX}
 
@@ -491,23 +491,34 @@ The host ([PioEthernet.py](HostTools.md#pioEthernet)) builds everything the line
 
 The program pulls the header, clears flag 0 (a go left over from before this frame must not start it), loads the count and waits for the go. Then for each nibble it waits for TX_CLK to rise and puts the nibble on TXD with TX_EN on (side-set), autopulling a word every 8 nibbles. One TX_CLK period after the last nibble it drops TX_EN, and the PHY ends the frame. The loop is four instructions, two of them waits on TX_CLK; a nibble period is 12 engine clocks at 30 MHz (10.8 at the earlier board's 27 MHz), so the loop never falls behind. The PHY takes TXD about 390 ns after TX_CLK rises; the nibble is there about 250 ns after (measured at 27 MHz).
 
-### EthMacRX.pio: receive, engine 1 {#ethMacRX}
+### EthMacRXFcs.pio: receive, engine 1 {#ethMacRX}
 
-The PHY gives one RX_CLK rise per nibble of the frame, with RX_DV high (it keeps the preamble and the delimiter to itself), and one more at the end with RX_DV low. The program samples five bits at every rise, RXD and RX_DV, and shifts six samples into a word. A sample with RX_DV high continues the frame. The end sample pushes its word as it is, so the host finds the frame's last word by bit 31 being clear. A frame of *N* nibbles is *N*/6 + 1 words: 507 for the longest frame (1518 bytes). It checks nothing: the host takes the nibbles back to bytes and checks the FCS (`RxDecoder` in PioEthernet.py). The program is nine instructions, 7 clocks a nibble (8 at the end of a word), and RX_CLK rises at least 9 clocks apart.
+The PHY gives one RX_CLK rise per nibble of the frame, with RX_DV high (it keeps the preamble and the delimiter to itself), and one more at the end with RX_DV low. At every rise with RX_DV high the program shifts the nibble into the ISR (`in pins, 4`, shift right) and pushes a word every 8 nibbles, so the words hold the frame's bytes in order, little endian. The same `in` feeds the [CRC unit](Engine.md#crcRegister), set for CRC-32, so the engine checks the FCS as the nibbles go by.
+
+Every frame gives one **record of 64 words**, the size of the joined FIFO, so the host always knows where a frame ends:
+
+| Words | What |
+|---|---|
+| 0–62 | The frame's nibbles, 8 to a word; the word with the last ones has them at its top. Then zero words up to word 62. Nibbles past 63 words (252 bytes) are not stored: the frame is *cut* |
+| 63 | Status: bits 3:0 = 7 − the nibbles in the last word (15 when cut), bits 9:4 = the zero words of padding, bit 10 = FCS good (the CRC register at the residue, `mov y, status` with `statusSel 2`) |
+
+A cut frame still feeds every nibble to the CRC unit, so the FCS of a frame of any length is checked; only its first 252 bytes reach the host. Between frames the program waits for RX_DV low, so a frame it joins in the middle is skipped. It is 51 instructions with relative jumps.
+
+The earlier `EthMacRX.pio` (5-bit samples, six to a word, no FCS check) stays for [PioLoadTopRMII](TopLevel.md#pioLoadTopRMII), the side demo on the Dock's own PHY.
 
 <details class="detail" data-level="1"><summary>Tests and limits</summary><div class="detailBody">
 
-**Simulation.** `PioAsicEthernetTb` runs the chip's top with our PHY at 60 MHz and the core at 30 MHz, TD looped into RD: two short frames go out bit for bit, nothing goes on the line before the go, TXD and TX_EN change at most `MAX_MII_DELAY` PHY clocks after TX_CLK rises (TX_CLK rises every 24 PHY clocks), and both frames come back nibble for nibble, their FCS checked by `PioEthernet.py decode` in `make sim`. (The earlier checks, on the board top level with the PHY at 120 MHz, were made by `PioLoadTopEthernetTb`, which is retired; `PioLoadTopRMIITb` did the same through the Dock's PHY, and is not built any more because that top is not converted to the chip's clocks yet.) `PioEthernetTest.py` checks the frame tool (FCS, words, the decoder) in `make sim`.
+**Simulation.** `PioAsicEthernetTb` runs the chip's top with our PHY at 60 MHz and the core at 30 MHz, TD looped into RD: five frames of 25, 64, 101, 244 and 70 bytes (the last with a bad FCS) go out bit for bit, nothing goes on the line before the go, TXD and TX_EN change at most `MAX_MII_DELAY` PHY clocks after TX_CLK rises (TX_CLK rises every 24 PHY clocks), and both frames come back nibble for nibble, their FCS checked by `PioEthernet.py decode` in `make sim`. (The earlier checks, on the board top level with the PHY at 120 MHz, were made by `PioLoadTopEthernetTb`, which is retired; `PioLoadTopRMIITb` did the same through the Dock's PHY, and is not built any more because that top is not converted to the chip's clocks yet.) `PioEthernetTest.py` checks the frame tool (FCS, words, the decoder) in `make sim`.
 
-**On the board.** Through the Dock's PHY and a router ([T16](HardwareTests.md#hwT16)): frames from the network received with a good FCS, and a frame sent seen by tcpdump on the laptop. Through our PHY with TD wired to RD ([T19](HardwareTests.md#hwT19)): 120 of 120 frames back unchanged at 120 MHz, and 100 of 100 (twice) on the chip's own top at 60 MHz.
+**On the board.** Through the Dock's PHY and a router ([T16](HardwareTests.md#hwT16), with `EthMacRX`): frames from the network received with a good FCS, and a frame sent seen by tcpdump on the laptop. Through our PHY with TD wired to RD ([T19](HardwareTests.md#hwT19)): 120 of 120 frames back unchanged at 120 MHz, 100 of 100 (twice) on the chip's own top at 60 MHz with `EthMacRX` (frames up to 47 bytes), and on 2026-12-20 with `EthMacRXFcs` 100 of 100 frames of 26 to 244 bytes, every FCS checked good on the chip, and 4 of 4 frames with a broken FCS reported bad.
 
-**Limits.** The FCS, the addresses and what the frames mean are all on the host; nothing is filtered, so a busy network can fill the RX FIFO faster than the host link drains it, and then frames are lost. One frame at a time: the next is pushed after the go of the last. The engines run on 30 MHz while the PHY's clocks come from 60 MHz (on the chip and in `ChipFpgaTop` alike), so the programs rely on TX_CLK and RX_CLK through the engines' input synchronisers, which is why the timing above leaves a margin. On the chip the 16-word RX FIFO limits a frame back to 47 bytes, so full 64-byte minimum frames do not fit; the simulation and the host tool use short frames there.
+**Limits.** The addresses and what the frames mean are on the host (the FCS is checked on the chip, and the host can check it again for a frame that was not cut). The FIFO holds one record, which the host link drains in about 1 ms; nothing is filtered, so on a busy network the program waits on a full FIFO and loses nibbles: that frame (or two run together) reads FCS bad, and the records stay 64 words. Frames longer than 252 bytes arrive cut. One frame at a time: the next is pushed after the go of the last. The engines run on 30 MHz while the PHY's clocks come from 60 MHz (on the chip and in `ChipFpgaTop` alike), so the programs rely on TX_CLK and RX_CLK through the engines' input synchronisers, which is why the timing above leaves a margin. On the chip the 16-word RX FIFO limits a frame back to 47 bytes, so full 64-byte minimum frames do not fit; the simulation and the host tool use short frames there.
 
 </div></details>
 
 <snip src="Fpga/Ethernet/EthMacTX.pio" title="EthMacTX.pio"></snip>
 
-<snip src="Fpga/Ethernet/EthMacRX.pio" title="EthMacRX.pio"></snip>
+<snip src="Fpga/Ethernet/EthMacRXFcs.pio" title="EthMacRXFcs.pio"></snip>
 
 ## What runs in the FPGA and what stays on the host {#hostVsFpga}
 
@@ -522,7 +533,7 @@ None of the protocols runs without the host: every transaction starts with a com
 | SWD (`Swd`) | A generic shifter: write or read of 1 to 32 bits, one command word per primitive | **Everything about the protocol**: the request packet, its parity, the turnaround, the acknowledge and the data parity. The program cannot branch on the acknowledge, so the host reads it and decides. |
 | JTAG (`Jtag`) | A generic shifter: 1 to 16 clocks of TDI and TMS, TDO sampled once per clock | The walk through the TAP state machine (the TMS bits), the IR and DR values, and reading the result |
 | USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 313 µs window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. The variant [UsbHostNrziCrc.pio](#usbCrc) computes the CRC16 of a data packet in the engine; the CRC5 of a token is still the host's. |
-| 10BASE-T (`EthMacTX`, `EthMacRX`) | Pacing the nibbles to the PHY's TX_CLK and RX_CLK, TX_EN, framing the received nibbles into words | **The whole frame**: preamble, delimiter, addresses, padding and the FCS on transmit; the FCS check and the decoding on receive. The Manchester coding, link pulses and clock recovery are in the PHY (RTL), not in a program |
+| 10BASE-T (`EthMacTX`, `EthMacRXFcs`) | Pacing the nibbles to the PHY's TX_CLK and RX_CLK, TX_EN, framing the received nibbles into 64-word records, **the FCS check on receive** (the CRC unit) | **The frame on transmit**: preamble, delimiter, addresses, padding and the FCS; decoding the records on receive. The Manchester coding, link pulses and clock recovery are in the PHY (RTL), not in a program |
 
 Three groups come out of this:
 

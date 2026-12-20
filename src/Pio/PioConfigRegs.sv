@@ -7,7 +7,7 @@
 //     (JMP's address field is a signed offset from the jump, not an absolute address: programs longer than 32 words)
 //   3 clkDivInt low       11 sideBase             24 status: [0] statusSel, [4:1] statusN
 //   4 clkDivInt high      12 jmpPin
-//   5 clkDivFrac          13 shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull
+//   5 clkDivFrac          13 shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull, [4] joinRx
 //   6 inBase              14 pushThresh (0 = 32)
 //   7 outBase             15 pullThresh (0 = 32)
 //   8 outCount            25 padOeInvert: bit n inverts the output enable of pad n (open drain)
@@ -37,7 +37,7 @@ module PioConfigRegs
             pinCfg.setBase <= 0;      pinCfg.setCount <= 0;    pinCfg.sideBase <= 0;   pinCfg.jmpPin <= 0;
             shiftCfg.inShiftRight <= 1'b1; shiftCfg.outShiftRight <= 1'b1;
             shiftCfg.autoPush <= 1'b0;     shiftCfg.autoPull <= 1'b0;
-            shiftCfg.pushThresh <= 0;   shiftCfg.pullThresh <= 0;
+            shiftCfg.pushThresh <= 0;   shiftCfg.pullThresh <= 0;   shiftCfg.joinRx <= 1'b0;
             shiftCfg.statusSel <= 0;       shiftCfg.statusN <= 0;
             shiftCfg.crcReflected <= 1'b0;  shiftCfg.crcFeedIn <= 1'b0;  shiftCfg.crcFeedOut <= 1'b0;
             shiftCfg.crcPoly <= 0;         shiftCfg.crcInit <= 0;          shiftCfg.crcXorOut <= 0;        shiftCfg.crcResidue <= 0;
@@ -67,6 +67,7 @@ module PioConfigRegs
                     shiftCfg.outShiftRight <= cfgWr.data[1];
                     shiftCfg.autoPush      <= cfgWr.data[2];
                     shiftCfg.autoPull      <= cfgWr.data[3];
+                    shiftCfg.joinRx        <= cfgWr.data[4];
                 end
                 CFG_PUSH_THRESH:    shiftCfg.pushThresh <= cfgWr.data[4:0];
                 CFG_PULL_THRESH:    shiftCfg.pullThresh <= cfgWr.data[4:0];

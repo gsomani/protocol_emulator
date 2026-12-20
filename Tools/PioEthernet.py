@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""10BASE-T frames through the FPGA's PHY (Fpga/Ethernet): the transmit MAC on engine 0 (Fpga/Ethernet/EthMacTX.pio) and
-the receive MAC on engine 1 (EthMacRX.pio).
+"""10BASE-T frames through the chip's PHY (src/Ethernet; on the board ChipFpgaTop, the same design): the transmit MAC on
+engine 0 (Fpga/Ethernet/EthMacTX.pio) and the receive MAC on engine 1 (EthMacRXFcs.pio, with its FIFOs joined).
 
-  PioEthernet.py load --port /dev/ttyUSB1                       load EthMacTX on engine 0 and EthMacRX on engine 1
+  PioEthernet.py load --port /dev/ttyUSB1                       load EthMacTX on engine 0 and EthMacRXFcs on engine 1
   PioEthernet.py load rx --port /dev/ttyUSB1                    only the receiver (or tx: only the transmitter)
   PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1            send one frame with this payload (hex; padded to 46 bytes)
   PioEthernet.py send 48656c6c6f --dst 001122334455 --type 0800 --port /dev/ttyUSB1
@@ -17,19 +17,21 @@ least 46 bytes) and its FCS: the CRC-32 of the frame, least significant byte fir
 nibble first. What the engine gets is a header word (the number of nibbles - 1) and then the line bytes, four to a
 word, little endian (macWords).
 
-The host link is about a hundred times slower than the line, so the MAC waits until the whole frame is in its TX FIFO
-(512 words: frames up to MAX_FRAME_BYTES): the tool pushes the words in data frames of up to 64, then sets IRQ flag 0
-with a host-link IRQ frame (goFrame), which starts the MAC.
+The host link is about four times slower than the line, so the MAC waits until the whole frame is in its TX FIFO
+(64 words on the chip: frames up to MAX_FRAME_BYTES, 244 bytes with the FCS): the tool pushes the words in a data frame,
+then sets IRQ flag 0 with a host-link IRQ frame (goFrame), which starts the MAC.
 
-The receiver pushes a 5-bit sample (RXD, RX_DV in bit 4) for every rise of the PHY's RX_CLK, six to a word, and ends
-each frame with the sample of its last rise (RX_DV = 0) and a push: RxDecoder turns the words back into frames (the
-format is in EthMacRX.pio). The PHY passes on what follows the SFD: the frame and its FCS.
+The receiver gives one record of RECORD_WORDS words per frame (the format is in EthMacRXFcs.pio): the frame's first
+252 bytes, eight nibbles to a word, then a status word with the FCS check of the whole frame, done by the engine's CRC
+unit. RecordDecoder turns records back into frames (ReceivedFrame). The PHY passes on what follows the SFD: the frame and
+its FCS. A frame longer than 252 bytes arrives cut (ReceivedFrame.cut), its FCS still checked.
 """
 
 import argparse
 import subprocess
 import sys
 import zlib
+from dataclasses import dataclass
 from pathlib import Path
 
 from PioFrame import LINK_BAUD, MAX_DATA_WORDS, buildDataFrame, buildIrqFrame, frameToHex
@@ -43,9 +45,9 @@ SFD = 0xD5
 FCS_RESIDUE = 0x2144DF1C            # zlib.crc32 of a frame followed by its good FCS
 MIN_PAYLOAD = 46                    # a shorter payload is padded with zeros (a frame of 64 bytes with its FCS)
 HEADER_BYTES = 14                   # destination, source, EtherType
-FIFO_WORDS = 512                    # the TX FIFO of a loadable engine
-MAX_LINE_BYTES = 4 * (FIFO_WORDS - 1)                     # the header word and then the line bytes
-MAX_FRAME_BYTES = MAX_LINE_BYTES - len(PREAMBLE) - 1      # the frame with its FCS: 2036, more than the 1518 of the standard
+FIFO_WORDS = 64                     # the chip's TX FIFO (FIFO_DEPTH of src/PioAsicTop.sv): the board's ChipFpgaTop is the same
+MAX_LINE_BYTES = 4 * (FIFO_WORDS - 1)                     # the header word and then the line bytes: 252
+MAX_FRAME_BYTES = MAX_LINE_BYTES - len(PREAMBLE) - 1      # the frame with its FCS: 244
 BROADCAST = bytes([0xFF] * 6)
 DEFAULT_SOURCE = bytes([0x02, 0x00, 0x00, 0x00, 0x00, 0x01])     # locally administered, unicast
 DEFAULT_ETHER_TYPE = 0x88B5          # IEEE 802 local experimental EtherType
@@ -57,11 +59,17 @@ GO_FLAGS = 0x01                     # IRQ flag 0: what EthMacTX waits for
 # TXD = pins 8-11 (OUT), TX_EN = pin 12 (side-set), TX_CLK = pin 13 (IN base); full speed, autopull at 32
 MAC_TX_LOAD_ARGS = ("--clkDiv 1 --inBase 13 --outBase 8 --outCount 4 --sideBase 12 --outShift right --autoPull 32 "
                     "--pinsOutInit 0x0 --pinsDirInit 0x1F00")
-# RXD = pins 14-17, RX_DV = 18 (JMP pin), RX_CLK = 19: IN base 14; shift right, no autopush; no outputs
-MAC_RX_LOAD_ARGS = "--engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0"
-SAMPLE_BITS = 5
-SAMPLES_PER_WORD = 6
-VALID = 0x10                        # RX_DV in a sample
+# RXD = pins 14-17, RX_DV = 18 (JMP pin), RX_CLK = 19: IN base 14; shift right, no autopush; no outputs; the FIFOs joined
+# (the RX FIFO is the TX FIFO's 64 words); STATUS = the CRC check, the CRC unit set for CRC-32 and fed by IN
+MAC_RX_LOAD_ARGS = ("--engine 1 --clkDiv 1 --inBase 14 --jmpPin 18 --inShift right --pinsDirInit 0x0 --joinRx --statusSel 2 "
+                    "--crcWidth 32 --crcPoly 0xEDB88320 --crcInit 0xFFFFFFFF --crcXorOut 0xFFFFFFFF --crcResidue 0xDEBB20E3 "
+                    "--crcReflected --crcFeed in")
+RECORD_WORDS = 64                   # EthMacRXFcs: a record per frame, as long as the joined FIFO
+DATA_WORDS = RECORD_WORDS - 1       # then the status word
+NIBBLES_PER_WORD = 8
+MAX_STORED_BYTES = DATA_WORDS * NIBBLES_PER_WORD // 2     # 252: the rest of a longer frame is not stored
+CRC_RESIDUE = 0xDEBB20E3            # the CRC-32 register (reflected, before xorOut) after a frame and its good FCS
+CUT = 15                            # bits 3:0 of the status of a cut frame
 WORD_BITS = 32
 
 
@@ -145,72 +153,130 @@ def frameBytes(frameNibbles):
     return bytes(frameNibbles[i] | frameNibbles[i + 1] << 4 for i in range(0, len(frameNibbles), 2))
 
 
-def rxWords(frameNibbles):
-    """What EthMacRX pushes for a frame of these nibbles: a model of the program, for the tests. The end sample's RXD
-    is the last nibble (the PHY leaves RXD as it was)."""
-    samples = [VALID | n for n in frameNibbles] + [frameNibbles[-1] if frameNibbles else 0]
-    words, isr, count = [], 0, 0
-    for sample in samples:
-        isr = (isr >> SAMPLE_BITS) | (sample << (WORD_BITS - SAMPLE_BITS))
-        count += 1
-        if not sample & VALID or count == SAMPLES_PER_WORD:
-            words.append(isr)
-            isr, count = 0, 0
-    return words
+def crcGood(frameNibbles):
+    """What the receiver's CRC unit says of these nibbles: CRC-32, fed a bit at a time, low bit of each nibble first, ends at
+    the residue (the frame followed by its good FCS)."""
+    crc = 0xFFFFFFFF
+    for n in frameNibbles:
+        for i in range(4):
+            feedback = (crc ^ (n >> i)) & 1
+            crc >>= 1
+            if feedback:
+                crc ^= 0xEDB88320
+    return crc == CRC_RESIDUE
 
 
-def wordNibbles(word):
-    """The nibbles of one RX word and whether it ends a frame (see EthMacRX.pio): bit 31 set, six nibbles in bits 31:2;
-    clear, the end sample in bits 31:27 and below it, while their RX_DV is set, the frame's last nibbles."""
-    if word >> (WORD_BITS - 1):
-        samples = [(word >> (WORD_BITS - SAMPLE_BITS * (SAMPLES_PER_WORD - j))) & 0x1F for j in range(SAMPLES_PER_WORD)]
-        if not all(s & VALID for s in samples):
-            raise EthernetError(f"RX word {word:08x}: a full word with a sample that is not a nibble")
-        return [s & 0xF for s in samples], False
-    found = []
-    for m in range(2, SAMPLES_PER_WORD + 1):              # the samples below the end sample, newest first
-        sample = (word >> (WORD_BITS - SAMPLE_BITS * m)) & 0x1F
-        if not sample & VALID:
-            break
-        found.append(sample & 0xF)
-    rest = word & ((1 << (WORD_BITS - SAMPLE_BITS * (len(found) + 1))) - 1)
+def nibbleWord(group):
+    """A word of up to eight nibbles as EthMacRXFcs pushes it (shift right): the first nibble lowest of the group, the group at
+    the top of the word."""
+    word = 0
+    for j, n in enumerate(group):
+        word |= n << (WORD_BITS - 4 * len(group) + 4 * j)
+    return word
+
+
+def rxRecord(frameNibbles):
+    """The record EthMacRXFcs pushes for a frame of these nibbles: a model of the program, for the tests."""
+    whole, rest = divmod(len(frameNibbles), NIBBLES_PER_WORD)
+    cut = whole > DATA_WORDS or (whole == DATA_WORDS and rest)
+    groups = [frameNibbles[i:i + NIBBLES_PER_WORD] for i in range(0, NIBBLES_PER_WORD * min(whole, DATA_WORDS), NIBBLES_PER_WORD)]
+    if not cut and rest:
+        groups.append(frameNibbles[NIBBLES_PER_WORD * whole:])
+    data = [nibbleWord(g) for g in groups]
+    lastField = CUT if cut else NIBBLES_PER_WORD - 1 - rest
+    padding = DATA_WORDS - len(data)
+    status = lastField | padding << 4 | int(crcGood(frameNibbles)) << 10
+    return data + [0] * padding + [status]
+
+
+@dataclass
+class ReceivedFrame:
+    """A frame as the receiver gave it: its nibbles (the first 504 at most), whether it was longer (cut) and the CRC unit's
+    check of the whole frame."""
+    nibbles: list
+    cut: bool
+    fcsGood: bool
+
+    def data(self):
+        return frameBytes(self.nibbles)
+
+
+def decodeRecord(words):
+    """The frame of one record (RECORD_WORDS words); raises EthernetError when the record is not well formed."""
+    if len(words) != RECORD_WORDS:
+        raise EthernetError(f"a record is {RECORD_WORDS} words, not {len(words)}")
+    status = words[-1]
+    lastField, padding, good = status & 0xF, (status >> 4) & 0x3F, (status >> 10) & 1
+    if status >> 11:
+        raise EthernetError(f"status {status:08x}: bits 31:11 not zero")
+    if lastField == CUT:
+        if padding:
+            raise EthernetError(f"status {status:08x}: a cut frame with padding")
+        nibblesOut = [(w >> (4 * j)) & 0xF for w in words[:DATA_WORDS] for j in range(NIBBLES_PER_WORD)]
+        return ReceivedFrame(nibblesOut, True, bool(good))
+    if lastField >= NIBBLES_PER_WORD:
+        raise EthernetError(f"status {status:08x}: bits 3:0 are {lastField}")
+    stored = DATA_WORDS - padding
+    if any(words[stored:DATA_WORDS]):
+        raise EthernetError("a padding word is not zero")
+    rest = NIBBLES_PER_WORD - 1 - lastField
+    if rest and not stored:
+        raise EthernetError(f"status {status:08x}: nibbles of a last word, but no word")
+    whole = stored - (1 if rest else 0)
+    nibblesOut = [(w >> (4 * j)) & 0xF for w in words[:whole] for j in range(NIBBLES_PER_WORD)]
     if rest:
-        raise EthernetError(f"RX word {word:08x}: bits after the frame's last nibbles")
-    return found[::-1], True
+        last = words[whole]
+        if last & ((1 << (WORD_BITS - 4 * rest)) - 1):
+            raise EthernetError(f"last word {last:08x}: bits below its {rest} nibble(s)")
+        nibblesOut += [(last >> (WORD_BITS - 4 * rest + 4 * j)) & 0xF for j in range(rest)]
+    return ReceivedFrame(nibblesOut, False, bool(good))
 
 
-class RxDecoder:
-    """Turns the receiver's words into frames: feed() takes one word and returns the frames it ended (lists of
-    nibbles, at most one)."""
+class RecordDecoder:
+    """Turns the receiver's words into frames: feed() takes one word and returns the frames it ended (at most one)."""
 
     def __init__(self):
-        self.nibbles = []
+        self.words = []
 
     def feed(self, word):
-        found, ended = wordNibbles(word)
-        self.nibbles += found
-        if not ended:
+        self.words.append(word)
+        if len(self.words) < RECORD_WORDS:
             return []
-        frame, self.nibbles = self.nibbles, []
-        return [frame]
+        record, self.words = self.words, []
+        return [decodeRecord(record)]
 
 
-def describeFrame(frameNibbles):
-    """One line about a received frame: its bytes and whether the FCS is good."""
+def describeFrame(frame):
+    """One line about a received frame: its bytes, whether it was cut and whether the FCS is good."""
     try:
-        data = frameBytes(frameNibbles)
+        data = frame.data()
     except EthernetError as error:
-        return False, f"{error}: {''.join(f'{n:x}' for n in frameNibbles)}"
-    good = fcsOk(data)
-    return good, f"{len(data)} bytes, FCS {'good' if good else 'BAD'}: {data.hex()}"
+        return False, f"{error}: {''.join(f'{n:x}' for n in frame.nibbles)}"
+    size = f"the first {len(data)} bytes of a longer frame" if frame.cut else f"{len(data)} bytes"
+    return frame.fcsGood, f"{size}, FCS {'good' if frame.fcsGood else 'BAD'}: {data.hex()}"
 
 
 def receiveFrames(link, count, timeout=10.0):
-    """The next `count` frames the receiver gets, as lists of nibbles."""
-    decoder, frames = RxDecoder(), []
+    """The next `count` frames the receiver gets (ReceivedFrame)."""
+    decoder, frames = RecordDecoder(), []
     while len(frames) < count:
         frames += decoder.feed(link.readWords(1, timeout, RX_ENGINE)[0])
     return frames
+
+
+def frameProblem(sent, back):
+    """What is wrong with a frame that came back (None when nothing): the bytes the receiver stored must be the frame's
+    first ones (all of it when it was not cut) and the FCS of the whole frame good."""
+    try:
+        data = back.data()
+    except EthernetError as error:
+        return str(error)
+    expected = sent[:MAX_STORED_BYTES] if back.cut else sent
+    if data != expected or back.cut != (len(sent) > MAX_STORED_BYTES):
+        return f"sent {sent.hex()}, got {data.hex()}{' (cut)' if back.cut else ''}"
+    if not back.fcsGood:
+        return "bad FCS"
+    return None
 
 
 def loopback(link, frames, timeout=10.0):
@@ -219,25 +285,24 @@ def loopback(link, frames, timeout=10.0):
     problems = []
     for n, frame in enumerate(frames):
         sendFrame(link, frame)
-        back = receiveFrames(link, 1, timeout)[0]
-        try:
-            data = frameBytes(back)
-        except EthernetError as error:
-            problems.append(f"frame {n}: {error}")
-            continue
-        if data != frame:
-            problems.append(f"frame {n}: sent {frame.hex()}, got {data.hex()}")
-        elif not fcsOk(data):
-            problems.append(f"frame {n}: bad FCS")
+        problem = frameProblem(frame, receiveFrames(link, 1, timeout)[0])
+        if problem:
+            problems.append(f"frame {n}: {problem}")
     return problems
 
 
+LOOPBACK_SIZES = (26, 47, 64, 65, 101, 128, 200, MAX_FRAME_BYTES)    # bytes with the FCS: short, the minimum, odd, the most
+
+
 def loopbackFrames(count):
-    """Test frames for loopback: lengths from 26 to 47 bytes with their FCS (the most the chip's 16-word receive FIFO takes, and no
-    padding to 64 bytes: a loopback does not need the minimum length), a counter and a changing pattern in the payload."""
-    return [withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + n.to_bytes(4, "big")
-                    + bytes((n + 5 * i) & 0xFF for i in range(4 + 3 * (n % 8))))
-            for n in range(count)]
+    """Test frames for loopback, LOOPBACK_SIZES bytes in turn with their FCS (a loopback does not need the minimum of 64):
+    a counter and a changing pattern in the payload."""
+    frames = []
+    for n in range(count):
+        size = LOOPBACK_SIZES[n % len(LOOPBACK_SIZES)]
+        head = BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + n.to_bytes(4, "big")
+        frames.append(withFcs(head + bytes((n + 5 * i) & 0xFF for i in range(size - 4 - len(head)))))
+    return frames
 
 
 def sendFrame(link, frameWithFcs, timeout=2.0):
@@ -247,11 +312,11 @@ def sendFrame(link, frameWithFcs, timeout=2.0):
     sendWithResend(link, goFrame(), "Ethernet go", timeout, MAC_ENGINE)
 
 
-PROGRAMS = {"tx": ("EthMacTX.pio", MAC_TX_LOAD_ARGS), "rx": ("EthMacRX.pio", MAC_RX_LOAD_ARGS)}
+PROGRAMS = {"tx": ("EthMacTX.pio", MAC_TX_LOAD_ARGS), "rx": ("EthMacRXFcs.pio", MAC_RX_LOAD_ARGS)}
 
 
 def loadPrograms(port, which=("tx", "rx")):
-    """Loads EthMacTX (engine 0) and/or EthMacRX (engine 1) with PioLoad.py; exits with its message on failure."""
+    """Loads EthMacTX (engine 0) and/or EthMacRXFcs (engine 1) with PioLoad.py; exits with its message on failure."""
     for name in which:
         program, args = PROGRAMS[name]
         command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / program), "--port", port] + args.split()
@@ -260,16 +325,23 @@ def loadPrograms(port, which=("tx", "rx")):
             sys.exit(f"loading {program} failed: {result.stderr.strip() or result.stdout.strip()}")
 
 
-# the frames of the simulation script (PioAsicEthernetTb.cpp)
-ASIC_RX_FIFO_WORDS = 16             # the chip's receive FIFO: six samples a word, so a frame back must be at most 47 bytes
+def badFcs(frameWithFcs):
+    """The frame with the last bit of its FCS flipped."""
+    return frameWithFcs[:-1] + bytes([frameWithFcs[-1] ^ 0x80])
 
 
 def simFrames():
-    """Frames the chip's 16-word receive FIFO can take, with their FCS and without the padding to 64 bytes (a loopback does not need the
-    minimum length): 25 and 38 bytes, 9 and 13 RX words."""
+    """The frames of the simulation (PioAsicEthernetTb), with their FCS: 25 bytes (short, no padding: a
+    loopback does not need the minimum length), 64 (the minimum), 101 (the last word half full), 244 (the most the TX FIFO
+    takes) and 70 with a bad FCS. Their nibbles end in different places of a word: 2, 0, 2, 0 and 4 left over."""
+    def frame(size, dst=BROADCAST, etherType=DEFAULT_ETHER_TYPE, fill=7):
+        head = dst + DEFAULT_SOURCE + etherType.to_bytes(2, "big")
+        return withFcs(head + bytes((i * fill + 3) & 0xFF for i in range(size - 4 - len(head))))
     return [withFcs(BROADCAST + DEFAULT_SOURCE + DEFAULT_ETHER_TYPE.to_bytes(2, "big") + b"PioAsic"),
-            withFcs(bytes.fromhex("001122334455") + DEFAULT_SOURCE + (0x0800).to_bytes(2, "big")
-                    + bytes((i * 7 + 3) & 0xFF for i in range(20)))]
+            frame(64, bytes.fromhex("001122334455"), 0x0800),
+            frame(101, fill=11),
+            frame(MAX_FRAME_BYTES, fill=13),
+            badFcs(frame(70, fill=5))]
 
 
 def writeScript(prefix):
@@ -291,25 +363,28 @@ def writeScript(prefix):
 
 
 def decodeFile(path, expect=None):
-    """Prints the frames in a file of RX words; with `expect`, the exit code says whether there were that many, all good."""
-    decoder, frames = RxDecoder(), []
+    """Prints the frames in a file of RX words. With `expect`, the exit code says whether there were that many and the engine's FCS
+    check agrees with this tool's for every frame that was not cut (it holds its FCS)."""
+    decoder, frames = RecordDecoder(), []
     try:
         for line in Path(path).read_text().split():
             frames += decoder.feed(int(line, 16))
     except (OSError, ValueError, EthernetError) as error:
         sys.exit(f"error: {error}")
-    good = 0
+    disagree = 0
     for frame in frames:
-        ok, text = describeFrame(frame)
-        good += ok
-        print(text)
-    if decoder.nibbles:
-        print(f"{len(decoder.nibbles)} nibble(s) of a frame that did not end")
+        print(describeFrame(frame)[1])
+        if not frame.cut and frame.fcsGood != fcsOk(frame.data()):
+            disagree += 1
+            print("  the engine's FCS check disagrees with the bytes")
+    if decoder.words:
+        print(f"{len(decoder.words)} word(s) of a record that did not end")
     if expect is not None:
-        if len(frames) != expect or good != expect or decoder.nibbles:
-            print(f"FAIL: want {expect} frame(s) with a good FCS, got {len(frames)} ({good} good)")
+        if len(frames) != expect or disagree or decoder.words:
+            print(f"FAIL: want {expect} frame(s), each FCS checked as the bytes say; got {len(frames)}, {disagree} disagreeing")
             return 1
-        print(f"PASS: {expect} frame(s) received, every FCS good")
+        good = sum(f.fcsGood for f in frames)
+        print(f"PASS: {expect} frame(s) received ({good} with a good FCS), the engine's FCS check right for each")
     return 0
 
 
@@ -349,7 +424,7 @@ def buildParser():
     p.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for each word")
     p = sub.add_parser("decode", help="the frames in a file of RX words (hex, one a line)")
     p.add_argument("--file", required=True)
-    p.add_argument("--expect", type=int, help="fail unless there are exactly this many frames, every one with a good FCS")
+    p.add_argument("--expect", type=int, help="fail unless there are exactly this many frames, the engine's FCS check right for each")
     p = sub.add_parser("script", help="write the simulation frames")
     p.add_argument("--dry-run", required=True, metavar="PREFIX")
     return parser
@@ -366,7 +441,7 @@ def main():
     if args.command == "load":
         which = ("tx", "rx") if args.which == "both" else (args.which,)
         loadPrograms(args.port, which)
-        print(" and ".join({"tx": "EthMacTX on engine 0", "rx": "EthMacRX on engine 1"}[w] for w in which) + ": loaded")
+        print(" and ".join({"tx": "EthMacTX on engine 0", "rx": "EthMacRXFcs on engine 1"}[w] for w in which) + ": loaded")
         return 0
     if args.command == "loopback":
         try:

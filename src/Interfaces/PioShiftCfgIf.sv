@@ -9,6 +9,7 @@ interface PioShiftCfgIf;
     logic        autoPull;
     logic [4:0]  pushThresh;        // 0 means 32
     logic [4:0]  pullThresh;
+    logic        joinRx;            // FJOIN_RX: the TX FIFO's memory serves as the RX FIFO, the TX FIFO is unused (PioEngine)
 
     logic [1:0]  statusSel;         // 0 = TX level < statusN, 1 = RX level < statusN, 2 = the CRC register equals crcResidue
     logic [3:0]  statusN;
@@ -20,8 +21,8 @@ interface PioShiftCfgIf;
     logic        crcFeedOut;
     logic [31:0] crcPoly, crcInit, crcXorOut, crcResidue;
 
-    modport regs (output inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN,
+    modport regs (output inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, joinRx, statusSel, statusN,
                          crcReflected, crcFeedIn, crcFeedOut, crcPoly, crcInit, crcXorOut, crcResidue);
-    modport user (input  inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, statusSel, statusN,
+    modport user (input  inShiftRight, outShiftRight, autoPush, autoPull, pushThresh, pullThresh, joinRx, statusSel, statusN,
                          crcReflected, crcFeedIn, crcFeedOut, crcPoly, crcInit, crcXorOut, crcResidue);
 endinterface

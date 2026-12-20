@@ -1,0 +1,100 @@
+; PioToHex: relative
+; 10BASE-T receive MAC for the chip (engine 1, joinRx: the RX FIFO is the TX FIFO's 64-word memory), beside the transmit
+; MAC (EthMacTX on engine 0). It reads the PHY's MII receive signals (src/Ethernet/EthernetRX.sv, MIIRXAlign.sv) at every
+; rise of RX_CLK, keeps the first 252 bytes of each frame and checks the FCS of the whole frame with the CRC unit.
+;
+; The PHY's RX_CLK rises once per nibble of a frame (the preamble and SFD are not passed on), with RXD = the nibble and
+; RX_DV = 1, and once more at the end with RX_DV = 0.
+;
+; Every frame gives one record of 64 words (RECORD_WORDS), so the host always knows where a frame ends:
+;   words 0-62   the frame's nibbles, eight to a word, the first in bits 3:0 (shift right): the bytes of the frame in
+;                order, little endian. The word that holds the last nibbles has them at its top (k nibbles: bits 31:32-4k).
+;                Then zero words up to word 62. Nibbles past 63 words (252 bytes) are not stored: the frame is cut.
+;   word 63      the status: bits 3:0  7 - the number of nibbles in the last stored word (7: none, it ended a word),
+;                                      15 if the frame was cut
+;                            bits 9:4  the zero words of padding before the status
+;                            bit 10    the FCS is good: the CRC-32 of every nibble, the FCS included, is the residue
+;                            bits 31:11 zero
+; The CRC unit is fed by every `in pins, 4` (crcFeed in, a 4-bit IN feeds it, low bit first: the order of the line), cut
+; or not, so the FCS of a frame of any length is checked. Tools/PioEthernet.py (RecordDecoder) turns records into frames.
+;
+; The host must read a record before the next frame ends: the FIFO holds one. While it is full the `push` waits, the
+; nibbles of the frame on the line meanwhile are lost and that frame's FCS reads bad; the records stay 64 words.
+;
+; Pins: IN base 14 (RXD 14-17, RX_DV 18 = IN pin 4, RX_CLK 19 = IN pin 5), JMP pin 18 (RX_DV); no outputs. Shift right,
+; no autopush, no autopull (the pull threshold is 32: OSR empty marks a cut frame), STATUS = the CRC check, CRC-32
+; (PioEthernet.py MAC_RX_LOAD_ARGS).
+;
+; Timing (clkDiv 1; 30 MHz on the chip, 12 clocks a nibble): a nibble takes 7 clocks from the rise, 10 at the end of a word.
+; The `in` comes two clocks after the wait sees the rise, as in EthMacRX: RXD and RX_DV change only at a rise. The end
+; of a frame takes up to about 200 clocks (the padding), within the gap of 9.6 us (288 clocks) before the next frame.
+
+.program ethMacRXFcs
+
+.wrap_target
+between:
+    wait 0 pin 4                ; RX_DV low: between frames (a frame entered late is skipped to its end)
+    mov y, ~null
+    in y, 6                     ; six ones at the top of the ISR (6 bits: does not feed the CRC)
+    mov y, ::isr                ; 63: the data words of a record
+    mov isr, null
+    mov osr, null               ; not cut: the OSR's shift count is 0
+    set x, 7                    ; nibbles left in this word, less one
+    set crc, 3                  ; the CRC from crcInit, fed from here on
+idle:
+    wait 0 pin 5
+    wait 1 pin 5 [1]            ; RX_CLK rose
+    jmp pin data                ; RX_DV: the frame's first nibble
+    jmp idle                    ; a rise without RX_DV
+data:
+    in pins, 4                  ; RXD: feeds the CRC
+    jmp x-- nibble              ; more nibbles in this word
+    set x, 7
+    jmp y-- store               ; a data word left in the record: push this one
+    set y, 0                    ; none: the word is dropped, the frame is cut
+    out null, 32                ; OSR empty: cut
+    jmp nibble
+store:
+    push block
+nibble:
+    wait 0 pin 5
+    wait 1 pin 5 [1]
+    jmp pin data
+; the end sample: RX_DV low
+    set crc, 0                  ; the CRC holds the whole frame
+    jmp !osre notCut
+    jmp cut
+notCut:
+    mov osr, y                  ; the data words left
+    set y, 7
+    jmp x!=y lastWord           ; x = 7: the frame ended with a word
+    jmp padding
+lastWord:
+    mov y, osr
+    jmp y-- pushLast
+    jmp cut                     ; nibbles but no word left: cut
+pushLast:
+    push block                  ; the last nibbles, at the top of the word
+    mov osr, y
+    jmp padding
+cut:
+    mov x, ~null                ; bits 3:0 of the status: 15
+    set y, 0
+    mov osr, y                  ; no padding
+padding:
+    mov y, osr
+    mov isr, null
+pad:
+    jmp y-- padOne
+    jmp report
+padOne:
+    push block                  ; a zero word
+    jmp pad
+report:
+    in x, 4                     ; bits 3:0
+    in osr, 6                   ; bits 9:4: the padding words
+    mov y, status               ; all ones when the CRC register is the residue
+    in y, 1                     ; bit 10: FCS good
+    in null, 21
+    push block
+.wrap

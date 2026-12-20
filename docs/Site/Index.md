@@ -135,9 +135,9 @@ Fpga/                    the FPGA board only, and the testbenches
                          UART link testbenches at the chip's settings (30 MHz core, its baud, FIFOs and frame size, memories as flops; PioAsicTb is the chip's top; PioUsbCrcTb is PioUsbNrziTb.cpp built with USB_CRC);
                          make loaderSim also builds each link testbench a second time as <Name>SramTb (the chip's SRAM macros)
     EthernetTXTb         the 10BASE-T transmitter (src/Ethernet/EthernetTX) at 120 MHz; ManchesterLineCheck.h decodes its pads
-    PioAsicEthernetTb    the chip's top with the PHY on, TD looped into RD: EthMacTX's frames out and back through EthMacRX
+    PioAsicEthernetTb    the chip's top with the PHY on, TD looped into RD: EthMacTX's frames out and back through EthMacRXFcs (FIFOs joined, FCS checked on chip)
     PioLoadTopRMIITb     PioLoadTopRMII against a model of the RTL8201F's MDIO, RMII and line, with two recordings of EthRecorder
-                         (not built by make sim: the top is not converted to the chip's clocks yet; EthMacWords.h: the decoding it shares with PioAsicEthernetTb)
+                         (not built by make sim: the top is not converted to the chip's clocks yet; EthMacWords.h: the frame list it shares with PioAsicEthernetTb, and the decoding of EthMacRX's words)
     EthernetRXTb         the 10BASE-T receiver (src/Ethernet/EthernetRX) at 120 MHz, from a two-wire line model with jitter, skew, clock offset and noise
     EthernetRecordingTb  our PHY against recordings of a real line (Fpga/Ethernet/Recordings): the receiver as recorded, stretched to
                          +-200 ppm, with jitter and the threshold moved; the transmitter's pads for EthRecorder.py compare

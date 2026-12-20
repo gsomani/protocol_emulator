@@ -181,7 +181,7 @@ Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) to
 | `CLK_HZ`, `BAUD` | 30 MHz, 115200 (the chip sets 30 MHz and 3 Mbaud) |
 | `TIMEOUT_CLKS` | Frame abandon time, 300 000 (10 ms) |
 | `FIFO_DEPTH` | Words in each engine FIFO, TX and RX: 512 (power of two, at most 512; block RAM from 64) |
-| `RX_FIFO_DEPTH`, `RX_FIFO_SRAM` | The RX FIFOs' depth and memory, when they differ from the TX FIFOs' (the ASIC: 16 words of flops). An RX data frame is at most `RX_FIFO_DEPTH` words |
+| `RX_FIFO_DEPTH`, `RX_FIFO_SRAM` | The RX FIFOs' depth and memory, when they differ from the TX FIFOs' (the ASIC: 16 words of flops). An RX data frame is at most `RX_FIFO_DEPTH` words, or `FIFO_DEPTH` from an engine loaded with `joinRx` (its RX FIFO is then the TX FIFO's memory) |
 | `MAX_FRAME_WORDS` | Words in a data frame, both ways: 64 (at most 64, and at most `FIFO_DEPTH`) |
 | `FIFO_SRAM` | The TX FIFOs in IHP dual-port SRAM macros (the ASIC; `FIFO_DEPTH` 64), and the RX FIFOs too unless `RX_FIFO_SRAM` says otherwise: [PioFifo](Engine.md#fifo) |
 | `PROG_SRAM` | Program memories in SRAM macros (ASIC) instead of flops |

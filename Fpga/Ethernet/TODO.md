@@ -12,9 +12,8 @@ What is left, in order of importance. The rest of the file is the record of what
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
 
 **Decisions and unknowns:**
-3. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
-4. What a floating `ui[7]` reads on the board (below).
-5. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+3. What a floating `ui[7]` reads on the board (below).
+4. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
@@ -32,6 +31,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | 5 | Transmit MAC `EthMacTX.pio` (engine 0) with its go `EthTXGo.pio` (engine 1; replaced in step 6), frame tool `Tools/PioEthernet.py` (FCS, words, data frames; `PioEthernetTest.py`), bench `PioLoadTopEthernetTb` (whole top level, PHY at 120 MHz): both frames bit for bit, TXD/TX_EN change ≤ 23 of the PHY's 47 clocks after TX_CLK rises. On the board: through the Dock's PHY (step D) and through ours (T19 at 120 MHz, 2026-12-12) | 1713d18 |
 | 6 | Host go: an IRQ frame (type `03`/`13`, `PioFrame.buildIrqFrame`) sets IRQ flags in both engines (`PioLoadCore`; in `src/`, so on the ASIC too); `EthTXGo` gone, engine 1 free. EthMacTX clears flag 0 after the header (a stray go cannot start a frame early; checked in the bench). `HostLinkFormal` models type 03 | 2edb0d1 |
 | 7 | Receive MAC `EthMacRX.pio` (engine 1): a 5-bit sample (RXD, RX_DV) per RX_CLK rise, six to a word, the end sample (RX_DV = 0) pushes the frame's last word; `PioEthernet.py` `RxDecoder`, `receive`, `decode`. `PioLoadTopEthernetTb` loops TD into RD: both frames back nibble for nibble (22 and 107 RX words), `decode --expect 2` in `make sim` checks their FCS. Ideal timing only (one 120 MHz clock for both halves). On the board: through the Dock's PHY (step D) and looped through ours (step 8) | 00a8a1b |
+| 12 | Received frames of up to 252 bytes with the FCS checked on the chip: `joinRx` (engine 1's RX FIFO in the TX FIFO's 64-word macro) and `EthMacRXFcs.pio` (64-word records, the CRC unit fed by IN), `PioEthernet.py` `RecordDecoder`; `PioAsicEthernetTb` with 5 frames up to 244 bytes and a bad FCS, `runJoin` in `PioEngineTb`; on the board T19 100 of 100 (26 to 244 bytes) and bad FCS 4 of 4 (step 4, 2026-12-20) | fifoJoinRX |
 | 11 | Docs and CI: the MACs in `PioPrograms.md` (`#ethMac`: the MII pins, both programs, tests and limits, the row in the host-or-FPGA table), the PHY in `TopLevel.md`, the tools in `HostTools.md`, T16, T17 and T19 in `HardwareTests.md` (T18 was folded into T19). CI: the Ethernet benches, the recordings, `PioEthernetTest.py` and `EthRecorderTest.py` in `make sim` (fpga workflow), the `EthernetLoop` proofs in `make formalEthernet`; no new workflow, so no new badge | (docs) |
 | D | The Dock's RTL8201F instead of our PHY: `PioLoadTopRMII` (`RMIITX`, `RMIIRX`, `MDIOSetup`; `make rmiiTop`), bench `PioLoadTopRMIITb`. On the board through a router: frames received (FCS good) and sent (seen by tcpdump), T16. Straight to the laptop's port it did not link (no carrier with the laptop at 10BASE-T only); not pursued, the router link is enough | da61e7d |
 | 5 | On the board through our PHY (`PioLoadTop`, T19 at 120 MHz, 2026-12-12): `EthMacTX` with `EthernetTX`, three 64-byte frames on TD+/TD− (24 MS/s analyser), each a 57.8–57.9 µs burst (the frame, its preamble and the 300 ns start of idle) with 1033 edges on each pad; link pulses on TD+ only, 2–3 samples wide, 16.0014 ms apart, the first 16.001 ms after each frame | (board) |
@@ -252,6 +252,13 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    `EthMacRX` stores 6 nibbles a word, so the 16-word RX FIFO holds 48 bytes, under the 64-byte minimum frame (22
    words). Either accept short received frames (a loopback with short frames), or pack 8 nibbles a word with a longer
    RX FIFO (more flops; routing is tight). Decide from the area in step 1.
+   **Done 2026-12-20 (branch `fifoJoinRX`), the second way without more flops:** engine 1 joins its FIFOs (`joinRx`, the
+   RP2040's FJOIN_RX; byte 13 bit 4 of the load frame), so its RX FIFO is the TX FIFO's 64-word macro, and `EthMacRXFcs.pio`
+   packs 8 nibbles a word into one 64-word record per frame: the first 252 bytes and a status word (the nibbles in the last
+   word, the padding, cut, FCS good). The CRC unit, fed by every `in pins, 4`, checks the FCS of the whole frame, cut or not.
+   Cost: +1,357 µm² of standard cells (0.38 %), +821 cells, +2 flops, no macro. `PioAsicEthernetTb`: frames of 25, 64, 101,
+   244 and 70 bytes (the last with a bad FCS) out and back, the chip's FCS check right for each; the board (T19, `ChipFpgaTop`):
+   100 of 100 frames of 26 to 244 bytes, bad FCS detected 4 of 4. `EthMacRX.pio` stays for `PioLoadTopRMII`.
 5. **Tests.** An ASIC testbench (`PioAsicEthernetTb`), `EthernetLoop` formal at 6 clocks, `gl_test` with the loopback
    (TD to RD, as T19).
 6. **Flow.** gds on a branch; merge only if gds, `gl_test` and the precheck all pass, everything green by about
@@ -345,7 +352,6 @@ the chip without the PHY) stays as a record and is not the submission; it was th
 
 The list is at the top of this file ("Open tasks"); these are the entries it points to.
 
-- **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
 - **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
   reads on the board (the default level of the input).
 - **Pad threshold and clock tolerance.** The pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
