@@ -2,9 +2,9 @@
 //! (`Pico/src/PioPrograms/Swd.pio`, `Tools/PioSwd.py`) talks to it.
 //!
 //!   GP16 (pin 21): SWCLK <- FPGA pin L9 (J5 pin 5, PIO pad 0)
-//!   GP18 (pin 24): SWDIO <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP26 (pin 31): SWDIO <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
 //!   GND to GND. All 3.3 V; both ends have a pull-up on SWDIO. These are the wires of the JTAG emulator
-//!   (`JtagTapPio`: TCK and TDI) and of the SPI and PS/2 tests, so that wiring can stay; GP19 and GP20 are not used.
+//!   (`JtagTapPio`: TCK and TDI) and of the SPI and PS/2 tests, so that wiring can stay; GP27 and GP20 are not used.
 //!
 //! How the work is split (the same as `JtagTapPio`):
 //!   * `PioPrograms/SwdTarget.pio` (one state machine at the system clock) samples SWDIO at every rising edge of
@@ -184,7 +184,7 @@ async fn main(spawner: Spawner) {
 
     let Pio { mut common, mut sm0, .. } = Pio::new(peripherals.PIO0, Irqs);
     let mut swclk = common.make_pio_pin(peripherals.PIN_16);
-    let mut swdio = common.make_pio_pin(peripherals.PIN_18);
+    let mut swdio = common.make_pio_pin(peripherals.PIN_26);
     swclk.set_pull(Pull::Up); // idle high, like the FPGA's pad
     swdio.set_pull(Pull::Up); // released outside the target's turns: reads 1
 
@@ -204,7 +204,7 @@ async fn main(spawner: Spawner) {
     sm0.set_pin_dirs(Direction::In, &[&swclk, &swdio]);
     sm0.set_enable(true);
 
-    usbPrintln!("SwdTargetPio: SWCLK GP16, SWDIO GP18, target on core 1");
+    usbPrintln!("SwdTargetPio: SWCLK GP16, SWDIO GP26, target on core 1");
     spawner.spawn(reportTask().unwrap());
 
     // core 1: the target, one step per SWCLK clock; its own cycle counter measures the steps

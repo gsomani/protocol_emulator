@@ -17,7 +17,7 @@ class UartPicoCheckTest(unittest.TestCase):
     def testParseLine(self):
         parsed = parsePicoLine("noise " + LINE + "\r")
         self.assertEqual((parsed["sent"], parsed["rxBytes"], parsed["rxFrames"], parsed["rxBad"], parsed["rxSeqBreaks"]), (120, 800, 200, 0, 1))
-        self.assertIsNone(parsePicoLine("PioUartPartner: TX GP16, RX GP18"))
+        self.assertIsNone(parsePicoLine("PioUartPartner: TX GP16, RX GP26"))
 
     def testAGoodPicoToFpgaStream(self):
         self.assertEqual(checkPicoToFpga(testBytes(17, 40), 160), [])

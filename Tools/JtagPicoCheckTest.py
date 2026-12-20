@@ -22,7 +22,7 @@ class JtagPicoCheckTest(unittest.TestCase):
         self.assertEqual(parsed["clocks"], 196)
         self.assertEqual(parsed["lastIr"], 0xF)
         self.assertEqual(parsed["user"], 0x12345678)
-        self.assertIsNone(parsePicoLine("JtagTap: TCK GP16, TDI GP18, TMS GP19, TDO GP20"))
+        self.assertIsNone(parsePicoLine("JtagTap: TCK GP16, TDI GP26, TMS GP27, TDO GP20"))
 
     def testExpectedCountsMatchTheSimulationTestbench(self):
         expected = expectedCounts(scriptPhases())

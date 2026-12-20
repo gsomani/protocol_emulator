@@ -2,11 +2,11 @@
 //! PIO PS/2 host (`Pico/src/PioPrograms/Ps2.pio`, `Tools/PioPs2.py`) talks to it.
 //!
 //!   GP16 (pin 21): PS/2 CLK  <-> FPGA pin L9 (J5 pin 5, PIO pad 0)
-//!   GP18 (pin 24): PS/2 DATA <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP26 (pin 31): PS/2 DATA <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
 //!   GND to GND. Both sides are 3.3 V (the lines are open drain with pull-ups; the Pico's and
 //!   the FPGA pad's weak internal pull-ups are on, which is enough at 12.5 kHz).
 //!   These are the same two wires as the SPI test (T6: MOSI and SCK), so that wiring can stay;
-//!   the MISO wire (GP19) is not used, and nothing drives GP19 or GP17 here.
+//!   the MISO wire (GP27) is not used, and nothing drives GP27 or GP17 here.
 //!
 //! It behaves like a keyboard that has been reset (a real one sends AA first; this one waits for
 //! the host). The clock is 12.5 kHz (40 us low, 40 us high). Commands from the host, each
@@ -274,10 +274,10 @@ async fn main(spawner: Spawner) {
     startUsbLog(&spawner, peripherals.USB);
 
     let clk = Line::new(Flex::new(peripherals.PIN_16));
-    let data = Line::new(Flex::new(peripherals.PIN_18));
+    let data = Line::new(Flex::new(peripherals.PIN_26));
     let mut keyboard = Keyboard::new(clk, data);
 
-    usbPrintln!("Ps2Device: CLK GP16, DATA GP18");
+    usbPrintln!("Ps2Device: CLK GP16, DATA GP26");
     spawner.spawn(reportTask().unwrap());
     keyboard.run().await
 }

@@ -10,25 +10,26 @@
 //! | PIO UART RX         | GP3  | 5            |
 //!
 //! The FPGA-link tests share one set of wires (FPGA PMOD J5 pins 5 to 8 = PIO pads 0 to 3, plus ground), so the Pico
-//! side of each one is on the same pins: GP16, GP18, GP19 and GP20.
+//! side of each one is on the same pins: GP16, GP26, GP27 and GP20 (GP26/GP27 since 2026-12-20: the bench Pico 2's GP19 is
+//! dead; SpiSlaveCounter keeps GP18/GP19, its SPI0 pins are fixed).
 //!
 //! | Signal                | GPIO | Physical pin | FPGA pad |
 //! |-----------------------|------|--------------|----------|
 //! | PIO UART TX (PioUartPartner)  | GP16 | 21   | 0 (FPGA RX, L9) |
-//! | PIO UART RX (PioUartPartner)  | GP18 | 24   | 1 (FPGA TX, N8) |
-//! | I2C1 SDA (I2cSlaveRegisters)  | GP18 | 24   | 1 (N8)   |
-//! | I2C1 SCL (I2cSlaveRegisters)  | GP19 | 25   | 2 (N9)   |
+//! | PIO UART RX (PioUartPartner)  | GP26 | 31   | 1 (FPGA TX, N8) |
+//! | I2C1 SDA (I2cSlaveRegisters)  | GP26 | 31   | 1 (N8)   |
+//! | I2C1 SCL (I2cSlaveRegisters)  | GP27 | 32   | 2 (N9)   |
 //! | SPI MOSI / SCK / MISO (SpiSlaveCounter) | GP16 / GP18 / GP19 | 21 / 24 / 25 | 0 / 1 / 2 |
-//! | USB low-speed D+ / D- (UsbDevicePio) | GP18 / GP19 | 24 / 25 | 1 / 2 |
+//! | USB low-speed D+ / D- (UsbDevicePio) | GP26 / GP27 | 31 / 32 | 1 / 2 |
 //!
 //! | PS/2 CLK (Ps2Device)  | GP16 | 21           |
-//! | PS/2 DATA (Ps2Device) | GP18 | 24           |
+//! | PS/2 DATA (Ps2Device) | GP26 | 31           |
 //! | JTAG TCK (JtagTapPio) | GP16 | 21           |
-//! | JTAG TDI (JtagTapPio) | GP18 | 24           |
-//! | JTAG TMS (JtagTapPio) | GP19 | 25           |
+//! | JTAG TDI (JtagTapPio) | GP26 | 31           |
+//! | JTAG TMS (JtagTapPio) | GP27 | 32           |
 //! | JTAG TDO (JtagTapPio) | GP20 | 26           |
 //! | SWD SWCLK (SwdTargetPio) | GP16 | 21        |
-//! | SWD SWDIO (SwdTargetPio) | GP18 | 24        |
+//! | SWD SWDIO (SwdTargetPio) | GP26 | 31        |
 //! | Status LED          | GP25 | (onboard)    |
 
 use embassy_rp::bind_interrupts;

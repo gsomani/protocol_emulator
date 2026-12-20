@@ -1,8 +1,8 @@
 //! USB low-speed device emulator with the pins in PIO: the Pico is a low-speed USB device and the FPGA's PIO USB host
 //! (`Pico/src/PioPrograms/UsbHost.pio`, `Tools/PioUsb.py`) talks to it.
 //!
-//!   GP18 (pin 24): D+ <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
-//!   GP19 (pin 25): D- <-> FPGA pin N9 (J5 pin 7, PIO pad 2)
+//!   GP26 (pin 31): D+ <-> FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP27 (pin 32): D- <-> FPGA pin N9 (J5 pin 7, PIO pad 2)
 //!   GND to GND. All 3.3 V. These are the wires of the I2C, JTAG and SPI tests, so that wiring stays.
 //!   One resistor of about 10 kohm from D+ to ground: the idle state of a low-speed bus is J (D+ low, D- high), D- idles high
 //!   from the weak pull-ups of the two boards (the FPGA pad's, and the Pico's, which is on), but on D+ the FPGA pad's pull-up
@@ -47,8 +47,8 @@ use PicoPio::usbPrintln;
 
 const WINDOW_WORDS: usize = 16; // 16 symbols each: the receiver's window
 const RESET_POLLS: u32 = 400; // consecutive polls with both pins low (SE0): a bus reset (a packet's EOP is 2 bit times)
-const DP_PIN: usize = 18;
-const DM_PIN: usize = 19;
+const DP_PIN: usize = 26;
+const DM_PIN: usize = 27;
 
 static mut CORE1_STACK: Stack<8192> = Stack::new();
 
@@ -258,8 +258,8 @@ async fn main(spawner: Spawner) {
     startUsbLog(&spawner, peripherals.USB);
 
     let Pio { mut common, mut sm0, mut sm1, .. } = Pio::new(peripherals.PIO0, Irqs);
-    let mut dp = common.make_pio_pin(peripherals.PIN_18);
-    let mut dm = common.make_pio_pin(peripherals.PIN_19);
+    let mut dp = common.make_pio_pin(peripherals.PIN_26);
+    let mut dm = common.make_pio_pin(peripherals.PIN_27);
     dp.set_pull(Pull::Down); // the idle J: D+ low, D- high
     dm.set_pull(Pull::Up);
 
@@ -295,7 +295,7 @@ async fn main(spawner: Spawner) {
     sm0.set_enable(true);
     sm1.set_enable(true);
 
-    usbPrintln!("UsbDevicePio: D+ GP18, D- GP19, device on core 1");
+    usbPrintln!("UsbDevicePio: D+ GP26, D- GP27, device on core 1");
     spawner.spawn(reportTask().unwrap());
 
     spawn_core1(peripherals.CORE1, unsafe { &mut *core::ptr::addr_of_mut!(CORE1_STACK) }, move || -> ! { deviceLoop() });

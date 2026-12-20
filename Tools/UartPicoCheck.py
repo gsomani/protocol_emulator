@@ -8,7 +8,7 @@ as two halves, each with its own program load (see docs/Site/HardwareTests.md#hw
   1. Pico -> FPGA: UartRx.pio is loaded (the FPGA's RX is pad 0, wired to the Pico's GP16); the Pico sends test frames
      ('A', 'U', c, 0x9E - c, c going up by one) and the FPGA's receiver hands every byte to this script, which checks the
      frames: none lost, repeated or damaged.
-  2. FPGA -> Pico: UartTx.pio is loaded (the FPGA's TX is pad 1, wired to the Pico's GP18); this script sends frames
+  2. FPGA -> Pico: UartTx.pio is loaded (the FPGA's TX is pad 1, wired to the Pico's GP26); this script sends frames
      through it, and the Pico's own report line must show exactly those bytes and frames received, none bad.
 With --duplex the two halves run at the same time on the loader's two engines: the transmitter on engine 0 and the receiver on
 engine 1 (they share the pads), the script sending its frames while the Pico's arrive, and both checks apply to the one run.

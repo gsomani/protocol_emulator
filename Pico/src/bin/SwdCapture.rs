@@ -2,7 +2,7 @@
 //! PIO SWD master (`Pico/src/PioPrograms/Swd.pio`, `Tools/PioSwd.py`) on the real wires.
 //!
 //!   GP16 (pin 21): SWCLK  <- FPGA pin L9 (J5 pin 5, PIO pad 0)
-//!   GP18 (pin 24): SWDIO  <- FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP26 (pin 31): SWDIO  <- FPGA pin N8 (J5 pin 6, PIO pad 1)
 //!   GND to GND. Both are inputs with pull-ups; the Pico never drives them.
 //!   These are the wires of the SPI and PS/2 tests. Connect the FPGA's SWCLK and SWDIO to the
 //!   target's debug pins as well (the wires are in parallel): the capture then shows the target's
@@ -49,7 +49,7 @@ async fn main(spawner: Spawner) {
     let program = pio_file!("src/PioPrograms/SwdCapture.pio", select_program("swdCapture"));
     let loaded = common.load_program(&program.program);
     let mut swclk = common.make_pio_pin(peripherals.PIN_16);
-    let mut swdio = common.make_pio_pin(peripherals.PIN_18);
+    let mut swdio = common.make_pio_pin(peripherals.PIN_26);
     swclk.set_pull(Pull::Up);
     swdio.set_pull(Pull::Up);
 
@@ -69,7 +69,7 @@ async fn main(spawner: Spawner) {
     #[allow(static_mut_refs)]
     let buffer = unsafe { &mut BUFFER };
 
-    usbPrintln!("SwdCapture: GP16 = SWCLK, GP18 = SWDIO");
+    usbPrintln!("SwdCapture: GP16 = SWCLK, GP26 = SWDIO");
     loop {
         // wait for the first sample, saying so once a second
         sm0.restart();

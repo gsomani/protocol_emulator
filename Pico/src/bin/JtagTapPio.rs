@@ -2,8 +2,8 @@
 //! (`Pico/src/PioPrograms/Jtag.pio`, `Tools/PioJtag.py`) talks to it.
 //!
 //!   GP16 (pin 21): TCK <- FPGA pin L9 (J5 pin 5, PIO pad 0)
-//!   GP18 (pin 24): TDI <- FPGA pin N8 (J5 pin 6, PIO pad 1)
-//!   GP19 (pin 25): TMS <- FPGA pin N9 (J5 pin 7, PIO pad 2)
+//!   GP26 (pin 31): TDI <- FPGA pin N8 (J5 pin 6, PIO pad 1)
+//!   GP27 (pin 32): TMS <- FPGA pin N9 (J5 pin 7, PIO pad 2)
 //!   GP20 (pin 26): TDO -> FPGA pin N7 (J5 pin 8, PIO pad 3)
 //!   GND to GND. All 3.3 V.
 //!
@@ -137,8 +137,8 @@ async fn main(spawner: Spawner) {
 
     let Pio { mut common, mut sm0, .. } = Pio::new(peripherals.PIO0, Irqs);
     let mut tck = common.make_pio_pin(peripherals.PIN_16);
-    let mut tdi = common.make_pio_pin(peripherals.PIN_18);
-    let mut tms = common.make_pio_pin(peripherals.PIN_19);
+    let mut tdi = common.make_pio_pin(peripherals.PIN_26);
+    let mut tms = common.make_pio_pin(peripherals.PIN_27);
     let mut tdo = common.make_pio_pin(peripherals.PIN_20);
     tck.set_pull(Pull::Up); // idle high, like the FPGA's pad
     tdi.set_pull(Pull::Up);
@@ -165,7 +165,7 @@ async fn main(spawner: Spawner) {
     sm0.tx().push(tdoWord(&tap));
     sm0.set_enable(true);
 
-    usbPrintln!("JtagTapPio: TCK GP16, TDI GP18, TMS GP19, TDO GP20, TAP on core 1");
+    usbPrintln!("JtagTapPio: TCK GP16, TDI GP26, TMS GP27, TDO GP20, TAP on core 1");
     spawner.spawn(reportTask().unwrap());
 
     // core 1: the TAP, one step per TCK clock; its own cycle counter measures the steps

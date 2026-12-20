@@ -3,7 +3,7 @@
 
   UsbPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0
 
-The FPGA runs UsbHost.pio (loaded by this script; D+ is pad 1, D- pad 2, wired to the Pico's GP18 and GP19, with the pull-down
+The FPGA runs UsbHost.pio (loaded by this script; D+ is pad 1, D- pad 2, wired to the Pico's GP26 and GP27, with the pull-down
 and pull-up resistors of docs/Site/HardwareTests.md#hwT11). The script enumerates the device the way an operating system does (bus
 reset, the device descriptor, SET_ADDRESS, the device and configuration descriptors, SET_CONFIGURATION) and polls the interrupt
 endpoint, and checks:

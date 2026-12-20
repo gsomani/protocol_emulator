@@ -24,7 +24,7 @@ class SwdTargetCheckTest(unittest.TestCase):
     def testParseLine(self):
         parsed = parsePicoLine("noise " + LINE + "\r")
         self.assertEqual((parsed["clocks"], parsed["selected"], parsed["ctrlStat"], parsed["select"]), (1000, 1, 0x50000000, 0x10))
-        self.assertIsNone(parsePicoLine("SwdTarget: SWCLK GP16, SWDIO GP18"))
+        self.assertIsNone(parsePicoLine("SwdTarget: SWCLK GP16, SWDIO GP26"))
         self.assertIsNone(parsePicoLine("SwdTargetPio: step cycles max=46 avg=39 over 100 clocks"))
 
     def testExpectedWordsMatchTheScript(self):

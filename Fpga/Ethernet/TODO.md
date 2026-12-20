@@ -8,8 +8,9 @@ What is left, in order of importance. The rest of the file is the record of what
 **Checks not done yet:**
 1. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
    flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 1).
-2. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
-   old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
+2. ~~Board tests not done on the chip's top~~: not planned (decided 2026-12-20; the main board tests are done: T19 and the smoke
+   set S1 to S6 on `46bb5bf`). Left unrun: T8 (SWD master against a real debug port; it passed on the old 27 MHz build), T9 against
+   the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
 
 **Decisions and unknowns:**
 3. What a floating `ui[7]` reads on the board (below).

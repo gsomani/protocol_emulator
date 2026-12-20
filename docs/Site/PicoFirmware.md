@@ -18,14 +18,14 @@ Rust firmware (embassy, bare metal) for the Raspberry Pi Pico 2. It runs the sam
 | Hardware UART0 RX | GP1 | 2 |
 | PIO UART TX | GP2 | 4 |
 | PIO UART RX | GP3 | 5 |
-| Shared FPGA-link wires | GP16, GP18, GP19, GP20 | 21, 24, 25, 26 |
+| Shared FPGA-link wires | GP16, GP26, GP27, GP20 (GP18, GP19 before 2026-12-20) | 21, 31, 32, 26 |
 | Status LED | GP25 | onboard (Pico 2, not 2 W) |
 
-GP0/GP1 and GP2/GP3 belong to the UART comparison binaries. The four shared wires serve every FPGA test, each binary using them its own way: PIO UART TX/RX on GP16/GP18 (`PioUartPartner`), I2C1 SDA/SCL on GP18/GP19 (`I2cSlaveRegisters`), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (`SpiSlaveCounter`), and the PS/2, JTAG, SWD and USB emulators. The UART binaries share the baud rate 115200, the payload `AU` and a 10 ms send interval (`src/Board.rs`).
+GP0/GP1 and GP2/GP3 belong to the UART comparison binaries. The four shared wires serve every FPGA test, each binary using them its own way: PIO UART TX/RX on GP16/GP26 (`PioUartPartner`), I2C1 SDA/SCL on GP26/GP27 (`I2cSlaveRegisters`), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (`SpiSlaveCounter`, whose SPI0 pins are fixed: the one binary still on GP18/GP19), and the PS/2, JTAG, SWD and USB emulators. The UART binaries share the baud rate 115200, the payload `AU` and a 10 ms send interval (`src/Board.rs`).
 
 <div class="callout warn">
 
-To link the Pico to the FPGA, use [the shared wires](HardwareTests.md#hwWiring) (GP16, GP18, GP19 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 *outputs*: never connect them.
+To link the Pico to the FPGA, use [the shared wires](HardwareTests.md#hwWiring) (GP16, GP26, GP27 and GP20 to PMOD J5 pins 5 to 8, GND to J5 pin 3). J5 pins 1 and 2 are +3V3 *outputs*: never connect them.
 
 </div>
 
@@ -125,14 +125,14 @@ Each UART bit takes 10 PIO cycles, so the PIO clock must run at `10 × baud`. Th
 | `UartCompare` | Sends `AU` on UART0 and on embassy's stock `PioUartTx` (GP2) for waveform comparison. |
 | `PioUartCustom` | Sends `AU` on UART0 and on our own PIO program (GP2). |
 | `PioUartVsHwUart` | Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed. |
-| `PioUartPartner` | The Pico's side of the FPGA UART test on the loadable-engine bitstream (test [T1](HardwareTests.md#hwT1)): a PIO UART TX on GP16 and a PIO UART RX on GP18 with a frame checker (`src/UartFrames.rs`), both at once and independent. |
+| `PioUartPartner` | The Pico's side of the FPGA UART test on the loadable-engine bitstream (test [T1](HardwareTests.md#hwT1)): a PIO UART TX on GP16 and a PIO UART RX on GP26 with a frame checker (`src/UartFrames.rs`), both at once and independent. |
 | `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low); returns `80 81 82 ...` and reports received bytes, the partner of the FPGA's SPI master (test [T6](HardwareTests.md#hwT6)). |
-| `Ps2Device` | A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP18 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test [T7](HardwareTests.md#hwT7)). |
-| `JtagTapPio` | A JTAG TAP emulator on GP16 (TCK), GP18 (TDI), GP19 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test [T9](HardwareTests.md#hwT9)): `JtagTap.pio` on the pins, the TAP (IDCODE `1BA00477`, a scratch register, BYPASS) on core 1. |
-| `UsbDevicePio` | A USB low-speed device on GP18 (D+) and GP19 (D-) for the FPGA's USB host (test [T11](HardwareTests.md#hwT11)): `UsbDevice.pio` at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground. |
-| `SwdTargetPio` | A multidrop SWD target emulator on GP16 (SWCLK) and GP18 (SWDIO) for the FPGA's SWD master (test [T10](HardwareTests.md#hwT10)): `SwdTarget.pio` on the pins, the debug port (`SwdTargetCore.rs`, a port of `SwdTargetModel.h`) on core 1. It answers WAIT to the first register request after each selection, then OK, and is selected by TARGETSEL 0x01002927. |
+| `Ps2Device` | A PS/2 keyboard emulator on two GPIOs (GP16 CLK, GP26 DATA): answers reset, LED, echo, identify and enable-reporting, asks for a resend after bad parity, and reports its counters over USB (test [T7](HardwareTests.md#hwT7)). |
+| `JtagTapPio` | A JTAG TAP emulator on GP16 (TCK), GP26 (TDI), GP27 (TMS) and GP20 (TDO) for the FPGA's JTAG master (test [T9](HardwareTests.md#hwT9)): `JtagTap.pio` on the pins, the TAP (IDCODE `1BA00477`, a scratch register, BYPASS) on core 1. |
+| `UsbDevicePio` | A USB low-speed device on GP26 (D+) and GP27 (D-) for the FPGA's USB host (test [T11](HardwareTests.md#hwT11)): `UsbDevice.pio` at 1.5 Mbps and a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint on core 1. Needs a 10 kohm resistor from D+ to ground. |
+| `SwdTargetPio` | A multidrop SWD target emulator on GP16 (SWCLK) and GP26 (SWDIO) for the FPGA's SWD master (test [T10](HardwareTests.md#hwT10)): `SwdTarget.pio` on the pins, the debug port (`SwdTargetCore.rs`, a port of `SwdTargetModel.h`) on core 1. It answers WAIT to the first register request after each selection, then OK, and is selected by TARGETSEL 0x01002927. |
 | `SwdCapture` | A logic analyser for SWCLK/SWDIO built on `SwdCapture.pio`; prints the samples as text for `Tools/SwdCapture.py` (used to debug test [T8](HardwareTests.md#hwT8)). |
-| `I2cSlaveRegisters` | I2C1 slave at 0x50 (SDA GP18, SCL GP19) with a 256-byte register file, the partner of the FPGA's I2C master (test [T5](HardwareTests.md#hwT5)). |
+| `I2cSlaveRegisters` | I2C1 slave at 0x50 (SDA GP26, SCL GP27) with a 256-byte register file, the partner of the FPGA's I2C master (test [T5](HardwareTests.md#hwT5)). |
 
 <details class="detail" data-level="1"><summary>SpiSlaveCounter and the missing chip select</summary><div class="detailBody">
 

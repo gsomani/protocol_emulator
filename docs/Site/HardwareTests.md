@@ -234,12 +234,12 @@ Wiring (all 3.3 V; take off the I2C wires first; the [shared wires](#hwWiring)):
 
 **Passed on 2026-11-27, again on 2026-11-30 on the shared wires, and on 2026-12-10** with the yosys-slang bitstream (every check below at `--clkDiv` 42, 16 and 8.4, a fractional divider that the 30 MHz flow no longer uses: 42, 16 and 8 on 2026-12-19; after `probe 52` the next command printed `no answer (reload the program to recover)`) (FPGA bitstream in SRAM). The Pico runs `I2cSlaveRegisters` (`Pico/src/bin/I2cSlaveRegisters.rs`): an I2C device at 0x50 with a 256-byte register file, register `i` starting at `(7 i + 3) mod 256`. The FPGA runs `PioLoadTop` (now `ChipFpgaTop`) with the `I2c.pio` program ([I2C](PioPrograms.md#i2c)) and the laptop drives it with [PioI2c.py](HostTools.md#pioI2c).
 
-Wiring (all 3.3 V). **Moved on 2026-11-30 to the [shared wires](#hwWiring)**, so the same wiring serves T5 to T10: the Pico's I2C1 on GP18 and GP19 (the first test used I2C0 on GP4 and GP5). SDA and SCL have to be pins of the same I2C block on the RP2350, and GP16 and GP18 are not a pair; GP18 and GP19 are. The FPGA's I2C program wants SCL one pad above SDA, which pads 1 and 2 are:
+Wiring (all 3.3 V). **Moved on 2026-11-30 to the [shared wires](#hwWiring)**, so the same wiring serves T5 to T10: the Pico's I2C1, on GP18 and GP19 until 2026-12-20 and on GP26 and GP27 since (the first test used I2C0 on GP4 and GP5). SDA and SCL have to be pins of the same I2C block on the RP2350, and GP16 and GP26 are not a pair; GP26 and GP27 are. The FPGA's I2C program wants SCL one pad above SDA, which pads 1 and 2 are:
 
 | Pico | FPGA (PMOD J5) |
 |---|---|
-| GP18 (pin 24) I2C1 SDA | pin N8 (J5 pin 6, PIO pad 1) |
-| GP19 (pin 25) I2C1 SCL | pin N9 (J5 pin 7, PIO pad 2) |
+| GP26 (pin 31) I2C1 SDA | pin N8 (J5 pin 6, PIO pad 1) |
+| GP27 (pin 32) I2C1 SCL | pin N9 (J5 pin 7, PIO pad 2) |
 | GND | GND |
 
 Both sides have weak internal pull-ups (about 50 kΩ each), so start at 20 kHz. For 100 kHz fit 4.7 kΩ pull-ups from each line to 3.3 V.
@@ -247,7 +247,7 @@ Both sides have weak internal pull-ups (about 50 kΩ each), so start at 20 kHz. 
 <details class="detail" data-level="1"><summary>T5 procedure</summary><div class="detailBody">
 
 1. FPGA: `make`, then `make prog`.
-2. Pico: `make -C Pico flash BIN=I2cSlaveRegisters`. Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50, SDA GP18, SCL GP19` and a counter line every second.
+2. Pico: `make -C Pico flash BIN=I2cSlaveRegisters`. Open `/dev/ttyACM0`; it prints `I2cSlaveRegisters: address 0x50, SDA GP26, SCL GP27` and a counter line every second.
 3. Load the I2C program at about 22 kHz (`--clkDiv 42` = 30 MHz / 42 / 32 PIO cycles per bit; 20 kHz at 27 MHz) with SDA on pad 1 and SCL on pad 2:
 
    ```
@@ -285,15 +285,15 @@ What it shows beyond simulation: the open-drain pads with the inverted output en
 
 The clock is 12.5 kHz (40 µs low, 40 µs high). The Pico's report line, five times a second on `/dev/ttyACM0`: `Ps2Device: rx=<bytes received> last=<16 bytes oldest first> parityErrors=<n> sent=<n> inhibits=<n>`.
 
-Wiring (all 3.3 V). These are the same two wires as T6 (MOSI and SCK), so the SPI wiring can stay as it is; the MISO wire (pad 2, GP19) is simply unused:
+Wiring (all 3.3 V). These are the same two wires as T6 (MOSI and SCK), so the SPI wiring can stay as it is; the MISO wire (pad 2, GP27) is simply unused:
 
 | Signal | FPGA | Pico |
 |---|---|---|
 | CLK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
-| DATA | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| DATA | pin N8 (J5 pin 6, pad 1) | GP26 (pin 31) |
 | GND | GND | GND |
 
-Both sides have weak internal pull-ups, enough at 12.5 kHz. The emulator bit-bangs plain GPIOs, so it could use any pins; GP16 and GP18 are only chosen to avoid rewiring.
+Both sides have weak internal pull-ups, enough at 12.5 kHz. The emulator bit-bangs plain GPIOs, so it could use any pins; GP16 and GP26 are only chosen to avoid rewiring.
 
 <details class="detail" data-level="1"><summary>T7 procedure</summary><div class="detailBody">
 
@@ -401,8 +401,8 @@ Wiring (all 3.3 V). The first three are the same wires as T6 (MOSI, SCK, MISO) a
 | Signal | FPGA | Pico |
 |---|---|---|
 | TCK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
-| TDI | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
-| TMS | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) |
+| TDI | pin N8 (J5 pin 6, pad 1) | GP26 (pin 31) |
+| TMS | pin N9 (J5 pin 7, pad 2) | GP27 (pin 32) |
 | TDO | pin N7 (J5 pin 8, pad 3) | GP20 (pin 26) |
 | GND | GND | GND |
 
@@ -440,12 +440,12 @@ The CPU has the high phase of TCK to answer (1.2 µs at divider 8, 0.3 µs at di
 
 The debug port: multidrop (a TARGETSEL write with `01002927` selects it, as for the RP2040's core 0), DPIDR `0BC12477`, ABORT, CTRL/STAT (the power-up request bits are echoed as acknowledge bits), SELECT and RDBUFF, even data parity, and a WAIT in answer to the first request after each selection, then OK, so every run exercises the master's WAIT handling. The Pico's report, five times a second on `/dev/ttyACM0`, is two lines: `SwdTargetPio: step cycles max=<n> avg=<n> over <n> clocks` and `SwdTarget: clocks=<n> resets=<n> badRequests=<n> tsels=<n> selected=<0|1> requests=<n> waits=<n> oks=<n> dataParityErrors=<n> ctrlStat=<hex> select=<hex> lastWriteData=<hex>`.
 
-Wiring (all 3.3 V): the same two wires as the T8 wiring and as TCK and TDI of T9, so nothing has to move (GP19 and GP20 are not used):
+Wiring (all 3.3 V): the same two wires as the T8 wiring and as TCK and TDI of T9, so nothing has to move (GP27 and GP20 are not used):
 
 | Signal | FPGA | Pico |
 |---|---|---|
 | SWCLK | pin L9 (J5 pin 5, pad 0) | GP16 (pin 21) |
-| SWDIO | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) |
+| SWDIO | pin N8 (J5 pin 6, pad 1) | GP26 (pin 31) |
 | GND | GND | GND |
 
 <details class="detail" data-level="1"><summary>T10 procedure</summary><div class="detailBody">
@@ -488,8 +488,8 @@ Wiring (all 3.3 V): the same two wires as the I2C test, and **one resistor**:
 
 | Signal | FPGA | Pico | Resistor |
 |---|---|---|---|
-| D+ | pin N8 (J5 pin 6, pad 1) | GP18 (pin 24) | **10 kΩ from D+ to GND** (anything from 4.7 kΩ to about 22 kΩ; at either end; 5.6 kΩ, bands green, purple, red, passed on 2026-12-19) |
-| D- | pin N9 (J5 pin 7, pad 2) | GP19 (pin 25) | none |
+| D+ | pin N8 (J5 pin 6, pad 1) | GP26 (pin 31) | **10 kΩ from D+ to GND** (anything from 4.7 kΩ to about 22 kΩ; at either end; 5.6 kΩ, bands green, purple, red, passed on 2026-12-19) |
+| D- | pin N9 (J5 pin 7, pad 2) | GP27 (pin 32) | none |
 | GND | GND | GND | |
 
 <div class="why"><b class="whyTitle">Why the resistor</b>
@@ -682,28 +682,28 @@ Findings:
 
 ## One wiring for the Pico tests {#hwWiring}
 
-The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP18, GP19 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them.
+The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP26, GP27 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them. **Since 2026-12-20 the wires of pads 1 and 2 go to GP26 and GP27 (pins 31 and 32)**, not GP18 and GP19: the bench Pico 2's GP19 reads 0 with its pull-up on and nothing attached (found in the smoke run of `46bb5bf`), and GP26/GP27 suit every binary that used GP18/GP19 (I2C1's SDA and SCL, two adjacent pins for the PIO programs). The results before that date were on GP18 and GP19. `SpiSlaveCounter` (T6) still uses GP18 and GP19, since SPI0 has fixed pins, so T6 needs a Pico with a working GP19.
 
 | FPGA PMOD J5 | Pad | FPGA pin | Pico | Pin |
 |---|---|---|---|---|
 | 5 | 0 | L9 | GP16 | 21 |
-| 6 | 1 | N8 | GP18 | 24 |
-| 7 | 2 | N9 | GP19 | 25 |
+| 6 | 1 | N8 | GP26 | 31 |
+| 7 | 2 | N9 | GP27 | 32 |
 | 8 | 3 | N7 | GP20 | 26 |
 | 3 or 4 | | GND | GND | 3, 8, 13, ... |
 
 | Test | Pico binary (`make -C Pico flash BIN=...`) | Pico pins | FPGA bitstream, program |
 |---|---|---|---|
-| [T1](#hwT1) PIO UART | `PioUartPartner` | TX GP16, RX GP18 | `make prog`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
+| [T1](#hwT1) PIO UART | `PioUartPartner` | TX GP16, RX GP26 | `make prog`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
 | [T6](#hwT6) SPI | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make prog`, `SpiCpha1.pio` |
-| [T7](#hwT7) PS/2 | `Ps2Device` | CLK GP16, DATA GP18 | `make prog`, `Ps2.pio` |
-| [T5](#hwT5) I2C | `I2cSlaveRegisters` | SDA GP18, SCL GP19 (I2C1) | `make prog`, `Tools/PioI2c.py load --sdaPad 1` |
-| [T9](#hwT9) JTAG | `JtagTapPio` | TCK GP16, TDI GP18, TMS GP19, TDO GP20 | `make prog`, `Tools/JtagPicoCheck.py --load` |
-| [T10](#hwT10) SWD | `SwdTargetPio` | SWCLK GP16, SWDIO GP18 | `make prog`, `Tools/SwdTargetCheck.py --load` |
-| [T11](#hwT11) USB low speed | `UsbDevicePio` | D+ GP18, D- GP19 | `make prog`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
-| [T12](#hwT12) USB low speed, host on two engines | `UsbDevicePio` | D+ GP18, D- GP19 | `make prog`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
-| [T13](#hwT13) USB low speed, host in one engine with a 64-word program and relative jumps | `UsbDevicePio` | D+ GP18, D- GP19 | `make prog`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
-| [T14](#hwT14) USB low speed, CRC16 computed by the engine | `UsbDevicePio` | D+ GP18, D- GP19 | `make prog`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
+| [T7](#hwT7) PS/2 | `Ps2Device` | CLK GP16, DATA GP26 | `make prog`, `Ps2.pio` |
+| [T5](#hwT5) I2C | `I2cSlaveRegisters` | SDA GP26, SCL GP27 (I2C1) | `make prog`, `Tools/PioI2c.py load --sdaPad 1` |
+| [T9](#hwT9) JTAG | `JtagTapPio` | TCK GP16, TDI GP26, TMS GP27, TDO GP20 | `make prog`, `Tools/JtagPicoCheck.py --load` |
+| [T10](#hwT10) SWD | `SwdTargetPio` | SWCLK GP16, SWDIO GP26 | `make prog`, `Tools/SwdTargetCheck.py --load` |
+| [T11](#hwT11) USB low speed | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
+| [T12](#hwT12) USB low speed, host on two engines | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
+| [T13](#hwT13) USB low speed, host in one engine with a 64-word program and relative jumps | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
+| [T14](#hwT14) USB low speed, CRC16 computed by the engine | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
 | [T15](#hwT15) CRC and XOR instructions | none | none (the Dock's USB-serial port only) | `make prog`, `Tools/CrcHwCheck.py run` (loads `CrcOffload.pio` and `XorProbe.pio`) |
 
 * **One bitstream for all of them.** The loadable engine (`make prog`) runs whatever program the laptop loads, one at a time, so each test only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine: a receiver, then a transmitter).

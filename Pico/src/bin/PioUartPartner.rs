@@ -2,7 +2,7 @@
 //! checks the frames it receives, at the same time and independently.
 //!
 //!   GP16 (pin 21): CustomPioUartTx (PIO0 / state machine 0) -> FPGA pin L9 (J5 pin 5, PIO pad 0, the FPGA's RX)
-//!   GP18 (pin 24): CustomPioUartRx (PIO0 / state machine 1) <- FPGA pin N8 (J5 pin 6, PIO pad 1, the FPGA's TX)
+//!   GP26 (pin 31): CustomPioUartRx (PIO0 / state machine 1) <- FPGA pin N8 (J5 pin 6, PIO pad 1, the FPGA's TX)
 //!   GND to GND. All 3.3 V.
 //!
 //! The FPGA runs the ordinary loadable-engine bitstream (`make loadTopProg`), so this test needs no bitstream of its own:
@@ -89,9 +89,9 @@ async fn main(spawner: Spawner) {
 
     let Pio { mut common, sm0, sm1, .. } = Pio::new(peripherals.PIO0, Irqs);
     let tx = CustomPioUartTx::new(&mut common, sm0, peripherals.PIN_16, BAUD_RATE);
-    let rx = CustomPioUartRx::new(&mut common, sm1, peripherals.PIN_18, BAUD_RATE);
+    let rx = CustomPioUartRx::new(&mut common, sm1, peripherals.PIN_26, BAUD_RATE);
 
-    usbPrintln!("PioUartPartner: TX GP16, RX GP18");
+    usbPrintln!("PioUartPartner: TX GP16, RX GP26");
     spawner.spawn(senderTask(tx).unwrap());
     spawner.spawn(receiverTask(rx).unwrap());
     spawner.spawn(reportTask().unwrap());

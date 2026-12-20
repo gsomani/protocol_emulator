@@ -32,7 +32,7 @@ class UsbPicoCheckTest(unittest.TestCase):
     def testParseLine(self):
         parsed = parsePicoLine("noise " + LINE + "\r")
         self.assertEqual((parsed["packets"], parsed["resets"], parsed["address"], parsed["config"]), (100, 2, 5, 1))
-        self.assertIsNone(parsePicoLine("UsbDevicePio: D+ GP18, D- GP19, device on core 1"))
+        self.assertIsNone(parsePicoLine("UsbDevicePio: D+ GP26, D- GP27, device on core 1"))
 
     def testDescriptors(self):
         found = {"deviceHead": DEVICE_DESCRIPTOR[:8], "device": DEVICE_DESCRIPTOR, "config": CONFIG_DESCRIPTOR}
