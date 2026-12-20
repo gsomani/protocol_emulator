@@ -193,13 +193,10 @@ words a byte); a timed trigger for link pulses.
   (`EthernetRXTb +sweep`). With a preamble cut to 24 bits only ±8 ns.
 - **Bench gaps.** At the fixed ±10 ns the bench no longer catches the old lopsided windows (the sweep still shows
   the difference); the exact rounding of the loop correction is checked only by a one-off script, not by the bench.
-- **ASIC.** No PLL in the SG13CMOS5L PDK (stdcell, io, sram only). The Tiny Tapeout demo board can supply up to
-  66.5 MHz, so a PHY on the ASIC could run at 60 MHz (6 clocks a bit; the RTL assumes a whole number) with the rest
-  of the chip on a generated 30 MHz clock (`create_generated_clock -divide_by 2`, 60 MHz in, as the chip's clock
-  port) and the MII crossing through the existing synchronisers. Not ÷6 (10 MHz): USB low speed needs 18 engine
-  cycles a bit (667 ns), which is 27–30 MHz, and USB runs on the chip. The chip would then need a 60 MHz clock
-  input. First check: run `EthernetRXTb` with 6 clocks a bit and see the jitter margin; then synthesis and timing of
-  the PHY in SG13CMOS5L, and its area in the 8×4 tiles.
+- **ASIC: no PLL, so the chip needs a 60 MHz clock in.** The SG13CMOS5L PDK has no PLL (stdcell, io, sram only), so
+  the PHY runs on the chip's 60 MHz input (6 clocks a bit, sampling on both edges) and the rest of the chip on its
+  generated 30 MHz half. The demo board can supply up to 66.5 MHz. Not ÷6 (10 MHz): USB low speed needs 27–30 MHz
+  engines. Done and on `cmos5l`, see "The ASIC: our PHY on the chip" below.
 
 ## The ASIC: our PHY on the chip (the goal)
 
