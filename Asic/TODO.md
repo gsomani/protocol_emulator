@@ -6,15 +6,12 @@ precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/4
 60 MHz chip clock with the core on its half (`ClockHalf`) and the 3 Mbaud host link went on, and `gds` passes on the merge
 (259cac5, 1 h 26 min). The precheck (Tiny Tapeout's submission checks) runs in every `gds` run since 2026-12-20; its result on the final `cmos5l` is the first item below.
 
-## Open (2026-12-20)
+## Open (2026-12-21)
 
-1. `make formalNetlist` (`Formal/AsicNetlist.eqy`): equivalence of the routed netlist with the RTL. **It fails on the SRAM build**
-   (run on the 259cac5 `gds` artifact, 2026-12-19): the source side does not know the macros `RM_IHPSG13_2P_64x32_c2` and
-   `RM_IHPSG13_1P_64x16_c2`, and the netlist side has no logic model for them. The flow was written for the build without macros
-   (4-word frames: it ties `responder.n[6:3]` and `payloadTotal[8]` on that basis) and its last full run, 2026-12-09, also ended in an
-   error after 1 h 19 min. It needs the macros as black boxes on both sides and the tied flip-flops worked out again for 64-word
-   frames. Open, and the chain from the RTL to the chip's cells is not proved until it passes (the gate-level test and LVS cover it
-   by simulation and layout).
+1. ~~`make formalNetlist` fails on the SRAM build~~ **Done 2026-12-21:** the routed netlist of `33b45cb` is equivalent to its
+   RTL, all 3,087 partitions (1 h 24 min). The macros are black boxes on both sides, the responder ties are gone (64-word frames
+   happen since joinRx), and four rules fit the partitions to the macros and to two netlist names (`docs/Site/Formal.md`,
+   "From the SystemVerilog to the chip"; commit 7e90122). The chain from the RTL to the chip's cells is proved.
 2. Later, not this tapeout: `BAUD` is fixed at synthesis, now 3 Mbaud (10 core clocks a bit at 30 MHz). `ui_in[6:1]` are
    unused (`ui_in[7]` is the PHY strap), so two of them read at reset could pick the host link's rate (for example 3 Mbaud as
    today, or 1 or 0.115 Mbaud for a bridge that cannot do 3). Needs a new gds run.

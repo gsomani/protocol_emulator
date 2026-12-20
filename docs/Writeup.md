@@ -160,7 +160,9 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
   an `out exec` with a delay, and an EXEC'd instruction that was itself an EXEC. Open: the Ethernet proof still runs at the old
   clock setting, not at 6 clocks a bit.
 - **Equivalence:** EQY of the source against the synthesised and the routed netlist (`make formalSynth`,
-  `make formalNetlist`).
+  `make formalNetlist`). The routed netlist of the submitted build (`33b45cb`) proves equivalent to its SystemVerilog: all
+  3,087 partitions, one per flip-flop and output, unbounded (2026-12-21). The SRAM macros are black boxes: every signal into
+  them and every use of what they return is proved, their insides are the foundry's.
 - **Gate level:** cocotb on the synthesised netlist and on the routed one, on every push. It covers four tests: load and run, a bad
   checksum, a pad input, and a 10BASE-T frame through the PHY and back. It has caught two flops without a reset that the gate
   simulator could never clear (a receiver counter on 9 December, `core.responder.idx` on 17 December); a reset fixed both. It checks
