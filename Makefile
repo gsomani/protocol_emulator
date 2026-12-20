@@ -296,15 +296,18 @@ netlistRun ?= AsicNetlist
 PDK_ROOT ?= $(HOME)/.ciel
 GDS_DIR  ?= $(buildDir)/Gds/latest
 LIBERTY  ?= $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
+# the SRAM macros the chip uses (black boxes in the check: only their ports are read)
+sramMacros := RM_IHPSG13_1P_64x16_c2 RM_IHPSG13_2P_64x32_c2
+SRAM_LIBS ?= $(foreach m,$(sramMacros),$(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_sram/lib/$(m)_typ_1p20V_25C.lib)
 formalNetlist: Formal/AsicNetlist.eqy Formal/FsmStateSanitize.v
 	@test -f $(GDS_DIR)/tt_submission/tt_um_pioEmulator.v || { echo "no netlist in $(GDS_DIR): make gdsNetlist"; exit 1; }
 	@mkdir -p $(buildDir)/Formal
 	@gdsSrc=$$(sed -n 's/^    - "\(.*\.sv\)"$$/\1/p' $(GDS_DIR)/info.yaml | sed 's#^#$(abspath $(GDS_DIR))/src/#' | tr '\n' ' '); \
 	    test -n "$$gdsSrc" || { echo "no source_files in $(GDS_DIR)/info.yaml"; exit 1; }; \
-	    sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@GDS_SRC@#$$gdsSrc#g; s#@LIBERTY@#$(LIBERTY)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" \
+	    sed "s#@GDS_DIR@#$(abspath $(GDS_DIR))#g; s#@GDS_SRC@#$$gdsSrc#g; s#@LIBERTY@#$(LIBERTY)#g; s#@SRAM_LIBS@#$(SRAM_LIBS)#g; s#@FORMAL_DIR@#$(abspath Formal)#g" \
 	        Formal/AsicNetlist.eqy > $(buildDir)/Formal/$(netlistRun).eqy
 	@echo "netlist of $$(grep -o '"commit": *"[0-9a-f]*"' $(GDS_DIR)/tt_submission/commit_id.json)"
-	cd $(buildDir)/Formal && $(fpgaEnv) eqy -j $(eqyJobs) -f -d $(netlistRun) $(netlistRun).eqy > $(netlistRun).log 2>&1 \
+	cd $(buildDir)/Formal && $(fpgaEnv) eqy -k -j $(eqyJobs) -f -d $(netlistRun) $(netlistRun).eqy > $(netlistRun).log 2>&1 \
 	    && echo "PASS" || { echo "FAIL (see $(buildDir)/Formal/$(netlistRun).log)"; exit 1; }
 asicSynth: asicSrc
 	Tools/AsicSynth.sh $(buildDir)/AsicSynth $(buildDir)/Gds/local

@@ -14,15 +14,22 @@
 # "000 -> -----1" is RTL code 000 on flip-flop 0). Should a later flow encode them differently, those partitions fail: they cannot pass
 # by mistake.
 #
-# Paths: GDS_DIR (the unpacked artifact), GDS_SRC (the files its info.yaml's source_files lists), LIBERTY and FORMAL_DIR (this
-# directory) are substituted by make formalNetlist into Build/Formal/AsicNetlist.eqy.
+# Paths: GDS_DIR (the unpacked artifact), GDS_SRC (the files its info.yaml's source_files lists), LIBERTY, SRAM_LIBS (the macros'
+# Liberty files) and FORMAL_DIR (this directory) are substituted by make formalNetlist into Build/Formal/AsicNetlist.eqy.
 
 [gold]
+# the SRAM macros (program memory, TX FIFO) as black boxes, their ports from the macros' Liberty files; read_slang instantiates a module
+# already in the design as a black box
+read_liberty -lib @SRAM_LIBS@
 # the SystemVerilog through yosys-slang, the frontend LibreLane synthesised it with (USE_SLANG)
 plugin -i slang
 read_slang @GDS_SRC@ --top tt_um_pioEmulator
 prep -top tt_um_pioEmulator
 flatten
+# each macro instance is cut out (expose -evert): its inputs become output ports <instance>.<pin> (compared like any output), its
+# outputs input ports of the same names (shared by both sides). So the logic around the macros is proved, the macros themselves not:
+# they are the same hard macro on both sides
+expose -evert t:RM_IHPSG13_*
 # the two re-encoded state registers: their unreachable codes made X for the readers (Formal/FsmStateSanitize.v explains why and why
 # that is sound); the flip-flop itself keeps the register's name
 rename -enumerate -pattern uartStateFf% w:core.uart.state %x:+[Q] w:core.uart.state %d
@@ -78,9 +85,9 @@ cd ..
 rename -hide w:fsmResp* w:fsmUart*
 opt_clean
 # and those it cannot find, as they have no reset (power-up X) and are only ever written one value, which synthesis may then treat as a
-# constant: frameType[7:2] (0) takes baseType, 1 or 2; payloadTotal[8] (0), at most 43 + 2 x 64 = 171 whenever lenOk lets it be
-# written; the UART transmitter's shift[8] (1), loaded with the stop bit and shifted with ones from the top; and the responder's word
-# count n[6:3] (0), at most MAX_FRAME_WORDS = 4 on the ASIC. Each is first proved to
+# constant: frameType[7:2] (0) takes baseType, 1 or 2; and the UART transmitter's shift[8] (1), loaded with the stop bit and shifted
+# with ones from the top. (With MAX_FRAME_WORDS 64, the responder's word count n needs all 7 bits and payloadTotal all 9: a data frame
+# of 64 words is 256 bytes.) Each is first proved to
 # keep that value (sat -verify: from any state where it holds it, it holds it the next clock too; the script stops otherwise), then tied.
 cd tt_um_pioEmulator
 sat -seq 2 -set-at 1 \core.frame.frameType[2] 0 -prove \core.frame.frameType[2] 0 -verify
@@ -89,36 +96,21 @@ sat -seq 2 -set-at 1 \core.frame.frameType[4] 0 -prove \core.frame.frameType[4] 
 sat -seq 2 -set-at 1 \core.frame.frameType[5] 0 -prove \core.frame.frameType[5] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[6] 0 -prove \core.frame.frameType[6] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[7] 0 -prove \core.frame.frameType[7] 0 -verify
-sat -seq 2 -set-at 1 \core.parser.payloadTotal[8] 0 -prove \core.parser.payloadTotal[8] 0 -verify
 sat -seq 2 -set-at 1 \core.uartOut.shift[8] 1 -prove \core.uartOut.shift[8] 1 -verify
-sat -seq 2 -set-at 1 \core.responder.n[3] 0 -prove \core.responder.n[3] 0 -verify
-sat -seq 2 -set-at 1 \core.responder.n[4] 0 -prove \core.responder.n[4] 0 -verify
-sat -seq 2 -set-at 1 \core.responder.n[5] 0 -prove \core.responder.n[5] 0 -verify
-sat -seq 2 -set-at 1 \core.responder.n[6] 0 -prove \core.responder.n[6] 0 -verify
 delete w:core.frame.frameType?2? %x:+[Q] w:core.frame.frameType?2? %d
 delete w:core.frame.frameType?3? %x:+[Q] w:core.frame.frameType?3? %d
 delete w:core.frame.frameType?4? %x:+[Q] w:core.frame.frameType?4? %d
 delete w:core.frame.frameType?5? %x:+[Q] w:core.frame.frameType?5? %d
 delete w:core.frame.frameType?6? %x:+[Q] w:core.frame.frameType?6? %d
 delete w:core.frame.frameType?7? %x:+[Q] w:core.frame.frameType?7? %d
-delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
 delete w:core.uartOut.shift?8? %x:+[Q] w:core.uartOut.shift?8? %d
-delete w:core.responder.n?3? %x:+[Q] w:core.responder.n?3? %d
-delete w:core.responder.n?4? %x:+[Q] w:core.responder.n?4? %d
-delete w:core.responder.n?5? %x:+[Q] w:core.responder.n?5? %d
-delete w:core.responder.n?6? %x:+[Q] w:core.responder.n?6? %d
 connect -set \core.frame.frameType[2] 1'0
 connect -set \core.frame.frameType[3] 1'0
 connect -set \core.frame.frameType[4] 1'0
 connect -set \core.frame.frameType[5] 1'0
 connect -set \core.frame.frameType[6] 1'0
 connect -set \core.frame.frameType[7] 1'0
-connect -set \core.parser.payloadTotal[8] 1'0
 connect -set \core.uartOut.shift[8] 1'1
-connect -set \core.responder.n[3] 1'0
-connect -set \core.responder.n[4] 1'0
-connect -set \core.responder.n[5] 1'0
-connect -set \core.responder.n[6] 1'0
 cd ..
 # flip-flops that synthesis merged because they are identical (the two engines' synchronisers of the same pads): merged here too, twice
 # for the two stages, so the netlist's one flip-flop has both names
@@ -135,8 +127,11 @@ rename -hide o:* %a o:* %d
 
 [gate]
 read_liberty -ignore_miss_func @LIBERTY@
+read_liberty -lib @SRAM_LIBS@
 read_verilog @GDS_DIR@/tt_submission/tt_um_pioEmulator.v
 hierarchy -top tt_um_pioEmulator
+# the SRAM macros cut out as on the gold side (expose -evert: the instance names are the RTL's)
+expose -evert t:RM_IHPSG13_*
 # only the netlist's own names count: flatten brings in the cells' pin and state wires (_123_.A1, _456_.IQ), which must not win over
 # the register names when opt_clean merges the wires
 setattr -set netlistName 1 tt_um_pioEmulator/w:*
@@ -177,54 +172,65 @@ opt_clean
 # the flow ties every flip-flop's asynchronous reset high (the design resets synchronously): the constant removes the reset
 opt -purge
 simplemap t:$*dff*
-# frameType[7:2] and payloadTotal[8] as on the RTL side (the netlist has no frameType[4]): a routed netlist keeps the flip-flops and
-# reads them, each proved here to stay 0 once 0 on the netlist's own logic, then tied; a netlist whose synthesis tied their inputs has
-# none left after opt -purge, and gets the wire, tied to 0 (setundef -undriven only touches a wire nothing drives). Left as a flip-flop,
-# payloadTotal[8] would start at 1 in an induction step while the RTL's is tied: yosys 0.71's netlist reads it in parser.state's logic
+# frameType[7:2] as on the RTL side (the netlist has no frameType[4]): a routed netlist keeps the flip-flops and reads them, each proved
+# here to stay 0 once 0 on the netlist's own logic, then tied; a netlist whose synthesis tied their inputs has none left after
+# opt -purge, and gets the wire, tied to 0 (setundef -undriven only touches a wire nothing drives). Left as a flip-flop, one would
+# start at 1 in an induction step while the RTL's is tied
 cd tt_um_pioEmulator
 add -wire \core.frame.frameType[2] 1
 add -wire \core.frame.frameType[3] 1
 add -wire \core.frame.frameType[5] 1
 add -wire \core.frame.frameType[6] 1
 add -wire \core.frame.frameType[7] 1
-add -wire \core.parser.payloadTotal[8] 1
 setundef -undriven -zero w:core.frame.frameType?2? w:core.frame.frameType?3? w:core.frame.frameType?5? w:core.frame.frameType?6? w:core.frame.frameType?7?
-setundef -undriven -zero w:core.parser.payloadTotal?8?
 sat -seq 2 -set-at 1 \core.frame.frameType[2] 0 -prove \core.frame.frameType[2] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[3] 0 -prove \core.frame.frameType[3] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[5] 0 -prove \core.frame.frameType[5] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[6] 0 -prove \core.frame.frameType[6] 0 -verify
 sat -seq 2 -set-at 1 \core.frame.frameType[7] 0 -prove \core.frame.frameType[7] 0 -verify
-sat -seq 2 -set-at 1 \core.parser.payloadTotal[8] 0 -prove \core.parser.payloadTotal[8] 0 -verify
 delete w:core.frame.frameType?2? %x:+[Q] w:core.frame.frameType?2? %d
 delete w:core.frame.frameType?3? %x:+[Q] w:core.frame.frameType?3? %d
 delete w:core.frame.frameType?5? %x:+[Q] w:core.frame.frameType?5? %d
 delete w:core.frame.frameType?6? %x:+[Q] w:core.frame.frameType?6? %d
 delete w:core.frame.frameType?7? %x:+[Q] w:core.frame.frameType?7? %d
-delete w:core.parser.payloadTotal?8? %x:+[Q] w:core.parser.payloadTotal?8? %d
 connect -set \core.frame.frameType[2] 1'0
 connect -set \core.frame.frameType[3] 1'0
 connect -set \core.frame.frameType[5] 1'0
 connect -set \core.frame.frameType[6] 1'0
 connect -set \core.frame.frameType[7] 1'0
-connect -set \core.parser.payloadTotal[8] 1'0
 cd ..
 select -set keepNames t:$_*DFF* %x:+[Q] t:$_*DFF* %d %a i:* o:* %u
 rename -hide w:* @keepNames %d
 rename -hide o:* %a o:* %d
 
 # output ports that the logic also reads (uo_out[4], the activity LED, which the netlist's pulse stretcher reads for cnt != 0) are not
-# cut points for their readers: their logic is copied into the readers' partitions (a cut would forget that uo_out[4] is cnt != 0)
+# cut points for their readers: their logic is copied into the readers' partitions (a cut would forget that uo_out[4] is cnt != 0).
+# The same for the macros' input pins, output ports since expose -evert: the netlist reads a TX FIFO's write enable (doWr, A_WEN) in
+# its level logic, and a cut would make it a free input there while the RTL computes it. Not the clock pins (A_CLK, B_CLK): that
+# would copy the clock divider's flip-flop into every partition, and a flip-flop clocked by logic is beyond the sby strategy
 [partition tt_um_pioEmulator]
 amend uo_out*
 amend uio_oe*
 amend uio_out*
+amend /.*\.macro\.[AB]_(ADDR|DIN|WEN|REN|MEN|DLY)/
+# the macros' clock pins are all the one clock divider flip-flop (clkHalf), each pin another name for it: as separate partitions
+# each would read the divider's feedback through a different pin, free inputs the solver sets apart. One partition for all of them
+merge /(clkHalf|.*\.macro\.[AB]_CLK)/
+# a program memory's read enable is the inverse of its write enable (one flip-flop, an inverter in the netlist), and the netlist picks
+# the address with the read enable: as a cut point between them the netlist side could have both enables low, which the chip cannot
+merge /core\.slice0\.block\.g\.programRam\.macro\.A_(ADDR|REN)/
+merge /core\.slice1\.block\.g\.programRam\.macro\.A_(ADDR|REN)/
 
 # names the flow chose for a flip-flop that the RTL computes rather than names: the frame type without the engine bit is the received
 # byte (bits 0..3, 5, 6), bit 1 of the delay field's width (5 - sideSetCount) is sideSetCount[1], and the low five bits of the
 # autopush and autopull thresholds (0 read as 32, so those bits are the register's either way) are the configured pushThresh and
-# pullThresh (the yosys-slang netlist names these after PioDecode's pushThr and pullThr)
+# pullThresh (the yosys-slang netlist names these after PioDecode's pushThr and pullThr); and the RX FIFO's write pointer, which the
+# netlist names after wrAddr (wrPtr + staged, the same net in a FIFO that is not STAGED)
 [match tt_um_pioEmulator]
+gold-match /core\.slice([01])\.block\.engine\.rxFifo\.wrPtr\[([0-9]+)\]/ /core\.slice\1\.block\.engine\.rxFifo\.wrAddr\[\2\]/
+# and the Manchester decoder's low phase bits, which the netlist names after edgePhase (phase, half a clock more for a late edge:
+# the same in bits 0 to 3)
+gold-match /ethernet\.ethernetRX\.manchester\.phase\[([0-4])\]/ /ethernet\.ethernetRX\.manchester\.edgePhase\[\1\]/
 gold-match /core\.rxBytes\.data\[([0-35-6])\]/ /core\.parser\.baseType\[\1\]/
 gold-match /core\.slice([01])\.progCfg\.sideSetCount\[1\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.delayBits\[1\]/
 gold-match /core\.slice([01])\.shiftCfg\.pushThresh\[([0-4])\]/ /core\.slice\1\.block\.engine\.execute\.operands\.decode\.pushThr\[\2\]/
@@ -253,11 +259,17 @@ engine smtbmc bitwuzla
 
 # yosys's own induction (sat -tempinduct) for the partitions where the X modelling of the sby strategy cannot finish the proof: with
 # an X in the register at the start of the induction step, the synthesised netlist's logic for responder.sum[7] (and, in the netlist
-# synthesised through yosys-slang, responder.wordsLeft[0]) keeps the X one clock longer than the RTL's (both give the same value for 0
-# and for 1, and it would hold the X only where the RTL's is X too), while sat's undef modelling does not lose the case split. Same
-# proof (unbounded, every input), another engine.
+# synthesised through yosys-slang, responder.wordsLeft[0]; in the SRAM build's, responder.idx[0]) keeps the X one clock longer than
+# the RTL's (both give the same value for 0 and for 1, and it would hold the X only where the RTL's is X too), while sat's undef
+# modelling does not lose the case split. Same proof (unbounded, every input), another engine. The host UART receiver's counters
+# too (bitIdx[0], bitIdx[2], cnt[0]): their sby induction step fails, and smtbmc crashes writing the trace (IndexError in
+# write_yw_trace), while sat proves them.
 [strategy sat]
 use sat
 depth 4
 pin tt_um_pioEmulator.core.responder.sum.7
 pin tt_um_pioEmulator.core.responder.wordsLeft.0
+pin tt_um_pioEmulator.core.responder.idx.0
+pin tt_um_pioEmulator.core.uart.bitIdx.0
+pin tt_um_pioEmulator.core.uart.bitIdx.2
+pin tt_um_pioEmulator.core.uart.cnt.0
