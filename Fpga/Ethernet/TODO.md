@@ -5,24 +5,16 @@
 What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
 
-**CI, done:**
-1. **The Tiny Tapeout precheck passed on `d1fb541`, the head of `cmos5l` (run 2026-12-20, `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s)**, so it settles the KLayout-only DRC setting too (`Asic/TODO.md`). All seven workflows pass on
-   that commit. The precheck runs after `gds` on every push since 2026-12-20; the tag `cmos5lFallback` is not needed.
-
-**Decided (2026-12-20): ship `cmos5l`.** `gds` passed on the head 24f0d26 (the first attempt of the run, 18:44 to 20:29 UTC on
-2026-12-19, 1 h 45 min), and on the merge 259cac5 before it; the other six workflows pass too. The tag `cmos5lFallback` (`b8d07c3`,
-the chip without the PHY) stays as a record and is not the submission; it was the way back if the precheck or `gds` failed; neither did.
-
 **Checks not done yet:**
-2. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
-   flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
-3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
+1. Netlist equivalence (`make formalNetlist`) fails on the SRAM build and needs rework: the macros as black boxes, the tied
+   flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 1).
+2. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
 
 **Decisions and unknowns:**
-4. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
-5. What a floating `ui[7]` reads on the board (below).
-6. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+3. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
+4. What a floating `ui[7]` reads on the board (below).
+5. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
@@ -324,11 +316,12 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
   never loaded shows up in this list, it covers every flop, not only the exercised ones; what it cannot show is a flop that is known
   after reset in one scenario and left X by a scenario the tests do not run.
 
-### Open, in detail
+- **Ship decision and the precheck, done (2026-12-20).** The Tiny Tapeout precheck passed on `d1fb541`, the head of `cmos5l` (run 2026-12-20, `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s)**, so it settles the KLayout-only DRC setting too (`Asic/TODO.md`). All seven workflows pass on
+   that commit. The precheck runs after `gds` on every push since 2026-12-20; the tag `cmos5lFallback` is not needed.
 
-The list is at the top of this file ("Open tasks"); these are the entries it points to.
-
-- **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
+Decided: ship `cmos5l`. `gds` passed on the head 24f0d26 (the first attempt of the run, 18:44 to 20:29 UTC on
+2026-12-19, 1 h 45 min), and on the merge 259cac5 before it; the other six workflows pass too. The tag `cmos5lFallback` (`b8d07c3`,
+the chip without the PHY) stays as a record and is not the submission; it was the way back if the precheck or `gds` failed; neither did.
 - **Slow-corner margin.** On the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
   35.2 MHz (30 needed): about 17 %, up from 11 % on e28b103 (33.5 MHz); typical 203 and 56.7 MHz, fast 300 and 88.2 MHz; no setup or
   hold violations. Not looked at, and dropped from the open list (2026-12-20): which
@@ -350,6 +343,12 @@ The list is at the top of this file ("Open tasks"); these are the entries it poi
   - Not known, and not going to be measured (decided 2026-12-20: it needs a scope, and the analyser's 24 Msps cannot show a 60 MHz
     edge): the pin's waveform at 60 MHz (the duty cycle, which the PHY's falling-edge samples depend on) and the demo board's
     clock tolerance.
+
+### Open, in detail
+
+The list is at the top of this file ("Open tasks"); these are the entries it points to.
+
+- **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
 - **The `ui[7]` strap.** With it low the PHY is in reset and the chip behaves as `cmos5l`. Check what a floating `ui[7]`
   reads on the board (the default level of the input).
 - **Pad threshold and clock tolerance.** The pad input threshold of the IHP IO cells (sets the receive bias); the demo board's clock tolerance against
