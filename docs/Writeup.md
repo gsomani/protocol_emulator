@@ -153,12 +153,13 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 
 - **Simulation:** Verilator testbenches for the engine, the host link, each protocol and the chip top
   (`make sim`, `make loaderSim`), at the chip's own settings (`*AsicTb`).
-- **Formal:** SymbiYosys proofs, 40 tasks, run on every push (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks),
-  the clock divider's tick timing, the instruction set against a model written from the datasheets (11), the program SRAM
-  against the flop version, the host link's frame parser (3) and responder (8), and the Ethernet transmitter into receiver round
-  trip. The proofs found three bugs that every simulation had missed: a clock divider of 65535 with a fraction (a 16-bit wrap),
-  an `out exec` with a delay, and an EXEC'd instruction that was itself an EXEC. Open: the Ethernet proof still runs at the old
-  clock setting, not at 6 clocks a bit.
+- **Formal:** SymbiYosys proofs, 43 tasks (39 in `make formal`, 4 in `make formalEthernet`), run on every push
+  (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks), the clock divider's tick timing, the
+  instruction set against a model written from the datasheets (11), the program SRAM against the flop version, the host link's
+  frame parser (3) and responder (8), and the Ethernet transmitter into receiver round trip, at 120 MHz and at the chip's
+  settings (60 MHz, 6 clocks a bit, the receiver on both edges; bounded, 700 clocks, with ideal wires). The proofs found three
+  bugs that every simulation had missed: a clock divider of 65535 with a fraction (a 16-bit wrap), an `out exec` with a delay,
+  and an EXEC'd instruction that was itself an EXEC.
 - **Equivalence:** EQY of the source against the synthesised and the routed netlist (`make formalSynth`,
   `make formalNetlist`). The routed netlist of the submitted build (`33b45cb`) proves equivalent to its SystemVerilog: all
   3,087 partitions, one per flip-flop and output, unbounded (2026-12-21). The SRAM macros are black boxes: every signal into
