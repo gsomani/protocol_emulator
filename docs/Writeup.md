@@ -181,7 +181,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 | Highest clock the paths allow, slow corner | at `e28b103`: `clk` 137.3 MHz (60 MHz needed); `clkHalf` 33.5 MHz (30 MHz needed: about 11 % margin, the thinnest figure here); not re-read for `75f8fdb` |
 | Highest clock the paths allow, fast corner | at `e28b103`: `clk` 311.0 MHz, `clkHalf` 83.2 MHz |
 | DRC, LVS, antenna | at `75f8fdb`: KLayout DRC clear; LVS clear; antenna violations repaired to 0 (0 net, 0 pin). Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
-| Warnings left | max slew in two corners (slow and typical) and max capacitance in all three, reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on, and whether they matter, is open: the per-corner reports are in the `GDS_logs` artifact (330 MB), not read |
+| Warnings left | max slew in two corners (slow and typical) and max capacitance in all three, reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on was not looked at (decided 2026-12-20: the margin is 17 % and signoff passes); the per-corner reports are in the `GDS_logs` artifact (330 MB) |
 | Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take 44 s |
 | Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December (before the PHY) and on 20 December on the final `cmos5l` (d1fb541): 10 min, the KLayout DRC with the PDK deck 7 min 52 s |
 
@@ -196,7 +196,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
   whether whoever runs the chip sets the clock from `info.yaml` is not known. With 30 MHz in, the core runs at 15 MHz and the UART
   baud and the frame timeout are wrong by 2. The PHY's tolerance (about ±100 ppm) needs the board's 60 MHz to be that exact.
 - Open: what a floating `ui[7]` reads on the board (low holds the PHY in reset).
-- Open: the slew and capacitance warnings, and the board smoke set on the final RTL.
+- Open: the board smoke set on the final RTL. Not looked at: which nets carry the slew and capacitance warnings.
 - Checked 2026-12-20: every flop of the routed netlist for a value that never becomes known in the four gate-level tests (`Tools/GateLevelXCensus.py`): 859 of 2,994 never do, all storage and data paths the tests do not reach, none a counter, pointer, state or flag. Not shown: a flop an untested scenario leaves X.
 - Analog parts of 10BASE-T (line driver, magnetics, receive bias) are outside the chip.
 

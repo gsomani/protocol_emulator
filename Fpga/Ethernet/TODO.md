@@ -18,12 +18,11 @@ the chip without the PHY) stays as a record and is not the submission; it was th
    flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
 3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-4. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
 
 **Decisions and unknowns:**
-5. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
-6. What a floating `ui[7]` reads on the board (below).
-7. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+4. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
+5. What a floating `ui[7]` reads on the board (below).
+6. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
@@ -332,12 +331,14 @@ The list is at the top of this file ("Open tasks"); these are the entries it poi
 - **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
 - **Slow-corner margin.** On the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
   35.2 MHz (30 needed): about 17 %, up from 11 % on e28b103 (33.5 MHz); typical 203 and 56.7 MHz, fast 300 and 88.2 MHz; no setup or
-  hold violations. Still not looked at: which path is the worst and why the worst setup slack fell from +10.2 ns on the build
-  before the PHY to about +4 ns (needs the per-corner reports in the `GDS_logs` artifact).
+  hold violations. Not looked at, and dropped from the open list (2026-12-20): which
+  path is the worst, and why the worst setup slack fell from +10.2 ns on the build before the PHY to about +4 ns (it needs the per-corner
+  reports in the 322 MB `GDS_logs` artifact; signoff passes with the margin above).
 - **Slew and capacitance warnings.** 131 slew, 744 fanout and 9 capacitance violations before the repair (`gds` on 259cac5). After
   routing the checkers still warn: slew in the slow and typical corners (about 9 and 1 by the summary table, whose columns are cut
-  off in the log; 22 slow on e28b103), capacitance in all three. They are warnings, not errors. Read the per-corner reports
-  (`GDS_logs`, `57-openroad-stapostpnr`): which nets, by how much, and whether they are in the new logic or the macros.
+  off in the log; 22 slow on e28b103), capacitance in all three. They are warnings, not errors. Which nets, and whether they are in the
+  new logic or the macros, was not looked at and is dropped from the open list (2026-12-20); the reports are in `GDS_logs`,
+  `57-openroad-stapostpnr`, if it is ever wanted.
 - **The 60 MHz input: answered from the sources (2026-12-19), not tried on a board.** Read from the Tiny Tapeout demo-board firmware
   (`tt-micropython-firmware`, `demoboard.py`, `project_design.py`) and the Commander app (`ttcontrol.py`):
   - The board sets the clock from the shuttle index's `clock_hz` (our `info.yaml` value, 60000000) when a design is enabled with the
