@@ -22,8 +22,7 @@ precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/4
    unused (`ui_in[7]` is the PHY strap), so two of them read at reset could pick the host link's rate (for example 3 Mbaud as
    today, or 1 or 0.115 Mbaud for a bridge that cannot do 3). Needs a new gds run.
 
-The other open items of the chip (the board tests, the worst path and the slew and capacitance nets, the 60 MHz clock's
-duty cycle, the frame size, a floating `ui[7]`, the ship decision) are in `Fpga/Ethernet/TODO.md`, "Open tasks".
+The other open items of the chip (the board tests, the worst path and the slew and capacitance nets, the frame size, a floating `ui[7]`, the ship decision) are in `Fpga/Ethernet/TODO.md`, "Open tasks".
 
 ## Done since the 2026-12-15 sign-off
 
