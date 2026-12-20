@@ -19,14 +19,13 @@ the chip without the PHY) stays as a record and is not the submission; it was th
    flip-flops again for 64-word frames (`Asic/TODO.md`, "Open", item 2).
 3. Board tests not done on the chip's top: T8 (SWD master against a real debug port: a Due, or a soldered Pico 2; it passed on the
    old 27 MHz build), T9 against the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-4. The gate-level X sweep (below).
-5. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
-6. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
+4. The worst setup path and the slew and capacitance nets, from the per-corner reports in the `GDS_logs` artifact (below).
+5. The 60 MHz clock on a scope or the analyser: its duty cycle, which the falling-edge samples depend on, and its tolerance (below).
 
 **Decisions and unknowns:**
-7. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
-8. What a floating `ui[7]` reads on the board (below).
-9. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+6. Frame size: the chip passes frames up to 47 bytes (the 16-word RX FIFO), or all (below).
+7. What a floating `ui[7]` reads on the board (below).
+8. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
@@ -317,13 +316,21 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 - **Housekeeping, done 2026-12-19:** `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
   `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
 
+- **Gate-level X sweep: done (2026-12-20).** `Tools/GateLevelXCensus.py` on the four gate-level tests (all PASS, 94 s) of the routed netlist
+  of the 259cac5 `gds` run (2,994 flip-flops, all `dfrbpq_1`), every flop starting at X: 859 flops (28 registers) never take a known
+  value in the whole run, and 891 are X at the end. None is control state (no counter, pointer, state or flag, the `idx` class that
+  was fixed in e28b103). They are storage and data paths that the tests do not reach: the RX FIFO words never written (slice 0's all
+  16, slice 1's words 9 to 15; the tests receive 9-word frames on engine 1), the registered read data of the RX FIFOs (`memRd`:
+  slice 0's never read, slice 1's back to X when the read pointer passes the written words), engine 1's TX FIFO data path
+  (`bypassData`, `wrData`), and engine 1's data-frame registers (`push.low`, `dataStatus`: `DataPush` writes `low` byte by byte before
+  the word is built, and `PioSlice` reads `dataStatus` only when `dataDone` is set in the clock that writes it). Because a flop that is
+  never loaded shows up in this list, it covers every flop, not only the exercised ones; what it cannot show is a flop that is known
+  after reset in one scenario and left X by a scenario the tests do not run.
+
 ### Open, in detail
 
 The list is at the top of this file ("Open tasks"); these are the entries it points to.
 
-- **Gate-level X sweep.** The `synth` run on 1ab3ea9 failed on `core.responder.idx`, a flop with no reset whose next-state
-  logic reads itself: 4-state gates never clear an X through that (fixed in e28b103, a reset on `idx`). Look for other
-  flops that have no reset and read themselves, since ABC's mapping changes with the clock target.
 - **Frame size (step 4), a decision.** Needed to say what the chip passes: short frames only (47 bytes), or all.
 - **Slow-corner margin.** On the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
   35.2 MHz (30 needed): about 17 %, up from 11 % on e28b103 (33.5 MHz); typical 203 and 56.7 MHz, fast 300 and 88.2 MHz; no setup or
