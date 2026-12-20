@@ -3,7 +3,7 @@ project:
   title: "PIO protocol emulator"      # Project title
   author:       "Gaurav Somani"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description:  "Two Raspberry Pi PIO state machines, programmed over a UART, that emulate serial protocols on 8 pins"      # One line description of what your project does
+  description:  "Two Raspberry Pi PIO state machines, programmed over a UART, that emulate serial protocols on 8 pins, and a 10BASE-T PHY"      # One line description of what your project does
   language:     "SystemVerilog" # other examples include Verilog, Amaranth, VHDL, etc
   clock_hz:     60000000      # Clock frequency in Hz (or 0 if not applicable): the PHY's; the core runs on half of it (src/ClockHalf.sv)
 
@@ -74,13 +74,13 @@ project:
 pinout:
   # Inputs
   ui[0]: "UART_RX"
-  ui[1]: ""
-  ui[2]: ""
+  ui[1]: "ETH_RD_P"
+  ui[2]: "ETH_RD_N"
   ui[3]: ""
   ui[4]: ""
   ui[5]: ""
   ui[6]: ""
-  ui[7]: ""
+  ui[7]: "ETH_ENABLE"
 
   # Outputs
   uo[0]: "UART_TX"
@@ -88,8 +88,8 @@ pinout:
   uo[2]: "FRAME_REJECTED"
   uo[3]: "UART_FRAMING_ERROR"
   uo[4]: "SERIAL_ACTIVITY"
-  uo[5]: ""
-  uo[6]: ""
+  uo[5]: "ETH_TD_P"
+  uo[6]: "ETH_TD_N"
   uo[7]: ""
 
   # Bidirectional pins

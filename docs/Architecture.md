@@ -3,8 +3,8 @@
 A short review of the chip `tt_um_pioEmulator` (`src/PioAsicTop.sv`) for the competition write-up (`docs/Writeup.md`).
 The diagrams are Mermaid: GitHub draws them from this file. Module names are the ones in `src/`.
 
-> **Draft, 2026-12-17.** The blocks marked *trial* exist only on branch `ethAsicTrial` (the 10BASE-T PHY and the 60 MHz
-> clock). Without them the chip is `cmos5l`: one 30 MHz clock and no Ethernet.
+> **Updated 2026-12-20.** The submission is `cmos5l` with the 10BASE-T PHY and the 60 MHz clock in (merged 2026-12-18).
+> The tag `cmos5lFallback` is the chip before them: one 30 MHz clock and no Ethernet.
 
 ## 1. The chip from outside
 
@@ -19,7 +19,7 @@ flowchart LR
     core --> tx
     core <-- "uio[7:0]<br/>PIO pins 0-7" --> dev["Device under test<br/>(UART, SPI, I2C, PS/2,<br/>SWD, JTAG, USB LS)"]
     core -- "uo[1..4]<br/>running, rejected,<br/>framing error, activity" --> led["LEDs"]
-    phy["TD+/TD- uo[6:5]<br/>RD+/RD- ui[2:1]<br/>strap ui[7]"] -. "trial" .- core
+    phy["TD+/TD- uo[6:5]<br/>RD+/RD- ui[2:1]<br/>enable ui[7]"] -- "MII (internal)" --- core
     phy --- mag["magnetics, line driver,<br/>receive bias (off chip)"]
 ```
 
@@ -30,10 +30,10 @@ the host sends a program and its settings, then data, and reads the answers back
 
 ```mermaid
 flowchart TB
-    subgraph clk60["chip clock clk (60 MHz, trial; 30 MHz on cmos5l)"]
+    subgraph clk60["chip clock clk (60 MHz)"]
         rsync["reset synchroniser<br/>(2 flops)"]
         ch["ClockHalf<br/>toggle flop + reset delay"]
-        eth["PioAsicEthernet (trial)<br/>EthernetTX, EthernetRX,<br/>PairInput, NLPGen, TXDriver"]
+        eth["PioAsicEthernet<br/>EthernetTX, EthernetRX,<br/>PairInput, NLPGen, TXDriver"]
     end
     subgraph clk30["clkHalf (30 MHz)"]
         core["PioLoadCore<br/>(sections 3 and 4)"]
@@ -114,7 +114,7 @@ The engine reads its program and its FIFOs asynchronously, so one instruction co
 stalled instruction changes nothing and is retried, as on silicon. The same engine runs an unmodified Pico program, so
 the Pico is the reference for every protocol.
 
-## 5. The 10BASE-T path (trial)
+## 5. The 10BASE-T path
 
 ```mermaid
 flowchart LR
@@ -170,9 +170,12 @@ flow additions that make this work: `Asic/README.md`).
 | Asynchronous reads of program memory and FIFOs | One instruction per tick without a pipeline, but a longest path of about 23 ns, which caps the core at about 30 MHz |
 | Host link in RTL, not PIO | A second UART implementation sits next to the PIO one |
 | RX FIFOs in flops, 16 words | Frames received through the chip are limited to about 47 bytes, under the 64-byte Ethernet minimum |
-| Two clock domains for Ethernet (trial) | A 60 MHz clock input; hold repair on the crossing; worst setup slack fell from +10.2 to +4.85 ns |
+| Two clock domains for Ethernet | A 60 MHz clock input; hold repair on the crossing; worst setup slack fell from +10.2 to +4.85 ns |
 | Bit-level protocols in PIO | High-rate ones (10 Mb/s Manchester) need a hardware PHY next to the engines |
 | No analog cells in a digital flow | Line driver, magnetics and receive bias stay off chip |
 
-**Open items:** the RX FIFO size against real Ethernet frames; the 60 MHz clock source and its tolerance on the demo
-board; slow and fast corner timing from `gds`; a gate-level run of a protocol, not only load and run.
+**Open items:** the RX FIFO size against real Ethernet frames (a decision: 47 bytes today); the 60 MHz clock source and
+its tolerance on the demo board (802.3 allows ±100 ppm); what a floating `ui[7]` reads on the board; the pads' input
+threshold, which sets the receive bias. Done since the first draft: timing in the three corners after routing (no setup or
+hold violations), and a gate-level run of a protocol (a 10BASE-T frame through the PHY and back, one of the four
+gate-level tests).
