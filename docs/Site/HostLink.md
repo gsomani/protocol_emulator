@@ -220,7 +220,7 @@ A load that does not set a field then behaves like a freshly configured Pico sta
 
 | Byte | Setting | Byte | Setting |
 |---|---|---|---|
-| 0 | wrapBottom | 13 | shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull |
+| 0 | wrapBottom | 13 | shift flags: [0] inShiftRight, [1] outShiftRight, [2] autoPush, [3] autoPull, [4] joinRx (the RX FIFO in the TX FIFO's memory) |
 | 1 | wrapTop | 14 | pushThresh (0 = 32) |
 | 2 | side-set: [2:0] count (includes the enable bit when optional), [3] optional, [4] pindirs, [5] relativeJumps ([relative jumps](Engine.md#relativeJumps)) | 15 | pullThresh (0 = 32) |
 | 3–4 | clkDivInt (low, high) | 16–19 | pinsOutInit (little endian) |

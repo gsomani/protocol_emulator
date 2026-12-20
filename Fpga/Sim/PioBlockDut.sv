@@ -4,7 +4,8 @@
 // its pins, both FIFOs and its IRQ flags. The testbench writes the programs (PioBlockBench.h), sets the settings and
 // connects blocks to each other and to the device models. The blocks share nothing in here: a test that has two
 // engines share their IRQ flags or one engine read another's pin wires that in C++.
-// SM_IDS and FIFO_LOG2 set the SM_ID and the FIFO depth of each block; smIds gives SM_IDS back so that the testbench can
+// SM_IDS and FIFO_LOG2 set the SM_ID and the FIFO depth of each block (RX_FIFO_LOG2 the RX FIFO's, FIFO_LOG2's by default);
+// smIds gives SM_IDS back so that the testbench can
 // check it was built with the layout it expects.
 `timescale 1ns/1ps
 `default_nettype none
@@ -12,7 +13,8 @@
 module PioBlockDut #(
     parameter int             N_BLOCKS  = 1,                 // at most 32
     parameter logic [63:0]    SM_IDS    = '0,                // 2 bits per block: block i has SM_ID SM_IDS[2i+1:2i]
-    parameter logic [127:0]   FIFO_LOG2 = {32{4'd2}}         // 4 bits per block: FIFO depth 2**FIFO_LOG2[4i+3:4i] (4)
+    parameter logic [127:0]   FIFO_LOG2 = {32{4'd2}},        // 4 bits per block: FIFO depth 2**FIFO_LOG2[4i+3:4i] (4)
+    parameter logic [127:0]   RX_FIFO_LOG2 = FIFO_LOG2       // the same for the RX FIFO
 ) (
     input  logic        clk,
     input  logic        rstN,
@@ -50,6 +52,7 @@ module PioBlockDut #(
     input  logic        autoPull        [N_BLOCKS],
     input  logic [4:0]  pushThresh      [N_BLOCKS],
     input  logic [4:0]  pullThresh      [N_BLOCKS],
+    input  logic        joinRx          [N_BLOCKS],
     input  logic [1:0]  statusSel       [N_BLOCKS],
     input  logic [3:0]  statusN         [N_BLOCKS],
     input  logic        crcReflected    [N_BLOCKS],
@@ -123,6 +126,7 @@ module PioBlockDut #(
             assign shiftCfg.autoPull      = autoPull[i];
             assign shiftCfg.pushThresh    = pushThresh[i];
             assign shiftCfg.pullThresh    = pullThresh[i];
+            assign shiftCfg.joinRx        = joinRx[i];
             assign shiftCfg.statusSel     = statusSel[i];
             assign shiftCfg.statusN       = statusN[i];
             assign shiftCfg.crcReflected  = crcReflected[i];
@@ -148,7 +152,8 @@ module PioBlockDut #(
             assign rxEmpty[i]  = rx.empty;
             assign rxLevel[i]  = rx.level;
 
-            PioBlock #(.SM_ID(int'(SM_IDS[2*i +: 2])), .FIFO_DEPTH(1 << FIFO_LOG2[4*i +: 4])) block (
+            PioBlock #(.SM_ID(int'(SM_IDS[2*i +: 2])), .FIFO_DEPTH(1 << FIFO_LOG2[4*i +: 4]),
+                       .RX_FIFO_DEPTH(1 << RX_FIFO_LOG2[4*i +: 4])) block (
                 .clk(clk), .rstN(rstN), .enable(enable[i]), .prog(prog),
                 .progCfg(progCfg), .clkCfg(clkCfg), .pinCfg(pinCfg), .shiftCfg(shiftCfg), .pins(pins), .tx(tx), .rx(rx),
                 .irqFlags(irqFlags[i]), .irqClear(irqClear[i]), .irqExtSet(irqExtSet[i]), .irqExtClr(irqExtClr[i]),

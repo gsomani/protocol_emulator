@@ -3,10 +3,15 @@
 // runs on it, the engines and the rest on half of it (30 MHz, ClockHalf).
 //
 // Pins:  ui[0]  = uartRx (3 Mbaud 8N1, programs and data come in here)
+//        ui[1]  = ETH_RD_P, ui[2] = ETH_RD_N (the PHY's receive pair, through the off-chip line parts)
+//        ui[7]  = ETH_ENABLE (high: the PHY drives uo[6:5] and the MII takes engine pins 8 to 19)
 //        uo[0]  = uartTx
 //        uo[1]  = a program is running     uo[2] = last frame rejected
 //        uo[3]  = UART framing error seen  uo[4] = serial activity
+//        uo[5]  = ETH_TD_P, uo[6] = ETH_TD_N (the PHY's transmit pair)
 //        uio[7:0] = PIO pins 0..7 (output enable per pin from the engines, open drain through the direction bit)
+// An engine loaded with joinRx (FJOIN_RX) uses its TX FIFO's 64-word macro as its RX FIFO (EthMacRXFcs on engine 1: one record of
+// 64 words per received frame).
 // rst_n resets everything, through a two-flop synchroniser (two clocks later, at both ends); the core's reset comes after the divided clock runs.
 `default_nettype none
 
@@ -19,7 +24,7 @@ module tt_um_pioEmulator #(
     parameter int LED_STRETCH_BITS = 22,         // 2^22 clocks = 140 ms
     parameter bit PROG_SRAM        = 1'b1,       // the program memories are IHP SRAM macros (RM_IHPSG13_1P_64x16_c2), placed and powered by the flow (src/config.json, librelane_plugin_PioSram.py)
     parameter bit FIFO_SRAM        = 1'b1,       // the two TX FIFOs are dual-port IHP SRAM macros (RM_IHPSG13_2P_64x32_c2), 64 words each
-    parameter int RX_FIFO_DEPTH    = 16,         // the two RX FIFOs are flops: with four macros the routing did not fit (Asic/README.md)
+    parameter int RX_FIFO_DEPTH    = 16,         // the two RX FIFOs are flops: with four macros the routing did not fit (Asic/README.md); joinRx gives 64
     parameter bit RX_FIFO_SRAM     = 1'b0
 ) (
     input  wire [7:0] ui_in,

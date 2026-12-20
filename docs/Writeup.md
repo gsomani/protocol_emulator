@@ -43,7 +43,8 @@ netlist. The proofs found real bugs the testbenches had missed: the clock divide
    receiver counter without a reset.
 3. *Memory.* The program memories went into IHP SRAM macros and the TX FIFOs into dual-port macros (64 words, so a
    USB packet fits). The RX FIFOs were tried in macros too and went back to flops (16 words, 12 December): with four macros
-   the routing did not fit (`Asic/README.md`).
+   the routing did not fit (`Asic/README.md`). An engine can join its FIFOs instead (`joinRx`, 20 December): its TX FIFO's
+   macro becomes a 64-word RX FIFO, which the Ethernet receiver uses to keep a whole frame of up to 252 bytes.
 4. *Clock.* 10 MHz, then 30 MHz (12 December), with the UART divider, frame timeout and LED stretch scaled to match.
 5. *Routing.* The build with macros first failed global routing while a reference build passed (13 December). It
    closed through a chain of small flow changes, each recorded with its reason: area-first synthesis, a lower global
@@ -107,7 +108,7 @@ own 115200, and the Ethernet bench now idles for a full link pulse period. The g
   master programs against slave models), I2C, PS/2, SWD, JTAG, UART, the CRC and XOR unit, and USB low-speed host in
   all four variants (one engine, two engines, NRZI, CRC16). These are simulations of the loader core against models of
   the other end; the real-device checks above ran on the FPGA, not on the chip.
-  **10BASE-T** runs on the chip top in simulation (`PioAsicEthernetTb`, two short frames out and back through the PHY) and is in
+  **10BASE-T** runs on the chip top in simulation (`PioAsicEthernetTb`, five frames of 25 to 244 bytes out and back through the PHY, the FCS checked on the chip) and is in
   `cmos5l` since 2026-12-18. Gate level covers four tests (`test/test.py`): a blink program, a bad checksum, a pad input, and a
   10BASE-T frame out through the PHY and back through the receiver with a good FCS, on the synthesised and on the routed
   netlist; not the other protocols. A gate-level UART loopback would be the cheapest to add; it is not there.
@@ -190,8 +191,10 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 - No silicon yet; results are simulation, CI and FPGA.
 - The chip at 3 Mbaud has not been on hardware; the FPGA at 3 Mbaud has (CRC check and SPI loopback only), and the chip is checked
   in simulation and at gate level.
-- Open, a decision: Ethernet frames the chip can pass. The receive FIFO holds 16 words, 47 bytes, under the 64-byte minimum
-  frame, so today it passes short frames only.
+- Ethernet frame sizes: the chip sends frames of up to 244 bytes (its 64-word TX FIFO) and keeps the first 252 bytes of a
+  received frame (engine 1 with its FIFOs joined), checking the FCS of the whole frame. It buffers one received frame, which
+  the host link drains in about 1 ms, and it does not filter addresses, so a busy network loses frames (each one's FCS then
+  reads bad). Full 1518-byte frames are not stored.
 - Open: the 60 MHz clock input. The demo board can make it (1 Hz to 66.5 MHz, set in software) and `info.yaml` says 60 MHz, but
   whether whoever runs the chip sets the clock from `info.yaml` is not known. With 30 MHz in, the core runs at 15 MHz and the UART
   baud and the frame timeout are wrong by 2. The PHY's tolerance (about ±100 ppm) needs the board's 60 MHz to be that exact.

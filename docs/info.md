@@ -40,7 +40,9 @@ Pins:
   leave it floating.
 
 Frames and settings are those of `Tools/PioLoad.py` (`docs/Site/HostLink.md`); a data frame holds at most 64 words.
-Received Ethernet frames pass through the 16-word RX FIFO, so at most 47 bytes (with the FCS) arrive whole.
+Ethernet: the transmit MAC sends frames of up to 244 bytes (the 64-word TX FIFO). The receive MAC runs with its FIFOs joined
+(a 64-word RX FIFO) and gives one 64-word record per frame: its first 252 bytes and a status word with the length, whether
+it was longer, and the chip's own check of the FCS of the whole frame.
 
 Full design, implementation and test description: the pages in [docs/Site](Site/Index.md).
 
@@ -52,8 +54,8 @@ program on `uio[7:0]`.
 
 Ethernet: drive `ui[7]` high. A loopback needs no network: connect `uo[5]` to `ui[1]` and `uo[6]` to `ui[2]`, then
 `python3 Tools/PioEthernet.py load --port <port>` and `python3 Tools/PioEthernet.py loopback 100 --port <port>` (each
-frame must come back unchanged). The same test passed on the FPGA build of this design (`docs/Site/HardwareTests.md`,
-T19).
+frame, 26 to 244 bytes, must come back unchanged with the chip's FCS check good). The same test passed on the FPGA build of
+this design (`docs/Site/HardwareTests.md`, T19).
 
 Simulation (no hardware): `make sim` runs the engine, UART, host link and Ethernet testbenches; `test/` holds the
 cocotb tests that also run on the gate-level netlist.

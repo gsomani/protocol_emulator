@@ -1,6 +1,5 @@
-// What the Ethernet benches of the board top levels (PioLoadTopEthernetTb, PioLoadTopRMIITb) share: the frames of
-// Tools/PioEthernet.py script (Build/Frames/Eth_frames.txt), and the decoding of EthMacRX's words (the format is in
-// EthMacRX.pio).
+// What the Ethernet benches share: the frames of Tools/PioEthernet.py script (Eth_frames.txt), the decoding of EthMacRX's
+// words (PioLoadTopRMIITb; the format is in EthMacRX.pio) and of EthMacRXFcs's records (PioAsicEthernetTb; EthMacRXFcs.pio).
 #pragma once
 
 #include <cstdint>
@@ -51,4 +50,65 @@ inline bool wordNibbles(uint32_t word, std::vector<uint8_t> &out, bool &bad) {
     if (used < 32 && (word & ((1u << (32 - used)) - 1)) != 0) bad = true;
     out.insert(out.end(), last.rbegin(), last.rend());
     return true;
+}
+
+// EthMacRXFcs: one record per frame, RECORD_WORDS words (the format is in EthMacRXFcs.pio)
+constexpr int RECORD_WORDS = 64;
+constexpr int RECORD_DATA_WORDS = RECORD_WORDS - 1;
+
+struct RecordFrame {
+    std::vector<uint8_t> nibbles;              // the stored nibbles, in line order
+    bool                 cut = false;          // the frame was longer than the record holds
+    bool                 fcsGood = false;      // the engine's CRC check of the whole frame
+    bool                 bad = false;          // the record is not well formed
+};
+
+inline RecordFrame decodeRecord(const std::vector<uint32_t> &words) {
+    RecordFrame f;
+    if (words.size() != RECORD_WORDS) {
+        f.bad = true;
+        return f;
+    }
+    const uint32_t status = words[RECORD_DATA_WORDS];
+    const int lastField = status & 0xF, padding = (status >> 4) & 0x3F;
+    f.fcsGood = (status >> 10) & 1;
+    f.cut = lastField == 15;
+    if (status >> 11) f.bad = true;
+    if (f.cut) {
+        if (padding) f.bad = true;
+        for (int w = 0; w < RECORD_DATA_WORDS; w++)
+            for (int j = 0; j < 8; j++) f.nibbles.push_back((words[w] >> (4 * j)) & 0xF);
+        return f;
+    }
+    if (lastField >= 8) {
+        f.bad = true;
+        return f;
+    }
+    const int stored = RECORD_DATA_WORDS - padding, rest = 7 - lastField;
+    for (int w = stored; w < RECORD_DATA_WORDS; w++)
+        if (words[w]) f.bad = true;
+    if (rest && !stored) {
+        f.bad = true;
+        return f;
+    }
+    const int whole = stored - (rest ? 1 : 0);
+    for (int w = 0; w < whole; w++)
+        for (int j = 0; j < 8; j++) f.nibbles.push_back((words[w] >> (4 * j)) & 0xF);
+    if (rest) {
+        const uint32_t last = words[whole];
+        if (last & ((1u << (32 - 4 * rest)) - 1)) f.bad = true;
+        for (int j = 0; j < rest; j++) f.nibbles.push_back((last >> (32 - 4 * rest + 4 * j)) & 0xF);
+    }
+    return f;
+}
+
+// whether nibbles (low bit of each first, as on the line) end with their good FCS: the CRC-32 register at the residue
+inline bool crcResidueOk(const std::vector<uint8_t> &nibbles, size_t from = 0) {
+    uint32_t crc = 0xFFFFFFFFu;
+    for (size_t i = from; i < nibbles.size(); i++)
+        for (int b = 0; b < 4; b++) {
+            const uint32_t feedback = (crc ^ (nibbles[i] >> b)) & 1;
+            crc = (crc >> 1) ^ (feedback ? 0xEDB88320u : 0);
+        }
+    return crc == 0xDEBB20E3u;
 }

@@ -10,6 +10,7 @@
 //   runFrameErr     UartRx framing error
 //   runSpi          SPI master programs loaded into the generic PioBlock
 //   runStall        a stalled IN into a full RX FIFO must not shift the ISR
+//   runJoin         joinRx: the RX FIFO takes the TX FIFO's 16 words, the TX side reads full and ignores writes
 //   runShare        two engines sharing the IRQ flags: one signals the other, a stopped engine follows, set wins over clear
 //   runCrc          the CRC unit (CRC-16/USB on OUT, XMODEM on IN with a left shift, CRC-5/USB, odd parity) and the XOR instruction, against Tools/PioCrcModel.py
 //   runRel          relative jumps in a 57-word program: forward and backward across address 32, a conditional jump and `out pc` above 31, a wrap above 31
@@ -42,6 +43,7 @@ enum Slot {
     CRC0,                                               // TestCrcA to D and TestXor in CRC0 .. CRC0 + 4, FIFOs of 16 words
     REL = CRC0 + 5,                                     // TestRel
     SPI,                                                // SpiCpha0 / SpiCpha1, loaded by the test
+    JOIN,                                               // FIFOs joined (joinRx): TX FIFO 16 words, RX FIFO 4
     N_SLOTS
 };
 constexpr uint64_t SM_IDS = 1ull << (2 * FE) | 1ull << (2 * SHARE1);
@@ -96,6 +98,7 @@ public:
     void runFrameErr();
     void runSpi();
     void runStall();
+    void runJoin();
     void runShare();
     void runCrc();
     void runRel();
@@ -217,6 +220,10 @@ private:
             setBlock(dut, CRC0 + g, program[CRC0 + g], crc[g]);
         }
         program[REL] = PioProgram::load("TestRel");  setBlock(dut, REL, program[REL], rel);
+        BlockConfig join;  join.joinRx = true;
+        program[JOIN].words = {0xE03F, 0xA0C1, 0x8020, 0x0041, 0x0004};  // set x, 31 ; mov isr, x ; push block ; jmp x-- 1 ; jmp 4
+        program[JOIN].wrapTop = 4;
+        setBlock(dut, JOIN, program[JOIN], join);
         spiProgram[0] = PioProgram::load("SpiCpha0");
         spiProgram[1] = PioProgram::load("SpiCpha1");
         setBlock(dut, SPI, spiProgram[0], spiConfig(1));      // from the reset on: the pins' initial directions count
@@ -414,6 +421,31 @@ void Bench::runStall() {
     }
 }
 
+// FJOIN_RX: the program pushes 31, 30, .. 0. With the FIFOs joined the RX FIFO is the TX FIFO's memory: 16 words go in before the
+// push stalls (4 would without the join), the TX side reads full with level 0, and a word written to it while joined is not taken
+// (on the chip the host link refuses it with status 6). Then all 32 words come out in order.
+void Bench::runJoin() {
+    dut.enable[JOIN] = 1;
+    clocks(200);
+    check("joined: RX level", dut.rxLevel[JOIN], 16);
+    check("joined: TX full", dut.txFull[JOIN], 1);
+    check("joined: TX level", dut.txLevel[JOIN], 0);
+    dut.txWrData[JOIN] = 0xDEADBEEF;
+    dut.txWrEn[JOIN] = 1;  clocks(1);  dut.txWrEn[JOIN] = 0;
+    check("joined: a TX write is not taken", dut.rxLevel[JOIN], 16);
+    for (uint32_t expected = 31;; expected--) {
+        for (int c = 0; c < 20 && dut.rxEmpty[JOIN]; c++) clocks(1);
+        check("joined: word there", dut.rxEmpty[JOIN], 0);
+        check("joined: word", dut.rxData[JOIN], expected);
+        dut.rxRdEn[JOIN] = 1;  clocks(1);  dut.rxRdEn[JOIN] = 0;
+        clocks(2);
+        if (expected == 0) break;
+    }
+    clocks(20);
+    check("joined: RX empty after 32 words", dut.rxEmpty[JOIN], 1);
+    dut.enable[JOIN] = 0;
+}
+
 // Two engines that share the IRQ flags (TestShareA on engine 0, TestShareB on engine 1; the flags are not part of either engine alone).
 //  1. only engine 0 runs: it sets flags 4 and 2, and the copy of the stopped engine 1 follows (0x14 in both);
 //  2. engine 1 starts: it clears flag 4, consumes flag 2 (`wait 1 irq 2` clears it), pushes 9 and sets flag 4 rel = 5; engine 0 consumes flag 5, pushes 2 and
@@ -515,6 +547,7 @@ int main(int argc, char **argv) {
     t.runFrameErr();
     t.runSpi();
     t.runStall();
+    t.runJoin();
     t.runShare();
     t.runCrc();
     t.runRel();

@@ -56,7 +56,8 @@ and the wires to their pins (150 on each FIFO, along its 703 µm edge) raised th
 design with no FIFO macros had used 47 %. Stacking the rows 80 µm apart gave 14,734 overflowing cells (and the program
 memories overlapped the RX FIFOs by 23 µm); engine 1's row at the top gave 47,901. So the RX FIFOs are flops again,
 16 words (`RX_FIFO_DEPTH` in `src/PioAsicTop.sv`): an RX FIFO holds only what the engine pushes before the host reads
-it, and a USB answer is 8 words. The TX FIFOs stay macros, since a data frame of up to 64 words waits in one for its
+it, and a USB answer is 8 words; an engine that needs more joins its FIFOs (`joinRx`: the TX FIFO's 64-word macro as its RX
+FIFO, as the Ethernet receiver does). The TX FIFOs stay macros, since a data frame of up to 64 words waits in one for its
 checksum. `GRT_ALLOW_CONGESTION` is 0, so congestion stops the flow at global routing instead of at detailed routing.
 
 ## Origin and licence

@@ -27,7 +27,7 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 | `PioUsbNrzi.py` | USB host for the NRZI programs: the words of `UsbHostNrzi.pio`, `UsbHostRx.pio`, `UsbHostNrziRx.pio` and `UsbHostNrziCrc.pio`, and `PioUsb.UsbHost` rebuilt for each, so the same enumeration runs on all of them | `PioUsb`, `PioFrame`, `PioLink` |
 | `PioUart.py` | UART through the loaded engine: load the receiver (`UartRx.pio`, pad 0) or the transmitter (`UartTx.pio`, pad 1), receive and send bytes; one on each engine makes a full-duplex UART. `UartPicoCheck.py` runs it against the Pico, both directions and `--duplex` ([T1](HardwareTests.md#hwT1)) | `PioFrame`, `PioLink` |
 | `CrcHwCheck.py` | Checks the engine's CRC unit and XOR instruction against the reference model `PioCrcModel.py`, on the board or as a simulation script | `PioCrcModel`, `PioFrame` |
-| `PioEthernet.py` | 10BASE-T frames through the FPGA's PHY (ours in the chip's top, `ChipFpgaTop`, or the RTL8201F in `PioLoadTopRMII`, which is not converted to the chip's clocks yet): loads the MACs `EthMacTX.pio` (engine 0) and `EthMacRX.pio` (engine 1), builds frames with their FCS, sends, receives and checks them, loops them back; decodes the simulation's RX words | `PioFrame`, `PioLink`, `PioLoad` |
+| `PioEthernet.py` | 10BASE-T frames through our PHY (the chip, or its FPGA build `ChipFpgaTop`): loads the MACs `EthMacTX.pio` (engine 0) and `EthMacRXFcs.pio` (engine 1, FIFOs joined), builds frames with their FCS, sends, receives (64-word records, the chip's FCS check), loops them back; decodes the simulation's RX words. `PioLoadTopRMII` keeps the earlier `EthMacRX.pio`, whose words this tool no longer decodes | `PioFrame`, `PioLink`, `PioLoad` |
 | `EthRecorder.py` | The recorder of `PioLoadTopRMII`: loads `EthRecRead.pio`, arms, reads a recording back, decodes the line (each pair as `PairInput` combines it, each wire alone, Manchester) and the RMII, writes a VCD; for `EthernetRecordingTb`, the list of recordings and the comparison of our transmitter with them | `PioEthernet`, `PioFrame`, `PioLink` |
 | `SwdCapture.py` | Decodes an SWD capture (from the Pico's `SwdCapture` firmware, a VCD or a CSV) into requests, acknowledges and data | — |
 | `Ps2PicoCheck.py`, `SwdPicoCheck.py` | Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8) | `PioPs2`, `PioSwd` |
@@ -97,12 +97,12 @@ Accepts a `.pio` file (assembled through `PioToHex` into a temporary directory) 
 
 ## PioEthernet.py: 10BASE-T frames {#pioEthernet}
 
-<pre class="plain">PioEthernet.py load --port /dev/ttyUSB1              EthMacTX on engine 0, EthMacRX on engine 1 (load tx / load rx: one)
+<pre class="plain">PioEthernet.py load --port /dev/ttyUSB1              EthMacTX on engine 0, EthMacRXFcs on engine 1 (load tx / load rx: one)
 PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1   a broadcast with this payload (padded to 46 bytes; --dst, --type, --raw)
-PioEthernet.py receive 2 --port /dev/ttyUSB1         the next 2 frames, with their FCS check
+PioEthernet.py receive 2 --port /dev/ttyUSB1         the next 2 frames, with the chip's FCS check
 PioEthernet.py loopback 10 --port /dev/ttyUSB1       10 frames out, each must come back through the receiver</pre>
 
-The tool is the laptop's half of the MAC. To send, it builds the frame (destination, source `02:00:00:00:00:01`, EtherType `88B5` unless given, payload, FCS), pushes it into engine 0's TX FIFO as words and sets IRQ flag 0, which starts `EthMacTX`: the link is about a hundred times slower than the line, so the whole frame waits in the FIFO first (up to 2036 bytes). To receive, `EthMacRX` pushes a sample for every rise of RX_CLK, six to a word, and the tool turns them back into frames. `decode` and `script` do the same for the simulation (`PioLoadTopEthernetTb`, `PioLoadTopRMIITb`).
+The tool is the laptop's half of the MAC. To send, it builds the frame (destination, source `02:00:00:00:00:01`, EtherType `88B5` unless given, payload, FCS), pushes it into engine 0's TX FIFO as words and sets IRQ flag 0, which starts `EthMacTX`: the link is slower than the line, so the whole frame waits in the FIFO first (64 words: up to 244 bytes with the FCS). To receive, `EthMacRXFcs` gives one 64-word record per frame ([the format](PioPrograms.md#ethMacRX)) and `RecordDecoder` turns it back into the frame (`ReceivedFrame`: its bytes, up to 252, whether it was cut, and the chip's FCS check). `loopback` sends frames of 26 to 244 bytes and wants each back unchanged with the FCS good. `decode` reads a file of RX words (the simulation's) and, with `--expect`, checks the count and that the chip's FCS check agrees with the bytes.
 
 <snip src="Tools/PioEthernet.py" title="Full source"></snip>
 

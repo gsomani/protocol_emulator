@@ -5,7 +5,9 @@
 // autopush/autopull, shift direction and thresholds, OUT/MOV EXEC.
 //
 // Differences from silicon (documented, none affect the UART programs):
-//  * FIFOs are not joinable; the TX FIFO is FIFO_DEPTH words deep, the RX FIFO RX_FIFO_DEPTH (the same unless set).
+//  * Only the RX join (shiftCfg.joinRx, FJOIN_RX) exists, and it does not add the two depths: the RX FIFO becomes the TX FIFO's
+//    memory (FIFO_DEPTH words) in place of its own (RX_FIFO_DEPTH). The TX FIFO is FIFO_DEPTH words deep, the RX FIFO
+//    RX_FIFO_DEPTH (the same unless set).
 //  * Autopull refills lazily (when an OUT needs data), not right after the
 //    OUT that emptied the OSR, so `jmp !osre` can read "empty" a cycle early.
 //  * An IN that would autopush into a full RX FIFO stalls before it shifts and
@@ -81,19 +83,41 @@ module PioEngine
     assign instrAddr = !PROG_SRAM ? st.pc : (enable ? nst.pc : '0);
 
     // -------------------------------------------------------- FIFOs
+    // joinRx (FJOIN_RX, set by the load frame while the engine is stopped, so both FIFOs are empty when it changes): the engine's pushes and
+    // the CPU's reads go to the TX FIFO's memory (txFifo), the larger one on the ASIC (a 64-word SRAM macro against 16 words of flops), and
+    // rxFifo is idle. The TX side is then unusable, as on silicon: the engine sees it empty (a PULL waits, STATUS sees level 0) and the CPU
+    // full (DataPush refuses a data frame, status 6). With commit held high, txFifo's staging is off: a word joins the FIFO as it is pushed.
     logic        txPop, rxPush, txEmpty, rxFull;
     logic [31:0] rxPushData, txRdData;
+    logic        joined;
+    assign joined = shiftCfg.joinRx;
+
+    logic        txfFull, txfEmpty, rxfFull, rxfEmpty;
+    logic [9:0]  txfLevel, rxfLevel;
+    logic [31:0] txfRdData, rxfRdData;
 
     PioFifo #(.DEPTH(FIFO_DEPTH), .STAGED(TX_STAGED), .SRAM(FIFO_SRAM)) txFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
-        .wrEn(tx.wrEn), .wrData(tx.wrData), .full(tx.full), .commit(tx.commit), .drop(tx.drop),
-        .rdEn(txPop), .rdData(txRdData), .empty(txEmpty), .level(tx.level)
+        .wrEn(joined ? rxPush : tx.wrEn), .wrData(joined ? rxPushData : tx.wrData), .full(txfFull),
+        .commit(joined || tx.commit), .drop(!joined && tx.drop),
+        .rdEn(joined ? rx.rdEn : txPop), .rdData(txfRdData), .empty(txfEmpty), .level(txfLevel)
     );
     PioFifo #(.DEPTH(RX_FIFO_DEPTH), .SRAM(RX_FIFO_SRAM)) rxFifo (
         .clk(clk), .rstN(rstN), .clear(!enable),
-        .wrEn(rxPush), .wrData(rxPushData), .full(rxFull), .commit(1'b0), .drop(1'b0),
-        .rdEn(rx.rdEn), .rdData(rx.rdData), .empty(rx.empty), .level(rx.level)
+        .wrEn(!joined && rxPush), .wrData(rxPushData), .full(rxfFull), .commit(1'b0), .drop(1'b0),
+        .rdEn(!joined && rx.rdEn), .rdData(rxfRdData), .empty(rxfEmpty), .level(rxfLevel)
     );
+
+    // the engine's view
+    assign txEmpty  = joined || txfEmpty;
+    assign txRdData = txfRdData;
+    assign rxFull   = joined ? txfFull : rxfFull;
+    // the CPU's view
+    assign tx.full  = joined || txfFull;
+    assign tx.level = joined ? 10'd0 : txfLevel;
+    assign rx.empty = joined ? txfEmpty : rxfEmpty;
+    assign rx.level = joined ? txfLevel : rxfLevel;
+    assign rx.rdData = joined ? txfRdData : rxfRdData;
 
     // -------------------------------------------------------- next-state logic
     PinWriteIf   levelReq ();
@@ -103,7 +127,7 @@ module PioEngine
         .st(st), .nst(nst),
         .irqFlags(irqFlags),
         .pinsSync(pinsSync), .txEmpty(txEmpty), .rxFull(rxFull), .txRdData(txRdData),
-        .txLevel(tx.level), .rxLevel(rx.level),
+        .txLevel(tx.level), .rxLevel(rx.level),       // the CPU's view: joined, TX level 0 and the RX level the joined FIFO's
         .irqSet(irqSet), .irqClr(irqClr),
         .txPop(txPop), .rxPush(rxPush), .rxPushData(rxPushData),
         .levelReq(levelReq), .dirReq(dirReq)

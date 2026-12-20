@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for PioFrame.py (run: python3 Tools/PioFrameTest.py)."""
 
+import dataclasses
 import json
 import random
 import re
@@ -40,6 +41,13 @@ def spiMeta():
 
 
 class FrameTest(unittest.TestCase):
+    def testJoinRxIsBit4OfTheShiftFlags(self):
+        plain = buildFrame(spiMeta(), spiCfg())
+        joined = buildFrame(spiMeta(), dataclasses.replace(spiCfg(), joinRx=True))
+        shiftFlags = 4 + 13                      # after magic, type and length: configuration byte 13
+        self.assertEqual(joined[shiftFlags], plain[shiftFlags] | 0x10)
+        self.assertEqual([i for i in range(len(plain)) if plain[i] != joined[i]], [shiftFlags, len(plain) - 1])  # and the checksum
+
     def testExactBytes(self):
         expected = bytes([
             0xA5, 0x5A, 0x01, 0x02,                  # magic, type, length

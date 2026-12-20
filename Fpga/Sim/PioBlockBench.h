@@ -73,6 +73,7 @@ struct BlockConfig {
     unsigned padOeInvert = 0;
     bool     inShiftRight = true, outShiftRight = true, autoPush = false, autoPull = false;
     unsigned pushThresh = 0, pullThresh = 0, statusSel = 0, statusN = 0;
+    bool     joinRx = false;              // FJOIN_RX: the TX FIFO's memory as the RX FIFO
     bool     crcReflected = false, crcFeedIn = false, crcFeedOut = false;
     uint32_t crcPoly = 0, crcInit = 0, crcXorOut = 0, crcResidue = 0;
 };
@@ -104,6 +105,7 @@ void setBlock(Model &dut, int i, const PioProgram &p, const BlockConfig &c) {
     dut.autoPull[i]       = c.autoPull;
     dut.pushThresh[i]     = c.pushThresh;
     dut.pullThresh[i]     = c.pullThresh;
+    dut.joinRx[i]         = c.joinRx;
     dut.statusSel[i]      = c.statusSel;
     dut.statusN[i]        = c.statusN;
     dut.crcReflected[i]   = c.crcReflected;

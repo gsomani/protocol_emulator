@@ -68,6 +68,7 @@ module PioProgSramFormal #(
     assign shiftCfg.autoPush = autoPush;          assign shiftCfg.autoPull = autoPull;
     assign shiftCfg.pushThresh = pushThresh;      assign shiftCfg.pullThresh = pullThresh;
     assign shiftCfg.statusSel = statusSel;        assign shiftCfg.statusN = statusN;
+    assign shiftCfg.joinRx = 1'b0;                // the FIFOs as they are (the join is PioEngineTb's)
     assign shiftCfg.crcReflected = crcReflected;  assign shiftCfg.crcFeedIn = crcFeedIn;  assign shiftCfg.crcFeedOut = crcFeedOut;
     assign shiftCfg.crcPoly = crcPoly;  assign shiftCfg.crcInit = crcInit;  assign shiftCfg.crcXorOut = crcXorOut;
     assign shiftCfg.crcResidue = crcResidue;

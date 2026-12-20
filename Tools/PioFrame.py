@@ -90,6 +90,7 @@ class LoadConfig:
     outShiftRight: bool = True
     autoPush: int = 0           # threshold in bits (1..32); 0 = autopush off
     autoPull: int = 0           # threshold in bits (1..32); 0 = autopull off
+    joinRx: bool = False        # FJOIN_RX: the TX FIFO's memory serves as the RX FIFO (64 words on the chip), the TX FIFO is unused
     statusSel: int = 0
     statusN: int = 0
     pinsOutInit: int = 0
@@ -150,7 +151,7 @@ def configBytes(meta, cfg):
     sideSet = (checkRange("sideSetCount", meta.sideSetCount, 0, 5)
                | (int(meta.sideSetOpt) << 3) | (int(meta.sideSetPindirs) << 4) | (int(meta.relativeJumps) << 5))
     shiftFlags = (int(cfg.inShiftRight) | (int(cfg.outShiftRight) << 1)
-                  | (int(pushOn) << 2) | (int(pullOn) << 3))
+                  | (int(pushOn) << 2) | (int(pullOn) << 3) | (int(cfg.joinRx) << 4))
     statusSel = checkRange("statusSel", cfg.statusSel, 0, 2)
     status = (statusSel & 1) | (checkRange("statusN", cfg.statusN, 0, 15) << 1) | ((statusSel >> 1) << 5)
     width = checkRange("crcWidth", cfg.crcWidth, 1, 32)
