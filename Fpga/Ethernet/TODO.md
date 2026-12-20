@@ -1,6 +1,6 @@
 # 10BASE-T: what is left
 
-## Open tasks (2026-12-20)
+## Open tasks (2026-12-21; the design is frozen at `33b45cb`)
 
 What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
@@ -266,7 +266,7 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
    2027-01-08, else ship the tag `cmos5lFallback`. Merged (2026-12-18 and 19); `gds` and `gl_test` pass on `cmos5l` (259cac5); the
    precheck passed on the final `cmos5l` (d1fb541) and the choice is made: ship `cmos5l` ("Open tasks" at the top).
 
-**Status 2026-12-19, what was done** (steps 1 to 5 of the plan are done and merged; the precheck of step 6 and the choice of what to ship are open: "Open tasks" at the top).
+**Status 2026-12-19, what was done** (steps 1 to 5 of the plan are done and merged; the precheck of step 6 and the choice of what to ship were open then and are done since 2026-12-20, below).
 - **Gate-level Ethernet test (step 5): done (2026-12-18).** `test/test.py` `ethernetLoopback`: `ui[7]` high, TD wired to RD
   (driven a quarter clock after the falling edge), both MACs loaded over the UART pin, one 25-byte frame out through the
   PHY and back through the receiver with a good FCS, over 200 changes on the transmit pair, no X on `uo_out`. Passes on the RTL
@@ -302,11 +302,13 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 - **`EthernetLoop` formal at 6 clocks a bit (step 5): done (2026-12-19).** `bmc60` (700 clocks), `cover60` and `PairInputEquiv` pass, locally
   and in CI (`make formalEthernet`, one parallel job each). Ideal wires and bounded: jitter and clock offset stay with the simulations
   ([Formal](../../docs/Site/Formal.md#formalEthernet60)).
-- **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL (2026-12-19).** S1 to S6 (T15, T4, T1, T5,
-  T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top. Run it again after any change to the engine, host link or PHY.
+- **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL.** S1 to S6 (T15, T4, T1, T5,
+  T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top, on 2026-12-19 and again on `46bb5bf` (2026-12-20, `joinRx` in; its
+  `src/` is that of the final build `33b45cb`). Run it again after any change to the engine, host link or PHY.
 - **What is on `cmos5l`.** All of it: the ASIC trial (the PHY, the `ui[7]` strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) was
   merged on 2026-12-18 (123e60a), the 3 Mbaud link on 2026-12-19 (43f11ba) and the FPGA's own top on 2026-12-19 (259cac5).
-- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread for numbers done 2026-12-20, with the precheck result in.
+- **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread for numbers 2026-12-20, and its figures replaced by the final build's
+  (`33b45cb`) on 2026-12-21.
 - **Housekeeping, done 2026-12-19:** `chipClockTop` (merged) and the remote trial branches `baby-tx-uart` (7f5e768) and `synthArea-45`,
   `-both`, `-dens`, `-grt` (5434601, 40431b7, 298aa34, 5fc1d59) are deleted; `git branch <name> <id>` restores one.
 
@@ -327,12 +329,14 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 Decided: ship `cmos5l`. `gds` passed on the head 24f0d26 (the first attempt of the run, 18:44 to 20:29 UTC on
 2026-12-19, 1 h 45 min), and on the merge 259cac5 before it; the other six workflows pass too. The tag `cmos5lFallback` (`b8d07c3`,
 the chip without the PHY) stays as a record and is not the submission; it was the way back if the precheck or `gds` failed; neither did.
-- **Slow-corner margin.** On the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
+- **Slow-corner margin.** On the final build (`33b45cb`, 2026-12-20) the slow corner allows `clk` 126.4 MHz and `clkHalf` 33.5 MHz:
+  11.7 %; typical 195.6 and 53.9 MHz, fast 287.5 and 84.0 MHz; worst setup slack 3.48 ns, hold 0.17 ns. Before it, on the 259cac5 `gds` run (2026-12-19) the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf`
   35.2 MHz (30 needed): about 17 %, up from 11 % on e28b103 (33.5 MHz); typical 203 and 56.7 MHz, fast 300 and 88.2 MHz; no setup or
   hold violations. Not looked at, and dropped from the open list (2026-12-20): which
   path is the worst, and why the worst setup slack fell from +10.2 ns on the build before the PHY to about +4 ns (it needs the per-corner
   reports in the 322 MB `GDS_logs` artifact; signoff passes with the margin above).
-- **Slew and capacitance warnings.** 131 slew, 744 fanout and 9 capacitance violations before the repair (`gds` on 259cac5). After
+- **Slew and capacitance warnings.** On the final build: 35 slew warnings at the slow corner, 3 at each other, 9 capacitance in each.
+  Before it: 131 slew, 744 fanout and 9 capacitance violations before the repair (`gds` on 259cac5). After
   routing the checkers still warn: slew in the slow and typical corners (about 9 and 1 by the summary table, whose columns are cut
   off in the log; 22 slow on e28b103), capacitance in all three. They are warnings, not errors. Which nets, and whether they are in the
   new logic or the macros, was not looked at and is dropped from the open list (2026-12-20); the reports are in `GDS_logs`,

@@ -170,7 +170,7 @@ flow additions that make this work: `Asic/README.md`).
 | Asynchronous reads of program memory and FIFOs | One instruction per tick without a pipeline, but a longest path of about 23 ns, which caps the core at about 30 MHz |
 | Host link in RTL, not PIO | A second UART implementation sits next to the PIO one |
 | RX FIFOs in flops, 16 words | An engine that receives much joins its FIFOs (`joinRx`, the RP2040's FJOIN_RX): the TX FIFO's 64-word macro becomes its RX FIFO and it can take no data from the host. The Ethernet receiver does, so it keeps the first 252 bytes of a frame; the multiplexers cost about 1,360 µm² (0.4 %) |
-| Two clock domains for Ethernet | A 60 MHz clock input; hold repair on the crossing; worst setup slack fell from +10.2 to +4.85 ns |
+| Two clock domains for Ethernet | A 60 MHz clock input; hold repair on the crossing; the core's margin at the slow corner is 11.7 % (`clkHalf` 33.5 MHz against 30, `33b45cb`) |
 | Bit-level protocols in PIO | High-rate ones (10 Mb/s Manchester) need a hardware PHY next to the engines |
 | No analog cells in a digital flow | Line driver, magnetics and receive bias stay off chip |
 

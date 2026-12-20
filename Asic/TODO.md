@@ -1,10 +1,11 @@
 # ASIC: status, open items and how the SRAM build got through routing
 
-Status on 2026-12-19: **`cmos5l` is the submission and passes `gds`.** The SRAM build got through routing on 2026-12-15
+Status on 2026-12-21: **the design is frozen; the submission is `cmos5l` at `33b45cb`, and every workflow passes on it** (`gds`
+with the precheck and `gl_test`, run 50645064212; netlist equivalence 3,087 of 3,087). The SRAM build got through routing on 2026-12-15
 (`synthArea-fp-ant`, merged: the gds workflow, the gate-level test of the routed netlist (`gl_test`) and the Tiny Tapeout
 precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/49472308517). Since then the 10BASE-T PHY, the
-60 MHz chip clock with the core on its half (`ClockHalf`) and the 3 Mbaud host link went on, and `gds` passes on the merge
-(259cac5, 1 h 26 min). The precheck (Tiny Tapeout's submission checks) runs in every `gds` run since 2026-12-20; its result on the final `cmos5l` is the first item below.
+60 MHz chip clock with the core on its half (`ClockHalf`), the 3 Mbaud host link and `joinRx` (with the Ethernet receiver that
+checks the FCS on chip) went on. The precheck (Tiny Tapeout's submission checks) runs in every `gds` run since 2026-12-20.
 
 ## Open (2026-12-21)
 
@@ -16,11 +17,14 @@ precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/4
    unused (`ui_in[7]` is the PHY strap), so two of them read at reset could pick the host link's rate (for example 3 Mbaud as
    today, or 1 or 0.115 Mbaud for a bridge that cannot do 3). Needs a new gds run.
 
-The other open items of the chip (the board tests, the frame size, a floating `ui[7]`) are in `Fpga/Ethernet/TODO.md`, "Open tasks".
+The other open items of the chip (a floating `ui[7]`, the pad threshold and the demo board's clock accuracy) are in
+`Fpga/Ethernet/TODO.md`, "Open tasks"; the remaining board tests are not planned and the frame size is settled (252 bytes kept).
 
 ## Done since the 2026-12-15 sign-off
 
-- **The precheck passed on `d1fb541`, the head of `cmos5l` (2026-12-20: `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s).** All eight checks pass (KLayout pin label, PDK DRC deck, zero area, top macro
+- **The final build `33b45cb` passes `gds`, the precheck and `gl_test` (2026-12-20); slow-corner `clk` 126.4 MHz and `clkHalf`
+  33.5 MHz (11.7 % margin), worst hold slack 0.17 ns, DRC, LVS and antenna clear.**
+- **The precheck passed on `d1fb541`, then the head of `cmos5l` (2026-12-20: `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s).** All eight checks pass (KLayout pin label, PDK DRC deck, zero area, top macro
   name, forbidden layers, prBoundary, pins, Verilog syntax). It runs after `gds` on every push now (it was a manual job until 2026-12-20).
   The earlier pass was on the SRAM build alone (2026-12-15); this one has the PHY, the clocking and the 3 Mbaud link.
 - The 10BASE-T PHY, the 60 MHz chip clock with the core on `clkHalf`, and the 3 Mbaud host link are on `cmos5l`; `gds` and the
@@ -34,11 +38,11 @@ The other open items of the chip (the board tests, the frame size, a floating `u
 
 | Branch or tag | Design | CI |
 |---|---|---|
-| `cmos5l` (the only branch) | SRAM macros: 2 program memories (`RM_IHPSG13_1P_64x16_c2`) and 2 TX FIFOs (`RM_IHPSG13_2P_64x32_c2`, 64 words); RX FIFOs 16 words of flops; 64-word frames to the chip, 16 from it; USB runs on the chip; the 10BASE-T PHY (60 MHz chip clock, core on `clkHalf` at 30 MHz, `ui[7]` strap); host link 3 Mbaud | `gds`, `gl_test` (4 of 4, with the 10BASE-T loopback) pass on 259cac5; precheck not run |
+| `cmos5l` (the only branch) | SRAM macros: 2 program memories (`RM_IHPSG13_1P_64x16_c2`) and 2 TX FIFOs (`RM_IHPSG13_2P_64x32_c2`, 64 words); RX FIFOs 16 words of flops, or 64 words when an engine joins its FIFOs (`joinRx`); 64-word frames to the chip and from it (16 from an engine that is not joined); USB runs on the chip; the 10BASE-T PHY (60 MHz chip clock, core on `clkHalf` at 30 MHz, `ui[7]` strap); host link 3 Mbaud | all seven workflows pass on `33b45cb`, `gds` with the precheck and `gl_test` (4 of 4, with the 10BASE-T loopback) |
 | tag `cmos5lFallback` (`b8d07c3`, 2026-12-18) | The same SRAM build without the PHY: 30 MHz chip clock, host link before the 3 Mbaud change | Not re-run since the tag |
 
 The old no-macro reference build (`gdsRef`: 4-word FIFOs and frames, no USB) no longer exists as a branch.
-Which of the two to ship is in `Fpga/Ethernet/TODO.md`.
+`cmos5l` ships (decided 2026-12-20, `Fpga/Ethernet/TODO.md`).
 
 Sign-off of the SRAM build alone (436a137, 2026-12-15, 30 MHz, before the PHY):
 
@@ -70,10 +74,10 @@ Each change, in order, with what the next run showed (details in each setting's 
 Routing is chaotic: a small RTL change reshuffles placement. Tried on the old floorplan before the new one, all still
 over at global routing: `GRT_ADJUSTMENT` 0.2 (3,524 cells), density 50 (2,020), both (954), density 45 and 0.2 (602).
 
-Sign-off of the chip with the PHY, the `gds` run on the merge (259cac5, 2026-12-19; e28b103 on 2026-12-18 gave 137.3 and 33.5 MHz):
-no setup or hold violations in the three corners; the slow corner allows `clk` 131.2 MHz (60 needed) and `clkHalf` 35.2 MHz (30
-needed, about 17 % margin); KLayout DRC, routing DRC, LVS (matches uniquely) and antenna (0 nets after the repair) clear; max slew
-and max capacitance warnings remain (`Fpga/Ethernet/TODO.md`). 344 PSM power-grid warnings (unconnected `VPWR` shapes on Metal4,
+Sign-off of the final build, the `gds` run on `33b45cb` (2026-12-20; 259cac5 on 2026-12-19 gave 131.2 and 35.2 MHz, e28b103 137.3
+and 33.5): no setup or hold violations in the three corners (worst setup slack 3.48 ns, hold 0.17 ns); the slow corner allows `clk`
+126.4 MHz (60 needed) and `clkHalf` 33.5 MHz (30 needed, 11.7 % margin); KLayout DRC, routing DRC, LVS (matches uniquely) and antenna (0 nets after the repair) clear; max slew
+and max capacitance warnings remain (35 and 9 at the slow corner). 344 PSM power-grid warnings (unconnected `VPWR` shapes on Metal4,
 `VDDARRAY` of the 12 macro pins) are expected: the checker runs before the stripes are extended onto the SRAM columns
 (`ERROR_ON_PDN_VIOLATIONS` 0, the comment in `src/config.json`); LVS and the IR-drop report are the checks of record.
 
@@ -89,7 +93,7 @@ and max capacitance warnings remain (`Fpga/Ethernet/TODO.md`). 344 PSM power-gri
 
 ## Notes
 
-- A `gds` run takes about 1 h 30 min on `cmos5l`; the `gl_test` of the routed netlist about 35 minutes for its four cocotb tests.
+- A `gds` run takes about 1 h 30 min on `cmos5l`; the `gl_test` job of the routed netlist about 2 minutes (the four cocotb tests take 44 s since the 3 Mbaud link).
 - A push cancels the in-progress gds run on the same branch (`concurrency` in `.github/workflows/gds.yaml`).
-- Timing is signed off for the chip with the PHY (60 MHz `clk`, 30 MHz `clkHalf`, above) and was for the SRAM build alone (+4.25 ns in the
+- Timing is signed off for the final build (60 MHz `clk`, 30 MHz `clkHalf`, `33b45cb`, above) and was for the SRAM build alone (+4.25 ns in the
   slow corner at 30 MHz). The precheck runs after `gds` in every run (it was manual until 2026-12-20) and takes about 10 min.

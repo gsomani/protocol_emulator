@@ -12,7 +12,7 @@ SystemVerilog interfaces bundle related signals into one port, so a module with 
 
 ## Why interfaces? {#why}
 
-The host-link modules pass frames, byte streams, FIFO ports and 26 configuration values to each other. Without interfaces every instantiation would list each signal by hand. Here, a connection looks like `.frame(frame)`, and the modport (`FrameIf.parser` vs `FrameIf.sink`) lets the compiler check directions.
+The host-link modules pass frames, byte streams, FIFO ports and the 43 configuration bytes to each other. Without interfaces every instantiation would list each signal by hand. Here, a connection looks like `.frame(frame)`, and the modport (`FrameIf.parser` vs `FrameIf.sink`) lets the compiler check directions.
 
 <div class="callout">
 
@@ -59,7 +59,7 @@ The parser's outputs as pulses: `frameStart` (type accepted), `payloadValid` per
 
 ### WritePortIf {#writePortIf}
 
-The generic "write `data` to `addr` when `wrEn`" port. Parameters set the widths: configuration bytes use 5-bit address and 8-bit data; the program memory uses 5-bit address and 16-bit data.
+The generic "write `data` to `addr` when `wrEn`" port. Parameters set the widths: configuration bytes use 6-bit address and 8-bit data; the program memory uses 6-bit address (`PROG_ADDR_BITS`) and 16-bit data (the interface's default address width is 5).
 
 <snip from="^interface" src="src/Interfaces/WritePortIf.sv" title="Source"></snip>
 
@@ -99,7 +99,7 @@ The CPU side of the engine's FIFOs. For the TX FIFO the CPU pushes with `wrEn` a
 
 ### HostProtocolPkg {#hostProtocolPkg}
 
-The frame constants (magic bytes `A5 5A`, frame types `01 02 81 82`, `TYPE_ENGINE1` that makes them `11 12 91 92` for engine 1, the 43-byte header size `HEADER_BYTES` and the six status codes) live in one place, imported by `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`. `Tools/PioFrame.py` holds the same values on the Python side.
+The frame constants (magic bytes `A5 5A`, frame types `01 02 03 81 82` (`03` sets the IRQ flags the engines share), `TYPE_ENGINE1` that makes them `11 12 91 92` for engine 1, the 43-byte header size `HEADER_BYTES` and the six status codes) live in one place, imported by `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`. `Tools/PioFrame.py` holds the same values on the Python side.
 
 <snip from="^package" src="src/Interfaces/HostProtocolPkg.sv" title="HostProtocolPkg"></snip>
 

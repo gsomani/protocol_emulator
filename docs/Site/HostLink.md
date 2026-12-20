@@ -46,13 +46,13 @@ The checksum makes the sum of every byte from the type through the checksum equa
 | `02` (`12`) | host → FPGA | Push data to the TX FIFO | `len` = 1..64 words, 4 bytes each, little endian |
 | `03` (`13`) | host → FPGA | Set IRQ flags ([shared](TopLevel.md#sharedIrq) by the engines) | `len` = 1: one word, its low byte the flags to set (bit n = flag n), the other three bytes 0 |
 | `81` (`91`) | FPGA → host | Acknowledgement, one per host frame | `len` = 1: the status code |
-| `82` (`92`) | FPGA → host | Words the engine pushed to its RX FIFO | `len` = n = 1..64 words (1..16 on the ASIC, its RX FIFO's depth), 4 bytes each, little endian |
+| `82` (`92`) | FPGA → host | Words the engine pushed to its RX FIFO | `len` = n = 1..64 words (on the ASIC 1..16 from an engine that is not joined, its RX FIFO's depth; 1..64 with `joinRx`), 4 bytes each, little endian |
 
 The FPGA accepts up to 64 program words (its program memory). More than 32 words, the size of the program memory on silicon, only make sense with [relative jumps](Engine.md#relativeJumps), and `PioFrame.py` refuses a longer program that is not assembled with them. The 64-word limit of a data frame is the `MAX_FRAME_WORDS` parameter of `PioLoadCore`.
 
 An IRQ frame sets the flags in the clock its checksum is found good, whether or not an engine runs, and is acknowledged with status 0 by the engine its type names (the flags are the same for both). It is how the host starts something whose data is already waiting: the link is far slower than most protocols, so a program can take all its data first and then `wait 1 irq n` for the host's go. The 10BASE-T transmitter (`Fpga/Ethernet/EthMacTX.pio`, `Tools/PioEthernet.py`) works this way: a frame goes on the line at 10 Mb/s only once all of its words are in the TX FIFO. The host cannot clear a flag; a program that waits for one clears it first when an old one could be left set.
 
-The protocol is stop-and-wait: send a frame, read its acknowledgement, then send the next. An RX data frame carries whatever is in the RX FIFO when it starts (at most 64 words; 16 on the ASIC), so one output of the program can arrive split over several frames; the host counts words, not frames.
+The protocol is stop-and-wait: send a frame, read its acknowledgement, then send the next. An RX data frame carries whatever is in the RX FIFO when it starts (at most 64 words; on the ASIC 16 unless the engine is joined), so one output of the program can arrive split over several frames; the host counts words, not frames.
 
 ### Two engines on one link {#twoEngines}
 
@@ -60,7 +60,7 @@ The protocol is stop-and-wait: send a frame, read its acknowledgement, then send
 
 - Acknowledgements of the two engines never mix: each frame is acknowledged by the engine it was sent to. A frame that fails (bad checksum, bad length, timeout) is reported to the engine its type byte named and stops only that engine. A bad type byte names no engine and is reported by engine 0.
 - RX data frames alternate between the engines when both have words.
-- Both engines share the one 115200-baud link (the baud rate is the parameter `BAUD` of `PioLoadCore`). The chip's `BAUD` is 3 Mbaud (10 clocks a bit at its 30 MHz core clock), and the FPGA build, `ChipFpgaTop`, is the same top, so the tools default to 3 Mbaud (`PIO_BAUD` overrides it). The earlier board results at 3 Mbaud ([board results](HardwareTests.md#hwFastUart)) are from the 27 MHz `PioLoadTop` build (9 clocks a bit, exact). On `ChipFpgaTop` (10 clocks a bit at 30 MHz, exact) every board test of 2026-12-19 ran over this link at 3 Mbaud and passed.
+- Both engines share the one link (the baud rate is the parameter `BAUD` of `PioLoadCore`, 115200 by default). The chip's `BAUD` is 3 Mbaud (10 clocks a bit at its 30 MHz core clock), and the FPGA build, `ChipFpgaTop`, is the same top, so the tools default to 3 Mbaud (`PIO_BAUD` overrides it). The earlier board results at 3 Mbaud ([board results](HardwareTests.md#hwFastUart)) are from the 27 MHz `PioLoadTop` build (9 clocks a bit, exact). On `ChipFpgaTop` (10 clocks a bit at 30 MHz, exact) every board test of 2026-12-19 ran over this link at 3 Mbaud and passed.
 - They also share the pads and the IRQ flags, as the state machines of a Pico do ([pads](TopLevel.md#sharedPads), [IRQ flags](TopLevel.md#sharedIrq)).
 
 <figure class="diagram">
@@ -139,7 +139,7 @@ The sections below follow this chain, in the order a byte travels: receive, pars
 | `ST_STOP` | Stop bit high: emit the byte. Low: `frameError` |
 | `ST_WAIT_HIGH` | After a framing error, wait until the line is idle |
 
-`CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = {{hostRx.clocksPerBit}}` at 30 MHz / 115200 (0.16 % off). The testbench checks senders 3 % slow and 3 % fast.
+`CLKS_PER_BIT = (CLK_HZ + BAUD/2) / BAUD = {{hostRx.clocksPerBit}}` at 30 MHz / 115200 (0.16 % off), the figure's bench; the chip's 3 Mbaud gives 10, exact. The testbench checks senders 3 % slow and 3 % fast.
 
 </div></details>
 

@@ -91,7 +91,7 @@ Pass/fail counters with a once-a-second summary, and the onboard LED on GP25 (of
 
 ## How a PIO program is set up in Rust {#pioSetup}
 
-The key line is `pio_file!`, which assembles the `.pio` file at compile time with the same parser as the FPGA flow. The rest mirrors exactly the settings that the FPGA receives in a load frame ([the 26 configuration bytes](HostLink.md#configRegs)).
+The key line is `pio_file!`, which assembles the `.pio` file at compile time with the same parser as the FPGA flow. The rest mirrors exactly the settings that the FPGA receives in a load frame ([the configuration bytes](HostLink.md#configRegs): 26 engine settings, then 17 of the CRC unit).
 
 <details class="detail" data-level="1"><summary>Mapping from embassy <code>Config</code> to FPGA settings</summary><div class="detailBody">
 
@@ -101,7 +101,7 @@ The key line is `pio_file!`, which assembles the `.pio` file at compile time wit
 | `use_program`, wrap, side-set | `wrapBottom`, `wrapTop`, `sideSet*` from `.json` |
 | `set_in_pins`, `set_out_pins`, `set_set_pins`, `set_jmp_pin` | `inBase`, `outBase/outCount`, `setBase/setCount`, `jmpPin` |
 | `shift_in`, `shift_out` (direction, auto_fill, threshold) | `inShiftRight`, `outShiftRight`, `autoPush`, `autoPull`, thresholds |
-| `fifo_join` | Not supported: each FIFO has its own depth |
+| `fifo_join` | `RxOnly` only: `--joinRx` (byte 13 bit 4) makes the TX FIFO's memory the RX FIFO; there is no TX join |
 | `set_pins`, `set_pin_dirs` | `pinsOutInit`, `pinsDirInit` |
 | `set_enable` | `enable` (`run`) |
 

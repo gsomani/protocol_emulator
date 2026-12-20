@@ -12,7 +12,7 @@ UART, SPI, I2C, PS/2, SWD, JTAG, USB low speed and a 10BASE-T MAC: each program 
 
 ## PIO in two minutes {#pioBasics}
 
-A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a **delay** (extra idle cycles) and a **side-set** value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is eight cycles, so every instruction's cost plus its delay adds up to eight.
+A PIO state machine executes one instruction per tick of a divided clock. Each instruction can carry a **delay** (extra idle cycles) and a **side-set** value (pins written in the same cycle). That makes cycle-exact timing trivial: a UART bit is ten cycles, so every instruction's cost plus its delay adds up to ten.
 
 <div class="callout">
 
@@ -57,23 +57,23 @@ Idles high, blocks on `pull` until the CPU pushes a byte, then sends start bit, 
 
 <details class="detail" data-level="1"><summary>Cycle-by-cycle walkthrough</summary><div class="detailBody">
 
-An 8N1 frame on the wire, data least-significant bit first. At 115200 baud one bit lasts 1/115200 = 8.68 µs.
+An 8N1 frame on the wire, data least-significant bit first. At 115200 baud one bit lasts 1/115200 = 8.68 µs (at the chip's 3 Mbaud host link, 0.33 µs).
 
 <pre class="plain">idle (high) | start (0) | d0 d1 d2 d3 d4 d5 d6 d7 | stop (1) | idle (high)</pre>
 
 The program is the listing below (`UartTx.pio`). Each instruction takes 1 cycle plus its `[delay]`:
 
 1. `pull block` stalls with the line high until a word arrives in the TX FIFO, then moves it to the OSR.
-2. `set pins, 0 [6]` drives the start bit low. It costs 1 cycle plus 6 delay = 7 cycles.
-3. `set x, 7` takes the 8th cycle of the start bit and loads the bit counter. It does not touch the pin, so the line stays low.
-4. `out pins, 1 [6]` shifts the next OSR bit (LSB first) to the pin for 7 cycles, then `jmp x--` adds the 8th. The loop runs 8 times (X = 7 down to 0).
-5. `set pins, 1 [6]` drives the stop bit for 7 cycles. `.wrap` jumps back to `pull block`.
+2. `set pins, 0 [8]` drives the start bit low. It costs 1 cycle plus 8 delay = 9 cycles.
+3. `set x, 7` takes the 10th cycle of the start bit and loads the bit counter. It does not touch the pin, so the line stays low.
+4. `out pins, 1 [8]` shifts the next OSR bit (LSB first) to the pin for 9 cycles, then `jmp x--` adds the 10th. The loop runs 8 times (X = 7 down to 0).
+5. `set pins, 1 [8]` drives the stop bit for 9 cycles. `.wrap` jumps back to `pull block`.
 
 | Bit | Instructions | Cycles |
 |---|---|---|
-| Start bit | `set pins, 0 [6]` + `set x, 7` | 7 + 1 = 8 |
-| Data bit | `out pins, 1 [6]` + `jmp x-- bitLoop` | 7 + 1 = 8, eight times |
-| Stop bit | `set pins, 1 [6]` + the `pull` after the wrap | 7 + 1 = 8 |
+| Start bit | `set pins, 0 [8]` + `set x, 7` | 9 + 1 = 10 |
+| Data bit | `out pins, 1 [8]` + `jmp x-- bitLoop` | 9 + 1 = 10, eight times |
+| Stop bit | `set pins, 1 [8]` + the `pull` after the wrap | 9 + 1 = 10 |
 
 The wrap from the last instruction back to `pull block` costs no cycle; the `pull` that follows takes one cycle, which completes the stop bit, so back-to-back bytes keep exact timing. While the FIFO is empty the `pull` blocks and the pin stays high (idle) until the next byte arrives. A byte pushed while the stop bit is still being sent follows it with no gap.
 
@@ -107,20 +107,20 @@ Waits for the start bit, jumps to the middle of bit 0, samples one bit per {{uar
 
 <include src="docs/Site/Figures/UartRxTiming.html"></include>
 
-<details class="detail" data-level="1"><summary>Cycle-by-cycle walkthrough: why 11 cycles to the first sample?</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>Cycle-by-cycle walkthrough: why the first sample comes 1.5 bits after the edge</summary><div class="detailBody">
 
-The program is the listing below (`UartRx.pio`). Every bit lasts {{uartRx.bitCycles}} PIO cycles, so the state machine clock is `sysclk / (8 * baud)`, the same divider as the transmitter.
+The program is the listing below (`UartRx.pio`). Every bit lasts {{uartRx.bitCycles}} PIO cycles, so the state machine clock is `sysclk / (10 * baud)`, the same divider as the transmitter.
 
-Let cycle 0 be the cycle in which `wait 0 pin 0` first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). `set x, 7 [10]` takes 1 + 10 = {{uartRx.setLength}} cycles. The first `in pins, 1` therefore runs at cycle {{uartRx.firstSample}}, which is **{{uartRx.firstSampleBits}} bit times** after the engine saw the edge: the middle of data bit 0. Each following `in` (1 cycle) plus `jmp x-- bitLoop [6]` (7 cycles) takes {{uartRx.bitCycles}} cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent between sender and receiver.
+Let cycle 0 be the cycle in which `wait 0 pin 0` first sees the line low (the two-flop synchroniser makes that two clocks after the edge; the diagram above uses divider 1, where that is two whole cycles, but at a real baud divider it is a small fraction of one). `set x, 7 [13]` takes 1 + 13 = {{uartRx.setLength}} cycles. The first `in pins, 1` therefore runs at cycle {{uartRx.firstSample}}, which is **{{uartRx.firstSampleBits}} bit times** after the engine saw the edge: the middle of data bit 0. Each following `in` (1 cycle) plus `jmp x-- bitLoop [8]` (9 cycles) takes {{uartRx.bitCycles}} cycles, so every sample sits mid-bit. Sampling in the middle tolerates a clock mismatch of several percent between sender and receiver.
 
 | Cycle | Event |
 |---|---|
 | 0 | `wait 0 pin 0` sees the line low |
-| 1 to 11 | `set x, 7 [10]`: 1 cycle + 10 delay |
+| 1 to 14 | `set x, 7 [13]`: 1 cycle + 13 delay |
 | {{uartRx.firstSample}} | first `in pins, 1`: {{uartRx.firstSampleBits}} bit times in, the middle of data bit 0 |
-| 12 + 8k | `in` for data bit k (`in` 1 cycle + `jmp x-- bitLoop [6]` 7 cycles = 8) |
+| 15 + 10k | `in` for data bit k (`in` 1 cycle + `jmp x-- bitLoop [8]` 9 cycles = 10) |
 | {{uartRx.stopCheck}} | `jmp pin goodStop`: {{uartRx.stopCheckBits}} bit times in, the middle of the stop bit |
-| 77 | `push` (good stop bit) or `irq 4 rel` (the error path) |
+| 96 | `push` (good stop bit) or `irq 4 rel` (the error path) |
 
 After the 8th bit, `jmp pin goodStop` checks the stop bit through the jmp pin. `push` on the good path has no delay: that leaves slack, so the next `wait 0 pin 0` is already armed when the next start bit arrives even if the sender's clock is slightly fast.
 
@@ -138,7 +138,7 @@ Settings in `CustomPioUartRx::new` (see [how a program is set up in Rust](PicoFi
 | `set_jmp_pin` = the RX pin | the pin `jmp pin` tests (the stop bit) |
 | `shift_in`: `direction = Right`, `auto_fill = false`, `threshold = 32` | LSB first, byte in bits 31:24, explicit `push` |
 | `fifo_join = RxOnly` | an 8-deep RX FIFO (Pico only) |
-| `clock_divider_x256 = sysclk * 256 / (8 * baud)` | 8 cycles per bit, 16.8 fixed point |
+| `clock_divider_x256 = sysclk * 256 / (10 * baud)` | 10 cycles per bit, 16.8 fixed point |
 
 `read()` awaits the RX FIFO and returns the top byte.
 
@@ -265,7 +265,7 @@ PS/2 is two open-drain lines with pull-ups, CLK and DATA. The **device** (keyboa
 
 <div class="why"><b class="whyTitle">Why one polling program for both directions</b>
 
-There is one state machine, so receive and send share one program in the 32-word memory. With CLK idle high it looks at the TX FIFO (`pull noblock` copies X, which is 0, when the FIFO is empty, then `mov x, osr` and `jmp !x`); with CLK low it takes a frame. A clock that goes low is noticed within about 6 PIO cycles, well inside the 20 µs that the first bit's data stays valid.
+There is one state machine, so receive and send share one program. With CLK idle high it looks at the TX FIFO (`pull noblock` copies X, which is 0, when the FIFO is empty, then `mov x, osr` and `jmp !x`); with CLK low it takes a frame. A clock that goes low is noticed within about 6 PIO cycles, well inside the 20 µs that the first bit's data stays valid.
 
 </div>
 
@@ -300,7 +300,7 @@ Serial Wire Debug is a synchronous two-wire protocol: SWCLK from the host and SW
 
 <div class="why"><b class="whyTitle">Why the host decides, not the program</b>
 
-A transaction is request, turnaround, a 3-bit acknowledge, then data only if the target said OK. The program cannot branch on the acknowledge without growing, so the host does it: one exchange sends the request and reads the turnaround and acknowledge (`READ 4`), and only after OK a second exchange moves the data. WAIT is retried by the host. That costs two round trips on the 115200-baud link per register access (about 7 ms each), which is slow but keeps the program tiny and lets `PioSwd.py` build the line reset, the JTAG-to-SWD sequence, the RP2040 multidrop TARGETSEL and the RP2350's dormant wake-up without changing the bitstream or the program.
+A transaction is request, turnaround, a 3-bit acknowledge, then data only if the target said OK. The program cannot branch on the acknowledge without growing, so the host does it: one exchange sends the request and reads the turnaround and acknowledge (`READ 4`), and only after OK a second exchange moves the data. WAIT is retried by the host. That costs two round trips on the host link per register access (each mostly the serial adapter's USB latency), which is slow but keeps the program tiny and lets `PioSwd.py` build the line reset, the JTAG-to-SWD sequence, the RP2040 multidrop TARGETSEL and the RP2350's dormant wake-up without changing the bitstream or the program.
 
 </div>
 
@@ -379,13 +379,13 @@ A word is always sent whole, so a packet of 35 symbols goes out in three words o
 
 <details class="detail" data-level="1"><summary>Limits, stated plainly</summary><div class="detailBody">
 
-A primitive sends up to 15 data words (240 symbols), and the engine's FIFOs (512 words on the FPGA, 64 on the ASIC) and a data frame (64 words) are larger, so a SETUP or OUT token and its data packet go out back to back in one primitive, 8 idle symbols apart, and the device's answer is received by the same primitive. The largest low-speed packet, 8 data bytes of `ff` with all its stuffed zeros, is 111 symbols (7 words). The answers to a packet (the ACK of a SETUP data packet, the data of an IN) are therefore received at full speed. What stays slow is the host's ACK after a data packet from the device: it is a primitive of its own, milliseconds later. The Pico's emulated device accepts that; a real low-speed device would resend its data. The host waits 250 µs for an answer to start (a real host about 24 µs; the Pico's device takes 50 to 60) and repeats a transaction that gets none, up to three attempts. The receiver samples at a fixed rate from the start of SYNC, so a device clock more than about 1 % off drifts out of the bit over a long packet; a crystal clock, like the Pico's, is fine.
+A primitive sends up to 15 data words (240 symbols), and the engine's TX FIFO (64 words) and a data frame (64 words) are larger, so a SETUP or OUT token and its data packet go out back to back in one primitive, 8 idle symbols apart, and the device's answer is received by the same primitive. The largest low-speed packet, 8 data bytes of `ff` with all its stuffed zeros, is 111 symbols (7 words). The answers to a packet (the ACK of a SETUP data packet, the data of an IN) are therefore received at full speed. What stays slow is the host's ACK after a data packet from the device: it is a primitive of its own, milliseconds later. The Pico's emulated device accepts that; a real low-speed device would resend its data. The host waits 250 µs for an answer to start (a real host about 24 µs; the Pico's device takes 50 to 60) and repeats a transaction that gets none, up to three attempts. The receiver samples at a fixed rate from the start of SYNC, so a device clock more than about 1 % off drifts out of the bit over a long packet; a crystal clock, like the Pico's, is fine.
 
 </div></details>
 
 <details class="detail" data-level="1"><summary>The device side: UsbDevice.pio on the Pico, and the models</summary><div class="detailBody">
 
-The Pico's own USB controller is full speed only, so it cannot be a low-speed device. `UsbDevice.pio` uses two state machines on D+ and D- with the clock divided by 4 (37.5 MHz, 25 cycles a bit): a receiver that samples a window of 256 symbols after each K and pushes it as 16 words, and a transmitter. The protocol runs on core 1 (`UsbDeviceCore.rs`), which handles every packet it finds in the window (a token and its data packet back to back, or a lone packet) and answers as soon as the packet that needs an answer has ended. In simulation the device is `Fpga/Sim/UsbDeviceModel.h`, a low-speed device in C++ clocked at 27 MHz that decodes the host's packets and answers them: the twin of `Tools/UsbDeviceModel.py` (the reference) and of the Rust core. `PioUsbTb` compares every RX word the engine returns with the Python model's prediction and `make toolsTest` replays the same frames through the Rust core, so the three agree bit for bit. The board test is [T11](HardwareTests.md#hwT11); the host side, including `enumerate`, is [PioUsb.py](HostTools.md#pioUsb).
+The Pico's own USB controller is full speed only, so it cannot be a low-speed device. `UsbDevice.pio` uses two state machines on D+ and D- with the clock divided by 4 (37.5 MHz, 25 cycles a bit): a receiver that samples a window of 256 symbols after each K and pushes it as 16 words, and a transmitter. The protocol runs on core 1 (`UsbDeviceCore.rs`), which handles every packet it finds in the window (a token and its data packet back to back, or a lone packet) and answers as soon as the packet that needs an answer has ended. In simulation the device is `Fpga/Sim/UsbDeviceModel.h`, a low-speed device in C++ clocked at 30 MHz (20 clocks a bit) that decodes the host's packets and answers them: the twin of `Tools/UsbDeviceModel.py` (the reference) and of the Rust core. `PioUsbTb` compares every RX word the engine returns with the Python model's prediction and `make toolsTest` replays the same frames through the Rust core, so the three agree bit for bit. The board test is [T11](HardwareTests.md#hwT11); the host side, including `enumerate`, is [PioUsb.py](HostTools.md#pioUsb).
 
 </div></details>
 
@@ -406,13 +406,13 @@ Every pass through the bit loop is exactly 20 cycles, for a data 0, a data 1, th
 
 **The bus reset** is a command word of its own: bit 0 = 1 and bits 31:1 the number of cycles of SE0 less one (12 ms = 360000 cycles at 30 MHz). The program drives J, then SE0, counts the cycles down one per round, goes back to J for one bit time (it joins the EOP's last step there) and releases the bus; no byte words follow and nothing is expected back. The host has to wait for the reset and for the device to recover (up to 10 ms) before it sends the next command, because the transmitter would start a queued command the moment the reset is over (`TwoEngineUsbHost.reset` sleeps; the simulation script does not).
 
-**The idle time before a packet is fixed:** 40 clocks of J (about 2.2 bit times) after the J bit time of the previous EOP, so about 3.4 bit times between packets, inside what USB asks of a host (2 to 6.5). It used to be set per packet in the command word; the reset needed those bits, and 3.4 bit times is closer to the specification than the 8 symbols the host used to send between a token and its data packet.
+**The idle time before a packet is fixed:** 40 clocks of J (2 bit times) after the J bit time of the previous EOP, so about 3 bit times between packets, inside what USB asks of a host (2 to 6.5). It used to be set per packet in the command word; the reset needed those bits, and 3.4 bit times is closer to the specification than the 8 symbols the host used to send between a token and its data packet.
 
 <details class="detail" data-level="1"><summary>Test and limits</summary><div class="detailBody">
 
-`PioUsbNrziTb` runs the program at real timing on a bus with no device: 23 packets (tokens, handshakes, empty and 8-byte data packets, runs of ones, 31 stuffed bits, three packets that end in a stuffed 0). It checks that every run on the bus is a whole number of 18-clock bits and that the symbols are exactly `PioUsb.encode(packet)`. Changing one delay by one cycle (the stuffing pass, the loop test) or stuffing after five 1s instead of six makes it fail, as it should. It also checks two resets of 12 ms in the script: SE0 for 3 clocks more than asked (the program's own), then J for exactly 18 clocks. On its own the transmitter is only simulated; on the board it runs as half of the [two-engine host](#usbTwoEngines).
+`PioUsbNrziTb` runs the program at real timing on a bus with no device: 23 packets (tokens, handshakes, empty and 8-byte data packets, runs of ones, 31 stuffed bits, three packets that end in a stuffed 0). It checks that every run on the bus is a whole number of 20-clock bits and that the symbols are exactly `PioUsb.encode(packet)`. Changing one delay by one cycle (the stuffing pass, the loop test) or stuffing after five 1s instead of six makes it fail, as it should. It also checks two resets of 12 ms in the script: SE0 for 3 clocks more than asked (the program's own), then J for exactly 20 clocks. On its own the transmitter is only simulated; on the board it runs as half of the [two-engine host](#usbTwoEngines).
 
-**Limits.** There is no receiver in this program: it and the receiver of `UsbHost.pio` do not fit together in 32 words. The receiver is a second program on the other engine ([the two engines](#usbTwoEngines)), which needs the IRQ flags the two engines share to know when the bus is free. A byte takes a TX word (8 bit times per word), so a packet needs about twice the words that `UsbHost.pio` needs for the same symbols (16 symbols per word); the 512-word FIFO and the 64-word frame are large enough for the packets of the tests. The CRC is still computed by the host here; [UsbHostNrziCrc.pio](#usbCrc) is the variant in which the engine computes the CRC16 of a data packet.
+**Limits.** There is no receiver in this program: it and the receiver of `UsbHost.pio` do not fit together in 32 words. The receiver is a second program on the other engine ([the two engines](#usbTwoEngines)), which needs the IRQ flags the two engines share to know when the bus is free. A byte takes a TX word (8 bit times per word), so a packet needs about twice the words that `UsbHost.pio` needs for the same symbols (16 symbols per word); the 64-word TX FIFO and the 64-word frame are large enough for the packets of the tests. The CRC is still computed by the host here; [UsbHostNrziCrc.pio](#usbCrc) is the variant in which the engine computes the CRC16 of a data packet.
 
 </div></details>
 
@@ -424,7 +424,7 @@ The receiver of the NRZI transmitter goes on the other engine. The two programs 
 
 - **Engine 0, `UsbHostNrzi.pio`**, after the EOP and the release of the bus: if bit 1 of the command word said that an answer is expected, `irq set 0`. A token that is followed by its data packet, and an ACK, say no.
 - **Engine 1, `UsbHostRx.pio`**, never drives a pin. It waits with `wait 1 irq 0` (which clears the flag), then listens for the K that starts the device's SYNC. If none comes within a fixed time it pushes one word of all ones (16 symbols of `11`, which a device cannot send) and waits again. Otherwise it samples both pins every 20 cycles from the middle of that bit and pushes **8 words of raw symbols**, 128 symbols, more than the longest low-speed packet (a data packet of 8 bytes with all its stuffed zeros is 111). Its first instruction clears flag 0 once, so that a flag left set by an earlier run (the flags survive a reload) does not start a listen nobody wants.
-- **The time-out** is 128 rounds of 32 polls of 2 cycles, about 313 µs; the Pico's slow device answers 51 to 66 µs after the EOP. The count of 127 is made from the OSR (`mov osr, ~null` and `out y, 7`), because a `set` only reaches 31 and a pause in the polling could miss the start of SYNC.
+- **The time-out** is 128 rounds of 32 polls of 2 cycles, about 282 µs at 30 MHz; the Pico's slow device answers 51 to 66 µs after the EOP. The count of 127 is made from the OSR (`mov osr, ~null` and `out y, 7`), because a `set` only reaches 31 and a pause in the polling could miss the start of SYNC.
 
 <div class="why"><b class="whyTitle">Why the receiver has no command word</b>
 
@@ -452,7 +452,7 @@ The command word is that of `UsbHost.pio` with the first field changed: bits 3:0
 
 `UsbHostNrziCrc.pio` is the transmitter of [UsbHostNrzi.pio](#usbNrzi) with the [CRC unit](Engine.md#extensions) doing the CRC16 of a data packet, so the host sends the data bytes and **no CRC**. It has 43 words and uses relative jumps; it has no bus reset (the two-engine transmitter does that), and the receiver stays `UsbHostRx.pio` on engine 1. The CRC unit is set up for CRC-16/USB, fed by `OUT`: `--crcWidth 16 --crcPoly 0xA001 --crcInit 0xFFFF --crcXorOut 0xFFFF --crcResidue 0xB001 --crcReflected --crcFeed out`.
 
-The bit loop is unchanged, so every `out x, 1` of a data bit feeds the unit when it is on, and a stuffed 0 (put on the pins with `mov pins`, never shifted) does not. **At the end of every byte the program jumps where the byte's TX word says:** `mov x, osr` reads what is above the byte (bits 13:8 of the word) and `mov pc, x` is an absolute jump (6 bits, relative jumps being on). The decision is two instructions whatever the number of cases, and each case is a block of its own that ends in the same cycle of the 18-cycle pass:
+The bit loop is unchanged, so every `out x, 1` of a data bit feeds the unit when it is on, and a stuffed 0 (put on the pins with `mov pins`, never shifted) does not. **At the end of every byte the program jumps where the byte's TX word says:** `mov x, osr` reads what is above the byte (bits 13:8 of the word) and `mov pc, x` is an absolute jump (6 bits, relative jumps being on). The decision is two instructions whatever the number of cases, and each case is a block of its own that ends in the same cycle of the 20-cycle pass:
 
 | Bits 13:8 | Block | What it does |
 |---|---|---|
@@ -464,15 +464,15 @@ The bit loop is unchanged, so every `out x, 1` of a data bit feeds the unit when
 
 The words of a data packet are the command word, SYNC (32), PID (19), the data bytes (32, the last one 13), a placeholder word (data bits 0, 7) and one more (data bits 0, 34). Any other packet is its bytes with 32 and the last one 34. A data packet with no data bytes has a CRC of `0000`, and the host sends those two zero bytes itself. The host side is `crcPacketWords` and `CrcUsbHost` in [PioUsbNrzi.py](HostTools.md#pioUsbNrzi).
 
-**Tests.** `PioUsbCrcTb` sends 23 packets (those of `PioUsbNrziTb`: tokens, handshakes, empty and 8-byte data packets, runs of ones, a stuffed 0 as the last bit) and checks the bus symbol by symbol against `PioUsb.encode(packet)`, which includes the CRC16 that `PioUsb.crc16` computes: 1,500 symbols, every pass 18 clocks. A wrong polynomial in the load frame makes 12 of the 23 packets fail. On the board ([T14](HardwareTests.md#hwT14)) the Pico accepts every data packet of an enumeration with the CRC16 from the engine.
+**Tests.** `PioUsbCrcTb` sends 23 packets (those of `PioUsbNrziTb`: tokens, handshakes, empty and 8-byte data packets, runs of ones, a stuffed 0 as the last bit) and checks the bus symbol by symbol against `PioUsb.encode(packet)`, which includes the CRC16 that `PioUsb.crc16` computes: 1,500 symbols, every pass 20 clocks. A wrong polynomial in the load frame makes 12 of the 23 packets fail. On the board ([T14](HardwareTests.md#hwT14)) the Pico accepts every data packet of an enumeration with the CRC16 from the engine.
 
-**Limits.** The CRC unit cannot do a token's CRC5: it covers 11 bits, which is not a whole number of bytes, so the host still computes it. The idle J before a packet is 38 clocks (about 2.1 bit times), and there is no bus reset in this program.
+**Limits.** The CRC unit cannot do a token's CRC5: it covers 11 bits, which is not a whole number of bytes, so the host still computes it. The idle J before a packet is 38 clocks (about 1.9 bit times), and there is no bus reset in this program.
 
 <snip src="Pico/src/PioPrograms/UsbHostNrziCrc.pio" title="UsbHostNrziCrc.pio"></snip>
 
 ## EthMacTX.pio and EthMacRXFcs.pio: 10BASE-T MAC <span class="tag">MII nibbles, the frame built on the host, the FCS checked on the chip</span> {#ethMac}
 
-Ethernet at 10 Mb/s splits into a PHY, which puts bits on the wire (Manchester coding, link pulses, clock recovery), and a MAC, which builds and checks frames. The PHY is RTL on the chip's 60 MHz clock ([ours](TopLevel.md#ethernetPhy); on the FPGA in `ChipFpgaTop` the same, or the Dock's RTL8201F in [PioLoadTopRMII](TopLevel.md#pioLoadTopRMII), which is not converted to the chip's clocks yet), and the two engines are the MAC. They meet at the **MII**, as a real MAC and PHY do: a nibble at a time, at 2.5 MHz, with a clock from the PHY for each direction. Both programs need a PHY (the Pico has none), and both fit in 32 words with absolute jumps.
+Ethernet at 10 Mb/s splits into a PHY, which puts bits on the wire (Manchester coding, link pulses, clock recovery), and a MAC, which builds and checks frames. The PHY is RTL on the chip's 60 MHz clock ([ours](TopLevel.md#ethernetPhy); on the FPGA in `ChipFpgaTop` the same, or the Dock's RTL8201F in [PioLoadTopRMII](TopLevel.md#pioLoadTopRMII), which is not converted to the chip's clocks yet), and the two engines are the MAC. They meet at the **MII**, as a real MAC and PHY do: a nibble at a time, at 2.5 MHz, with a clock from the PHY for each direction. Both programs need a PHY (the Pico has none). The transmitter (`EthMacTX.pio`) fits in 32 words with absolute jumps; the receiver the chip uses (`EthMacRXFcs.pio`) takes 51 words with relative jumps (the 27 MHz RMII demo still uses the short `EthMacRX.pio`).
 
 | Engine pin | Signal | Direction |
 |---|---|---|
@@ -508,11 +508,11 @@ The earlier `EthMacRX.pio` (5-bit samples, six to a word, no FCS check) stays fo
 
 <details class="detail" data-level="1"><summary>Tests and limits</summary><div class="detailBody">
 
-**Simulation.** `PioAsicEthernetTb` runs the chip's top with our PHY at 60 MHz and the core at 30 MHz, TD looped into RD: five frames of 25, 64, 101, 244 and 70 bytes (the last with a bad FCS) go out bit for bit, nothing goes on the line before the go, TXD and TX_EN change at most `MAX_MII_DELAY` PHY clocks after TX_CLK rises (TX_CLK rises every 24 PHY clocks), and both frames come back nibble for nibble, their FCS checked by `PioEthernet.py decode` in `make sim`. (The earlier checks, on the board top level with the PHY at 120 MHz, were made by `PioLoadTopEthernetTb`, which is retired; `PioLoadTopRMIITb` did the same through the Dock's PHY, and is not built any more because that top is not converted to the chip's clocks yet.) `PioEthernetTest.py` checks the frame tool (FCS, words, the decoder) in `make sim`.
+**Simulation.** `PioAsicEthernetTb` runs the chip's top with our PHY at 60 MHz and the core at 30 MHz, TD looped into RD: five frames of 25, 64, 101, 244 and 70 bytes (the last with a bad FCS) go out bit for bit, nothing goes on the line before the go, TXD and TX_EN change at most `MAX_MII_DELAY` PHY clocks after TX_CLK rises (TX_CLK rises every 24 PHY clocks), and all five frames come back nibble for nibble, their FCS checked by `PioEthernet.py decode` in `make sim`. (The earlier checks, on the board top level with the PHY at 120 MHz, were made by `PioLoadTopEthernetTb`, which is retired; `PioLoadTopRMIITb` did the same through the Dock's PHY, and is not built any more because that top is not converted to the chip's clocks yet.) `PioEthernetTest.py` checks the frame tool (FCS, words, the decoder) in `make sim`.
 
 **On the board.** Through the Dock's PHY and a router ([T16](HardwareTests.md#hwT16), with `EthMacRX`): frames from the network received with a good FCS, and a frame sent seen by tcpdump on the laptop. Through our PHY with TD wired to RD ([T19](HardwareTests.md#hwT19)): 120 of 120 frames back unchanged at 120 MHz, 100 of 100 (twice) on the chip's own top at 60 MHz with `EthMacRX` (frames up to 47 bytes), and on 2026-12-20 with `EthMacRXFcs` 100 of 100 frames of 26 to 244 bytes, every FCS checked good on the chip, and 4 of 4 frames with a broken FCS reported bad.
 
-**Limits.** The addresses and what the frames mean are on the host (the FCS is checked on the chip, and the host can check it again for a frame that was not cut). The FIFO holds one record, which the host link drains in about 1 ms; nothing is filtered, so on a busy network the program waits on a full FIFO and loses nibbles: that frame (or two run together) reads FCS bad, and the records stay 64 words. Frames longer than 252 bytes arrive cut. One frame at a time: the next is pushed after the go of the last. The engines run on 30 MHz while the PHY's clocks come from 60 MHz (on the chip and in `ChipFpgaTop` alike), so the programs rely on TX_CLK and RX_CLK through the engines' input synchronisers, which is why the timing above leaves a margin. On the chip the 16-word RX FIFO limits a frame back to 47 bytes, so full 64-byte minimum frames do not fit; the simulation and the host tool use short frames there.
+**Limits.** The addresses and what the frames mean are on the host (the FCS is checked on the chip, and the host can check it again for a frame that was not cut). The FIFO holds one record, which the host link drains in about 1 ms; nothing is filtered, so on a busy network the program waits on a full FIFO and loses nibbles: that frame (or two run together) reads FCS bad, and the records stay 64 words. Frames longer than 252 bytes arrive cut. One frame at a time: the next is pushed after the go of the last. The engines run on 30 MHz while the PHY's clocks come from 60 MHz (on the chip and in `ChipFpgaTop` alike), so the programs rely on TX_CLK and RX_CLK through the engines' input synchronisers, which is why the timing above leaves a margin.
 
 </div></details>
 
@@ -522,7 +522,7 @@ The earlier `EthMacRX.pio` (5-bit samples, six to a word, no FCS check) stays fo
 
 ## What runs in the FPGA and what stays on the host {#hostVsFpga}
 
-None of the protocols runs without the host: every transaction starts with a command or data word from the laptop ([the frame protocol](HostLink.md#protocol)), and the link is 115200 baud, so the host can never answer inside a protocol's turnaround window. What differs is how much of the protocol the PIO program itself does. This table comes from the header of each program in `Pico/src/PioPrograms` and its tool in `Tools/`.
+None of the protocols runs without the host: every transaction starts with a command or data word from the laptop ([the frame protocol](HostLink.md#protocol)), and the link is 3 Mbaud, about a third of a microsecond a bit and many microseconds a round trip, so the host can never answer inside a protocol's turnaround window. What differs is how much of the protocol the PIO program itself does. This table comes from the header of each program in `Pico/src/PioPrograms` and its tool in `Tools/`.
 
 | Protocol (program) | In the PIO program | Left to the host |
 |---|---|---|
@@ -532,19 +532,19 @@ None of the protocols runs without the host: every transaction starts with a com
 | I2C (`I2c`) | The 8 data bits and the ACK slot; start, stop and repeated start are 16-bit instructions that the host sends and the engine executes (`out exec, 16`) | The address and data bytes and the start/stop sequence. An unexpected NAK raises IRQ 0 and stops the program, unless the word's `Final` bit allows it. |
 | SWD (`Swd`) | A generic shifter: write or read of 1 to 32 bits, one command word per primitive | **Everything about the protocol**: the request packet, its parity, the turnaround, the acknowledge and the data parity. The program cannot branch on the acknowledge, so the host reads it and decides. |
 | JTAG (`Jtag`) | A generic shifter: 1 to 16 clocks of TDI and TMS, TDO sampled once per clock | The walk through the TAP state machine (the TMS bits), the IR and DR values, and reading the result |
-| USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 313 µs window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. The variant [UsbHostNrziCrc.pio](#usbCrc) computes the CRC16 of a data packet in the engine; the CRC5 of a token is still the host's. |
+| USB low speed (`UsbHostNrzi`, `UsbHostRx`) | NRZI coding, bit stuffing, the EOP, the bus reset, and a receiver with a fixed 282 µs window that captures 8 words of raw symbols | **SYNC, the PID byte and its check nibble, the CRC5 and CRC16**, and decoding the answer (NRZI, unstuffing, PID, CRC) from the raw symbols. A bad CRC is therefore rejected by the laptop, not the FPGA. The variant [UsbHostNrziCrc.pio](#usbCrc) computes the CRC16 of a data packet in the engine; the CRC5 of a token is still the host's. |
 | 10BASE-T (`EthMacTX`, `EthMacRXFcs`) | Pacing the nibbles to the PHY's TX_CLK and RX_CLK, TX_EN, framing the received nibbles into 64-word records, **the FCS check on receive** (the CRC unit) | **The frame on transmit**: preamble, delimiter, addresses, padding and the FCS; decoding the records on receive. The Manchester coding, link pulses and clock recovery are in the PHY (RTL), not in a program |
 
 Three groups come out of this:
 
 - **The program owns the protocol bits** (UART, SPI, I2C data and ACK slot, PS/2 framing): the host supplies bytes and reads bytes.
 - **The program is only a bit shifter** (SWD, JTAG): the host builds the whole protocol, including parity, acknowledge handling and state walking, and every decision that depends on a received value is made on the laptop.
-- **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA, except for the CRC16 that `UsbHostNrziCrc.pio` appends to a data packet. The receive side (checking a CRC with the residue) is not done in any program yet.
+- **The program owns the line coding but not the check values** (USB): the CRC is computed and checked outside the FPGA, except for the CRC16 that `UsbHostNrziCrc.pio` appends to a data packet. The receive side (checking a CRC with the residue) is done for Ethernet (`EthMacRXFcs.pio` checks the FCS), not for USB.
 
-The [CRC and XOR extensions](Engine.md#extensions) are what let a program compute or check a CRC or a parity bit itself. They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation), and one protocol program uses them: `UsbHostNrziCrc.pio` ([T14](HardwareTests.md#hwT14) on the board) computes the CRC16 of every USB data packet it sends. It needed the 64-word memory and [relative jumps](Engine.md#relativeJumps): with the CRC handling added, the transmitter does not fit in 32 words. Not done: the CRC5 of a token (it covers 11 bits, not whole bytes), a receiver that checks the CRC (`mov x, status` after the packet) and rejects a bad packet inside the FPGA, the PS/2 and SWD parity bits, and the bus reset in the CRC transmitter.
+The [CRC and XOR extensions](Engine.md#extensions) are what let a program compute or check a CRC or a parity bit itself. They have been verified against a reference model (`Tools/CrcHwCheck.py`, on the board and in simulation), and two protocol programs use them: `UsbHostNrziCrc.pio` ([T14](HardwareTests.md#hwT14) on the board) computes the CRC16 of every USB data packet it sends, and `EthMacRXFcs.pio` ([T19](HardwareTests.md#hwT19)) checks the CRC-32 FCS of every Ethernet frame it receives. It needed the 64-word memory and [relative jumps](Engine.md#relativeJumps): with the CRC handling added, the transmitter does not fit in 32 words. Not done: the CRC5 of a token (it covers 11 bits, not whole bytes), a USB receiver that checks the CRC (`mov x, status` after the packet, as `EthMacRXFcs.pio` does with `mov y, status`) and rejects a bad packet inside the engine, the PS/2 and SWD parity bits, and the bus reset in the CRC transmitter.
 
 ## Adding a program {#addingProgram}
 
 1. Create `Pico/src/PioPrograms/Foo.pio`, with labels on a line of their own. To run on the Pico too it must fit in 32 instructions; the engine takes up to 64 with [relative jumps](Engine.md#relativeJumps), which the Pico does not have.
 2. Use it from Rust with `pio_file!` (see `CustomPioUartTx.rs` and [how a program is set up in Rust](PicoFirmware.md#pioSetup)).
-3. Load it into the FPGA over the UART with [`Tools/PioLoad.py`](HostTools.md#pioLoad), giving the pin and shift settings the way the Rust `Config` does ([the mapping from `Config` to the FPGA settings](PicoFirmware.md#pioSetup), [the 26 settings of a load frame](HostLink.md#configRegs)).
+3. Load it into the FPGA over the UART with [`Tools/PioLoad.py`](HostTools.md#pioLoad), giving the pin and shift settings the way the Rust `Config` does ([the mapping from `Config` to the FPGA settings](PicoFirmware.md#pioSetup), [the settings of a load frame](HostLink.md#configRegs)).

@@ -2,7 +2,7 @@
 
 Entry to the Jane Street protocol emulator ASIC competition (IHP SG13CMOS5L, 8x4 tiles, deadline 2027-01-18 AoE).
 
-> **Draft, started 2026-12-17, updated 2026-12-19.** What is not in yet is written as *open* (section 8). Nothing here claims
+> **Started 2026-12-17, updated 2026-12-21 (the design is frozen at `33b45cb`).** What is not in yet is written as *open* (section 8). Nothing here claims
 > silicon: the chip is simulated, formally checked and hardened in CI, and its protocols have run on an FPGA and against a Pico 2.
 
 ## 1. The idea in one paragraph
@@ -21,7 +21,7 @@ The order mattered more than any single decision: **the reference first, the chi
 set of protocol blocks. The instruction set is the RP2040/RP2350 PIO, unmodified, for one reason: a Raspberry Pi Pico 2 is
 a free, independent reference for every protocol. If the FPGA and the Pico disagree, the FPGA is wrong. One assembler
 (`pio-parser`, the crate behind embassy's `pio_file!`) builds both, so the instruction words cannot drift. No protocol is
-in the hardware: a program and its 26 settings arrive in a checksummed frame, and the host link that loads them is plain
+in the hardware: a program and its settings (43 bytes) arrive in a checksummed frame, and the host link that loads them is plain
 RTL because it has to work before any program does. Each decision, its price and its reason is in
 `docs/Site/Design.md`.
 
@@ -60,7 +60,7 @@ transmitter into receiver; our PHY on the board, looped back (T19, first at 120 
 branch with an area gate (+5 %) and a clock gate (the core's longest path is about 23 ns, the PHY needs 6 clocks a bit,
 so the PHY runs on the chip clock and the core on half of it). The trial was to merge only if gds, the gate-level test and
 the precheck all passed in time, otherwise `cmos5l` ships unchanged. gds and the gate-level test passed and it merged into
-`cmos5l` on 2026-12-18; the precheck, run on it on 2026-12-20 (d1fb541), passed. The tag `cmos5lFallback` marks the last
+`cmos5l` on 2026-12-18; the precheck, run on it on 2026-12-20, passed, and passed again on the final build (`33b45cb`). The tag `cmos5lFallback` marks the last
 `cmos5l` without the PHY, so the submission can go back to it.
 
 **A faster host link (18 to 19 December).** 115200 baud is slow next to an Ethernet engine: loading the two MAC programs and one
@@ -94,17 +94,17 @@ own 115200, and the Ethernet bench now idles for a full link pulse period. The g
   | Protocol | Checked against |
   |---|---|
   | UART | Pico PIO, the Pico's hardware UART, waveform within 0.04 % (T1 to T3) |
-  | SPI, modes 0 to 3 | Pico, dividers 2 to 20 (T4, T6) |
+  | SPI, modes 0 and 1 | Pico, dividers 2 to 20 (T4, T6) |
   | I2C | Pico, 20, 53 and 100 kHz (T5) |
   | PS/2 | Pico (T7) |
   | SWD | Arduino Due, Pico 2; up to 1.5 MHz (T8, T10) |
   | JTAG | Arduino Due, Pico TAP, 30 of 30 (T9) |
   | USB low speed, host | Pico, 43 of 43; two-engine and one-engine versions (T11 to T14) |
   | CRC16 and XOR by the engine | 252 of 252 answers (T15) |
-  | 10BASE-T Ethernet | a real PHY and our own PHY looped back, 200 of 200 frames (T16 to T19) |
+  | 10BASE-T Ethernet | a real PHY (T16, T17) and our own PHY looped back; on the chip's own RTL 100 of 100 frames of 26 to 244 bytes, a bad FCS caught 4 of 4 (T19) |
 
-  **On the chip's own settings** (30 MHz core, 64-word FIFOs, program memory in the SRAM macros, frames of the ASIC
-  target; the `<Name>AsicTb` benches of `make loaderSim`, at 3 Mbaud, all passing on 2026-12-19: `make sim` runs 71 benches): SPI (the loader bench's two
+  **On the chip's own settings** (30 MHz core, 64-word TX and 16-word RX FIFOs, program memory in the SRAM macros, frames of
+  the ASIC target; the `<Name>SramTb` benches of `make loaderSim`, at 3 Mbaud, all passing in CI on every push): SPI (the loader bench's two
   master programs against slave models), I2C, PS/2, SWD, JTAG, UART, the CRC and XOR unit, and USB low-speed host in
   all four variants (one engine, two engines, NRZI, CRC16). These are simulations of the loader core against models of
   the other end; the real-device checks above ran on the FPGA, not on the chip.
@@ -124,7 +124,8 @@ own 115200, and the Ethernet bench now idles for a full link pulse period. The g
 Block diagrams of the chip from outside, the top level and clocks, the core, one engine slice and the 10BASE-T path are in
 `docs/Architecture.md`, with a review of the trade-offs. In short:
 
-- `PioEngine`: the state machine; FIFOs as SRAM macros (64 words); the CRC unit that offloads checksums
+- `PioEngine`: the state machine; a 64-word TX FIFO in an SRAM macro and a 16-word RX FIFO in flops, or one 64-word RX FIFO
+  when joined (`joinRx`); the CRC unit that offloads checksums
   (what it saves: USB CRC16 and Ethernet FCS).
 - `PioLoadCore`: UART receiver, frame parser, loader, responder (acks every frame with a status). Frames can start and
   stop an engine, set its pins, push words, read words, and raise the IRQ flags the programs use to hand over.
@@ -152,7 +153,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 ## 6. Verification
 
 - **Simulation:** Verilator testbenches for the engine, the host link, each protocol and the chip top
-  (`make sim`, `make loaderSim`), at the chip's own settings (`*AsicTb`).
+  (`make sim`, `make loaderSim`), at the chip's own settings (`*SramTb`).
 - **Formal:** SymbiYosys proofs, 43 tasks (39 in `make formal`, 4 in `make formalEthernet`), run on every push
   (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks), the clock divider's tick timing, the
   instruction set against a model written from the datasheets (11), the program SRAM against the flop version, the host link's
@@ -168,7 +169,9 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
   checksum, a pad input, and a 10BASE-T frame through the PHY and back. It has caught two flops without a reset that the gate
   simulator could never clear (a receiver counter on 9 December, `core.responder.idx` on 17 December); a reset fixed both. It checks
   only the paths its four tests reach.
-- **Hardware:** T1 to T19 on the FPGA and a Pico 2, dated, in `docs/Site/HardwareTests.md`.
+- **Hardware:** T1 to T19 on the FPGA and a Pico 2, dated, in `docs/Site/HardwareTests.md`; on the chip's own top
+  (`ChipFpgaTop`, 3 Mbaud) the smoke set S1 to S6 and the Ethernet loopback T19 passed on 2026-12-20, on RTL identical to the
+  submitted build.
 
 ## 7. Implementation results
 
@@ -176,24 +179,24 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 |---|---|
 | Process, tiles | IHP SG13CMOS5L, 8x4 |
 | Area, without the PHY | 342,687 µm² (yosys, second "Chip area" line, macros not included) |
-| Area, with the PHY | 360,204 µm² (+5.1 %), `cmos5l` at `75f8fdb` (361,279 at `e28b103`, before the 3 Mbaud change; the first PHY estimate was 360,219) |
-| Utilisation | about 52 % of the core |
+| Area, with the PHY | 361,561 µm², 25,485 cells, at `33b45cb`, the submitted build (yosys, standard cells, macros not included; 360,204 at `75f8fdb` before `joinRx`) |
+| After placement and routing | 35,620 cell instances (with buffers, taps and fill), 500,094 µm² of standard cells and 4 SRAM macros of 135,723 µm²; utilisation 52.6 % of the core |
 | Clock | 60 MHz in, the PHY on it, the core and the host link on half (30 MHz) |
 | Host link | 3 Mbaud 8N1, 10 core clocks a bit |
-| Timing, typical corner | worst setup slack +4.86 ns at synthesis and placement (`synth` at `e28b103`; not re-read for `75f8fdb`) |
-| Timing, three corners, after routing | no setup and no hold violations at `75f8fdb` (`gds`, corners nom_fast 1.32 V −40 °C, nom_typ 1.20 V 25 °C, nom_slow 1.08 V 125 °C) |
-| Highest clock the paths allow, slow corner | at `e28b103`: `clk` 137.3 MHz (60 MHz needed); `clkHalf` 33.5 MHz (30 MHz needed: about 11 % margin, the thinnest figure here); not re-read for `75f8fdb` |
-| Highest clock the paths allow, fast corner | at `e28b103`: `clk` 311.0 MHz, `clkHalf` 83.2 MHz |
-| DRC, LVS, antenna | at `75f8fdb`: KLayout DRC clear; LVS clear; antenna violations repaired to 0 (0 net, 0 pin). Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
-| Warnings left | max slew in two corners (slow and typical) and max capacitance in all three, reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on was not looked at (decided 2026-12-20: the margin is 17 % and signoff passes); the per-corner reports are in the `GDS_logs` artifact (330 MB) |
+| Timing, three corners, after routing | no setup and no hold violations at `33b45cb` (`gds`, corners nom_fast 1.32 V −40 °C, nom_typ 1.20 V 25 °C, nom_slow 1.08 V 125 °C); worst setup slack 3.48 ns, worst hold slack 0.17 ns |
+| Highest clock the paths allow, slow corner | `clk` 126.4 MHz (60 MHz needed); `clkHalf` 33.5 MHz (30 MHz needed: 11.7 % margin, the thinnest figure here) |
+| Highest clock the paths allow, typical and fast corners | `clk` 195.6 and 287.5 MHz; `clkHalf` 53.9 and 84.0 MHz |
+| DRC, LVS, antenna | at `33b45cb`: KLayout DRC clear; LVS clear; antenna violations 0. Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
+| Warnings left | max slew (35 at the slow corner, 3 each at the others) and max capacitance (9 in each corner), reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on was not looked at (decided 2026-12-20: timing and signoff pass with margin); the per-corner reports are in the `GDS_logs` artifact (330 MB) |
 | Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take 44 s |
-| Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December (before the PHY) and on 20 December on the final `cmos5l` (d1fb541): 10 min, the KLayout DRC with the PDK deck 7 min 52 s |
+| Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December (before the PHY) and on the final build `33b45cb` (all seven workflows passed, `gds` run 50645064212) |
+| Equivalence | the routed netlist of `33b45cb` equals its SystemVerilog, 3,087 of 3,087 partitions (2026-12-21) |
 
 ## 8. Limits, stated plainly
 
 - No silicon yet; results are simulation, CI and FPGA.
-- The chip at 3 Mbaud has not been on hardware; the FPGA at 3 Mbaud has (CRC check and SPI loopback only), and the chip is checked
-  in simulation and at gate level.
+- The chip's RTL has run at 3 Mbaud on the FPGA (`ChipFpgaTop`: the host link, the smoke set S1 to S6, the Ethernet loopback
+  T19), and the chip is checked in simulation, at gate level and by equivalence; it has not been on silicon.
 - Ethernet frame sizes: the chip sends frames of up to 244 bytes (its 64-word TX FIFO) and keeps the first 252 bytes of a
   received frame (engine 1 with its FIFOs joined), checking the FCS of the whole frame. It buffers one received frame, which
   the host link drains in about 1 ms, and it does not filter addresses, so a busy network loses frames (each one's FCS then
@@ -202,7 +205,9 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
   whether whoever runs the chip sets the clock from `info.yaml` is not known. With 30 MHz in, the core runs at 15 MHz and the UART
   baud and the frame timeout are wrong by 2. The PHY's tolerance (about ±100 ppm) needs the board's 60 MHz to be that exact.
 - Open: what a floating `ui[7]` reads on the board (low holds the PHY in reset).
-- Open: the board smoke set on the final RTL. Not looked at: which nets carry the slew and capacitance warnings.
+- Not looked at: which nets carry the slew and capacitance warnings.
+- Not run on the board (decided 2026-12-20, the main board tests being done): T8 (SWD against a real debug port) and T9 against the
+  Due on the chip's own top, the error steps of T4, and the SPI and I2C clock rates on the analyser.
 - Checked 2026-12-20: every flop of the routed netlist for a value that never becomes known in the four gate-level tests (`Tools/GateLevelXCensus.py`): 859 of 2,994 never do, all storage and data paths the tests do not reach, none a counter, pointer, state or flag. Not shown: a flop an untested scenario leaves X.
 - Analog parts of 10BASE-T (line driver, magnetics, receive bias) are outside the chip.
 
@@ -211,7 +216,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 From a checkout with the OSS CAD Suite and the IHP PDK as in `Asic/README.md`:
 
 ```
-make sim          # the Verilator benches (55 on the chipClockTop branch), the protocol ones at the chip's settings and with its SRAM macros (*SramTb)
+make sim          # the Verilator benches, the protocol ones at the chip's settings and with its SRAM macros (*SramTb)
 make asicTest     # cocotb on the RTL: load and run, bad checksum, pad input, 10BASE-T through the PHY
 make formal       # 39 SymbiYosys tasks (and make formalEthernet: 4 more, the PHY's round trip at the chip's 60 MHz among them)
 make asicSynth    # the gds flow up to synthesis, about a minute; the gate-level tests run in CI (synth and gds workflows)
