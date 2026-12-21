@@ -72,7 +72,11 @@ jobs:
         run: |
           # the iverilog build tt-gds-action's gl_test installs, so both gate-level runs simulate alike
           wget -q https://github.com/TinyTapeout/iverilog/releases/download/v13.0/iverilog_13.0-1_amd64.deb
-          sudo apt-get update -y && sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+          # a package source of the runner image that answers 403 must not stop it (2026-12-21: packages.microsoft.com); the
+          # install is its own command, so the step fails when iverilog does not install
+          sudo apt-get update -y || echo "apt-get update failed; installing with the package lists the image has"
+          sudo apt-get install -y ./iverilog_13.0-1_amd64.deb
+          command -v iverilog
           pip install -r test/requirements.txt
 
       - name: Gate-level test on the synthesised netlist
