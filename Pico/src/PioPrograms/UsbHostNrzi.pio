@@ -17,7 +17,7 @@
 ;              There are no byte words, and no answer.
 ;   bit 0 = 0: a packet. Bit 1 = 1: an answer is expected, set IRQ flag 0 when the bus is released (0: a token before its data packet, an ACK). Bits 31:2 are 0.
 ;              The command word is followed by one TX word per byte of the packet: bits 7:0 = the byte, sent least significant bit first; bit 8 = 1 on the
-;              last byte of the packet. 40 clocks (about 2.2 bit times) of idle J, fixed, go before the packet, after the J bit time of the previous EOP (together about 3.4 bit times between packets: USB asks 2 to 6.5).
+;              last byte of the packet. 40 clocks (2 bit times) of idle J, fixed, go before the packet, after the J bit time of the previous EOP (together about 3 bit times between packets: USB asks 2 to 6.5).
 ; The command of the next packet can already be in the FIFO: nothing here looks at the FIFO, the last-byte flag ends the packet.
 ;
 ; Timing: every pass through the bit loop (a data bit, or the stuffed 0 after six 1s) takes exactly 20 cycles, and the pins change at

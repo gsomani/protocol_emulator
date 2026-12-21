@@ -9,7 +9,7 @@
 // The bus is the one of UsbBench.h with no device on it (devOe = 0). The testbench records D+ and D- at every clock while the host drives
 // and cuts the recording into one episode per command (the program releases the bus after every EOP and every reset). For every packet it checks:
 //   * the first run is idle J, for the fixed idle time of the program (about 40 clocks);
-//   * every other run is a whole number of bit times, 20 clocks each: so every pass through the loop took 18 clocks, with a bit
+//   * every other run is a whole number of bit times, 20 clocks each: so every pass through the loop took 20 clocks, with a bit
 //     stuffed in or not, and the pins changed in the same cycle of every pass;
 //   * the symbols, one per 20 clocks, are exactly PioUsb.encode(packet): SYNC, the NRZI-coded and stuffed PID, payload and CRC, the EOP
 //     (SE0 SE0 J) and nothing else, including the packets whose last bit is a stuffed 0.

@@ -86,7 +86,7 @@ ps2ClkDiv    := 30                    # 1 us per PIO cycle
 uartClkDiv   := 26                    # 115200 baud, 10 PIO cycles a bit: 30 MHz / 1152000 = 26.04 (115385 baud, +0.16 %)
 usbClkDiv    := 1                     # USB: 20 PIO cycles a bit, 1.5 Mbit/s
 # The ASIC's settings: the defaults of tt_um_pioEmulator's parameters in src/PioAsicTop.sv (Tools/PioFrame.py reads CLK_HZ
-# and MAX_FRAME_WORDS from there too), for the <Name>AsicTb builds and the ASIC target's frames. asicParam(name): the default
+# and MAX_FRAME_WORDS from there too), for PioAsicTb, the <Name>SramTb builds and the ASIC target's frames. asicParam(name): the default
 # of `parameter int|bit <name>`, as a number (underscores and 1'b dropped).
 asicParam = $(shell sed -nE -e "s/^[[:space:]]*parameter[[:space:]]+bit[[:space:]]+$(1)[[:space:]]*=[[:space:]]*1.b([01]).*/\1/p" -e "s/^[[:space:]]*parameter[[:space:]]+int[[:space:]]+$(1)[[:space:]]*=[[:space:]]*([0-9_]+).*/\1/p" src/PioAsicTop.sv | tr -d _)
 asicClkHz       := $(call asicParam,CLK_HZ)
@@ -99,7 +99,7 @@ asicFifoSram    := $(call asicParam,FIFO_SRAM)
 asicRxFifoSram  := $(call asicParam,RX_FIFO_SRAM)
 $(foreach v,asicClkHz asicBaud asicFifoDepth asicFrameWords asicRxFifoDepth asicProgSram asicFifoSram asicRxFifoSram,$(if $($(v)),,$(error $(v): not found in src/PioAsicTop.sv)))
 # USB on the ASIC: the two-engine host sends a token and its DATA packet, 18 words, without a break, and an answer is 8 words.
-# With smaller FIFOs or frames the chip cannot run USB: its frames and <Name>AsicTb builds are left out (asicUsb empty).
+# With smaller FIFOs or frames the chip cannot run USB: its frames and USB <Name>SramTb builds are left out (asicUsb empty).
 asicUsb := $(shell [ $(asicFrameWords) -ge 18 ] && [ $(asicFifoDepth) -ge 18 ] && [ $(asicRxFifoDepth) -ge 8 ] && echo yes)
 spiLoadArgs  := --clkDiv 4 --inBase 2 --outBase 0 --outCount 1 --sideBase 1 \
                 --inShift left --outShift left --autoPush 8 --autoPull 8 --pinsDirInit 0x3

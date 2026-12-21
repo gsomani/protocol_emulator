@@ -29,7 +29,7 @@ module PioLoadCore #(
     parameter bit PROG_SRAM       = 1'b0,      // program memories in SRAM macros (ASIC) instead of flops
     parameter bit FIFO_SRAM       = 1'b0,      // the TX FIFOs in dual-port SRAM macros (ASIC; FIFO_DEPTH 64)
     parameter int RX_FIFO_DEPTH   = FIFO_DEPTH, // the RX FIFOs: as the TX FIFOs unless set (HostResponder sends what an RX FIFO
-    parameter bit RX_FIFO_SRAM    = FIFO_SRAM   //  holds, so its frames are at most RX_FIFO_DEPTH words)
+    parameter bit RX_FIFO_SRAM    = FIFO_SRAM   //  holds: RX_FIFO_DEPTH words a frame, FIFO_DEPTH when the engine is joined)
 ) (
     input  logic        clk,
     input  logic        rstN,

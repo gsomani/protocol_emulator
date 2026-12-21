@@ -3,7 +3,7 @@
 A short review of the chip `tt_um_pioEmulator` (`src/PioAsicTop.sv`) for the competition write-up (`docs/Writeup.md`).
 The diagrams are Mermaid: GitHub draws them from this file. Module names are the ones in `src/`.
 
-> **Updated 2026-12-20.** The submission is `cmos5l` with the 10BASE-T PHY and the 60 MHz clock in (merged 2026-12-18).
+> **Updated 2026-12-21 (the design is frozen at `33b45cb`).** The submission is `cmos5l` with the 10BASE-T PHY and the 60 MHz clock in (merged 2026-12-18).
 > The tag `cmos5lFallback` is the chip before them: one 30 MHz clock and no Ethernet.
 
 ## 1. The chip from outside

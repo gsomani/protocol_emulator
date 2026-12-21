@@ -11,7 +11,7 @@
 
 namespace {
 
-constexpr double HALF_CLK_NS = 25.0 / 3.0;  // 60 MHz; the core's 30 MHz (ClockHalf) divided by 260 is 115200 baud: 0.16 % fast, well inside the receiver's margin
+constexpr double HALF_CLK_NS = 25.0 / 3.0;  // 60 MHz; the core's 30 MHz (ClockHalf) divided by 10 is the chip's 3 Mbaud, exact
 constexpr double TIMEOUT_NS  = 4000000000.0;
 constexpr int    WAIT_CLOCKS = 1200000;      // chip clocks
 constexpr uint32_t RUN_LED = 1u << 1, REJECTED_LED = 1u << 2;      // uoOut bits (bit 0 is the UART output)
