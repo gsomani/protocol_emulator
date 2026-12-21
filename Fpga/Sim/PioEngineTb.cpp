@@ -1,4 +1,4 @@
-// Testbench for PioEngine, C++ for Verilator (top level PioBlockDut: 18 PioBlocks side by side, one or more per test, see
+// Testbench for PioEngine, C++ for Verilator (top level PioBlockDut: 19 PioBlocks side by side, one or more per test, see
 // Slot below). The programs are written into the blocks' program RAMs before the reset ends (the SPI test loads its own),
 // the settings are those each test needs (BlockConfig, PioBlockBench.h), and what connects the blocks (a UART line from
 // one engine's pin to another's, two engines sharing their IRQ flags) and the SPI slaves are here in C++. The tests run

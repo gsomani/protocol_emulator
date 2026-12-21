@@ -75,5 +75,5 @@
 <path class="dLine span" d="M772.517 180 L772.517 186 L847.621 186 L847.621 180"/>
 <text class="dLabel dMid" x="810.069" y="202">26</text>
 </svg>
-<figcaption>The same engine at the real UART divider, drawn per clock. The engine does something only on a <em>tick</em>; between ticks nothing changes. The ticks are 26 or 27 clocks apart: over the whole run 30.1% of the gaps are the long ones and the average gap is 26.301 clocks, which is 26 + 77/256 as set in the divider. An instruction with a delay, such as <code>set pins, 0 [8]</code>, issues on one tick and then waits while <code>delayCnt</code> counts 8, 7, &#8230; 0, one step per tick (9 ticks, 237 clocks in all). Cycle 0 is the <code>pull</code>.</figcaption>
+<figcaption>The same engine at the real UART divider, drawn per clock. The engine does something only on a <em>tick</em>; between ticks nothing changes. The ticks are 26 or 27 clocks apart: over the whole run 30.0% of the gaps are the long ones and the average gap is 26.300 clocks, which is 26 + 77/256 as set in the divider. An instruction with a delay, such as <code>set pins, 0 [8]</code>, issues on one tick and then waits while <code>delayCnt</code> counts 8, 7, &#8230; 0, one step per tick (9 ticks, 237 clocks in all). Cycle 0 is the <code>pull</code>.</figcaption>
 </figure>

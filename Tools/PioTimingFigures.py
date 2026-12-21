@@ -422,7 +422,8 @@ def whole(x):
 # the blocks of PioBlockDut that the figures look at (the Slot enum of PioEngineTb.cpp) and its settings in the Makefile
 UART_TX = (3, 5)           # UartTx of pair 0 and pair 1; the UartRx of a pair is the next block
 STALL_SLOT, SPI_SLOT = 8, 17
-ENGINE_PARAMS = ("-GN_BLOCKS=18", "-GSM_IDS=64'h104000", "-GFIFO_LOG2=128'h22222222222222224444422222222222")
+ENGINE_PARAMS = ("-GN_BLOCKS=19", "-GSM_IDS=64'h104000", "-GFIFO_LOG2=128'h22222222222224224444422222222222",
+                 "-GRX_FIFO_LOG2=128'h22222222222222224444422222222222")
 
 
 def slot(i, below="block"):
