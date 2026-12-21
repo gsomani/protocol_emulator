@@ -1,0 +1,26 @@
+<svg aria-label="Wiring of the hardware tests" role="img" viewBox="0 0 1000 460">
+<polyline class="dLine" points="70,180 70,22 895,22 895,70"></polyline><text class="dLabel dMid" x="480" y="16">USB: flash the Pico's test binary, read its results (/dev/ttyACM0)</text>
+<rect class="dBox sw" height="90" rx="8" width="120" x="10" y="180"></rect><text class="dText dMid" x="70" y="215">Laptop</text><text class="dSub dMid" x="70" y="232">make prog</text><text class="dSub dMid" x="70" y="247">Tools/*.py</text>
+<rect class="dGroup" height="410" rx="14" width="500" x="170" y="40"></rect><text class="dLabel dEnd" x="660" y="58">Tang Primer 20K Dock</text>
+<line class="dLine" x1="130" x2="190" y1="225" y2="225"></line><text class="dLabel dMid" x="160" y="218">USB-C</text>
+<rect class="dBox ext" height="80" rx="8" width="130" x="190" y="185"></rect><text class="dText dMid" x="255" y="220">USB-serial bridge</text><text class="dSub dMid" x="255" y="237">/dev/ttyUSB1, 3 Mbaud</text>
+<line class="dLine" x1="320" x2="360" y1="225" y2="225"></line>
+<rect class="dBox" height="150" rx="8" width="140" x="360" y="150"></rect><text class="dText dMid" x="430" y="185">GW2A FPGA</text><text class="dSub dMid" x="430" y="202">ChipFpgaTop</text><text class="dSub dMid" x="430" y="230">PIO pads 0 to 3</text><text class="dSub dMid" x="430" y="246">10BASE-T TD and RD</text>
+<polyline class="dLine" points="500,180 520,180 520,165 540,165"></polyline>
+<polyline class="dLine" points="500,270 520,270 520,372 540,372"></polyline>
+<rect class="dBox ext" height="190" rx="8" width="110" x="540" y="70"></rect><text class="dText dMid" x="595" y="92">PMOD J5</text>
+<text class="dSub" x="550" y="120">5: pad 0 (L9)</text><text class="dSub" x="550" y="150">6: pad 1 (N8)</text><text class="dSub" x="550" y="180">7: pad 2 (N9)</text><text class="dSub" x="550" y="210">8: pad 3 (N7)</text><text class="dSub" x="550" y="240">3 or 4: GND</text>
+<rect class="dBox ext" height="150" rx="8" width="110" x="540" y="290"></rect><text class="dText dMid" x="595" y="312">PMOD J6</text>
+<text class="dSub" x="550" y="339">5: RD− (B12)</text><text class="dSub" x="550" y="364">6: RD+ (C12)</text><text class="dSub" x="550" y="389">7: TD+ (B13)</text><text class="dSub" x="550" y="414">8: TD− (A14)</text>
+<path class="dLine bad" d="M650 385 C685 385 685 360 650 360"></path><path class="dLine bad" d="M650 410 C715 410 715 335 650 335"></path>
+<text class="dLabel bad" x="684" y="432">T19: jumpers TD to RD</text>
+<rect class="dBox sw" height="190" rx="8" width="190" x="800" y="70"></rect><text class="dText dMid" x="895" y="92">Pico 2</text>
+<text class="dSub" x="815" y="120">GP16 (pin 21)</text><text class="dSub" x="815" y="150">GP26 (pin 31)</text><text class="dSub" x="815" y="180">GP27 (pin 32)</text><text class="dSub" x="815" y="210">GP20 (pin 26)</text><text class="dSub" x="815" y="240">GND (pin 3, 8, 13, ...)</text>
+<line class="dLine" x1="650" x2="800" y1="116" y2="116"></line><line class="dLine" x1="650" x2="800" y1="146" y2="146"></line><line class="dLine" x1="650" x2="800" y1="176" y2="176"></line><line class="dLine" x1="650" x2="800" y1="206" y2="206"></line><line class="dLine" x1="650" x2="800" y1="236" y2="236"></line>
+<circle class="dHead" cx="650" cy="116" r="3"></circle><circle class="dHead" cx="650" cy="146" r="3"></circle><circle class="dHead" cx="650" cy="176" r="3"></circle><circle class="dHead" cx="650" cy="206" r="3"></circle><circle class="dHead" cx="650" cy="236" r="3"></circle>
+<circle class="dHead" cx="800" cy="116" r="3"></circle><circle class="dHead" cx="800" cy="146" r="3"></circle><circle class="dHead" cx="800" cy="176" r="3"></circle><circle class="dHead" cx="800" cy="206" r="3"></circle><circle class="dHead" cx="800" cy="236" r="3"></circle>
+<text class="dLabel dMid" x="725" y="110">pad 0</text><text class="dLabel dMid" x="725" y="140">pad 1</text><text class="dLabel dMid" x="725" y="170">pad 2</text><text class="dLabel dMid" x="725" y="200">pad 3</text><text class="dLabel dMid" x="725" y="230">ground</text>
+<text class="dLabel" x="800" y="290">T6 (SPI): GP16, GP18, GP19</text><text class="dLabel" x="800" y="305">instead (SpiSlaveCounter)</text>
+<text class="dLabel" x="800" y="330">T4: a wire from J5 pin 5</text><text class="dLabel" x="800" y="345">to pin 7, no Pico</text>
+<text class="dLabel" x="800" y="370">Analyser: any J5 or J6 pin,</text><text class="dLabel" x="800" y="385">ground on pin 3 or 4</text>
+</svg>

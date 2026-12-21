@@ -683,6 +683,11 @@ Findings:
 
 ## One wiring for the Pico tests {#hwWiring}
 
+<figure class="diagram">
+<include src="docs/Site/Diagrams/HardwareWiring.svg"></include>
+<figcaption>The bench: the laptop reaches the FPGA through the Dock's USB-serial bridge and the Pico through its own USB port. Four wires and ground join PMOD J5 to the Pico, the same for every Pico test (T6 alone uses GP18 and GP19). The two jumpers on J6 loop the PHY's TD into its RD for T19. Pin roles per test are in the table below.</figcaption>
+</figure>
+
 The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP26, GP27 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them. **Since 2026-12-20 the wires of pads 1 and 2 go to GP26 and GP27 (pins 31 and 32)**, not GP18 and GP19: the bench Pico 2's GP19 reads 0 with its pull-up on and nothing attached (found in the smoke run of `46bb5bf`), and GP26/GP27 suit every binary that used GP18/GP19 (I2C1's SDA and SCL, two adjacent pins for the PIO programs). The results before that date were on GP18 and GP19. `SpiSlaveCounter` (T6) still uses GP18 and GP19, since SPI0 has fixed pins, so T6 needs a Pico with a working GP19.
 
 | FPGA PMOD J5 | Pad | FPGA pin | Pico | Pin |
