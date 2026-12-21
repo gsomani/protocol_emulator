@@ -8,7 +8,7 @@ order: 12
 The hardware tests T1 to T19 run the design on the Tang Primer 20K Dock against a Pico 2, real debug ports, an Ethernet PHY and a laptop; the smoke set re-runs the main ones on the chip's own top. They show four things: the same PIO programs run on the Pico and on the FPGA, the Pico and the FPGA talk to each other, the PIO UART behaves like a real hardware UART, and the FPGA talks to a laptop.
 
 {.crumb}
-**Level 1 · System.** After [the simulation tests](Testing.md): the same programs and host tools on the board. Setup first, then each test with its wiring, steps and measured results, then the one wiring the Pico tests share.
+**Level 1 · System.** After [the simulation tests](Testing.md): the same programs and host tools on the board. Setup and the one wiring the Pico tests share first, then each test with its wiring, steps and measured results.
 
 The tests use **real UARTs as the far end** (the Dock's BL702 bridge, the RP2350's UART0, a USB-serial adapter), so a pass means the PIO UART is a normal 8N1 UART, not merely compatible with itself. Every FPGA test runs on one bitstream, the chip itself (`ChipFpgaTop`, `make prog`; the PLL makes 60 MHz from the 27 MHz oscillator and the core runs at 30 MHz, 3 Mbaud on the host link); each test loads its own program over the USB serial port.
 
@@ -47,8 +47,38 @@ The tests use **real UARTs as the far end** (the Dock's BL702 bridge, the RP2350
 
 <figure class="diagram">
 <include src="docs/Site/Diagrams/HardwareWiring.svg"></include>
-<figcaption>The bench: the laptop reaches the FPGA through the Dock's USB-serial bridge and the Pico through its own USB port. Four wires and ground join PMOD J5 to the Pico, the same for every Pico test (T6 alone uses GP18 and GP19). The two jumpers on J6 loop the PHY's TD into its RD for T19. Pin roles per test are in [one wiring for the Pico tests](#hwWiring).</figcaption>
+<figcaption>The bench: the laptop reaches the FPGA through the Dock's USB-serial bridge and the Pico through its own USB port. Four wires and ground join PMOD J5 to the Pico, the same for every Pico test (T6 alone uses GP18 and GP19). The two jumpers on J6 loop the PHY's TD into its RD for T19. Pin roles per test are in [the next section](#hwWiring).</figcaption>
 </figure>
+
+## One wiring for the Pico tests {#hwWiring}
+
+The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP26, GP27 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them. **Since 2026-12-20 the wires of pads 1 and 2 go to GP26 and GP27 (pins 31 and 32)**, not GP18 and GP19: the bench Pico 2's GP19 reads 0 with its pull-up on and nothing attached (found in the smoke run of `46bb5bf`), and GP26/GP27 suit every binary that used GP18/GP19 (I2C1's SDA and SCL, two adjacent pins for the PIO programs). The results before that date were on GP18 and GP19. `SpiSlaveCounter` (T6) still uses GP18 and GP19, since SPI0 has fixed pins, so T6 needs a Pico with a working GP19.
+
+| FPGA PMOD J5 | Pad | FPGA pin | Pico | Pin |
+|---|---|---|---|---|
+| 5 | 0 | L9 | GP16 | 21 |
+| 6 | 1 | N8 | GP26 | 31 |
+| 7 | 2 | N9 | GP27 | 32 |
+| 8 | 3 | N7 | GP20 | 26 |
+| 3 or 4 | | GND | GND | 3, 8, 13, ... |
+
+| Test | Pico binary (`make -C Pico flash BIN=...`) | Pico pins | FPGA bitstream, program |
+|---|---|---|---|
+| [T1](#hwT1) PIO UART | `PioUartPartner` | TX GP16, RX GP26 | `make prog`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
+| [T6](#hwT6) SPI | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make prog`, `SpiCpha1.pio` |
+| [T7](#hwT7) PS/2 | `Ps2Device` | CLK GP16, DATA GP26 | `make prog`, `Ps2.pio` |
+| [T5](#hwT5) I2C | `I2cSlaveRegisters` | SDA GP26, SCL GP27 (I2C1) | `make prog`, `Tools/PioI2c.py load --sdaPad 1` |
+| [T9](#hwT9) JTAG | `JtagTapPio` | TCK GP16, TDI GP26, TMS GP27, TDO GP20 | `make prog`, `Tools/JtagPicoCheck.py --load` |
+| [T10](#hwT10) SWD | `SwdTargetPio` | SWCLK GP16, SWDIO GP26 | `make prog`, `Tools/SwdTargetCheck.py --load` |
+| [T11](#hwT11) USB low speed | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
+| [T12](#hwT12) USB low speed, host on two engines | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
+| [T13](#hwT13) USB low speed, host in one engine with a 64-word program and relative jumps | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
+| [T14](#hwT14) USB low speed, CRC16 computed by the engine | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
+| [T15](#hwT15) CRC and XOR instructions | none | none (the Dock's USB-serial port only) | `make prog`, `Tools/CrcHwCheck.py run` (loads `CrcOffload.pio` and `XorProbe.pio`) |
+
+* **One bitstream for all of them.** The loadable engine (`make prog`) runs whatever program the laptop loads, one at a time, so each test only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine: a receiver, then a transmitter).
+* Not on this wiring: T2 (the Pico alone), T8 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
+* The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.
 
 ## UART tests {#hwUart}
 
@@ -685,36 +715,6 @@ Findings:
 * Not run then: the SPI loopback with the wire off MISO (step 6 of T4), the Pico tests and the 10BASE-T tests at 3 Mbaud, and
   the chip itself at 3 Mbaud (there is no chip on the table; the gate-level tests cover it). The Pico and 10BASE-T tests ran at
   3 Mbaud on `ChipFpgaTop` from 2026-12-19 (the smoke set, T19).
-
-## One wiring for the Pico tests {#hwWiring}
-
-The tests of the FPGA against the Pico use the same four wires (FPGA PMOD J5 pins 5 to 8, which are PIO pads 0 to 3, and the Pico's GP16, GP26, GP27 and GP20) plus ground, so nothing has to be rewired between them: the FPGA's programs take their pin mapping when they are loaded, and each Pico binary uses the pins it needs. J5 pins 1 and 2 are +3V3 outputs: never connect them. **Since 2026-12-20 the wires of pads 1 and 2 go to GP26 and GP27 (pins 31 and 32)**, not GP18 and GP19: the bench Pico 2's GP19 reads 0 with its pull-up on and nothing attached (found in the smoke run of `46bb5bf`), and GP26/GP27 suit every binary that used GP18/GP19 (I2C1's SDA and SCL, two adjacent pins for the PIO programs). The results before that date were on GP18 and GP19. `SpiSlaveCounter` (T6) still uses GP18 and GP19, since SPI0 has fixed pins, so T6 needs a Pico with a working GP19.
-
-| FPGA PMOD J5 | Pad | FPGA pin | Pico | Pin |
-|---|---|---|---|---|
-| 5 | 0 | L9 | GP16 | 21 |
-| 6 | 1 | N8 | GP26 | 31 |
-| 7 | 2 | N9 | GP27 | 32 |
-| 8 | 3 | N7 | GP20 | 26 |
-| 3 or 4 | | GND | GND | 3, 8, 13, ... |
-
-| Test | Pico binary (`make -C Pico flash BIN=...`) | Pico pins | FPGA bitstream, program |
-|---|---|---|---|
-| [T1](#hwT1) PIO UART | `PioUartPartner` | TX GP16, RX GP26 | `make prog`, `Tools/UartPicoCheck.py` (loads `UartRx.pio`, then `UartTx.pio`) |
-| [T6](#hwT6) SPI | `SpiSlaveCounter` | MOSI GP16, SCK GP18, MISO GP19 | `make prog`, `SpiCpha1.pio` |
-| [T7](#hwT7) PS/2 | `Ps2Device` | CLK GP16, DATA GP26 | `make prog`, `Ps2.pio` |
-| [T5](#hwT5) I2C | `I2cSlaveRegisters` | SDA GP26, SCL GP27 (I2C1) | `make prog`, `Tools/PioI2c.py load --sdaPad 1` |
-| [T9](#hwT9) JTAG | `JtagTapPio` | TCK GP16, TDI GP26, TMS GP27, TDO GP20 | `make prog`, `Tools/JtagPicoCheck.py --load` |
-| [T10](#hwT10) SWD | `SwdTargetPio` | SWCLK GP16, SWDIO GP26 | `make prog`, `Tools/SwdTargetCheck.py --load` |
-| [T11](#hwT11) USB low speed | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbPicoCheck.py` (loads `UsbHost.pio`) |
-| [T12](#hwT12) USB low speed, host on two engines | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbTwoPicoCheck.py` (loads `UsbHostRx.pio` on engine 1, `UsbHostNrzi.pio` on engine 0) |
-| [T13](#hwT13) USB low speed, host in one engine with a 64-word program and relative jumps | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbOnePicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, then loads `UsbHostNrziRx.pio` on engine 0) |
-| [T14](#hwT14) USB low speed, CRC16 computed by the engine | `UsbDevicePio` | D+ GP26, D- GP27 | `make prog`, `Tools/UsbCrcPicoCheck.py` (resets the bus with `UsbHostNrzi.pio`, loads `UsbHostRx.pio` on engine 1 and `UsbHostNrziCrc.pio` on engine 0) |
-| [T15](#hwT15) CRC and XOR instructions | none | none (the Dock's USB-serial port only) | `make prog`, `Tools/CrcHwCheck.py run` (loads `CrcOffload.pio` and `XorProbe.pio`) |
-
-* **One bitstream for all of them.** The loadable engine (`make prog`) runs whatever program the laptop loads, one at a time, so each test only needs its program loaded (the check scripts and `PioI2c.py load` do that). The UART link is checked as two halves for that reason, or at once on the two engines with `--duplex` (an engine has one state machine: a receiver, then a transmitter).
-* Not on this wiring: T2 (the Pico alone), T8 (the Pico's own debug port, three wires to its debug pads) and the Pico-alone baselines (GP2 to GP3).
-* The FPGA drives or releases each pad as its program says (the programs are open drain or push-pull as the protocol needs), so a Pico binary that is not running leaves the lines to the weak pull-ups on both ends; flash the binary of the test you run.
 
 ## Troubleshooting {#hwTroubleshooting}
 
