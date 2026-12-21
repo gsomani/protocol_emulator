@@ -12,6 +12,7 @@
 #   make rmiiTop          the bitstream with the Dock's own Ethernet PHY (RTL8201F, RMII) -> Build/PioLoadTopRMII.fs
 #                         rmiiTopProg / rmiiTopFlash load it (make top=PioLoadTopRMII ... is the same)
 #   make clean
+#   make help             list the main targets
 #
 # Rules live in Fpga.mk (FPGA flow) and Pio.mk (PIO assembler + Pico).
 # Tuning (command line or edit below), e.g.:
@@ -26,6 +27,47 @@ pioNames     ?= UartTx UartRx
 cst          ?= Fpga/$(top).cst
 
 .DEFAULT_GOAL := all
+
+# make help: the main targets, one line each (the comments above and beside each rule say more).
+define helpText
+FPGA (Tang Primer 20K Dock, ChipFpgaTop)
+  make                  synth + place and route + bitstream -> Build/ChipFpgaTop.fs
+  make synth / pnr      only up to synthesis / place and route
+  make prog / flash     load the bitstream to SRAM / write it to flash
+  make rmiiTop          the bitstream with the Dock's RMII PHY (rmiiTopProg, rmiiTopFlash)
+PIO programs and Pico
+  make pioHex           assemble the .pio programs (Build/<Name>.{hex,json})
+  make frames           the frame files the testbenches read (Build/Frames)
+  make picoBuild        build the Pico firmware (picoFlash to flash it)
+Simulation and checks
+  make sim              every simulation (Verilator): tool tests, host link, engines, ASIC top, Ethernet
+  make loaderSim        the host-link testbenches only
+  make engineSim        the engine testbenches only
+  make phy60Sim         the 10BASE-T PHY at 60 MHz against recordings of real lines
+  make toolsTest        Python unit tests of the host tools
+  make lint             Verilator lint of the synthesisable SystemVerilog
+Formal
+  make formal           SymbiYosys proofs in Formal/ (40 tasks)
+  make formalEthernet   the 10BASE-T PHY's round trip (4 long tasks)
+  make asicSynth        LibreLane up to synthesis, locally
+  make formalSynth      equivalence: RTL against that synthesised netlist
+  make gdsNetlist       fetch the routed netlist of the latest gds run
+  make formalNetlist    equivalence: RTL against that routed netlist
+ASIC (Tiny Tapeout)
+  make asicSrc          write the source list into info.yaml (asicSrcCheck checks it)
+  make asicTest         the cocotb test of the RTL (test/)
+Documentation
+  make docSite          build the website from docs/Site
+  make timingFigures    redraw its timing diagrams from simulation (timingCheck checks them)
+Other
+  make clean            remove Build/ (every build output)
+  make help             this list
+endef
+export helpText
+.PHONY: help
+help:
+	@echo "$$helpText"
+
 include Pio.mk
 
 # All hand-written hardware is SystemVerilog. The design both targets share is in src/ (the
