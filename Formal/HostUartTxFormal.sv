@@ -5,7 +5,8 @@
 // the line is high (idle or stop) whenever no byte is in flight, and ready is high exactly when no byte is in flight (the next byte starts
 // right after the stop bit: a stop bit lasts CLKS_PER_BIT + 1 clocks between back-to-back bytes, the ready clock).
 //
-// Proved without a bound (k-induction), at the ASIC's bit time (5 MHz / 115200 baud: 43 clocks) and at 2 and 3 clocks per bit; the
+// Proved without a bound (k-induction), at the chip's bit time (30 MHz / 3 Mbaud: 10 clocks), at 43 clocks (5 MHz / 115200, the first
+// ASIC's) and at 2 and 3 clocks per bit; the
 // invariants relating the reference's bit clock to the transmitter's counters are below. HostUartTx needs at least 2 clocks per bit
 // (its counter would have no bits at 1).
 `default_nettype none

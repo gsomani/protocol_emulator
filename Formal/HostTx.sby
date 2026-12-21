@@ -3,7 +3,8 @@
 #   proveAsic  the same with the ASIC's words per frame (4)
 #   bmc        the same, 40 clocks (a readable trace if the proof fails)
 #   cover      a full data frame, an acknowledgement after a data frame, data alternating between the engines
-#   uart       HostUartTx's line against an 8N1 waveform reference, at the ASIC's bit time (43 clocks), no bound
+#   uart       HostUartTx's line against an 8N1 waveform reference, at 43 clocks a bit (5 MHz / 115200, the first ASIC's), no bound
+#   uart10     the same at the chip's bit time: 30 MHz / 3 Mbaud, 10 clocks
 #   uart2 uart3  the same at 2 and 3 clocks per bit (the smallest counter, and one that is not a power of 2)
 #   uartCover  two bytes back to back
 
@@ -15,6 +16,7 @@ cover resp small
 uart uartTop
 uart2 uartTop
 uart3 uartTop
+uart10 uartTop
 uartCover uartTop
 
 [options]
@@ -32,6 +34,8 @@ uart2: mode prove
 uart2: depth 4
 uart3: mode prove
 uart3: depth 4
+uart10: mode prove
+uart10: depth 4
 uartCover: mode cover
 uartCover: depth 100
 
@@ -47,6 +51,7 @@ uart: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUar
 uartCover: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=4 -G BAUD=1
 uart2: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=2 -G BAUD=1
 uart3: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=3 -G BAUD=1
+uart10: read_slang ByteStreamIf.sv HostUartTx.sv HostUartTxFormal.sv --top HostUartTxFormal -G CLK_HZ=30000000 -G BAUD=3000000
 uartTop: prep -top HostUartTxFormal
 
 [files]

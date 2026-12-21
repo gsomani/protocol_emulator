@@ -256,7 +256,7 @@ formalTasks := PioFifo:d2 PioFifo:d4 PioFifo:d8 PioFifo:bram PioFifo:prove4 PioF
                $(foreach t,op0 op1 op2 op3 op4 op5 op6 op7 rel1 rel6 idle,PioExecute:$(t)) \
                PioProgSram:prove PioProgSram:cover \
                HostLink:prove HostLink:bmc HostLink:cover \
-               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uartCover
+               HostTx:prove HostTx:proveAsic HostTx:bmc HostTx:cover HostTx:uart HostTx:uart2 HostTx:uart3 HostTx:uart10 HostTx:uartCover
 # bmc: 120 MHz. bmc60 and cover60: the chip's PHY, 60 MHz. PairInputEquiv: PairInputIdeal, which
 # those two use in place of PairInput, equals it for wires that change on a rising edge.
 formalEthernetTasks ?= EthernetLoop:bmc EthernetLoop:bmc60 EthernetLoop:cover60 PairInputEquiv:bmc

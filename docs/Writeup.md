@@ -154,7 +154,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 
 - **Simulation:** Verilator testbenches for the engine, the host link, each protocol and the chip top
   (`make sim`, `make loaderSim`), at the chip's own settings (`*SramTb`).
-- **Formal:** SymbiYosys proofs, 43 tasks (39 in `make formal`, 4 in `make formalEthernet`), run on every push
+- **Formal:** SymbiYosys proofs, 44 tasks (40 in `make formal`, 4 in `make formalEthernet`), run on every push
   (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks), the clock divider's tick timing, the
   instruction set against a model written from the datasheets (11), the program SRAM against the flop version, the host link's
   frame parser (3) and responder (8), and the Ethernet transmitter into receiver round trip, at 120 MHz and at the chip's
@@ -218,7 +218,7 @@ From a checkout with the OSS CAD Suite and the IHP PDK as in `Asic/README.md`:
 ```
 make sim          # the Verilator benches, the protocol ones at the chip's settings and with its SRAM macros (*SramTb)
 make asicTest     # cocotb on the RTL: load and run, bad checksum, pad input, 10BASE-T through the PHY
-make formal       # 39 SymbiYosys tasks (and make formalEthernet: 4 more, the PHY's round trip at the chip's 60 MHz among them)
+make formal       # 40 SymbiYosys tasks (and make formalEthernet: 4 more, the PHY's round trip at the chip's 60 MHz among them)
 make asicSynth    # the gds flow up to synthesis, about a minute; the gate-level tests run in CI (synth and gds workflows)
 make && make prog    # the FPGA board build (the chip itself, ChipFpgaTop) and load; then
 python3 Tools/PioLoad.py Pico/src/PioPrograms/SpiCpha0.pio --port /dev/ttyUSB1 --clkDiv 4 --inBase 2 --outBase 0 \
