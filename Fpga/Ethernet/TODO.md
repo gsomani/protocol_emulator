@@ -1,6 +1,6 @@
 # 10BASE-T: what is left
 
-## Open tasks (2026-12-21; the design is frozen at `33b45cb`)
+## Open tasks (2026-12-21; the design is frozen)
 
 What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).

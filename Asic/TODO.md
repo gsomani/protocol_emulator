@@ -1,7 +1,7 @@
 # ASIC: status, open items and how the SRAM build got through routing
 
-Status on 2026-12-21: **the design is frozen; the submission is `cmos5l` at `33b45cb`, and every workflow passes on it** (`gds`
-with the precheck and `gl_test`, run 50645064212; netlist equivalence 3,087 of 3,087). The SRAM build got through routing on 2026-12-15
+Status on 2026-12-21: **the design is frozen; the submission is `cmos5l`, and every workflow passes on it** (see the badges in the README; `gds`
+with the precheck and `gl_test`; netlist equivalence 3,087 of 3,087). The SRAM build got through routing on 2026-12-15
 (`synthArea-fp-ant`, merged: the gds workflow, the gate-level test of the routed netlist (`gl_test`) and the Tiny Tapeout
 precheck all passed, https://github.com/gsomani/protocol_emulator/actions/runs/49472308517). Since then the 10BASE-T PHY, the
 60 MHz chip clock with the core on its half (`ClockHalf`), the 3 Mbaud host link and `joinRx` (with the Ethernet receiver that

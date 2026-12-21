@@ -2,7 +2,7 @@
 
 Entry to the Jane Street protocol emulator ASIC competition (IHP SG13CMOS5L, 8x4 tiles, deadline 2027-01-18 AoE).
 
-> **Started 2026-12-17, updated 2026-12-21 (the design is frozen at `33b45cb`).** What is not in yet is written as *open* (section 8). Nothing here claims
+> **Started 2026-12-17, updated 2026-12-21 (the design is frozen).** What is not in yet is written as *open* (section 8). Nothing here claims
 > silicon: the chip is simulated, formally checked and hardened in CI, and its protocols have run on an FPGA and against a Pico 2.
 
 ## 1. The idea in one paragraph
