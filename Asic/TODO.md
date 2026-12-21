@@ -9,11 +9,7 @@ checks the FCS on chip) went on. The precheck (Tiny Tapeout's submission checks)
 
 ## Open (2026-12-21)
 
-1. ~~`make formalNetlist` fails on the SRAM build~~ **Done 2026-12-21:** the routed netlist of `33b45cb` is equivalent to its
-   RTL, all 3,087 partitions (1 h 24 min). The macros are black boxes on both sides, the responder ties are gone (64-word frames
-   happen since joinRx), and four rules fit the partitions to the macros and to two netlist names (`docs/Site/Formal.md`,
-   "From the SystemVerilog to the chip"; commit 7e90122). The chain from the RTL to the chip's cells is proved.
-2. Later, not this tapeout: `BAUD` is fixed at synthesis, now 3 Mbaud (10 core clocks a bit at 30 MHz). `ui_in[6:1]` are
+1. Later, not this tapeout: `BAUD` is fixed at synthesis, now 3 Mbaud (10 core clocks a bit at 30 MHz). `ui_in[6:1]` are
    unused (`ui_in[7]` is the PHY strap), so two of them read at reset could pick the host link's rate (for example 3 Mbaud as
    today, or 1 or 0.115 Mbaud for a bridge that cannot do 3). Needs a new gds run.
 
@@ -22,6 +18,10 @@ The other open items of the chip (a floating `ui[7]`, the pad threshold and the 
 
 ## Done since the 2026-12-15 sign-off
 
+- **`make formalNetlist` on the SRAM build (2026-12-21):** the routed netlist of `33b45cb` is equivalent to its
+  RTL, all 3,087 partitions (1 h 24 min). The macros are black boxes on both sides, the responder ties are gone (64-word frames
+  happen since joinRx), and four rules fit the partitions to the macros and to two netlist names (`docs/Site/Formal.md`,
+  "From the SystemVerilog to the chip"; commit 7e90122). The chain from the RTL to the chip's cells is proved.
 - **The final build `33b45cb` passes `gds`, the precheck and `gl_test` (2026-12-20); slow-corner `clk` 126.4 MHz and `clkHalf`
   33.5 MHz (11.7 % margin), worst hold slack 0.17 ns, DRC, LVS and antenna clear.**
 - **The precheck passed on `d1fb541`, then the head of `cmos5l` (2026-12-20: `gds` 63 min, `precheck` 10 min, `gl_test` 2 min; the KLayout DRC with the PDK deck took 7 min 52 s).** All eight checks pass (KLayout pin label, PDK DRC deck, zero area, top macro

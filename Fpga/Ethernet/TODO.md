@@ -5,16 +5,9 @@
 What is left, in order of importance. The rest of the file is the record of what was done; the details of the entries marked
 "below" are under "Open, in detail" at the end. `Asic/TODO.md` has the flow side (its "Open" section).
 
-**Checks not done yet:**
-1. ~~Netlist equivalence (`make formalNetlist`) fails on the SRAM build~~: done 2026-12-21, the routed netlist of `33b45cb`
-   proves equivalent to its RTL, all 3,087 partitions (`Asic/TODO.md`, "Open", item 1).
-2. ~~Board tests not done on the chip's top~~: not planned (decided 2026-12-20; the main board tests are done: T19 and the smoke
-   set S1 to S6 on `46bb5bf`). Left unrun: T8 (SWD master against a real debug port; it passed on the old 27 MHz build), T9 against
-   the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
-
 **Decisions and unknowns:**
-3. What a floating `ui[7]` reads on the board (below).
-4. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
+1. What a floating `ui[7]` reads on the board (below).
+2. The IO pad threshold, which sets the receive bias, and the demo board's clock tolerance against 802.3's ±100 ppm (below).
 
 The plan (written for the 120 MHz PHY and 27 MHz engines of `PioLoadTop`, since retired; the chip runs 60 and 30 MHz and the FPGA top is now `ChipFpgaTop`, see the "FPGA build is the chip's top" entry below): a 10BASE-T PHY in RTL at 120 MHz (`Fpga/Ethernet/`), with the PIO engines as the MAC at 27 MHz, talking to
 the PHY over MII-like signals on engine pins. Written 2026-12-11.
@@ -305,6 +298,11 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
 - **Board regression (docs/Site/HardwareTests.md, the smoke set): done on the final RTL.** S1 to S6 (T15, T4, T1, T5,
   T11 and T12, T19) passed on `ChipFpgaTop`, the chip's own top, on 2026-12-19 and again on `46bb5bf` (2026-12-20, `joinRx` in; its
   `src/` is that of the final build `33b45cb`). Run it again after any change to the engine, host link or PHY.
+- **Netlist equivalence (`make formalNetlist`) on the SRAM build: done 2026-12-21.** The routed netlist of `33b45cb` proves equivalent
+  to its RTL, all 3,087 partitions (`Asic/TODO.md`, "Done since the 2026-12-15 sign-off").
+- **Board tests on the chip's top: the rest is not planned (decided 2026-12-20).** The main board tests are done: T19 and the smoke
+  set S1 to S6 on `46bb5bf`. Left unrun: T8 (SWD master against a real debug port; it passed on the old 27 MHz build), T9 against
+  the Due, the error steps of T4, and the SPI and I2C clock rates on the analyser (T3 did the UARTs).
 - **What is on `cmos5l`.** All of it: the ASIC trial (the PHY, the `ui[7]` strap, `ClockHalf`, the SDC, `info.yaml`, `config.json`) was
   merged on 2026-12-18 (123e60a), the 3 Mbaud link on 2026-12-19 (43f11ba) and the FPGA's own top on 2026-12-19 (259cac5).
 - **Write-up.** `docs/Writeup.md` is complete (2026-12-19). Reread for numbers 2026-12-20, and its figures replaced by the final build's
