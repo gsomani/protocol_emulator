@@ -49,6 +49,7 @@ async fn main(spawner: Spawner) {
         while uart.read_ready() {
             let _ = uart.blocking_read(&mut stale);
         }
+        while pioRx.tryRead().is_some() {}
 
         let frame = testFrame(round);
         pioTx.write(&frame).await;

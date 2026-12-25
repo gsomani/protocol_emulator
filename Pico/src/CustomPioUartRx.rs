@@ -60,6 +60,11 @@ impl<'d, PIO: Instance, const SM: usize> CustomPioUartRx<'d, PIO, SM> {
         Self { sm }
     }
 
+    /// A byte that has already arrived, if there is one; never waits.
+    pub fn tryRead(&mut self) -> Option<u8> {
+        self.sm.rx().try_pull().map(|word| (word >> 24) as u8)
+    }
+
     /// Waits for one received byte.
     pub async fn read(&mut self) -> u8 {
         (self.sm.rx().wait_pull().await >> 24) as u8

@@ -147,9 +147,21 @@ pub fn encode(p: &Packet, symbols: &mut [u8; MAX_SYMBOLS]) -> usize {
     n + 3
 }
 
+/// Finds the next packet in the symbols of a window from `from` on: the index of its first K, and where to look for the
+/// one after it (past SE0 SE0 J, but never past the symbols received so far: the rest of an EOP that the next word brings
+/// holds no K). None until a K and an SE0 behind it are there.
+pub fn findPacket(symbols: &[u8], from: usize) -> Option<(usize, usize)> {
+    let first = from + symbols[from..].iter().position(|&s| s == K)?;
+    let eop = symbols[first..].iter().position(|&s| s == SE0)?;
+    Some((first, (first + eop + 3).min(symbols.len())))
+}
+
 /// The packet in sampled symbols that start at the first K of SYNC and run through the first SE0 (the EOP).
 pub fn decode(symbols: &[u8]) -> Option<Packet> {
     let end = symbols.iter().position(|&s| s == SE0)?;
+    if end > MAX_SYMBOLS {
+        return None; // longer than any packet: noise
+    }
     let mut bits = [0u8; MAX_SYMBOLS];
     let mut level = J;
     for (i, &s) in symbols[..end].iter().enumerate() {
@@ -547,6 +559,27 @@ mod tests {
         let mut state = s;
         state[9] = 3;
         assert_eq!(decode(&state[..n]), None);
+    }
+
+    #[test]
+    fn noiseLongerThanAnyPacketIsRejected() {
+        let mut noise = [J; 2 * MAX_SYMBOLS];
+        noise[0] = K;
+        noise[2 * MAX_SYMBOLS - 1] = SE0;
+        assert_eq!(decode(&noise), None);
+    }
+
+    #[test]
+    fn aPacketThatEndsAtTheEndOfTheWordsReceivedLeavesAValidPosition() {
+        let (s, n) = symbolsOf(&handshake(PID_ACK));
+        // the first SE0 as the last symbol but one, and as the last: the rest of the EOP has not arrived
+        for received in [n - 1, n - 2] {
+            let (first, next) = findPacket(&s[..received], 0).unwrap();
+            assert_eq!((first, next), (0, received));
+            assert_eq!(findPacket(&s[..received], next), None);
+        }
+        // the rest of that EOP, when it comes, is not taken for a packet
+        assert_eq!(findPacket(&s[..n], n - 2), None);
     }
 
     fn setup(d: &mut Device, request: [u8; 8]) -> Option<Packet> {

@@ -3,7 +3,7 @@
 ; falling edge of TCK and hands TDI and TMS to the CPU on every rising edge. The TAP itself (the 16-state
 ; controller and the registers, src/JtagTapCore.rs) runs on the CPU, one clock behind the pins.
 ;
-; Pins: TCK = GPIO 16 (read with `wait ... gpio 16`), TDI and TMS = the IN pins (GPIO 18 and 19, in that order),
+; Pins: TCK = GPIO 16 (read with `wait ... gpio 16`), TDI and TMS = the IN pins (GPIO 26 and 27, in that order),
 ; TDO = the OUT pin (GPIO 20), which the program also drives as an output or releases (pin direction).
 ;
 ; Per TCK clock, one word each way:

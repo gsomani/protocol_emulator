@@ -3,7 +3,7 @@
 ; src/UsbDeviceCore.rs) runs on the CPU. Both run with the clock divided by 4 (37.5 MHz at 150 MHz): a low-speed bit is 25 PIO
 ; cycles, which is 1.5 Mbps and fits the 5-bit delay field.
 ;
-; Pins: D+ is GPIO 18 and D- GPIO 19 (the IN pins in that order, and the OUT and SET pins for the transmitter). A symbol is two
+; Pins: D+ is GPIO 26 and D- GPIO 27 (the IN pins in that order, and the OUT and SET pins for the transmitter). A symbol is two
 ; bits, bit 0 = D+ and bit 1 = D-: J (idle) 10, K 01, SE0 00. Both are inputs until the transmitter drives them.
 ;
 ; usbDeviceRx: waits for D+ to go high (the K that starts a packet's SYNC), samples every 25 cycles from the middle of that bit,

@@ -3,7 +3,7 @@
 ; sample to the CPU and puts the CPU's answer on the pin. The protocol (line reset, request decode, ACK, data,
 ; parity, TARGETSEL, src/SwdTargetCore.rs) runs on the CPU, one bit behind.
 ;
-; Pins: SWCLK = GPIO 16 (read with `wait ... gpio 16`), SWDIO = GPIO 18, both the IN pin and the OUT pin (the program
+; Pins: SWCLK = GPIO 16 (read with `wait ... gpio 16`), SWDIO = GPIO 26, both the IN pin and the OUT pin (the program
 ; drives it as an output or releases it with the pin direction; the pull-ups on both ends hold it high).
 ;
 ; Per SWCLK clock, one word each way:

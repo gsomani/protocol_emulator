@@ -41,7 +41,7 @@ use embassy_time::{Duration, Instant, Ticker};
 use {defmt_rtt as _, panic_probe as _};
 
 use PicoPio::Board::{Irqs, REPORT_INTERVAL_MS};
-use PicoPio::UsbDeviceCore::{dataPacket, decode, encode, handshake, symbolsToWordsFront, tokenPacket, Device, MAX_SYMBOLS, PID_ACK, PID_DATA0, PID_IN, PID_SETUP, K, SE0};
+use PicoPio::UsbDeviceCore::{dataPacket, decode, encode, findPacket, handshake, symbolsToWordsFront, tokenPacket, Device, MAX_SYMBOLS, PID_ACK, PID_DATA0, PID_IN, PID_SETUP};
 use PicoPio::UsbLog::startUsbLog;
 use PicoPio::usbPrintln;
 
@@ -148,11 +148,9 @@ fn deviceLoop() -> ! {
             expand(&words[..count], &mut symbols);
             // the packets of the window, one after another (a token and its data packet come back to back)
             let mut windowOver = false;
-            while let Some(offset) = symbols[parsedTo..count * 16].iter().position(|&s| s == K) {
-                let first = parsedTo + offset;
-                let Some(eop) = symbols[first..count * 16].iter().position(|&s| s == SE0) else { break };
+            while let Some((first, next)) = findPacket(&symbols[..count * 16], parsedTo) {
                 let seen = Instant::now();
-                parsedTo = first + eop + 3; // SE0 SE0 J
+                parsedTo = next;
                 match decode(&symbols[first..count * 16]) {
                     Some(packet) => {
                         handled = true;
