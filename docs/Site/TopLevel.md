@@ -43,7 +43,7 @@ J5 pins 10–12 are in bank 7 and are not used. The pin reference does not state
 | led2 | a program is running |
 | led3 | the last frame was rejected (cleared by the next good load) |
 | led4 | a UART framing error was seen (until reset) |
-| led5 | serial activity (about 155 ms hold) |
+| led5 | serial activity (about 140 ms hold) |
 
 Key 2 resets everything.
 
@@ -87,7 +87,7 @@ The PMOD pin numbers were read from the Dock schematic (sheet 6, `RGB LCD`): J5 
 
 <div class="why"><b class="whyTitle">Why the LEDs are what they are</b>
 
-With no protocol in the bitstream, the board needs a way to say what the link is doing without a serial terminal. The four LEDs map to the four questions you ask first: is a program running, was my last frame rejected, is the line noisy, is anything arriving. Serial activity is only a few bit times long, so `PulseStretch` holds it for about 155 ms to make it visible.
+With no protocol in the bitstream, the board needs a way to say what the link is doing without a serial terminal. The four LEDs map to the four questions you ask first: is a program running, was my last frame rejected, is the line noisy, is anything arriving. Serial activity is only a few bit times long, so `PulseStretch` holds it for about 140 ms to make it visible.
 
 </div>
 
@@ -131,7 +131,7 @@ The GW2A has differential input buffers, but with the open-source toolchain they
 
 ### ManchesterRX: clock recovery and squelch {#manchesterRX}
 
-The receive pair, as one bit from PairInput, sampled 12 times a bit. A phase counter in 32nds of a clock says where the middle of the current bit should be; an edge within 3 clocks of it is the mid-bit edge (its direction is the bit) and moves the reference 1/16 of the way to it, which follows a partner's clock 200 ppm off and averages out jitter and the 8.3 ns sampling step. Edges between the windows (boundary edges, glitches) are ignored. The input has no amplitude threshold, so the carrier only comes on after 16 bits of preamble that each had exactly one edge, within 2 clocks of where the one before said. It goes off when an expected middle passes with no edge, which ends every frame during its 300 ns start of idle. In `EthernetRXTb`, every 1518-byte frame at ±200 ppm comes through ±12 ns of jitter on every edge plus up to 3 ns of skew between the wires (IEEE 802.3 asks 13.5 ns in all at the end of 100 m of cable), and no link pulse or noise turns the carrier on.
+The receive pair, as one bit from PairInput, sampled 12 times a bit. A phase counter in 32nds of a clock says where the middle of the current bit should be; an edge within 3 clocks of it is the mid-bit edge (its direction is the bit) and moves the reference 1/16 of the way to it, which follows a partner's clock 200 ppm off and averages out jitter and the 8.3 ns sampling step. Edges between the windows (boundary edges, glitches) are ignored. The input has no amplitude threshold, so the carrier only comes on after 16 bits of preamble that each had exactly one edge, within 2 clocks of where the one before said. (These steps and windows are the module at 120 MHz; on the chip, at 60 MHz, it works in half clocks.) It goes off when an expected middle passes with no edge, which ends every frame during its 300 ns start of idle. In `EthernetRXTb`, every 1518-byte frame at ±200 ppm comes through ±12 ns of jitter on every edge plus up to 3 ns of skew between the wires (IEEE 802.3 asks 13.5 ns in all at the end of 100 m of cable), and no link pulse or noise turns the carrier on.
 
 <snip from="^module" src="src/Ethernet/ManchesterRX.sv" title="ManchesterRX source"></snip>
 
@@ -156,7 +156,7 @@ So the Manchester coding and the clock recovery are checked against a real PHY, 
 
 ## PioLoadTopRMII: the Dock's PHY instead of ours {#pioLoadTopRMII}
 
-`Fpga/PioLoadTopRMII.sv` (`make rmiiTop`, `make rmiiTopProg`): the two engines with the Dock's own Ethernet PHY, still on the board's 27 MHz clock (not converted to the chip's 60/30 MHz clocks, its testbench is not built, and the bitstream is only built in CI), the RTL8201F on the jack J9, in place of [ours](#ethernetPhy). The engines see the same MII on the same pins, so the MAC programs (`EthMacTX.pio`, `EthMacRX.pio`) and `Tools/PioEthernet.py` work unchanged. It was a stepping stone: a known-good PHY to bring up the MACs on a real network, and to record a real line as reference data for ours.
+`Fpga/PioLoadTopRMII.sv` (`make rmiiTop`, `make rmiiTopProg`): the two engines with the Dock's own Ethernet PHY, still on the board's 27 MHz clock (not converted to the chip's 60/30 MHz clocks, its testbench is not built, and the bitstream is only built in CI), the RTL8201F on the jack J9, in place of [ours](#ethernetPhy). The engines see the same MII on the same pins, so `EthMacTX.pio` and `PioEthernet.py load tx`/`send` work with `PIO_BAUD=115200` set; the current `PioEthernet.py` no longer decodes the words of `EthMacRX.pio`. It was a stepping stone: a known-good PHY to bring up the MACs on a real network, and to record a real line as reference data for ours.
 
 * `RMIITX` and `RMIIRX` turn the MII into the RTL8201F's RMII at 10 Mb/s, on the 50 MHz REF_CLK the PHY drives (each dibit held for 10 cycles; CRS_DV toggles at the end of a frame).
 * `MDIOSetup` resets the PHY, checks its ID (`001C`/`C816`), makes it advertise 10BASE-T only, turns off its link-down power saving (which stops REF_CLK) and restarts autonegotiation, then polls the link. led4: off = no PHY, blinking = set up, on = link.
@@ -166,13 +166,13 @@ So the Manchester coding and the clock recovery are checked against a real PHY, 
 
 `Fpga/Ethernet/EthRecorder.sv`, in `PioLoadTopRMII`. It samples ten signals at 120 MHz: the four wires under J9 (the PHY's transmit pair, pins 1 and 2, and receive pair, pins 3 and 6, wired to PMOD J6 pins 11, 12, 6 and 5 as ordinary inputs, the pins our own receiver uses) and the RMII (TX_EN, TXD, CRS_DV, RXD). Into 32 block RAMs go runs, `{sample, clocks it held}`, 32,768 of them: about 0.3 ms of a busy line, 17 ms of a quiet one. It keeps up to 2,048 words from before a trigger (a rise of TX_EN, of CRS_DV, or either), then fills the rest.
 
-`EthRecRead.pio` on engine 1 (in place of `EthMacRX`) arms it and reads the recording out a byte at a time over the host link: an 8-byte header and the words, 64 KB in about 6 s. Engine 1 can drive only pins 0–7 (pins 8–31 carry engine 0's outputs), so its outputs are pins 5–7. `Tools/EthRecorder.py` arms, sends a frame if asked, saves the recording and decodes it ([host tools](HostTools.md#ethRecorder)). The RAM's write is registered: the write enable's route to the farthest of the 32 blocks did not fit in one 120 MHz clock (108–123 MHz); with it, 155.9 MHz. `PioLoadTopRMIITb` makes two recordings in simulation, one triggered by each signal, which `EthRecorder.py decode --check` reads back.
+`EthRecRead.pio` on engine 1 (in place of `EthMacRX`) arms it and reads the recording out a byte at a time over the host link: an 8-byte header and the words, 64 KB in about 6 s. Engine 1 can drive only pins 0–7 (pins 8–31 carry engine 0's outputs), so its outputs are pins 5–7. `Tools/EthRecorder.py` arms, sends a frame if asked, saves the recording and decodes it ([host tools](HostTools.md#ethRecorder)). The RAM's write is registered: the write enable's route to the farthest of the 32 blocks did not fit in one 120 MHz clock (108–123 MHz); with it, 155.9 MHz. Its baud rate is 115200, so run `EthRecorder.py` with `PIO_BAUD=115200` set (`--baud` alone does not reach its load step). `PioLoadTopRMIITb` made two recordings in simulation, one triggered by each signal, which `EthRecorder.py decode --check` read back (not built since that top was not converted).
 
 <snip from="^module" src="Fpga/Ethernet/EthRecorder.sv" title="EthRecorder source"></snip>
 
 ## PioLoadCore: everything but the pads {#pioLoadCore}
 
-Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) together with two engines and routes statuses to the outputs. Each engine is a `PioSlice`: its own `ProgramLoader`, `PioConfigRegs`, `DataPush` and `PioBlock`, acting only on the frames addressed to it ([two engines on one link](HostLink.md#twoEngines)). The `FrameParser`, the UARTs and the `HostResponder` are shared. **What it does for the level above:** it is the complete, board-independent device. One acknowledgement is requested per host frame: `frame.endBad || frameOk || dataDone`.
+Instantiates the whole host-link chain ([module chain](HostLink.md#dataFlow)) together with two engines and routes statuses to the outputs. Each engine is a `PioSlice`: its own `ProgramLoader`, `PioConfigRegs`, `DataPush` and `PioBlock`, acting only on the frames addressed to it ([two engines on one link](HostLink.md#twoEngines)). The `FrameParser`, the UARTs and the `HostResponder` are shared. **What it does for the level above:** it is the complete, board-independent device. One acknowledgement is requested per host frame: `frame.endBad || frameOk || dataDone || (frame.endOk && frame.frameType == TYPE_IRQ)`.
 
 <details class="detail" data-level="1"><summary>Parameters and status outputs</summary><div class="detailBody">
 
@@ -216,7 +216,7 @@ On a Pico the state machines of a PIO block share the eight IRQ flags: `irq set`
 A `PioEngine` plus a writable `PioProgramRam`. **What it does for the level above:** it is a PIO state machine with no protocol in it. It is used in three steps:
 
 1. With `enable` low, write the program (up to 64 words) through the `prog` write port.
-2. Set the configuration through the four configuration interfaces: the program-dependent settings (`wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs`, from the assembler's `.json`), plus the clock divider, pin mapping, shift and threshold settings, and the initial pin levels and directions (`pinsOutInit`, `pinsDirInit`).
+2. Set the configuration through the four configuration interfaces: the program-dependent settings (`wrapBottom`, `wrapTop`, `sideSetCount`, `sideSetOpt`, `sideSetPindirs`, from the assembler's `.json`), plus `relativeJumps`, the CRC unit's settings, the clock divider, pin mapping, shift and threshold settings, and the initial pin levels and directions (`pinsOutInit`, `pinsDirInit`).
 3. Raise `enable`, push TX words, read RX words.
 
 Dropping `enable` resets the state machine and clears both FIFOs, after which a different program can be loaded. In the board design the [UART host link](HostLink.md) does all three steps from a laptop.
@@ -249,7 +249,7 @@ A pin whose direction bit is set drives its output level; otherwise it is releas
 
 <div class="why"><b class="whyTitle">Why every pad is released while the engine is stopped</b>
 
-The `enable` input of `PioPads` is the engine's `run`. While a new program loads the engine is stopped, and a half-loaded configuration (a direction bit set, an output level of 0) could otherwise pull a bus low: a PS/2 device or I2C slave would see a clock inhibit or a start condition that nobody asked for. With `enable` low, `pad[n]` is high impedance whatever the direction bits say. The board test T7 checks it: three program reloads on an idle bus added no inhibit and no byte on the Pico.
+`PioPads` is used by `PioLoadTopRMII` and the testbenches; the chip's own pads (`src/PioAsicPads.sv`, and `ChipFpgaTop` on the board) behave the same way. The `enable` input of `PioPads` is the engine's `run`. While a new program loads the engine is stopped, and a half-loaded configuration (a direction bit set, an output level of 0) could otherwise pull a bus low: a PS/2 device or I2C slave would see a clock inhibit or a start condition that nobody asked for. With `enable` low, `pad[n]` is high impedance whatever the direction bits say. The board test T7 checks it: three program reloads on an idle bus added no inhibit and no byte on the Pico.
 
 </div>
 
@@ -281,7 +281,7 @@ The ASIC is built from `src/`, the same SystemVerilog the FPGA build reads: `mak
 Run `make asicSrc` after adding, removing or renaming a file of the ASIC design. The checks of the ASIC, from quickest to slowest:
 
 ```sh
-make Build/Verilator/PioAsicTb/VPioAsicTb && Build/Verilator/PioAsicTb/VPioAsicTb   # the local testbench (part of make loaderSim)
+make Build/Frames/AsicBlink.hex Build/Verilator/PioAsicTb/VPioAsicTb && Build/Verilator/PioAsicTb/VPioAsicTb   # the local testbench (part of make loaderSim)
 make asicTest       # the cocotb test of the Tiny Tapeout CI (test/test.py on Verilator; Python 3.11 and cocotb in Build/AsicTest/venv)
 make asicSynth      # the gds workflow's flow up to synthesis, locally (about a minute)
 make formalSynth    # equivalence: the current src/*.sv against that synthesised netlist
@@ -290,7 +290,7 @@ make gdsNetlist formalNetlist   # the same against the routed netlist of the lat
 
 - **`make asicSynth`** runs `Tools/AsicSynth.sh` the way the workflow does (Python 3.11, tt-support-tools `main`, LibreLane `3.1.0rc1`). Locally it takes yosys 0.71 from PyPI (`pyosys`, the version in LibreLane's container image) and the PDK installed in `~/.ciel`, so nothing big is downloaded; the netlist is close to CI's but not identical, and it covers synthesis only, not the buffers and resizing of place and route.
 - **The `synth` workflow** runs the same script on every push with LibreLane's container image and the PDK version it pins (`LIBRELANE_DOCKERIZED=1`), and carries on through floorplan, PDN, placement, the resizer's repair, CTS, the timing repair after it and global routing (`LIBRELANE_TO=OpenROAD.GlobalRouting`), so a design that no longer fits the tiles, or whose routing is congested (GRT-0116), fails in well under an hour rather than hours into a GDS run. It uploads the netlist of the last step that completed (with the clock tree and the hold buffers) as the `synth_netlist` artifact, with that step's metrics in `tt_submission/stats/metrics.json`, and the global router's congestion table in the run's summary. The cocotb tests in `test/` then run on that netlist at gate level (`GATES=yes`, the PDK's cell models, the iverilog build the `gds` workflow's `gl_test` uses; results and waveform in the `synth_gl_test_results` artifact), so gate-level X behaviour shows up in minutes. If a step after synthesis fails (global routing, say), the netlist of the last step that completed is still uploaded and tested, and the workflow fails with LibreLane's status.
-- **The `gds` workflow** builds the whole GDS on every push (about three hours): CTS, routing, signoff and the GDS itself. A newer push cancels the run in progress on the same branch, but never one started by hand. Its `precheck` job (Tiny Tapeout's submission checks: the PDK's KLayout DRC deck, pin labels and positions, forbidden layers, the boundary and names; about 10 minutes on this design) runs on every push, after `gds`. [Tiny Tapeout's guide](https://www.tinytapeout.com/guides/local-hardening/) describes a local hardening run.
+- **The `gds` workflow** builds the whole GDS on every push (about an hour and a half): CTS, routing, signoff and the GDS itself. A newer push cancels the run in progress on the same branch, but never one started by hand. Its `precheck` job (Tiny Tapeout's submission checks: the PDK's KLayout DRC deck, pin labels and positions, forbidden layers, the boundary and names; about 10 minutes on this design) runs on every push, after `gds`. [Tiny Tapeout's guide](https://www.tinytapeout.com/guides/local-hardening/) describes a local hardening run.
 
 </div></details>
 

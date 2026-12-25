@@ -5,7 +5,7 @@ order: 3
 ---
 
 {.lead}
-UART, SPI, I2C, PS/2, SWD, JTAG, USB low speed and a 10BASE-T MAC: each program is a handful of PIO instructions, and the same files run on the Pico and on the FPGA engine (the Ethernet MAC, which needs the FPGA's PHY, on the FPGA only).
+UART, SPI, I2C, PS/2, SWD, JTAG, USB low speed and a 10BASE-T MAC: each program is a handful of PIO instructions, and the same files run on the Pico and on the FPGA engine (except the Ethernet MAC, which needs our PHY, and `UsbHostNrziRx` and `UsbHostNrziCrc`, which are over 32 instructions: those run on the FPGA engine and the chip only).
 
 {.crumb}
 **Level 1 · System.** The workload of the design: [the same program on two targets](Design.md#goals). Each program section explains the protocol first, then the instructions.
@@ -304,7 +304,7 @@ A transaction is request, turnaround, a 3-bit acknowledge, then data only if the
 
 </div>
 
-The pads are push-pull (no output-enable inversion). SWCLK is the side-set pin (pad 0), SWDIO the OUT, SET and IN pin (pad 1). A bit takes {{swd.bitCycles}} PIO cycles, so `--clkDiv 2` at the 30 MHz core clock gives a {{swd.clockMHz}} MHz SWCLK. A divider of 1 gives 3 MHz: the `[3]` delays leave room for the input synchroniser's two cycles of latency, but much faster would need shorter delays in the program (the RP2040 allows up to 24 MHz on a good connection, 1 MHz on a poor one). SWCLK stays high and still while the program waits for the next primitive. After a WRITE, SWDIO stays driven (low is the idle level) until the next READ releases it.
+The pads are push-pull (no output-enable inversion). SWCLK is the side-set pin (pad 0), SWDIO the OUT, SET and IN pin (pad 1). A bit takes {{swd.bitCycles}} PIO cycles, so `--clkDiv 2` at the 30 MHz core clock gives a {{swd.clockMHz}} MHz SWCLK. A divider of 1 gives 3.3 MHz: the `[3]` delays leave room for the input synchroniser's two cycles of latency, but much faster would need shorter delays in the program (the RP2040 allows up to 24 MHz on a good connection, 1 MHz on a poor one). SWCLK stays high and still while the program waits for the next primitive. After a WRITE, SWDIO stays driven (low is the idle level) until the next READ releases it.
 
 How [PioSwd.py](HostTools.md#pioSwd) builds a transaction, the mode-select sequences and the RP2040 and RP2350 specifics out of the two primitives is on the host tools page. In simulation the target is `Fpga/Sim/SwdTargetModel.h`, a multidrop debug port with SW-DP v2 behaviour ([models](Testing.md#models)).
 
@@ -322,7 +322,7 @@ How [PioSwd.py](HostTools.md#pioSwd) builds a transaction, the mode-select seque
 
 <details class="detail" data-level="1"><summary>SwdTarget.pio: the Pico as the other end</summary><div class="detailBody">
 
-The Pico can also be the target of this program (`SwdTargetPio`): `SwdTarget.pio` samples SWDIO at every rising edge of SWCLK and drives or releases it with the word the CPU answers, and the debug port (`Pico/src/SwdTargetCore.rs`, a port of `SwdTargetModel.h`) runs on core 1. `PioSwdTargetPioTb` runs that program on a separate PIO block of the FPGA's engine, with a stand-in for core 1, against this master at a divider of 4 (SWCLK 0.75 MHz), with the script and checks of `PioSwdTb` ([the link tests](Testing.md#linkTests)).
+The Pico can also be the target of this program (`SwdTargetPio`): `SwdTarget.pio` samples SWDIO at every rising edge of SWCLK and drives or releases it with the word the CPU answers, and the debug port (`Pico/src/SwdTargetCore.rs`, a port of `SwdTargetModel.h`) runs on core 1. `PioSwdTargetPioTb` runs that program on a separate PIO block of the FPGA's engine, with a stand-in for core 1, against this master at a divider of 4 (SWCLK 0.83 MHz), with the script and checks of `PioSwdTb` ([the link tests](Testing.md#linkTests)).
 
 </div></details>
 
@@ -350,7 +350,7 @@ Test-Logic-Reset is five clocks of TMS high, then one low for Run-Test/Idle. A *
 
 The testbench `PioJtagTb` uses `JtagTapModel.h`: the full TAP state machine, a 4-bit instruction register that captures `0001`, an IDCODE register (`1BA00477`, IR 1, selected by reset), a 32-bit scratch register (IR 2) and a 1-bit BYPASS register (any other IR), with TDO changing on the falling edge and released outside the shift states.
 
-On the board ([T9](HardwareTests.md#hwT9)) the target is an Arduino Due's debug port or the Pico, which emulates a TAP (`JtagTapPio`) with `JtagTap.pio`, the target-side program (7 words): it puts TDO on the pin at every falling edge of TCK and hands TDI and TMS to the CPU at every rising edge, and the TAP (`Pico/src/JtagTapCore.rs`) runs on core 1, one clock behind. `PioJtagTapPioTb` runs that program on a PIO block of the FPGA's engine against this master, at a divider of 8 (TCK 0.375 MHz) ([the link tests](Testing.md#linkTests)).
+On the board ([T9](HardwareTests.md#hwT9)) the target is an Arduino Due's debug port or the Pico, which emulates a TAP (`JtagTapPio`) with `JtagTap.pio`, the target-side program (7 words): it puts TDO on the pin at every falling edge of TCK and hands TDI and TMS to the CPU at every rising edge, and the TAP (`Pico/src/JtagTapCore.rs`) runs on core 1, one clock behind. `PioJtagTapPioTb` runs that program on a PIO block of the FPGA's engine against this master, at a divider of 8 (TCK 0.42 MHz) ([the link tests](Testing.md#linkTests)).
 
 </div></details>
 

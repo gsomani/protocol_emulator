@@ -93,7 +93,7 @@ and max capacitance warnings remain (35 and 9 at the slow corner). 344 PSM power
 
 ## Notes
 
-- A `gds` run takes about 1 h 30 min on `cmos5l`; the `gl_test` job of the routed netlist about 2 minutes (the four cocotb tests take 44 s since the 3 Mbaud link).
+- A `gds` run takes about 1 h 30 min on `cmos5l`; the `gl_test` job of the routed netlist about 2 minutes (the four cocotb tests in it about 2 minutes).
 - A push cancels the in-progress gds run on the same branch (`concurrency` in `.github/workflows/gds.yaml`).
 - Timing is signed off for the final build (60 MHz `clk`, 30 MHz `clkHalf`, `33b45cb`, above) and was for the SRAM build alone (+4.25 ns in the
   slow corner at 30 MHz). The precheck runs after `gds` in every run (it was manual until 2026-12-20) and takes about 10 min.

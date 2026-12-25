@@ -19,7 +19,7 @@ The host link uses both UART pins of the BL702 USB-serial bridge on the Dock. Th
 | `uartRx` (T13) | host to FPGA | load frames (`01`, `11`), data frames (`02`, `12`) and IRQ frames (`03`, `13`), decoded by `HostUartRx` |
 | `uartTx` (M11) | FPGA to host | acknowledgements (`81`, `91`) and RX data frames (`82`, `92`), sent by `HostUartTx` |
 
-Loading alone would work over `uartRx` only. `uartTx` is needed for the load status, the error codes, and the words the program receives (for SPI, the bytes read on MISO). The protocol signals themselves (for SPI: MOSI, SCK, MISO) are on the PMOD J5 pads ([pins](TopLevel.md#pioLoadTop)), not on the UART. In the [T7](HardwareTests.md#hwT7) loopback the bytes go in over `uartRx`, out on MOSI, back in on MISO, and return to the laptop over `uartTx`.
+Loading alone would work over `uartRx` only. `uartTx` is needed for the load status, the error codes, and the words the program receives (for SPI, the bytes read on MISO). The protocol signals themselves (for SPI: MOSI, SCK, MISO) are on the PMOD J5 pads ([pins](TopLevel.md#pioLoadTop)), not on the UART. In the [T4](HardwareTests.md#hwT4) loopback the bytes go in over `uartRx`, out on MOSI, back in on MISO, and return to the laptop over `uartTx`.
 
 ## The frame protocol {#protocol}
 

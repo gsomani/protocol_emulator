@@ -99,7 +99,7 @@ The CPU side of the engine's FIFOs. For the TX FIFO the CPU pushes with `wrEn` a
 
 ### HostProtocolPkg {#hostProtocolPkg}
 
-The frame constants (magic bytes `A5 5A`, frame types `01 02 03 81 82` (`03` sets the IRQ flags the engines share), `TYPE_ENGINE1` that makes them `11 12 91 92` for engine 1, the 43-byte header size `HEADER_BYTES` and the six status codes) live in one place, imported by `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`. `Tools/PioFrame.py` holds the same values on the Python side.
+The frame constants (magic bytes `A5 5A`, frame types `01 02 03 81 82` (`03` sets the IRQ flags the engines share), `TYPE_ENGINE1` that makes them `11 12 91 92` for engine 1, the 43-byte header size `HEADER_BYTES` and the six status codes) live in one place, imported by `FrameParser`, `ProgramLoader`, `DataPush`, `HostResponder`, `PioConfigRegs`, `PioSlice` and `PioLoadCore`. `Tools/PioFrame.py` holds the same values on the Python side.
 
 <snip from="^package" src="src/Interfaces/HostProtocolPkg.sv" title="HostProtocolPkg"></snip>
 

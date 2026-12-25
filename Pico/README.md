@@ -28,7 +28,7 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 | `PioUartVsHwUart`| Our PIO UART (GP2 TX, GP3 RX) against the Pico's own UART0 (GP0 TX, GP1 RX) with two jumpers, GP2 to GP1 and GP0 to GP3: no adapter or FPGA needed. Same USB and LED reporting. |
 | `PioUartPartner` | The Pico's side of the FPGA UART test on the shared wires (T1, `docs/Site/HardwareTests.md#hwWiring`): a PIO UART sending test frames on GP16 and a PIO UART on GP26 checking the frames it receives, independently. The FPGA runs the ordinary `make prog` bitstream (`ChipFpgaTop`, the chip's own top; T1 passes on it at 30 MHz, plain and duplex, 2026-12-19; the results of 2026-11 and 12-10 are from the earlier 27 MHz `PioLoadTop` build); `Tools/UartPicoCheck.py` loads its UART receiver and then its UART transmitter and checks both directions. Counters over USB serial. |
 | `SpiSlaveCounter` | SPI0 slave, mode 1 (SCK GP18, MOSI GP16, MISO GP19, CSn GP17 held low) for testing the FPGA's PIO SPI master (T6 in `docs/Site/HardwareTests.md#hwT6`): it returns the counter 00 80 81 82 ... on MISO (the leading 00 is its empty shift register) and reports the bytes it received over USB serial. |
-| `Ps2Device` | PS/2 keyboard emulator on GP16 (CLK) and GP26 (DATA), open drain (the same wires as the SPI test), for testing the FPGA's PIO PS/2 host (T7 in `docs/Site/HardwareTests.md#hwT7`): it answers FF, ED, EE, F2, F4 and bad parity like a keyboard and reports what the host sent over USB serial. |
+| `Ps2Device` | PS/2 keyboard emulator on GP16 (CLK) and GP26 (DATA), open drain (pads 0 and 1 of the shared wires), for testing the FPGA's PIO PS/2 host (T7 in `docs/Site/HardwareTests.md#hwT7`): it answers FF, ED, EE, F2, F4 and bad parity like a keyboard and reports what the host sent over USB serial. |
 | `JtagTapPio` | JTAG TAP emulator on GP16 (TCK), GP26 (TDI), GP27 (TMS) and GP20 (TDO), for testing the FPGA's PIO JTAG master (T9 in `docs/Site/HardwareTests.md#hwT9`): the pins are a PIO program (`JtagTap.pio`) and the TAP runs on core 1 (IDCODE `1BA00477`, a 32-bit scratch register and BYPASS); measured to work with a TCK up to 1.5 MHz. Counters and its own step time are reported over USB serial. |
 | `UsbDevicePio` | A USB low-speed device on GP26 (D+) and GP27 (D-), for testing the FPGA's PIO USB host (T11, `docs/Site/HardwareTests.md#hwT11`): two PIO state machines at 1.5 Mbps (the Pico's own USB controller is full speed only) and the device logic on core 1: a vendor-specific device with descriptors, SET_ADDRESS, SET_CONFIGURATION and an interrupt endpoint that returns a counter. Needs one 10 kohm resistor from D+ to ground. Counters, the pins' levels and the reply latency over USB serial. |
 | `SwdTargetPio` | SWD debug-port emulator on GP16 (SWCLK) and GP26 (SWDIO), for testing the FPGA's PIO SWD master without a real target (T10 in `docs/Site/HardwareTests.md#hwT10`): the pins are a PIO program (`SwdTarget.pio`) and the SW-DP (multidrop, TARGETSEL `01002927`, DPIDR `0BC12477`, CTRL/STAT, SELECT, RDBUFF, a WAIT on the first request after each selection) runs on core 1; measured to work with an SWCLK up to 1.5 MHz. Counters and its own step time are reported over USB serial. |
@@ -46,7 +46,11 @@ src/
   RoundStats.rs           pass/fail counters and the once-a-second summary line
   CustomPioUartTx.rs      CustomPioUartTx: PIO state machine setup + write()
   CustomPioUartRx.rs      CustomPioUartRx: PIO state machine setup + read()
-  PioPrograms/*.pio       the PIO assembly programs (UartTx, UartRx, SPI, I2C, PS/2, SWD, Jtag, UsbHost: also run on the FPGA; JtagTap, UsbDevice, SwdTarget: Pico-side emulators)
+  StatusLed.rs            pass/fail LED
+  ByteWindow.rs, UartFrames.rs      helpers of the UART test binaries
+  Core1.rs                starts core 1
+  UsbDeviceCore.rs, JtagTapCore.rs, SwdTargetCore.rs   device logic of the emulators, run on core 1
+  PioPrograms/*.pio       the PIO assembly programs (UartTx, UartRx, SPI, I2C, PS/2, SWD, Jtag, UsbHost: also run on the FPGA; JtagTap, UsbDevice, SwdTarget: Pico-side emulators; also SwdCapture, and CrcOffload, XorProbe and UsbHostNrzi* for the FPGA engine)
   bin/                    the example binaries (see above)
 Makefile                  `make build` / `make flash`
 memory.x                  RP2350 flash/RAM layout + boot-block sections

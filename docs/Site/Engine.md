@@ -33,7 +33,7 @@ One engine is one PIO state machine in a single clock domain. Its main parameter
 | `PioProgramSram` | the same memory as an IHP SRAM macro for the ASIC (`PROG_SRAM`) |
 | `PioBlock` | generic block: program memory + `PioEngine`, no protocol built in ([PioBlock](TopLevel.md#pioBlock)) |
 | `HostUartRx`, `HostUartTx`, `FrameParser`, `ProgramLoader`, `PioConfigRegs`, `DataPush`, `HostResponder`, `PioSlice`, `PioLoadCore` | the UART host link ([host link](HostLink.md#protocol), [PioLoadCore](TopLevel.md#pioLoadCore)) |
-| `PioPads`, `PulseStretch` | pad cells for the low PIO pins; LED pulse stretcher ([top level](TopLevel.md#pioPads)) |
+| `PioPads` (in `Fpga/`), `PioAsicPads` (in `src/`), `PulseStretch` | pad cells for the low PIO pins (board testbenches and RMII top; chip); LED pulse stretcher ([top level](TopLevel.md#pioPads)) |
 
 </div></details>
 

@@ -32,8 +32,8 @@ Python tools (pyserial only) assemble programs, build frames, drive the link and
 | `SwdCapture.py` | Decodes an SWD capture (from the Pico's `SwdCapture` firmware, a VCD or a CSV) into requests, acknowledges and data | — |
 | `Ps2PicoCheck.py`, `SwdPicoCheck.py` | Board checks: the PS/2 host against the Pico as a keyboard (T7), the SWD master against a Pico or Arduino Due debug port (T8) | `PioPs2`, `PioSwd` |
 | `JtagDueCheck.py`, `JtagPicoCheck.py`, `UsbPicoCheck.py` | Board checks: the JTAG master against an Arduino Due or the Pico as a TAP (T9), the USB host against the Pico as a low-speed device (T11) | `PioJtag`, `PioUsb` |
+| `SwdTargetCheck.py`, `UsbTwoPicoCheck.py`, `UsbOnePicoCheck.py`, `UsbCrcPicoCheck.py` | Board checks: the SWD master against the Pico as a target (T10), the USB host variants against the Pico (T12 to T14) | `PicoSupport`, `PioSwd`, `PioUsbNrzi` |
 | `SpiPicoCheck.py` | Checks both directions of SPI against the Pico as a slave | `PioSpi` |
-| `FontToHex.py` | PSF console font to `Font8x16.hex` | — |
 | `*Test.py` | Unit tests of the above | — |
 
 <div class="why"><b class="whyTitle">Why the layers are separate files</b>

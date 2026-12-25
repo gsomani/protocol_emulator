@@ -5,7 +5,7 @@ order: 13
 ---
 
 {.lead}
-Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 40 SymbiYosys tasks in a few minutes; most are unbounded proofs. `make formalEthernet` runs four more, the 10BASE-T PHY's round trip at 120 MHz and at the chip's 60 MHz, which take up to 16 minutes each, so the workflow gives each its own job. An equivalence check (`make formalNetlist`) links the SystemVerilog to the cells on the chip.
+Formal proofs check properties for *every* input, not only for the stimuli a testbench picks. `make formal` runs 40 SymbiYosys tasks in a few minutes; most are unbounded proofs. `make formalEthernet` runs four more, the 10BASE-T PHY's round trip at 120 MHz and at the chip's 60 MHz, which take up to about 20 minutes each, so the workflow gives each its own job. An equivalence check (`make formalNetlist`) links the SystemVerilog to the cells on the chip.
 
 {.crumb}
 **Level 1 · System.** Beside [the simulation tests](Testing.md): the FIFO, the clock divider, the whole instruction set, the SRAM program memory, both sides of the host link and the 10BASE-T PHY's round trip, each against a reference model or a set of properties.
@@ -19,7 +19,7 @@ Formal proofs check properties for *every* input, not only for the stimuli a tes
 <div class="node sw"><b>PioExecute</b><small>11 tasks</small></div>
 <div class="node sw"><b>PioProgSram</b><small>2 tasks</small></div>
 <div class="node sw"><b>HostLink</b><small>3 tasks</small></div>
-<div class="node sw"><b>HostTx</b><small>8 tasks</small></div>
+<div class="node sw"><b>HostTx</b><small>9 tasks</small></div>
 <div class="node sw"><b>EthernetLoop</b><small>3 tasks, make formalEthernet</small></div>
 <div class="node sw"><b>PairInputEquiv</b><small>1 task, make formalEthernet</small></div>
 </div>

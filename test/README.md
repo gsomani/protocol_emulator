@@ -1,47 +1,31 @@
-# Sample testbench for a Tiny Tapeout project
+# ASIC test (cocotb)
 
-This is a sample testbench for a Tiny Tapeout project. It uses [cocotb](https://docs.cocotb.org/en/stable/) to drive the DUT and check the outputs.
-See below to get started or for more information, check the [website](https://tinytapeout.com/hdl/testing/).
+[test.py](test.py) drives `tt_um_pioEmulator` (through [tb.v](tb.v)) the way a host does: UART frames in, pins and
+acknowledgements out. [Makefile](Makefile) takes the source files from `source_files` in [info.yaml](../info.yaml).
 
-## Setting up
+## RTL simulation (Verilator)
 
-1. Edit [Makefile](Makefile) and modify `PROJECT_SOURCES` to point to your Verilog files.
-2. Edit [tb.v](tb.v) and replace `tt_um_example` with your module name.
-
-## How to run
-
-To run the RTL simulation:
+From the repository root, as the `test` workflow runs it:
 
 ```sh
-make -B
+make asicTest
 ```
 
-To run gatelevel simulation, first harden your project and copy `../runs/wokwi/results/final/verilog/gl/{your_module_name}.v` to `gate_level_netlist.v`.
+It builds its own Python environment from [requirements.txt](requirements.txt); Verilator comes from the `PATH`.
 
-Then run:
+## Gate-level simulation (Icarus Verilog, the PDK's cell models)
+
+The `synth` and `gds` workflows run it on their netlists. By hand: copy the netlist (`tt_submission/tt_um_pioEmulator.v`
+of a `gds` run) to `test/gate_level_netlist.v`, then, with cocotb installed:
 
 ```sh
-make -B GATES=yes
+cd test
+make clean
+GATES=yes PDK_ROOT=<folder that holds ihp-sg13cmos5l> make
 ```
 
-If you wish to save the waveform in VCD format instead of FST format, edit tb.v to use `$dumpfile("tb.vcd");` and then run:
+`make` returns success even when a test fails: check `results.xml`.
 
-```sh
-make -B FST=
-```
+## Waveforms
 
-This will generate `tb.vcd` instead of `tb.fst`.
-
-## How to view the waveform file
-
-Using GTKWave
-
-```sh
-gtkwave tb.fst tb.gtkw
-```
-
-Using Surfer
-
-```sh
-surfer tb.fst
-```
+The run writes `tb.fst` (GTKWave: `gtkwave tb.fst tb.gtkw`; or `surfer tb.fst`).

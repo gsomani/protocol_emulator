@@ -33,7 +33,7 @@ the PHY over MII-like signals on engine pins. Written 2026-12-11.
 | R | Recorder `EthRecorder` (line taps and RMII at 120 MHz) with `EthRecRead.pio` and `Tools/EthRecorder.py`, in `PioLoadTopRMII`; two recordings in `PioLoadTopRMIITb`. On the board: the transmit pair recorded with 64- and 1000-byte frames (`Recordings/`), decoded with a good FCS | 7239faf |
 
 MII on the engine pins: TXD 8–11, TX_EN 12, TX_CLK 13 (from the PHY); RXD 14–17, RX_DV 18, RX_CLK 19, CRS 20.
-`probeRX` on B14 (J6 pin 9) shows the receive line as one bit.
+`PioLoadTop` had `probeRX` on B14 (J6 pin 9), which showed the receive line as one bit.
 
 ## Remaining steps
 
@@ -99,8 +99,8 @@ connector); the same balls are in the comments of `TangPrimer20KDock.cst`. Every
 - **Jack J9:** PHY TX0± to pins 1/2, RX0± to 3/6 through 22 Ω (RN9), SMF30CA TVS diodes across each pair, 1 nF from the
   centre taps (pins 4, 5) to ground. Link LED (LED1) and activity LED (LED0) driven by the PHY through 510 Ω.
 - **The bitstream:** `make rmiiTop` builds `Build/PioLoadTopRMII.fs` (`Fpga/PioLoadTopRMII.sv`, `.cst`, `.sdc`): the
-  engines and host link of `PioLoadTop`, the same MII on the engine pins, so EthMacTX, EthMacRX and `PioEthernet.py`
-  are unchanged. `RMIITX`/`RMIIRX` (REF_CLK domain) turn the MII into RMII (`RMIIRX` feeds `MIIRXAlign`, so the MAC
+  engines and host link of `PioLoadTop`, the same MII on the engine pins, so EthMacTX works as before, at 115200
+  baud (`PIO_BAUD=115200 python3 Tools/PioEthernet.py load tx`/`send`; the current tool no longer decodes EthMacRX's words). `RMIITX`/`RMIIRX` (REF_CLK domain) turn the MII into RMII (`RMIIRX` feeds `MIIRXAlign`, so the MAC
   sees what our PHY gives it). `MDIOSetup` resets the PHY (F10, which also resets the USB3317), checks register 2,
   advertises 10BASE-T only (register 4 = 0061 from 01E1), turns link-down power saving off, restarts
   autonegotiation, then reads the link every 50 ms. led4 is the PHY: off = not found, blinking = no link, on = link.
@@ -138,7 +138,7 @@ while idle), from up to 2048 words before a trigger (a rise of TX_EN, of CRS_DV,
 engine 1 (in place of EthMacRX) arms it and reads the recording out over the host link (64 KB, about 6 s).
 `Tools/EthRecorder.py`:
 - `record --port /dev/ttyUSB1 --trigger tx --send 48656c6c6f --vcd Build/Rec.vcd`: arms, sends a frame through
-  EthMacTX (engine 0, loaded with `PioEthernet.py load tx`), saves the words (`--out`, default
+  EthMacTX (engine 0, loaded with `PioEthernet.py load tx`; set `PIO_BAUD=115200` for both tools, as `--baud` alone does not reach the load step), saves the words (`--out`, default
   `Build/Recording.txt`) and decodes them: the frames on the line (pairs combined as `PairInput` does, Manchester) and
   on the RMII, each with its time from the trigger and FCS. `--trigger rx` waits for a frame from the other end.
 - `decode --file F [--vcd V] [--check tx|rx]`: the same from a saved recording; the waveform opens in PulseView or
@@ -149,7 +149,7 @@ J6 pin 12 (E15), pin 3 (RX+) to J6 pin 6 (C12), pin 6 (RX−) to J6 pin 5 (B12).
 receiver's pins, so a recording of the receive pair is what `EthernetRX` would see there.
 
 Simulation (`PioLoadTopRMIITb`, a 2048-word recorder): a recording triggered by TX_EN and one by CRS_DV, both decoded by
-`EthRecorder.py decode --check` in `make sim` (the frame on the line and on the RMII, the same, FCS good). Found on the
+`EthRecorder.py decode --check`, then part of `make sim` (the frame on the line and on the RMII, the same, FCS good). Found on the
 way: engine 1's outputs reach the top level on pins 0–7 only (`PioLoadCore`), so the reader's outputs are pins 5–7.
 Routed: 120 MHz domain 155.9 MHz (the RAM write is registered: without it the write enable's route to the farthest block
 made it 108–123 MHz), 44 of 46 block RAMs, 65 % of the LUTs.
@@ -224,8 +224,8 @@ parts stay outside (series resistors, magnetics, receive bias): a digital flow h
      about 11 % margin); KLayout DRC and LVS clear; `gl_test` passes on the routed netlist. Warnings left: max slew
      (22 in the slow corner) and max capacitance (6 in each corner), see "Open, in detail" at the end.
 2. **FPGA at 60 MHz: done (2026-12-17).** `PioLoadTop` and `EthernetPLL` take `PHY_MHZ` (120, or 60: the rPLL at
-   27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` builds `Build/Phy60/PioLoadTop.fs` (the
-   PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` runs the whole top level
+   27 × 20 / 9, 6 clocks a bit, the receiver on both edges); `make phy60Top` built `Build/Phy60/PioLoadTop.fs` (the
+   PHY clock routes at 112 MHz, PASS at 60; the core at 44 MHz, PASS at 27), `make phy60Sim` ran the whole top level
    at 60 MHz (`PioLoadTopEthernet60Tb`: both frames out and back). On the board ([T19](../../docs/Site/HardwareTests.md#hwT19)):
    the T19 loopback at 60 MHz, 100 of 100 frames back unchanged (and 200 of 200 in a second run), the received line on the
    analyser with the same burst lengths as at 120 MHz. The one physical test of what goes on the chip.

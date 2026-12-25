@@ -5,7 +5,7 @@ order: 4
 ---
 
 {.lead}
-Everything starts from a `.pio` file. This page follows it through the assembler, the SystemVerilog conversion and the FPGA tools.
+Everything starts from a `.pio` file. This page follows it through the assembler, the FPGA tools.
 
 {.crumb}
 **Level 1 · System.** Part of [how a protocol gets from source to pins](Design.md#dataFlow). Opens into the assembler front end, the Makefiles and the make targets.
@@ -83,7 +83,7 @@ Generic flow: `synth`, `pnr`, `pack`, `prog`, `flash`, `clean`, that is yosys `s
 
 <details class="detail" data-level="1"><summary>The ASIC's <code>src/</code></summary><div class="detailBody">
 
-The Tiny Tapeout flow only reads files in `src/`, so the design both targets share lives there: `src/Interfaces/`, `src/Pio/` and the ASIC top level (`src/PioAsicTop.sv`, `src/PioAsicPads.sv`). `Fpga/` keeps what only the board uses (`ChipFpgaTop.sv`, which wraps the ASIC top level `tt_um_pioEmulator`, `PioPads.sv`, the constraints) and the testbenches. Tiny Tapeout synthesises the files that `source_files` in `info.yaml` lists; `make asicSrc` (`Tools/AsicSources.py`) writes that list, so run it after adding, removing or renaming a file of the ASIC design. The top level comes first, because tt-support-tools reads the design's ports from the first file alone with yosys's `read_verilog -sv`; that is also why the pin wiring of `tt_um_pioEmulator`, which reads the members of a `PioPinsIf`, is in a module of its own (`PioAsicPads`). Then come the packages, before the files that import them (LibreLane lints with Verilator, which needs that order), the interfaces and the modules. `make asicSrcCheck` fails when `info.yaml` differs from what `make asicSrc` writes; the `fpga` workflow runs it after lint. Until December 2026 the design lived in `Fpga/` and sv2v converted it to plain Verilog for `src/`.
+The Tiny Tapeout flow only reads files in `src/`, so the design both targets share lives there: `src/Interfaces/`, `src/Pio/`, `src/Ethernet/` and the ASIC top level (`src/PioAsicTop.sv`, `src/PioAsicPads.sv`, `src/PioAsicEthernet.sv`, `src/ClockHalf.sv`). `Fpga/` keeps what only the board uses (`ChipFpgaTop.sv`, which wraps the ASIC top level `tt_um_pioEmulator`, `PioPads.sv`, the constraints) and the testbenches. Tiny Tapeout synthesises the files that `source_files` in `info.yaml` lists; `make asicSrc` (`Tools/AsicSources.py`) writes that list, so run it after adding, removing or renaming a file of the ASIC design. The top level comes first, because tt-support-tools reads the design's ports from the first file alone with yosys's `read_verilog -sv`; that is also why the pin wiring of `tt_um_pioEmulator`, which reads the members of a `PioPinsIf`, is in a module of its own (`PioAsicPads`). Then come the packages, before the files that import them (LibreLane lints with Verilator, which needs that order), the interfaces and the modules. `make asicSrcCheck` fails when `info.yaml` differs from what `make asicSrc` writes; the `fpga` workflow runs it after lint. Until December 2026 the design lived in `Fpga/` and sv2v converted it to plain Verilog for `src/`.
 
 </div></details>
 
@@ -97,7 +97,7 @@ To lint the SystemVerilog itself: `make lint` (Verilator), or by hand `slang --i
 
 ## Source conventions {#sourceConventions}
 
-- **One module per file**, named like the file (UpperCamelCase), under 250 lines; a module is split rather than let a file grow past that. The testbench wrappers (`Fpga/Sim/*Dut.sv`) are SystemVerilog too; the testbenches and device models are C++.
+- **One module per file**, named like the file (UpperCamelCase), about 250 lines at most; a module is split rather than let a file grow past that. The testbench wrappers (`Fpga/Sim/*Dut.sv`) are SystemVerilog too; the testbenches and device models are C++.
 - **Related signals travel in interfaces** (`src/Interfaces/`, one per file, named `...If`). A module port is `FooIf.modport name`, and the modport gives the direction (`FrameIf.parser` drives, `FrameIf.sink` reads). `PioEngine`, `PioExecute`, `PioPinUpdate`, `PioBlock` and `PioConfigRegs` take interfaces, so their port lists are short; the small combinational helpers below `PioExecute` (`PioOperands`, `PioFifo`, `PioPinMerge`, ...) keep plain ports. See [Interfaces](Interfaces.md) for each one and for why `PioPads` keeps plain ports. One interface is not listed there: `PinWriteIf` carries one pin vector's update requests (the OUT/MOV, SET and side-set enables and data, and `sideCount`) from `PioExecute` to `PioPinUpdate`, one instance for the pin levels and one for the directions; `PioPinUpdate` takes the bases and counts from `PioPinCfgIf`.
 - **Shared constants live in packages**, passed to every tool with the interfaces. `HostProtocolPkg` holds the frame format (magic bytes, frame types, header size, status codes) for `FrameParser`, `ProgramLoader`, `DataPush` and `HostResponder`, and `Tools/PioFrame.py` holds the same values. `PioStatePkg` holds `pioState_t`, the registers of one state machine as one struct (`PioEngine` holds `st`, `PioExecute` computes `nst`; the reset value is all zero but `osrCount` = 32).
 - **Fields are named, not binary.** `PioIsaPkg` has enums for the opcode, JMP condition, WAIT source, IN/MOV source, OUT/MOV/SET destination and MOV operation, and `PioExecute`, `PioOperands` and `PioSourceMux` `case` on them. The load frame's configuration byte numbers are the `cfgReg_t` enum in `HostProtocolPkg`, and every state machine (`FrameParser`, `HostResponder`, `HostUartRx`) uses a `state_t` enum.
@@ -130,7 +130,7 @@ All of these are make variables, set on the command line (for example `make top=
 |---|---|---|
 | `pioNames` | `UartTx UartRx` | Programs to assemble; each is `Pico/src/PioPrograms/<Name>.pio` |
 | `simPioNames` | the test programs and `SpiCpha0 SpiCpha1` | Programs the engine testbench and the timing diagrams read |
-| `src` | the interfaces, the engine (`src/Interfaces`, `src/Pio`), `Fpga/ChipFpgaTop.sv`, the ASIC top level files (`src/PioAsicTop.sv` and the files it uses) and `Fpga/PioPads.sv` | SystemVerilog files given to yosys (yosys-slang) |
+| `src` | the interfaces, the engine (`src/Interfaces`, `src/Pio`), the PHY and the FPGA's Ethernet parts (`src/Ethernet`, `Fpga/Ethernet`), `Fpga/Gowin/GowinCells.sv`, `Fpga/ChipFpgaTop.sv`, the ASIC top level files (`src/PioAsicTop.sv` and the files it uses) and `Fpga/PioPads.sv` | SystemVerilog files given to yosys (yosys-slang) |
 | `top` | `ChipFpgaTop` | Top module; also names `Build/<top>.fs` and `Fpga/<top>.cst` |
 | `cst` | `Fpga/$(top).cst` | Pin constraints |
 | `FREQ_MHZ` | `27` | Timing target for nextpnr |

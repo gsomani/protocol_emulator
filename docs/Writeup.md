@@ -157,7 +157,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 - **Formal:** SymbiYosys proofs, 44 tasks (40 in `make formal`, 4 in `make formalEthernet`), run on every push
   (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks), the clock divider's tick timing, the
   instruction set against a model written from the datasheets (11), the program SRAM against the flop version, the host link's
-  frame parser (3) and responder (8), and the Ethernet transmitter into receiver round trip, at 120 MHz and at the chip's
+  frame parser (3) and responder and UART transmitter (9), and the Ethernet transmitter into receiver round trip, at 120 MHz and at the chip's
   settings (60 MHz, 6 clocks a bit, the receiver on both edges; bounded, 700 clocks, with ideal wires). The proofs found three
   bugs that every simulation had missed: a clock divider of 65535 with a fraction (a 16-bit wrap), an `out exec` with a delay,
   and an EXEC'd instruction that was itself an EXEC.
@@ -180,15 +180,15 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 | Process, tiles | IHP SG13CMOS5L, 8x4 |
 | Area, without the PHY | 342,687 µm² (yosys, second "Chip area" line, macros not included) |
 | Area, with the PHY | 361,561 µm², 25,485 cells, at `33b45cb`, the submitted build (yosys, standard cells, macros not included; 360,204 at `75f8fdb` before `joinRx`) |
-| After placement and routing | 35,620 cell instances (with buffers, taps and fill), 500,094 µm² of standard cells and 4 SRAM macros of 135,723 µm²; utilisation 52.6 % of the core |
+| After placement and routing | 35,620 cell instances (standard cells, with buffers; fill cells not counted), 500,094 µm² of standard cells and 4 SRAM macros of 135,723 µm²; utilisation 52.6 % of the core |
 | Clock | 60 MHz in, the PHY on it, the core and the host link on half (30 MHz) |
 | Host link | 3 Mbaud 8N1, 10 core clocks a bit |
 | Timing, three corners, after routing | no setup and no hold violations at `33b45cb` (`gds`, corners nom_fast 1.32 V −40 °C, nom_typ 1.20 V 25 °C, nom_slow 1.08 V 125 °C); worst setup slack 3.48 ns, worst hold slack 0.17 ns |
 | Highest clock the paths allow, slow corner | `clk` 126.4 MHz (60 MHz needed); `clkHalf` 33.5 MHz (30 MHz needed: 11.7 % margin, the thinnest figure here) |
 | Highest clock the paths allow, typical and fast corners | `clk` 195.6 and 287.5 MHz; `clkHalf` 53.9 and 84.0 MHz |
 | DRC, LVS, antenna | at `33b45cb`: KLayout DRC clear; LVS clear; antenna violations 0. Magic DRC is off because it rejects the IHP SRAM macros (`Asic/README.md`) |
-| Warnings left | max slew (35 at the slow corner, 3 each at the others) and max capacitance (9 in each corner), reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on was not looked at (decided 2026-12-20: timing and signoff pass with margin); the per-corner reports are in the `GDS_logs` artifact (330 MB) |
-| Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take 44 s |
+| Warnings left | max slew (35 at the slow corner, 3 each at the others) and max capacitance (9 in each corner), and max fanout (15), reported as warnings by LibreLane, not failures. The flow's gating checks (setup, hold, DRC, LVS, antenna) are clear. Which nets they are on was not looked at (decided 2026-12-20: timing and signoff pass with margin); the per-corner reports are in the `GDS_logs` artifact (330 MB) |
+| Gate-level test | 4 of 4 pass, on the synthesised netlist (`synth`) and on the routed one (`gds`, `gl_test`); the four tests take about 1.5 to 2 minutes in CI |
 | Tiny Tapeout precheck | part of every `gds` run since 2026-12-20; it passed on 15 December (before the PHY) and on the final build `33b45cb` (all seven workflows passed, `gds` run 50645064212) |
 | Equivalence | the routed netlist of `33b45cb` equals its SystemVerilog, 3,087 of 3,087 partitions (2026-12-21) |
 
@@ -213,7 +213,7 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 
 ## 9. How to reproduce
 
-From a checkout with the OSS CAD Suite and the IHP PDK as in `Asic/README.md`:
+From a checkout with the OSS CAD Suite and the IHP PDK in `~/.ciel` ([ASIC top level](Site/TopLevel.md#asicTop)):
 
 ```
 make sim          # the Verilator benches, the protocol ones at the chip's settings and with its SRAM macros (*SramTb)

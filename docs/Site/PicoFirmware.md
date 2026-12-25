@@ -21,7 +21,7 @@ Rust firmware (embassy, bare metal) for the Raspberry Pi Pico 2. It runs the sam
 | Shared FPGA-link wires | GP16, GP26, GP27, GP20 (GP18, GP19 before 2026-12-20) | 21, 31, 32, 26 |
 | Status LED | GP25 | onboard (Pico 2, not 2 W) |
 
-GP0/GP1 and GP2/GP3 belong to the UART comparison binaries. The four shared wires serve every FPGA test, each binary using them its own way: PIO UART TX/RX on GP16/GP26 (`PioUartPartner`), I2C1 SDA/SCL on GP26/GP27 (`I2cSlaveRegisters`), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (`SpiSlaveCounter`, whose SPI0 pins are fixed: the one binary still on GP18/GP19), and the PS/2, JTAG, SWD and USB emulators. The UART binaries share the baud rate 115200, the payload `AU` and a 10 ms send interval (`src/Board.rs`).
+GP0/GP1 and GP2/GP3 belong to the UART comparison binaries. The four shared wires serve every FPGA test, each binary using them its own way: PIO UART TX/RX on GP16/GP26 (`PioUartPartner`), I2C1 SDA/SCL on GP26/GP27 (`I2cSlaveRegisters`), SPI0 MOSI/SCK/MISO on GP16/GP18/GP19 (`SpiSlaveCounter`, whose SPI0 pins are fixed: the one binary still on GP18/GP19), and the PS/2, JTAG, SWD and USB emulators. The UART binaries share the baud rate 115200; the comparison binaries also share the payload `AU` and a 10 ms send interval (`src/Board.rs`).
 
 <div class="callout warn">
 
@@ -111,7 +111,7 @@ The key line is `pio_file!`, which assembles the `.pio` file at compile time wit
 
 <snip from="pub fn new" src="Pico/src/CustomPioUartRx.rs" title="CustomPioUartRx::new" to="^    }$"></snip>
 
-<details class="detail" data-level="1"><summary>Why a divider of <code>sysclk * 256 / (8 * baud)</code>?</summary><div class="detailBody">
+<details class="detail" data-level="1"><summary>Why a divider of <code>sysclk * 256 / (10 * baud)</code>?</summary><div class="detailBody">
 
 Each UART bit takes 10 PIO cycles, so the PIO clock must run at `10 × baud`. The divider is a 16.8 fixed-point number, hence the × 256. The FPGA tools compute it for the chip's 30 MHz core clock, as a whole number: 26 for 115200 baud (115385 baud, +0.16 %).
 
@@ -121,7 +121,7 @@ Each UART bit takes 10 PIO cycles, so the PIO clock must run at `10 × baud`. Th
 
 | Binary | What it does |
 |---|---|
-| `PicoUart` | Earlier comparison binary, like `UartCompare` and `PioUartCustom` (hardware UART against PIO UART). Baseline: sends `AU` every 10 ms on hardware UART0 (GP0). |
+| `PicoUart` | Baseline for `UartCompare` and `PioUartCustom`: sends `AU` every 10 ms on hardware UART0 (GP0). |
 | `UartCompare` | Sends `AU` on UART0 and on embassy's stock `PioUartTx` (GP2) for waveform comparison. |
 | `PioUartCustom` | Sends `AU` on UART0 and on our own PIO program (GP2). |
 | `PioUartVsHwUart` | Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed. |

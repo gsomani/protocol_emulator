@@ -88,7 +88,7 @@ flowchart TB
     frame["frames from FrameParser"] --> ld["ProgramLoader"]
     frame --> dp["DataPush<br/>(whole frame or none)"]
     ld -- "program words" --> pm[("program memory<br/>64 x 16, SRAM macro")]
-    ld -- "26 settings" --> cfg["PioConfigRegs<br/>pins, shift, divider, wrap, side-set"]
+    ld -- "43 configuration bytes" --> cfg["PioConfigRegs<br/>pins, shift, divider, wrap, side-set"]
     dp -- "words" --> txf[("TX FIFO<br/>64 words, dual-port SRAM macro")]
     subgraph eng["PioEngine (one instruction per tick)"]
         div["PioClockDivider<br/>16.8 fractional"]

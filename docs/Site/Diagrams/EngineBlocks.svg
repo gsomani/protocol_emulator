@@ -22,7 +22,7 @@
 <rect class="dBox ext" height="40" rx="8" width="110" x="20" y="242"></rect>
 <text class="dText dMid" x="75" y="259">CPU / host</text><text class="dSub dMid" x="75" y="274">writes TX words</text>
 <rect class="dBox" height="44" rx="8" width="130" x="190" y="240"></rect>
-<text class="dText dMid" x="255" y="259">PioFifo (TX)</text><text class="dSub dMid" x="255" y="274">async read</text>
+<text class="dText dMid" x="255" y="259">PioFifo (TX)</text><text class="dSub dMid" x="255" y="274">first word falls through</text>
 <line class="dLine" marker-end="url(#arrEng)" x1="130" x2="188" y1="262" y2="262"></line>
 <line class="dLine" marker-end="url(#arrEng)" x1="320" x2="418" y1="255" y2="255"></line>
 <text class="dLabel" x="330" y="249">txRdData</text>
@@ -31,7 +31,7 @@
 <rect class="dBox ext" height="40" rx="8" width="110" x="20" y="322"></rect>
 <text class="dText dMid" x="75" y="339">CPU / host</text><text class="dSub dMid" x="75" y="354">reads RX words</text>
 <rect class="dBox" height="44" rx="8" width="130" x="190" y="320"></rect>
-<text class="dText dMid" x="255" y="339">PioFifo (RX)</text><text class="dSub dMid" x="255" y="354">async read</text>
+<text class="dText dMid" x="255" y="339">PioFifo (RX)</text><text class="dSub dMid" x="255" y="354">first word falls through</text>
 <line class="dLine" marker-end="url(#arrEng)" x1="418" x2="322" y1="342" y2="342"></line>
 <text class="dLabel" x="330" y="336">rxPush</text>
 <line class="dLine" marker-end="url(#arrEng)" x1="188" x2="132" y1="342" y2="342"></line>

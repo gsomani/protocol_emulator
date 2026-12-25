@@ -78,7 +78,7 @@ The FPGA design is the chip itself, `ChipFpgaTop` around `tt_um_pioEmulator`: an
 <div class="flow col">
 <div class="lane"><div class="node hw"><b>HostUartRx</b><small>bits to bytes</small></div><span class="arrow">→</span><div class="node hw"><b>FrameParser</b><small>A5 5A type len payload sum</small></div>
 <span class="arrow">→</span><div class="node hw"><b>ProgramLoader</b><small>type 01: config + program RAM + run</small></div>
-<span class="arrow">→</span><div class="node hw"><b>PioConfigRegs</b><small>26 settings</small></div></div>
+<span class="arrow">→</span><div class="node hw"><b>PioConfigRegs</b><small>43 config bytes</small></div></div>
 <div class="lane"><div class="node hw" style="margin-left:140px"><b>DataPush</b><small>type 02: words into TX FIFO</small></div><span class="arrow">→</span><div class="node hw"><b>PioBlock</b><small>program RAM + PioEngine + FIFOs</small></div><span class="arrow">→</span><div class="node hw"><b>PioPads</b><small>tri-state pins</small></div></div>
 <div class="lane"><div class="node hw"><b>HostUartTx</b><small>bytes to bits</small></div><span class="arrow">←</span><div class="node hw"><b>HostResponder</b><small>acknowledgements + RX FIFO words</small></div></div>
 </div>
@@ -119,6 +119,9 @@ src/                     the design both targets share (Tiny Tapeout reads this 
   PioAsicTop.sv          Tiny Tapeout ASIC top level (tt_um_pioEmulator)
   PioAsicPads.sv         its PIO pins on the uio pins (PioPinsIf to uio_out / uio_oe / uio_in)
   config.json            LibreLane settings
+  PdnCfg.tcl             power-grid settings
+Asic/                    ASIC notes (README, TODO), SRAM macro stubs and the LibreLane flow's helper scripts
+librelane_plugin_PioSram.py  LibreLane plugin: the flow steps for the SRAM macros
 Fpga/                    the FPGA board only, and the testbenches
   ChipFpgaTop.sv/.cst/.sdc  board top level: the chip's own top (tt_um_pioEmulator, memories as flops) with the 27 MHz oscillator's PLL
   PioLoadTopRMII.sv/.cst the engines with the Dock's own Ethernet PHY (RTL8201F, RMII) instead of ours (make rmiiTop); not converted to the chip's 60/30 MHz clocks yet, still the 27 MHz board clock, and its testbench is not built
@@ -163,7 +166,6 @@ Pico/                    Rust/embassy firmware (own README, Makefile, Cargo.toml
                          FPGA engine only (use the xor and CRC extensions): CrcOffload.pio, XorProbe.pio
                          Pico only (emulators and capture): JtagTap.pio, UsbDevice.pio, SwdTarget.pio, SwdCapture.pio
   src/*.rs, src/bin/     drivers and example binaries
-  Docs/                  cycle-by-cycle explanations of the UART programs
 Tools/PioToHex/          host-side assembler front end (Rust): .hex, .json settings; Extensions.rs: xor, crc and set crc
 Tools/PioToHexTest.py    tests of the assembler's relative-jump mode;  PioToHexExtensionTest.py: tests of the extensions
 Tools/PioCrcModel.py     reference model of the engine's CRC unit; PioCrcModelTest.py checks it against zlib, binascii and PioUsb
@@ -171,6 +173,8 @@ Tools/PioFrame.py        builds and parses the host-link frames;  PioFrameTest.p
 Tools/PioLink.py         serial link: send frames, read acknowledgements and data;  PioLinkTest.py
 Tools/PioLoad.py         assemble + load a program into the FPGA over UART
 Tools/PioUart.py         UART through the loaded UartRx/UartTx programs;  UartPicoCheck.py = board check against the Pico (T1)
+Tools/PioEthernet.py     10BASE-T frames through our PHY: load the MACs, send, receive, loop back
+Tools/GateLevelXCensus.py  counts the flops still unknown (x) in a gate-level run
 Tools/PioSpi.py          SPI transfers and the T4 loopback test through the loaded program
 Tools/SpiPicoCheck.py    SPI check against the Pico as a slave (T6)
 Tools/PioI2c.py          I2C transactions through the loaded I2c program;  I2cTransaction.py builds them
@@ -221,7 +225,7 @@ Settings such as the programs to assemble, the top module or the timing target a
 
 <div class="callout">
 
-**Naming convention.** The project follows its organisation's rules: UpperCamelCase for files, folders, modules and interfaces; camelCase for variables, functions and ports; UPPER_CASE for constants and parameters. Each hardware file holds one module and stays under 250 lines; a module is split rather than let a file grow past that.
+**Naming convention.** The project follows its organisation's rules: UpperCamelCase for files, folders, modules and interfaces; camelCase for variables, functions and ports; UPPER_CASE for constants and parameters. Each hardware file holds one module and stays at about 250 lines at most; a module is split rather than let a file grow past that.
 
 </div>
 
@@ -237,7 +241,7 @@ The engine implements one state machine per `PioEngine`, with one FIFO join (`jo
 - **T4** passed on the board with a loopback jumper only; there is no real SPI device and no logic-analyser capture of SCK yet.
 - **The Tiny Tapeout ASIC** top level `{{info.project.top_module}}` ([`src/PioAsicTop.sv`](TopLevel.md#asicTop), {{info.project.tiles}} tiles) has not been fabricated. It is checked in simulation (RTL and gate level) and its GDS builds in CI with the Tiny Tapeout precheck on every push (all pass on the frozen build `33b45cb`), and its routed netlist is proved equivalent to the RTL ([formal](Formal.md#formalEquiv)). The synthesised area is in the `synth` workflow's summary.
 - **Program memory in SRAM macros** (`PROG_SRAM`, on in the ASIC). Each engine's 64 x 16 program RAM is 83,005 µm² as flops (yosys, `sg13cmos5l` typical corner; 1,024 flops), and the IHP macro `RM_IHPSG13_1P_64x16_c2` is 15,240 µm²: (the macros' areas are from their timing libraries). The macro has one port and a registered read, so `PioEngine` asks for the address of the *next* instruction (`nst.pc`; 0 while stopped) and `PioProgramSram` gives the port to the loader's writes (the engine is stopped while it loads). `make loaderSim` runs the protocol testbenches and the ASIC testbench again as `*SramTb` with `PROG_SRAM=1` (macro models in `Fpga/Sim/IhpSram`, from the PDK). The flow places and powers the macros with additions adapted from kdp1965/ihp-um-janestreet-prism: a PDN script without the per-macro grid (PDN-0233 otherwise), a step that runs the tile's Metal4 stripes over the macros' supply columns, trimmed SRAM LEFs and antenna diodes on the SRAM pins ([Asic/README.md](../../Asic/README.md)). Checked locally up to detailed routing; LVS and the IR-drop check are the `gds` workflow's. 
-- **FIFOs in SRAM macros** (`FIFO_SRAM`, on in the ASIC). The two TX FIFOs are the dual-port macro `RM_IHPSG13_2P_64x32_c2` (64 words × 32 bits, 52,621 µm² each); the two RX FIFOs are 16 words of flops (`RX_FIFO_DEPTH`), because with all four FIFOs in macros global routing needed 84 % of what the macros left and failed (2026-12-12, [Asic/README.md](../../Asic/README.md)). An RX FIFO only has to hold what the engine pushes before the host reads it: a USB answer is 8 words, and every ASIC testbench passes at 8 and at 16; an engine that needs more joins its FIFOs (`joinRx`, 64 words), as the Ethernet receiver does. The data frame waits for its checksum in the TX FIFO itself ([staged](Engine.md#fifo)) instead of a buffer in `DataPush`. So the ASIC has a 64-word TX FIFO, a 16-word RX FIFO (64 joined) and 64-word frames, as the FPGA's frames, and runs every USB program. The final build (`33b45cb`): synthesis 361,561 µm² of standard cells (25,485 cells, with the PHY and `joinRx`) beside the four macros, and after routing 500,094 µm² of placed cells (fill, taps and buffers included) and 135,723 µm² of macros, 52.6 % of the core. Earlier, with `SYNTH_STRATEGY` `DELAY 4`: 305,992 µm² of standard cells beside six macros, against 608,577 µm² for the last all-flop build with 4-word FIFOs (which placed at 50.8 % of the core); 32-word FIFOs in flops would have been 1,201,232 µm², about the whole core. The first signed-off SRAM layout (`AREA 0`, 2026-12-15, before the PHY): 471,510 µm² of placed cells (fill, taps and buffers included) and 135,723 µm² of macros, 50.3 % of the 1,208,170 µm² core.
+- **FIFOs in SRAM macros** (`FIFO_SRAM`, on in the ASIC). The two TX FIFOs are the dual-port macro `RM_IHPSG13_2P_64x32_c2` (64 words × 32 bits, 52,621 µm² each); the two RX FIFOs are 16 words of flops (`RX_FIFO_DEPTH`), because with all four FIFOs in macros global routing needed 84 % of what the macros left and failed (2026-12-12, [Asic/README.md](../../Asic/README.md)). An RX FIFO only has to hold what the engine pushes before the host reads it: a USB answer is 8 words, and every ASIC testbench passes at 8 and at 16; an engine that needs more joins its FIFOs (`joinRx`, 64 words), as the Ethernet receiver does. The data frame waits for its checksum in the TX FIFO itself ([staged](Engine.md#fifo)) instead of a buffer in `DataPush`. So the ASIC has a 64-word TX FIFO, a 16-word RX FIFO (64 joined) and 64-word frames, as the FPGA's frames, and runs every USB program. The final build (`33b45cb`): synthesis 361,561 µm² of standard cells (25,485 cells, with the PHY and `joinRx`) beside the four macros, and after routing 500,094 µm² of placed cells (taps and buffers included, fill not) and 135,723 µm² of macros, 52.6 % of the core. Earlier, with `SYNTH_STRATEGY` `DELAY 4`: 305,992 µm² of standard cells beside six macros, against 608,577 µm² for the last all-flop build with 4-word FIFOs (which placed at 50.8 % of the core); 32-word FIFOs in flops would have been 1,201,232 µm², about the whole core. The first signed-off SRAM layout (`AREA 0`, 2026-12-15, before the PHY): 471,510 µm² of placed cells (taps and buffers included, fill not) and 135,723 µm² of macros, 50.3 % of the 1,208,170 µm² core.
 - **Closer to silicon, future work:** eager autopull; shift-then-stall on autopush (the engine stalls before shifting, which gives the same pushed word); a saturating 6-bit shift count (32 + 32 wraps to 0); the TX join (FJOIN_TX); state machines sharing instruction memory.
 
 What runs in the FPGA and what stays on the laptop is discussed in [Host or FPGA](PioPrograms.md#hostVsFpga).
