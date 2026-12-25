@@ -82,7 +82,9 @@ private:
                     ap = req >> 1 & 1;  rnw = req >> 2 & 1;  addr = req >> 3 & 3;
                     bool par = (req >> 5 & 1) != (ap ^ rnw ^ (req >> 3 & 1) ^ (req >> 4 & 1));
                     if (!(req & 1) || (req >> 6 & 1) || !(req >> 7 & 1) || par) {
-                        badRequestCount++;  state = S_ERR;  ones = 0;
+                        badRequestCount++;  state = S_ERR;
+                        // a line reset that began while idle was read as a request: its ones count towards the 50
+                        for (ones = 0; ones < 8 && (req & (0x80 >> ones)); ones++) {}
                     } else {
                         isTsel = !ap && !rnw && addr == 3;
                         if (!isTsel && !selected) {                         // not addressed: stay silent

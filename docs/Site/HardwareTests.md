@@ -612,7 +612,7 @@ T16 and T17 use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with t
 
 1. FPGA: `make rmiiTopProg`. led4 blinks once `MDIOSetup` has found and set up the PHY, and stays on with a link.
 2. Cable from J9 to a router. J9's green LED comes on (10 Mb/s link) and flickers with traffic.
-3. `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1`. (The steps and the result are from the tool of that date. This top's link runs at 115200 baud and the tools now default to 3 Mbaud, so put `PIO_BAUD=115200` before each command; `--baud` alone does not reach the load step. `load` now loads `EthMacRXFcs.pio` for reception and `receive` no longer decodes `EthMacRX.pio`'s words: only `load tx` and the send step are expected to work.)
+3. `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1`. (The steps and the result are from the tool of that date. This top's link runs at 115200 baud and the tools now default to 3 Mbaud, so add `--baud 115200` to each command, or put `PIO_BAUD=115200` before it. `load` now loads `EthMacRXFcs.pio` for reception and `receive` no longer decodes `EthMacRX.pio`'s words: only `load tx` and the send step are expected to work.)
 4. Receive: `python3 Tools/PioEthernet.py receive 3 --port /dev/ttyUSB1`. Expected: the broadcasts on the network (ARP, IPv6 multicast and the like), each `FCS good`.
 5. Send: on a machine on the same network, `sudo tcpdump -i <interface> ether proto 0x88b5`, then `python3 Tools/PioEthernet.py send 48656c6c6f --port /dev/ttyUSB1`. Expected: tcpdump shows a broadcast from `02:00:00:00:00:01`, EtherType `88B5`, payload `Hello`.
 

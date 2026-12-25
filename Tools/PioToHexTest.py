@@ -51,6 +51,15 @@ back:
 
 @unittest.skipUnless(tool.exists(), "PioToHex is not built (make pioHex)")
 class RelativeTest(unittest.TestCase):
+    def testEachProgramKeepsItsLabels(self):
+        source = ".program a\n    nop\ntop:\n    jmp top\n.program b\ntop:\n    jmp top\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "p.pio"
+            src.write_text(source)
+            for name, words in (("a", ["a042", "0000"]), ("b", ["0000"])):
+                subprocess.run([str(tool), "--relative", str(src), str(Path(tmp) / name), name], check=True)
+                self.assertEqual((Path(tmp) / f"{name}.hex").read_text().split(), words, name)
+
     def testTheRelativeWordIsTheAbsoluteWordWithTheDistance(self):
         absolute, info = assemble(program(SMALL))
         relative, rinfo = assemble(program(SMALL), "--relative")

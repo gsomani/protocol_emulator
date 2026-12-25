@@ -146,7 +146,7 @@ def main():
                         help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 64 gives about 47 kHz, for poor wiring)")
     args = parser.parse_args()
     if args.load:
-        loadProgram("Jtag.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv))
+        loadProgram("Jtag.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv), baud=args.baud)
     try:
         with Link.open(args.port, args.baud) as link:
             problems, idcode = runChecks(link)

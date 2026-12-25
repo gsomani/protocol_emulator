@@ -3,9 +3,11 @@
 
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from PicoSupport import loadProgram
 from PioUart import testBytes
 from UartPicoCheck import FIELDS, TX_ROUNDS, checkFpgaToPico, checkPicoToFpga, parsePicoLine
 
@@ -45,6 +47,14 @@ class UartPicoCheckTest(unittest.TestCase):
     def testWrongCountersAreReported(self):
         after = dict(ZERO, rxBytes=4 * TX_ROUNDS - 1, rxFrames=TX_ROUNDS - 1, rxBad=2, rxSeqBreaks=3)
         self.assertEqual(len(checkFpgaToPico(ZERO, after, TX_ROUNDS)), 4)
+
+
+class LoadBaudTest(unittest.TestCase):
+    def testTheBaudRateReachesTheLoader(self):
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0)) as run:
+            loadProgram("UartTx.pio", "port", "--outBase 1", baud=115200)
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("--baud") + 1], "115200")
 
 
 if __name__ == "__main__":

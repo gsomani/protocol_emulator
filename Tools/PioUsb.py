@@ -481,7 +481,7 @@ def main():
     try:
         if args.command == "load":
             from PicoSupport import loadProgram
-            loadProgram("UsbHost.pio", args.port, LOAD_ARGS)
+            loadProgram("UsbHost.pio", args.port, LOAD_ARGS, baud=args.baud)
             print("loaded UsbHost.pio: D+ on pad 1, D- on pad 2")
             return 0
         with Link.open(args.port, args.baud) as link:

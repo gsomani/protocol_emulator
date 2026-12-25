@@ -33,10 +33,12 @@ class PicoSerial:
         self.port.close()
 
 
-def loadProgram(programFile, port, loadArgs, dryRun=None):
+def loadProgram(programFile, port, loadArgs, dryRun=None, baud=None):
     """Loads Pico/src/PioPrograms/<programFile> into the FPGA with PioLoad.py (with dryRun: writes the load frame to that
-    file instead); exits with its message on failure."""
+    file instead; baud: the link's, PioLoad.py's default when None); exits with its message on failure."""
     target = ["--dry-run", dryRun] if dryRun else ["--port", port]
+    if baud is not None:
+        target += ["--baud", str(baud)]
     command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / programFile)] + target + loadArgs.split()
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
@@ -126,7 +128,7 @@ def runCounterCheck(args, programFile, loadArgs, picoBinary, parse, run, check, 
     log = ReportLog(args.pico, parse)
     try:
         if args.load:
-            loadProgram(programFile, args.port, withClkDiv(loadArgs, args.clkDiv))
+            loadProgram(programFile, args.port, withClkDiv(loadArgs, args.clkDiv), baud=args.baud)
         before = log.latest(1.0)       # after the load: the pads switching on may have clocked the Pico
         if before is None:
             sys.exit(f"no report line from the Pico: is {picoBinary} running and the port right?")

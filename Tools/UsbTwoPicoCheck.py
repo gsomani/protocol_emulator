@@ -27,7 +27,7 @@ def runCheck(link, log, picoLog, realTime=True):
 
 
 def main():
-    return checkMain("USB low-speed test: the FPGA as host on two engines, the Pico as device", lambda args: loadPair(args.port), TwoEngineUsbHost,
+    return checkMain("USB low-speed test: the FPGA as host on two engines, the Pico as device", lambda args: loadPair(args.port, args.baud), TwoEngineUsbHost,
                      f"PASS: enumerated the Pico on two engines (address {NEW_ADDRESS}, configuration 1), {POLLS} reports polled, and its counters moved as the host's did")
 
 

@@ -163,7 +163,7 @@ def main():
             from PicoSupport import loadProgram
             loadArgs = loadArgsRx(args.clkDiv) if args.which == "rx" else loadArgsTx(args.clkDiv)
             engine = args.engine or 0
-            loadProgram("UartRx.pio" if args.which == "rx" else "UartTx.pio", args.port, f"{loadArgs} --engine {engine}")
+            loadProgram("UartRx.pio" if args.which == "rx" else "UartTx.pio", args.port, f"{loadArgs} --engine {engine}", baud=args.baud)
             print(f"loaded the UART {'receiver on pad 0' if args.which == 'rx' else 'transmitter on pad 1'}")
             return 0
         with Link.open(args.port, args.baud) as link:

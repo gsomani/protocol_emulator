@@ -157,7 +157,7 @@ def checkMain(description, load, makeHost, passText, resetsBus=False):
 
 def main():
     return checkMain("USB low-speed test: the FPGA as host, the Pico as device",
-                     lambda args: loadProgram("UsbHost.pio", args.port, LOAD_ARGS), UsbHost,
+                     lambda args: loadProgram("UsbHost.pio", args.port, LOAD_ARGS, baud=args.baud), UsbHost,
                      f"PASS: enumerated the Pico (address {NEW_ADDRESS}, configuration 1), {POLLS} reports polled, and its counters moved as the host's did")
 
 

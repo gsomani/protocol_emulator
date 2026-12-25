@@ -227,18 +227,18 @@ class TwoEngineUsbHost(UsbHost):
             time.sleep((self.RESET_US + self.RESET_RECOVERY_US) / 1e6)
 
 
-def loadPair(port):
+def loadPair(port, baud=None):
     """Loads the receiver on engine 1 first (it clears the flag and waits), then the transmitter on engine 0, into the FPGA on `port`."""
     from PicoSupport import loadProgram
-    loadProgram("UsbHostRx.pio", port, RX_LOAD_ARGS)
-    loadProgram("UsbHostNrzi.pio", port, LOAD_ARGS)
+    loadProgram("UsbHostRx.pio", port, RX_LOAD_ARGS, baud=baud)
+    loadProgram("UsbHostNrzi.pio", port, LOAD_ARGS, baud=baud)
 
 
 def resetBus(port, baud, log):
     """A bus reset from the two-engine transmitter, so that the device is at address 0 whatever the earlier run left (for the
     programs without a reset: UsbHostNrziRx.pio and UsbHostNrziCrc.pio). The receiver stays loaded on engine 1."""
     from PioLink import Link
-    loadPair(port)
+    loadPair(port, baud)
     with Link.open(port, baud) as link:
         TwoEngineUsbHost(link, log).reset()
 
@@ -251,7 +251,7 @@ def loaderAfterBusReset(programFile, loadArgs):
         from PicoSupport import loadProgram
         resetBus(args.port, args.baud, print)
         time.sleep(0.05)
-        loadProgram(programFile, args.port, loadArgs)
+        loadProgram(programFile, args.port, loadArgs, baud=args.baud)
     return load
 
 def writeEnumerationScript(prefix):
@@ -428,7 +428,7 @@ def main():
     elif args.command == "enumerate-one":
         print(f"{writeOneEngineScript(args.dry_run)} data frame(s)")
     elif args.command == "load":
-        loadPair(args.port)
+        loadPair(args.port, args.baud)
         print("loaded UsbHostRx.pio on engine 1 and UsbHostNrzi.pio on engine 0: D+ on pad 1, D- on pad 2")
     else:
         from PioLink import Link, LinkError

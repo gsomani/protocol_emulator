@@ -96,7 +96,7 @@ def runOnBoard(port, baud):
     from PioLink import Link
     failures, total = 0, 0
     for scenario in SCENARIOS:
-        loadProgram(scenario.program, port, scenario.loadArgs)
+        loadProgram(scenario.program, port, scenario.loadArgs, baud=baud)
         bad, count = 0, 0
         with Link.open(port, baud) as link:
             for words, expected in commands(scenario):

@@ -71,8 +71,8 @@ def checkDpidr(value):
     return problems
 
 
-def loadSwdProgram(port, clkDiv=None):
-    loadProgram("Swd.pio", port, withClkDiv(LOAD_ARGS, clkDiv or None))
+def loadSwdProgram(port, clkDiv=None, baud=None):
+    loadProgram("Swd.pio", port, withClkDiv(LOAD_ARGS, clkDiv or None), baud=baud)
 
 
 def tryConnect(link, targetsel, dormant):
@@ -95,7 +95,7 @@ def main():
     parser.add_argument("--targetsel", type=intArg, action="append", help="TARGETSEL value to try (repeatable)")
     args = parser.parse_args()
     if args.load:
-        loadSwdProgram(args.port, args.clkDiv)
+        loadSwdProgram(args.port, args.clkDiv, args.baud)
 
     problems, dpidr, used = [], None, None
     try:

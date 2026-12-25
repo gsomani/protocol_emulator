@@ -15,6 +15,8 @@ use crate::{code, splitLabel};
 
 /// A change to the encoded word of the instruction at `index`: `(word & !mask) | value`.
 pub struct Patch {
+    /// The `.program` the instruction is in; `index` counts from its start.
+    pub program: String,
     pub index: usize,
     pub mask: u16,
     pub value: u16,
@@ -42,10 +44,12 @@ pub fn rewrite(source: &str) -> Result<(String, Vec<Patch>), String> {
     let mut out = String::new();
     let mut patches = Vec::new();
     let mut index: usize = 0;
+    let mut program = String::new();
     for (lineNo, line) in source.lines().enumerate() {
         let text = code(line);
         if text.to_ascii_lowercase().starts_with(".program") {
             index = 0;
+            program = text.split_whitespace().nth(1).unwrap_or("").to_string();
         }
         let (_, rest) = splitLabel(text);
         let mut replaced: Option<String> = None;
@@ -74,31 +78,31 @@ pub fn rewrite(source: &str) -> Result<(String, Vec<Patch>), String> {
                             return Err(fail("xor needs a source"));
                         }
                         newMnemonic = "mov".to_string();
-                        patches.push(Patch { index, mask: 0x18, value: 0x18 });
+                        patches.push(Patch { program: program.clone(), index, mask: 0x18, value: 0x18 });
                         changed = true;
                         if let Some(null) = crcToNull(second) {
                             newSecond = null;
-                            patches.push(Patch { index, mask: 0x07, value: 0x04 });
+                            patches.push(Patch { program: program.clone(), index, mask: 0x07, value: 0x04 });
                         }
                     }
                     "mov" => {
                         if let Some(null) = crcToNull(second) {
                             newSecond = null;
-                            patches.push(Patch { index, mask: 0x07, value: 0x04 });
+                            patches.push(Patch { program: program.clone(), index, mask: 0x07, value: 0x04 });
                             changed = true;
                         }
                     }
                     "in" => {
                         if first.eq_ignore_ascii_case("crc") {
                             newFirst = "null".to_string();
-                            patches.push(Patch { index, mask: 0xE0, value: 0x80 });
+                            patches.push(Patch { program: program.clone(), index, mask: 0xE0, value: 0x80 });
                             changed = true;
                         }
                     }
                     "set" => {
                         if first.eq_ignore_ascii_case("crc") {
                             newFirst = "pindirs".to_string();
-                            patches.push(Patch { index, mask: 0xE0, value: 0xA0 });
+                            patches.push(Patch { program: program.clone(), index, mask: 0xE0, value: 0xA0 });
                             changed = true;
                         }
                     }

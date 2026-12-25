@@ -79,8 +79,8 @@ def main():
         try:
             if args.duplex:
                 print(f"duplex: transmitter on engine 0, receiver on engine 1; {TX_ROUNDS} frames out while {RX_BYTES} bytes come in")
-                loadProgram("UartTx.pio", args.port, loadArgsTx(clkDiv) + " --engine 0")
-                loadProgram("UartRx.pio", args.port, loadArgsRx(clkDiv) + " --engine 1")
+                loadProgram("UartTx.pio", args.port, loadArgsTx(clkDiv) + " --engine 0", baud=args.baud)
+                loadProgram("UartRx.pio", args.port, loadArgsRx(clkDiv) + " --engine 1", baud=args.baud)
                 before = log.latest(1.0)
                 with Link.open(args.port, args.baud) as link:
                     sendBytes(link, testBytes(0, TX_ROUNDS), engine=0, pace=0.015)       # the Pico's frames arrive meanwhile
@@ -91,7 +91,7 @@ def main():
                 problems += [f"Pico -> FPGA: {p}" for p in half1]
             else:
                 print(f"half 1: Pico -> FPGA: loading the receiver (divider {clkDiv}), reading {RX_BYTES} bytes")
-                loadProgram("UartRx.pio", args.port, loadArgsRx(clkDiv))
+                loadProgram("UartRx.pio", args.port, loadArgsRx(clkDiv), baud=args.baud)
                 with Link.open(args.port, args.baud) as link:
                     data = receiveBytes(link, RX_BYTES, timeout=15.0)
                 half1 = checkPicoToFpga(data, RX_BYTES)
@@ -99,7 +99,7 @@ def main():
                 problems += [f"Pico -> FPGA: {p}" for p in half1]
 
                 print(f"half 2: FPGA -> Pico: loading the transmitter, sending {TX_ROUNDS} frames")
-                loadProgram("UartTx.pio", args.port, loadArgsTx(clkDiv))
+                loadProgram("UartTx.pio", args.port, loadArgsTx(clkDiv), baud=args.baud)
                 before = log.latest(1.0)
                 with Link.open(args.port, args.baud) as link:
                     sendBytes(link, testBytes(0, TX_ROUNDS))

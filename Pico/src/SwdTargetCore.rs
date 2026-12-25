@@ -292,7 +292,8 @@ impl Target {
             if info & REQ_VALID == 0 {
                 self.stats.badRequests += 1;
                 self.phase = Phase::Err;
-                self.ones = 0;
+                // a line reset that began while idle was read as a request: its ones count towards the 50
+                self.ones = self.req.leading_ones();
             } else {
                 self.isTsel = info & REQ_TSEL != 0;
                 if !self.isTsel && !self.stats.selected {
@@ -497,6 +498,17 @@ mod tests {
         host.writeData(0x0000_0010);
         assert_eq!(idcode, DPIDR);
         [first, second, ctrlStat, 0]
+    }
+
+    #[test]
+    fn theShortestLineResetCountsFromIdle() {
+        let mut host = Host::new(0);
+        host.connect(TARGET_ID);
+        let before = host.target.stats.resets;
+        host.write(32, 0xFFFF_FFFF);
+        host.write(18, 0x3_FFFF); // 50 ones
+        host.idle();
+        assert_eq!(host.target.stats.resets, before + 1);
     }
 
     #[test]

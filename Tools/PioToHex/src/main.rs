@@ -55,18 +55,19 @@ fn splitLabel(text: &str) -> (Option<&str>, &str) {
 /// the label as a 5-bit two's complement number. Fails on a jump that is out of range or does not name a label.
 fn makeRelative(source: &str) -> Result<String, String> {
     use std::collections::HashMap;
-    let mut labels: HashMap<String, i64> = HashMap::new();
+    // one label table per `.program`, in the order of the file (the first entry: what stands before any)
+    let mut tables: Vec<HashMap<String, i64>> = vec![HashMap::new()];
     let mut count: i64 = 0;
     for line in source.lines() {
         let text = code(line);
         if text.to_ascii_lowercase().starts_with(".program") {
             count = 0;
-            labels.clear();
+            tables.push(HashMap::new());
             continue;
         }
         let (label, rest) = splitLabel(text);
         if let Some(name) = label {
-            labels.insert(name.to_string(), count);
+            tables.last_mut().expect("never empty").insert(name.to_string(), count);
         }
         if !rest.is_empty() && (!rest.starts_with('.') || rest.to_ascii_lowercase().starts_with(".word")) {
             count += 1;
@@ -74,10 +75,12 @@ fn makeRelative(source: &str) -> Result<String, String> {
     }
     let mut out = String::new();
     let mut index: i64 = 0;
+    let mut table = 0;
     for (lineNo, line) in source.lines().enumerate() {
         let text = code(line);
         if text.to_ascii_lowercase().starts_with(".program") {
             index = 0;
+            table += 1;
         }
         let (_, rest) = splitLabel(text);
         let isInstr = !rest.is_empty() && (!rest.starts_with('.') || rest.to_ascii_lowercase().starts_with(".word"));
@@ -89,7 +92,7 @@ fn makeRelative(source: &str) -> Result<String, String> {
             let end = [operands.find('['), operands.to_ascii_lowercase().find(" side")].into_iter().flatten().min().unwrap_or(operands.len());
             let body = operands[..end].trim_end();
             let target = body.rsplit(|c: char| c.is_whitespace() || c == ',').next().unwrap_or("");
-            let Some(&dest) = labels.get(target) else {
+            let Some(&dest) = tables[table].get(target) else {
                 return Err(format!("line {}: `{}`: a jump in a relative program must name a label (found `{target}`)", lineNo + 1, text));
             };
             let offset = dest - index;
@@ -161,7 +164,7 @@ fn main() {
     };
     let program = &entry.program;
     let mut words: Vec<u16> = program.code.iter().copied().collect();
-    for patch in &patches {
+    for patch in patches.iter().filter(|p| p.program == *programName) {
         let Some(word) = words.get_mut(patch.index) else {
             eprintln!("{pioPath}: an extension at instruction {} is outside the program", patch.index);
             exit(1);

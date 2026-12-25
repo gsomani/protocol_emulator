@@ -70,6 +70,15 @@ class ExtensionTest(unittest.TestCase):
         crc = assemble(".side_set 1 opt\n    set crc, 1 side 1\n")[0]
         self.assertEqual(crc, plain | 0x20)
 
+    def testAPatchStaysInItsProgram(self):
+        source = ".program a\n    mov x, y\n.program b\n    xor x, y\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "p.pio"
+            src.write_text(source)
+            for name, word in (("a", 0xA022), ("b", 0xA03A)):
+                subprocess.run([str(tool), str(src), str(Path(tmp) / name), name], check=True)
+                self.assertEqual(int((Path(tmp) / f"{name}.hex").read_text(), 16), word, name)
+
     def testErrors(self):
         for body, message in (("xor pins, x\n", "xor takes"), ("xor x\n", "xor needs a source"), ("xor 5, x\n", "xor takes")):
             with self.assertRaisesRegex(RuntimeError, message):

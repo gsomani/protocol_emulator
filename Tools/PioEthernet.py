@@ -315,11 +315,11 @@ def sendFrame(link, frameWithFcs, timeout=2.0):
 PROGRAMS = {"tx": ("EthMacTX.pio", MAC_TX_LOAD_ARGS), "rx": ("EthMacRXFcs.pio", MAC_RX_LOAD_ARGS)}
 
 
-def loadPrograms(port, which=("tx", "rx")):
+def loadPrograms(port, baud, which=("tx", "rx")):
     """Loads EthMacTX (engine 0) and/or EthMacRXFcs (engine 1) with PioLoad.py; exits with its message on failure."""
     for name in which:
         program, args = PROGRAMS[name]
-        command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / program), "--port", port] + args.split()
+        command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM_DIR / program), "--port", port, "--baud", str(baud)] + args.split()
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             sys.exit(f"loading {program} failed: {result.stderr.strip() or result.stdout.strip()}")
@@ -440,7 +440,7 @@ def main():
         return decodeFile(args.file, args.expect)
     if args.command == "load":
         which = ("tx", "rx") if args.which == "both" else (args.which,)
-        loadPrograms(args.port, which)
+        loadPrograms(args.port, args.baud, which)
         print(" and ".join({"tx": "EthMacTX on engine 0", "rx": "EthMacRXFcs on engine 1"}[w] for w in which) + ": loaded")
         return 0
     if args.command == "loopback":

@@ -92,7 +92,7 @@ def main():
     log = ReportLog(args.pico, parsePicoLine)
     try:
         if args.load:
-            loadProgram("Ps2.pio", args.port, LOAD_ARGS)      # first: a program that was driving the lines before this one
+            loadProgram("Ps2.pio", args.port, LOAD_ARGS, baud=args.baud)    # first: a program that was driving the lines before this one
                                         # ends a clock inhibit the Pico was still waiting out
         before = log.latest(1.0)
         if before is None:

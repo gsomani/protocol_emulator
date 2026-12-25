@@ -272,8 +272,8 @@ def writeVcd(path, words16):
 
 
 # ------------------------------------------------------------------ the board
-def loadReader(port):
-    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM), "--port", port] + REC_READ_LOAD_ARGS.split()
+def loadReader(port, baud):
+    command = [sys.executable, str(TOOLS / "PioLoad.py"), str(PROGRAM), "--port", port, "--baud", str(baud)] + REC_READ_LOAD_ARGS.split()
     result = subprocess.run(command, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         sys.exit(f"loading {PROGRAM.name} failed: {result.stderr.strip() or result.stdout.strip()}")
@@ -450,7 +450,7 @@ def main():
             print(f"PASS: {Path(args.file).stem}: our transmitter sends the frame as the RTL8201F did")
             return 0
         if not args.no_load:
-            loadReader(args.port)
+            loadReader(args.port, args.baud)
         with Link.open(args.port, args.baud) as link:
             payload = bytes.fromhex(args.send) if args.send is not None else None
             print(f"armed (trigger {args.trigger}); waiting up to {args.timeout:.0f} s")

@@ -120,7 +120,7 @@ def main():
     try:
         if args.command == "load":
             clkDiv = int(args.clkDiv) if args.clkDiv == int(args.clkDiv) else args.clkDiv
-            loadProgram("I2c.pio", args.port, loadArgs(args.sdaPad, clkDiv))
+            loadProgram("I2c.pio", args.port, loadArgs(args.sdaPad, clkDiv), baud=args.baud)
             print(f"loaded I2c.pio: SDA pad {args.sdaPad}, SCL pad {args.sdaPad + 1}, clkDiv {clkDiv}")
             return 0
         if args.command == "roundtrip":
