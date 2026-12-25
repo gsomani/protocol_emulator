@@ -130,7 +130,7 @@ Block diagrams of the chip from outside, the top level and clocks, the core, one
 - `PioLoadCore`: UART receiver, frame parser, loader, responder (acks every frame with a status). Frames can start and
   stop an engine, set its pins, push words, read words, and raise the IRQ flags the programs use to hand over.
 - Clocking: a 60 MHz chip clock in. The PHY runs on it (6 clocks a bit, the receiver on both edges); the engines and the host
-  link run on half of it, 30 MHz (`src/ClockHalf.sv`), because the core's longest path is about 23 ns. The UART baud divider is
+  link run on half of it, 30 MHz (`src/ClockHalf.sv`), because the core's longest path is about 30 ns at the slow corner. The UART baud divider is
   derived from the 30 MHz. `ClockHalf` holds the core clock still in reset; `bootN` keeps the UART output high until the core's own
   reset has run.
 - Pins: `ui[0]` UART RX and `uo[0]` UART TX (3 Mbaud, 8N1), `uio[7:0]` PIO pins 0 to 7, `uo[1..4]` status LEDs (running,
@@ -155,7 +155,8 @@ Smaller: the engine's CRC and XOR unit, whose answers the host tools check again
 - **Simulation:** Verilator testbenches for the engine, the host link, each protocol and the chip top
   (`make sim`, `make loaderSim`), at the chip's own settings (`*SramTb`).
 - **Formal:** SymbiYosys proofs, 44 tasks (40 in `make formal`, 4 in `make formalEthernet`), run on every push
-  (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks), the clock divider's tick timing, the
+  (`docs/Site/Formal.md`). Proven: the FIFO against a reference model (12 tasks; not the SRAM version
+  that is the chip's TX FIFO, which only simulation covers), the clock divider's tick timing, the
   instruction set against a model written from the datasheets (11), the program SRAM against the flop version, the host link's
   frame parser (3) and responder and UART transmitter (9), and the Ethernet transmitter into receiver round trip, at 120 MHz and at the chip's
   settings (60 MHz, 6 clocks a bit, the receiver on both edges; bounded, 700 clocks, with ideal wires). The proofs found three

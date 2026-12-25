@@ -50,7 +50,7 @@ flowchart TB
 ```
 
 - **Two clock domains, one crossing.** The PHY needs six clocks a bit, so it runs on the full clock. The core's longest
-  path is about 23 ns, so it runs on half of it. The only crossing is the MII on engine pins 8 to 20; the engines read
+  path is about 30 ns, so it runs on half of it. The only crossing is the MII on engine pins 8 to 20; the engines read
   the PHY's signals through their own two-flop input synchronisers, and TXD and TX_EN leave from flops in the core domain.
 - **Reset.** `rst_n` is synchronised, then the core's reset is released six chip clocks later so it sees clock edges
   while still in reset. `ui[7]` holds the PHY in reset when low, which also keeps unloaded memory's X out of the core in
@@ -110,7 +110,9 @@ flowchart TB
     rxf --> out["to HostResponder"]
 ```
 
-The engine reads its program and its FIFOs asynchronously, so one instruction completes per tick with no pipeline. A
+One instruction completes per tick with no pipeline, although the chip's memories are read on a clock edge: the engine
+asks the program memory for the next instruction a clock early, and each FIFO reads ahead, so that its oldest word is
+there when the engine takes it. A
 stalled instruction changes nothing and is retried, as on silicon. The same engine runs an unmodified Pico program, so
 the Pico is the reference for every protocol.
 
@@ -167,7 +169,7 @@ flow additions that make this work: `Asic/README.md`).
 
 | Choice | Price |
 |---|---|
-| Asynchronous reads of program memory and FIFOs | One instruction per tick without a pipeline, but a longest path of about 23 ns, which caps the core at about 30 MHz |
+| One instruction per tick, no pipeline | Decoding, executing and asking for the next instruction share one clock: the longest path is about 30 ns at the slow corner, which caps the core at about 33 MHz (`33b45cb`) |
 | Host link in RTL, not PIO | A second UART implementation sits next to the PIO one |
 | RX FIFOs in flops, 16 words | An engine that receives much joins its FIFOs (`joinRx`, the RP2040's FJOIN_RX): the TX FIFO's 64-word macro becomes its RX FIFO and it can take no data from the host. The Ethernet receiver does, so it keeps the first 252 bytes of a frame; the multiplexers cost about 1,360 µm² (0.4 %) |
 | Two clock domains for Ethernet | A 60 MHz clock input; hold repair on the crossing; the core's margin at the slow corner is 11.7 % (`clkHalf` 33.5 MHz against 30, `33b45cb`) |
