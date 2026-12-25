@@ -19,7 +19,7 @@ module PioExecuteFormal
 #(
     parameter int OPCODE     = -1,    // 0..7: only this opcode; -1: any
     parameter int SM_ID      = 0,
-    parameter int FIFO_DEPTH = 4,
+    parameter int FIFO_DEPTH = 64,       // the deepest FIFO of the chip
     parameter bit TICK_ONLY  = 1'b1   // 1: clocks with a divider tick; 0: clocks without one
 ) (
     input  logic        tick,
@@ -110,7 +110,8 @@ module PioExecuteFormal
         // ---- assumptions
         assume (stateOk(st, cur));
         assume (txLevel <= 10'(FIFO_DEPTH) && rxLevel <= 10'(FIFO_DEPTH));
-        assume (txEmpty == (txLevel == 0) && rxFull == (rxLevel == 10'(FIFO_DEPTH)));
+        // an RX FIFO can be full at any depth up to FIFO_DEPTH (the chip's: 16 words, 64 joined)
+        assume (txEmpty == (txLevel == 0) && (!rxFull || rxLevel != 0) && (rxLevel != 10'(FIFO_DEPTH) || rxFull));
         assume (sideSetCount <= 3'd5 && (!sideSetOpt || sideSetCount != 0));
         assume (setCount <= 3'd5 && outCount <= 6'd32 && statusSel != 2'd3);
         assume (tick == TICK_ONLY);

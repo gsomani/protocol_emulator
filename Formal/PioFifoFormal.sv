@@ -11,8 +11,7 @@
 //
 // Unbounded proof (task prove, k-induction): the word counters wrap (CNT_W bits, more than twice DEPTH, so a word number
 // modulo 2^CNT_W still names one word among those in the FIFO). The induction invariants are below (the model agrees with
-// itself and with the read pointer, and the tracked word, while it is in the FIFO, is in the memory at its slot) and in
-// PioFifo itself (`ifdef FORMAL`: the pointers, the level and the output registers agree).
+// itself and with the read pointer, and the tracked word, while it is in the FIFO, is in the memory at its slot).
 `default_nettype none
 
 module PioFifoFormal #(

@@ -9,7 +9,7 @@
 //  * the side-set count is valid (up to 5, at least 1 when optional), as for the instruction set check: PioDecode reads bit
 //    sideSetCount - 1 of a 5-bit field, so 6 or 7 (or 0 with the enable bit) is an out-of-range select, an X;
 //  * the start: rstN low in the first clock, and the two copies power up alike (equal registers; the SRAM, whose words would be garbage
-//    after power-up, starts as the flop memory: all 0).
+//    after power-up, starts equal to the flop memory).
 //
 // Proved without a bound (task prove, k-induction). The invariants: the two engines' registers are equal, the program memories are equal,
 // and while the engine runs the SRAM's output register holds the word at the pc (after a stopped clock without a write, word 0).
@@ -174,8 +174,10 @@ module PioProgSramFormal #(
     end
 
     // ---------------------------------------------------------------- reachability
+    logic wentAway = 1'b0;                 // the pc has left word 0 in this run
+    always_ff @(posedge clk) wentAway <= enable && rstN && (wentAway || pc != 6'd0);
     always_comb begin
         cover (pastValid && enable && pc == 6'd3);                          // the program runs past its first words
-        cover (pastValid && enable && prevEnable && pc == 6'd0 && blockR.engine.st.x != 0);   // and jumps back
+        cover (pastValid && enable && wentAway && pc == 6'd0 && blockR.engine.st.x != 0);     // and jumps back
     end
 endmodule
