@@ -333,6 +333,18 @@ class BusAndHostTest(unittest.TestCase):
         with self.assertRaisesRegex(UsbError, "NAK"):
             h.getDescriptor(0, 1, 0, 8)
 
+    def testANakOnTheInterruptEndpointKeepsTheDataToggle(self):
+        class Idle(UsbDevice):
+            naks = 1
+            def onIn(self, endpoint):
+                if endpoint == 1 and self.naks:
+                    self.naks -= 1
+                    return handshake(PID_NAK)                                        # nothing new to report yet
+                return super().onIn(endpoint)
+        h, _ = host(Idle())
+        found = h.enumerate(polls=3)
+        self.assertEqual(found["reports"], [None, report(0), report(1)])
+
     def testAnAnswerLongerThanTheReceiverIsCut(self):
         link = RecordingLink(UsbDevice())
         link.bus.device.address = 0

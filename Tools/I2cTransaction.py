@@ -16,8 +16,8 @@ makes the program halt (IRQ 0) before it, so a missing marker means "no acknowle
 import random
 import time
 
-from PioFrame import DEFAULT_DATA_WORDS, buildDataFrame
-from PioLink import LinkError
+from PioFrame import DEFAULT_DATA_WORDS, STATUS_NAMES, buildDataFrame
+from PioLink import RESEND_STATUSES, LinkError
 
 # set pindirs, <sda> side <scl> [7]  (side-set: enable bit 12, value bit 11, delay 10:8)
 SC0_SD0, SC0_SD1, SC1_SD0, SC1_SD1 = 0xF780, 0xF781, 0xFF80, 0xFF81
@@ -163,18 +163,21 @@ def chunks(words):
 
 
 def sendWords(link, words, retries=40, pause=0.01):
-    """Sends words in FIFO-sized frames; a full TX FIFO (status 6) is retried."""
+    """Sends words in FIFO-sized frames. A frame with a status in RESEND_STATUSES had no effect (damaged on the serial
+    link, or the TX FIFO too full) and is sent again; any other raises LinkError with the status name."""
     for chunk in chunks(words):
         for attempt in range(retries):
             link.send(buildDataFrame(chunk))
             status = link.expectAck()
             if status == 0:
                 break
-            if status != 6:
-                link.expectOk("data frame")            # raises with the status name
+            if status not in RESEND_STATUSES:
+                raise LinkError(f"data frame refused: {STATUS_NAMES.get(status, status)}")
             time.sleep(pause)
         else:
-            raise LinkError("the TX FIFO stayed full: the engine is not consuming (halted by a NAK?)")
+            if status == 6:
+                raise LinkError("the TX FIFO stayed full: the engine is not consuming (halted by a NAK?)")
+            raise LinkError(f"data frame refused {retries} times: {STATUS_NAMES.get(status, status)}")
 
 
 def run(link, transaction, timeout=2.0):

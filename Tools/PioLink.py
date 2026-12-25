@@ -84,7 +84,7 @@ class Link:
             if chunk:
                 found, self.buffer = parseResponses(self.buffer + chunk)
                 self.frames += found
-            elif time.monotonic() >= deadline:
+            if not self.frames and time.monotonic() >= deadline:
                 return None
         return self.frames.pop(0)
 
@@ -99,15 +99,18 @@ class Link:
             raise LinkError(f"expected an acknowledgement, got frame type {frame[0]:02x}")
 
     def expectAck(self, timeout=1.0, engine=0):
-        """Waits for an acknowledgement of the engine and returns its status code.
+        """Waits up to `timeout` seconds for an acknowledgement of the engine and returns its status code.
 
         RX data frames that arrive first (words an engine produced for an earlier
         frame) are kept for readWords."""
+        deadline = time.monotonic() + timeout
         while not self.acks[engine]:
-            frame = self.nextFrame(timeout)
-            if frame is None:
+            frame = self.nextFrame(max(0.0, deadline - time.monotonic()))
+            if frame is not None:
+                self.sort(frame)
+            # frames already received are looked at even after the deadline
+            if not self.acks[engine] and (frame is None or (not self.frames and time.monotonic() >= deadline)):
                 raise LinkError("no acknowledgement (is the bitstream loaded and the right port open?)")
-            self.sort(frame)
         return self.acks[engine].pop(0)
 
     def expectOk(self, what, timeout=1.0, engine=0):
@@ -116,14 +119,18 @@ class Link:
             raise LinkError(f"{what} refused: {STATUS_NAMES.get(status, status)}")
 
     def readWords(self, count, timeout=1.0, engine=0):
-        """Reads RX data frames until `count` words of the engine have arrived."""
+        """Reads RX data frames until `count` words of the engine have arrived; gives up when none has for `timeout` seconds."""
         words, self.rxWords[engine] = self.rxWords[engine][:count], self.rxWords[engine][count:]
+        deadline = time.monotonic() + timeout
         while len(words) < count:
-            frame = self.nextFrame(timeout)
-            if frame is None:
-                raise LinkError(f"timeout: got {len(words)} of {count} word(s) from the engine")
-            self.sort(frame)
+            frame = self.nextFrame(max(0.0, deadline - time.monotonic()))
+            if frame is not None:
+                self.sort(frame)
             take = self.rxWords[engine][:count - len(words)]
             words += take
             self.rxWords[engine] = self.rxWords[engine][len(take):]
+            if take:                                # progress: the timeout starts again
+                deadline = time.monotonic() + timeout
+            if len(words) < count and (frame is None or (not self.frames and time.monotonic() >= deadline)):
+                raise LinkError(f"timeout: got {len(words)} of {count} word(s) from the engine")
         return words

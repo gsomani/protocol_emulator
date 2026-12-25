@@ -43,9 +43,6 @@ class FakeLink:
     def expectAck(self, timeout=1.0, engine=0):
         return self.statuses.pop(0) if self.statuses else 0
 
-    def expectOk(self, what, timeout=1.0):
-        raise LinkError(f"{what} refused")
-
     def readWords(self, count, timeout=1.0):
         if len(self.rx) < count:
             raise LinkError(f"timeout: got {len(self.rx)} of {count} word(s) from the engine")
@@ -129,6 +126,19 @@ class RunTest(unittest.TestCase):
         i2c.sendWords(link, i2c.probeTransaction(0x50).words[:8], pause=0)   # one frame
         self.assertEqual(len(link.sent), 3)           # the same frame, three times
         self.assertEqual(link.sent[0], link.sent[2])
+
+    def testDamagedFrameIsResent(self):
+        for status in (1, 4):               # bad checksum, timeout
+            link = FakeLink(statuses=[status, 0])
+            i2c.sendWords(link, [0], pause=0)
+            self.assertEqual(len(link.sent), 2)
+            self.assertEqual(link.sent[0], link.sent[1])
+
+    def testRefusedFrameReportsItsStatus(self):
+        link = FakeLink(statuses=[2])       # bad type: not worth resending
+        with self.assertRaisesRegex(LinkError, "refused: bad frame type"):
+            i2c.sendWords(link, [0], pause=0)
+        self.assertEqual(len(link.sent), 1)
 
     def testRoundTrip(self):
         # a register file behind a fake link: echoes of the write, then of the write-read

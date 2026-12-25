@@ -400,7 +400,8 @@ class UsbHost:
             report = self.inData(newAddress, 1, toggle, "poll")
             found["reports"].append(report)
             self.log(f"interrupt IN report: {report.hex() if report is not None else 'NAK'}")
-            toggle ^= 1
+            if report is not None:              # a NAK carried no data packet: the next one has the same PID
+                toggle ^= 1
         return found
 
 

@@ -2,6 +2,7 @@
 """Unit tests for PioLink.py with a fake serial port (run: python3 Tools/PioLinkTest.py)."""
 
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -38,7 +39,43 @@ def engine1(frame):
     return frame[:2] + body + bytes([(-sum(body)) & 0xFF])
 
 
+class StreamingPort(FakePort):
+    """Sends the same frame for ever, as an engine that streams does; gives up after `limit` reads so a test cannot hang."""
+
+    def __init__(self, frame, limit=2.0):
+        super().__init__()
+        self.frame, self.end = frame, time.monotonic() + limit
+
+    def read(self, count):
+        time.sleep(0.001)
+        return self.frame if time.monotonic() < self.end else b""
+
+
+class SlowPort(FakePort):
+    """One queued frame every `pause` seconds."""
+
+    def __init__(self, frames, pause):
+        super().__init__()
+        self.queue, self.pause = list(frames), pause
+
+    def read(self, count):
+        time.sleep(self.pause)
+        return self.queue.pop(0) if self.queue else b""
+
+
 class LinkTest(unittest.TestCase):
+    def testTheOtherEngineStreamingDoesNotStopTheTimeout(self):
+        for wait in (lambda link: link.expectAck(0.05, engine=0), lambda link: link.readWords(1, 0.05, engine=0)):
+            link = Link(StreamingPort(engine1(rxData([1]))))
+            start = time.monotonic()
+            with self.assertRaises(LinkError):
+                wait(link)
+            self.assertLess(time.monotonic() - start, 1.0)
+
+    def testTheTimeoutStartsAgainWithEveryWord(self):
+        link = Link(SlowPort([rxData([i]) for i in range(6)], 0.04))
+        self.assertEqual(link.readWords(6, 0.15), list(range(6)))              # 0.24 s in all, never 0.15 s without a word
+
     def testTheTwoEnginesAreKeptApart(self):
         # engine 1's words and acknowledgement arrive while the link waits for engine 0's acknowledgement
         link = Link(FakePort(engine1(rxData([0xAAAA0001, 0xAAAA0002])) + engine1(ack(0)) + rxData([7]) + ack(6)))
