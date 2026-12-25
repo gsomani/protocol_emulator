@@ -75,6 +75,7 @@ int main(int argc, char **argv) {
     t.check("rejected led cleared", t.led(REJECTED_LED), 0);
     t.check("pin 1 high keeps pin 0 low", t.pin0Levels(40), 1);
 
-    t.check("no unexpected acknowledgements", t.pendingAcks(), 0);
+    t.markConsumed();
+    t.checkLinkQuiet();             // no stray bytes, unread words or acknowledgements, and no UART framing errors
     return t.finish("PASS: PioAsic testbench");
 }

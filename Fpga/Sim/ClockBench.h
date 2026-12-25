@@ -76,10 +76,7 @@ public:
         }
         nowPs = end;
         dut.contextp()->time(static_cast<uint64_t>(nowPs));
-        if (nowPs > timeoutPs) {
-            std::puts("TIMEOUT");
-            std::exit(1);
-        }
+        checkTimeout();
     }
 
     // wait for n rising clock edges
@@ -148,6 +145,14 @@ private:
         return new Model;
     }
 
+    // a bench past its time limit fails: in step() as well, so that a clocks() loop that waits for ever ends
+    void checkTimeout() const {
+        if (nowPs > timeoutPs) {
+            std::puts("TIMEOUT");
+            std::exit(1);
+        }
+    }
+
     // evaluate the model after the inputs were changed, let the device models react until nothing
     // changes any more, and record it in the waveform
     void sync() {
@@ -184,6 +189,7 @@ private:
     // run everything that happens at time ps
     void step(int64_t ps) {
         nowPs = ps;
+        checkTimeout();
         dut.contextp()->time(static_cast<uint64_t>(ps));
         while (!wakes.empty() && wakes.top() <= ps) wakes.pop();
         if (ps == nextEdgePs) {
