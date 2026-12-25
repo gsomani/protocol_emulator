@@ -81,7 +81,7 @@ A change in `src/PioAsicTop.sv` reaches the frames, the host tools and the testb
 
 ## PioLink.py: the serial link {#pioLink}
 
-`Link` wraps a pyserial port (or any object with `read` and `write`, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost. `Link` is a context manager (`with Link.open(port, baud) as link:`), so the port is closed even when a tool fails; the tools use it that way. The unit test checks the port is closed on an error.
+`Link` wraps a pyserial port (or any object with `read` and `write`, which is how the unit tests fake it). It sends a frame, waits for the acknowledgement and keeps any RX words that arrive meanwhile, so data arriving before an acknowledgement is not lost. An acknowledgement has to arrive within the timeout as a whole; a read of RX words starts its timeout again with every word of the engine it waits for. What the other engine sends extends neither. `Link` is a context manager (`with Link.open(port, baud) as link:`), so the port is closed even when a tool fails; the tools use it that way. The unit test checks the port is closed on an error.
 
 <snip src="Tools/PioLink.py" title="Full source"></snip>
 
@@ -134,7 +134,7 @@ I2C is built entirely on the host. A `Transaction` collects FIFO words: start, a
 - **Echo check:** a mismatch between an echo and the byte sent means the bus disagrees (a stuck line or a lost arbitration). `run()` returns only the bytes of the reads.
 - **NAK detection:** the echo of a byte arrives before its ACK slot, so a NAK cannot be seen from echoes. Instead each transaction ends with an EXEC'd NOP and `in null, 8` (an escape needs at least two instructions), which pushes a zero word once everything before it has run. A NAK makes the program halt (IRQ 0) before it, so a missing marker means "no acknowledge". An earlier version counted only echoes and reported a `probe` of an absent device as an acknowledge; the board test ([T5](HardwareTests.md#hwT5)) found it.
 - **After a NAK** the program waits with SCL low and the flag set, and the host cannot clear the flag, so the tool loads the program again, which restarts the engine and releases both lines ([I2c.pio](PioPrograms.md#i2c)).
-- **FIFO-sized chunks:** `sendWords` sends 8 words per data frame (the protocol tools' choice; the loader takes up to 64) and retries a chunk that is refused with status 6 (FIFO full) until the engine has consumed some.
+- **FIFO-sized chunks:** `sendWords` sends 8 words per data frame (the protocol tools' choice; the loader takes up to 64) and retries a chunk that is refused with status 6 (FIFO full) until the engine has consumed some. A damaged or timed-out frame (status 1 or 4) is sent again too; any other refusal raises an error that names the status.
 
 </div></details>
 
