@@ -83,7 +83,7 @@ and max capacitance warnings remain (35 and 9 at the slow corner). 344 PSM power
 
 ## How to check a design locally
 
-- `make loaderSim`: all simulation testbenches. The ASIC testbench settings come from `src/PioAsicTop.sv` (the `Makefile`'s
+- `make sim`: the tool tests and all simulation testbenches (`make loaderSim` leaves out the tool and engine tests). The ASIC testbench settings come from `src/PioAsicTop.sv` (the `Makefile`'s
   `asicParam`); the USB ASIC testbenches only run when the FIFOs hold a USB packet (`asicUsb`).
 - `make lint`, `make asicSrcCheck`.
 - `make asicSynth`: synthesis only (about a minute). Placement and routing do not run locally: LibreLane in podman cannot

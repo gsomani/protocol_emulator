@@ -55,7 +55,7 @@ def check_obstructed_stripes(block, layer):
     Metal4 band between the VDD! and VDDARRAY! segments of every array column
     (the GDS is empty there; the band only stands in for the gap).  A stripe
     feeding both segments crosses it by design, so SRAM crossings are only a
-    warning here; the SramClassic flow (trim_sram_lef.py) gives the flow a LEF
+    warning here; the SramClassic flow (TrimSramLef.py) gives the flow a LEF
     copy without the band, which also satisfies the IR-drop check."""
     name = layer.getName()
     stripes = []
@@ -97,7 +97,7 @@ def check_obstructed_stripes(block, layer):
     for mname, n in sram.items():
         print(f"[WARNING] {n} stripe crossing(s) over the {name} obstruction band of {mname}: no metal under it, "
               "but OpenROAD 26Q4 (LibreLane >= 3.1.0.dev6) reports each as a short in the IR-drop step; "
-              "harden with the SramClassic flow (meta.flow), which trims the band from the LEF (trim_sram_lef.py)")
+              "harden with the SramClassic flow (meta.flow), which trims the band from the LEF (TrimSramLef.py)")
     if not real and not sram:
         print(f"[INFO] no power stripe crosses a macro obstruction on {name}")
     return real
@@ -698,9 +698,9 @@ def extend(reader, layer, sram_layer, clearance_um, stack_pitch, pin_face_margin
                 # the macro edge (pdngen leaves a partial-height stub of those)
                 crossing = [b for b in stripes if b.xMax() > x0 and b.xMin() < x1]
                 # remove the crossing tile stripes, their pin boxes and their rail
-                # vias - only what sits on those stripes, so a second SRAM on the
-                # same columns (which finds nothing to replace) keeps the vias
-                # the first pass added for the rows above it
+                # vias - only what sits on those stripes. A second SRAM on the same
+                # columns finds the stripes the first pass drew (appended to
+                # `stripes` below), so they are replaced and counted again in the log
                 removed_x = [(b.xMin(), b.xMax()) for b in crossing]
                 def on_removed(box):
                     return any(box.xMax() > rx0 and box.xMin() < rx1 for (rx0, rx1) in removed_x)

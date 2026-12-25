@@ -2,8 +2,8 @@
 
 The ASIC has four IHP SRAM macros: the two program memories, `RM_IHPSG13_1P_64x16_c2` (`PROG_SRAM` in `src/PioAsicTop.sv`;
 `src/Pio/PioProgramSram.sv`), and the two TX FIFOs, the dual-port `RM_IHPSG13_2P_64x32_c2` (`FIFO_SRAM`;
-`src/Pio/PioFifo.sv`). Both have their signal pins on the bottom edge and the same Metal4 supply columns. The stock Tiny Tapeout flow places no macros and cannot power them on the CMOS5L tile,
-so the flow gets three additions. `src/config.json` turns them on (its `meta` object, `MACROS`, `PDN_CFG`), and
+`src/Pio/PioFifo.sv`). Both have their signal pins on the bottom edge and supply columns on Metal4 (`VDD!`, `VDDARRAY!`, `VSS!`), at different places and widths in the two. The stock Tiny Tapeout flow places no macros and cannot power them on the CMOS5L tile,
+so the flow gets the additions below. `src/config.json` turns them on (its `meta` object, `MACROS`, `PDN_CFG`), and
 `librelane_plugin_PioSram.py` in the project root defines them. LibreLane imports any module named `librelane_plugin_*`
 from the directory it runs in, which is the project root in the Tiny Tapeout GDS action and in `Tools/AsicSynth.sh`.
 

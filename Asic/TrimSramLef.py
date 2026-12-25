@@ -20,7 +20,7 @@ gap of that column).  Nothing else changes: the PIN sections, every other
 layer and the file's formatting are kept, so the abstract still places the
 power pins exactly where the GDS has them.
 
-    python3 Asic/TrimSramLef.py in.lef out.lef [--layer Metal4]
+    python3 Asic/TrimSramLef.py in.lef out.lef [--layer=Metal4]
 
 trim(text, layer) -> (new_text, report) is what the LibreLane flow uses.
 """
