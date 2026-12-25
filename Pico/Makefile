@@ -2,11 +2,11 @@
 #
 #   make build                    build the default binary (release)
 #   make flash                    build if needed, reboot a running binary into BOOTSEL, flash with picotool
-#   make build BIN=UartCompare    pick another binary
+#   make build BIN=PioUartPartner pick another binary
 #   make build-all                build every binary
 #   make clean
 #
-# Binaries: PicoUart, UartCompare, PioUartCustom, PioUartVsHwUart, PioUartPartner, UsbDevicePio, I2cSlaveRegisters, SpiSlaveCounter, Ps2Device, SwdCapture, JtagTapPio, SwdTargetPio
+# Binaries: PioUartCustom, PioUartVsHwUart, PioUartPartner, UsbDevicePio, I2cSlaveRegisters, SpiSlaveCounter, Ps2Device, SwdCapture, JtagTapPio, SwdTargetPio
 
 BIN     ?= PioUartCustom
 TARGET  := thumbv8m.main-none-eabihf

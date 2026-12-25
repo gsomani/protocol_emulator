@@ -22,8 +22,6 @@ Probe GP0 and GP2 (plus GND). Settings: 115200 baud, 8N1. The payload is `AU`
 
 | Binary           | What it does |
 |------------------|--------------|
-| `PicoUart`       | Baseline: sends `AU` every 10 ms on hardware UART0 (GP0). |
-| `UartCompare`    | Sends `AU` on UART0 (GP0) and on embassy's stock `PioUartTx` (GP2). |
 | `PioUartCustom`  | Sends `AU` on UART0 (GP0) and on our own PIO program (GP2). |
 | `PioUartVsHwUart`| Our PIO UART (GP2 TX, GP3 RX) against the Pico's own UART0 (GP0 TX, GP1 RX) with two jumpers, GP2 to GP1 and GP0 to GP3: no adapter or FPGA needed. Same USB and LED reporting. |
 | `PioUartPartner` | The Pico's side of the FPGA UART test on the shared wires (T1, `docs/Site/HardwareTests.md#hwWiring`): a PIO UART sending test frames on GP16 and a PIO UART on GP26 checking the frames it receives, independently. The FPGA runs the ordinary `make prog` bitstream (`ChipFpgaTop`, the chip's own top; T1 passes on it at 30 MHz, plain and duplex, 2026-12-19; the results of 2026-11 and 12-10 are from the earlier 27 MHz `PioLoadTop` build); `Tools/UartPicoCheck.py` loads its UART receiver and then its UART transmitter and checks both directions. Counters over USB serial. |
@@ -69,7 +67,7 @@ Requirements: Rust with the `thumbv8m.main-none-eabihf` target
 
 Build and flash with `make`. A Pico already running one of the binaries that print over USB is rebooted into
 BOOTSEL by `make flash` itself (it sets the USB serial port to 1200 baud, see `src/UsbLog.rs`); for the first
-flash, or from `PicoUart`, `PioUartCustom` or `UartCompare` (no USB port), hold BOOTSEL while plugging in the board.
+flash, or from `PioUartCustom` (no USB port), hold BOOTSEL while plugging in the board.
 `build` and `flash` are separate targets; `flash` runs `build` first, so it is never stale:
 
 ```sh
@@ -80,8 +78,8 @@ make flash                    # build if missing or stale, then flash with picot
 Pick another binary with `BIN`:
 
 ```sh
-make build BIN=UartCompare
-make flash BIN=UartCompare
+make build BIN=PioUartPartner
+make flash BIN=PioUartPartner
 ```
 
 | Target       | Action |

@@ -121,8 +121,6 @@ Each UART bit takes 10 PIO cycles, so the PIO clock must run at `10 × baud`. Th
 
 | Binary | What it does |
 |---|---|
-| `PicoUart` | Baseline for `UartCompare` and `PioUartCustom`: sends `AU` every 10 ms on hardware UART0 (GP0). |
-| `UartCompare` | Sends `AU` on UART0 and on embassy's stock `PioUartTx` (GP2) for waveform comparison. |
 | `PioUartCustom` | Sends `AU` on UART0 and on our own PIO program (GP2). |
 | `PioUartVsHwUart` | Our PIO UART against the Pico's own UART0 with two jumpers, no adapter needed. |
 | `PioUartPartner` | The Pico's side of the FPGA UART test on the loadable-engine bitstream (test [T1](HardwareTests.md#hwT1)): a PIO UART TX on GP16 and a PIO UART RX on GP26 with a frame checker (`src/UartFrames.rs`), both at once and independent. |

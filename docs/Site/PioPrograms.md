@@ -95,7 +95,7 @@ Using it (from `PioUartCustom`, on GP2):
 
 `write` waits only while the 8-entry FIFO is full. It returns when the bytes are queued, not when they have left the pin.
 
-To compare with the hardware UART, run `PioUartCustom` (or `UartCompare` for embassy's stock PIO UART) and capture GP0 and GP2 together ([T3](HardwareTests.md#hwT3)). The frames should look identical: same start bit, same bit timing, same stop bit. Small differences in the bit period come from the different clock dividers (the hardware UART has its own).
+To compare with the hardware UART, run `PioUartCustom` and capture GP0 and GP2 together ([T3](HardwareTests.md#hwT3)). The frames should look identical: same start bit, same bit timing, same stop bit. Small differences in the bit period come from the different clock dividers (the hardware UART has its own).
 
 </div></details>
 
