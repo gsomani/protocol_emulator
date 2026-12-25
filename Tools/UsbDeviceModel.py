@@ -135,6 +135,7 @@ class UsbDevice:
                 self.address = ctrl["newAddress"]
             if "newConfig" in ctrl:
                 self.config = ctrl["newConfig"]
+                self.toggle = 0                      # the endpoint starts again at DATA0
             self.ctrl = None
         else:
             self.toggle ^= 1

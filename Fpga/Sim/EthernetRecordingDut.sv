@@ -1,11 +1,11 @@
 // Both halves of our 10BASE-T PHY for EthernetRecordingTb.cpp, which plays recordings of a real line (made on the
 // board with EthRecorder, Fpga/Ethernet/Recordings) into the receive half and compares what the transmit half sends
-// with them. The two halves share only the clock and reset, as in PioLoadTop.
+// with them. The two halves share only the clock and reset.
 `default_nettype none
 
 module EthernetRecordingDut #(
     // the receiver's settings, see EthernetRX (the 60 MHz receiver of the ASIC: HALF_SAMPLES=1, CLOCKS_PER_BIT=6, ...);
-    // and the transmitter's times follow PHY_MHZ (120, or 60: 3 clocks a half-bit), as in PioLoadTop
+    // and the transmitter's times follow PHY_MHZ (120, or 60: 3 clocks a half-bit)
     parameter int PHY_MHZ        = 120,
     parameter bit HALF_SAMPLES   = 1'b0,
     parameter int CLOCKS_PER_BIT = 12,

@@ -2,7 +2,7 @@
 // with the PHY on (ui[7]): load the transmit MAC (EthMacTX on engine 0) and the receive MAC (EthMacRXFcs on engine 1, its
 // FIFOs joined: a 64-word RX FIFO) over the UART pin, push the words of a frame, and check that nothing goes on the line until
 // the go (a host-link frame that sets IRQ flag 0), and then exactly that frame: the frames of Tools/PioEthernet.py script with
-// PIO_TARGET=asic (Build/FramesAsic/Eth_*): 25 bytes, 64 (the minimum), 101, 244 (the most the TX FIFO takes) and 70 with a bad
+// (Build/Frames/Eth_*): 25 bytes, 64 (the minimum), 101, 244 (the most the TX FIFO takes) and 70 with a bad
 // FCS. An independent decoder of the pads (ManchesterLineCheck.h) checks the line: every bit, the start of idle, link pulses
 // in between, no line errors.
 //

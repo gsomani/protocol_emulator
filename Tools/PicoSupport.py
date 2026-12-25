@@ -115,7 +115,7 @@ def counterCheckParser(description, programFile, defaultClkDiv, clockNote):
     parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--load", action="store_true", help=f"load {programFile} into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=defaultClkDiv,
-                        help=f"clock divider for --load (default {defaultClkDiv}: {clockNote}; 2 gives 1.5 MHz)")
+                        help=f"clock divider for --load (default {defaultClkDiv}: {clockNote}; 2 gives 1.67 MHz)")
     return parser
 
 

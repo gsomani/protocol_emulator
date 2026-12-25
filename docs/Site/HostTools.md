@@ -157,7 +157,7 @@ PioI2c.py roundtrip 50 --reg 20 --bytes 16 --port ... # write random bytes, read
 
 The Pico is an SPI slave that returns a counter (`80 81 82 ...`) on MISO and reports over its own USB serial port what it received on MOSI. Two checks: each 8-byte chunk the FPGA reads continues the counter, and the Pico's receive count rose by exactly the bytes sent with the last 16 matching.
 
-<snip from="^def firstCounterBreak" src="Tools/SpiPicoCheck.py" title="The two checks" to="^class PicoLog"></snip>
+<snip from="^def firstCounterBreak" src="Tools/SpiPicoCheck.py" title="The two checks" to="^def main"></snip>
 
 ## PioPs2.py: a PS/2 host {#pioPs2}
 

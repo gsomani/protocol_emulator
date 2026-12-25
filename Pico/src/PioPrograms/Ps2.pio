@@ -5,8 +5,8 @@
 ; --oeInvert 3) and the pin values held at 0: a direction bit of 1 releases the
 ; line, 0 pulls it low. Start with both directions at 1.
 ;
-; Timing: one PIO cycle should be 1 us (clock divider = system clock in MHz: 27 on
-; the FPGA board at 27 MHz). The idle check at start-up needs the clock high for
+; Timing: one PIO cycle should be 1 us (clock divider = system clock in MHz: 30 on
+; the chip and ChipFpgaTop, whose core runs at 30 MHz). The idle check at start-up needs the clock high for
 ; 64 us (longer than the high phase of a bit, at most about 50 us); the clock is
 ; held low 132 us to request a send (the spec asks for at least 100 us).
 ;

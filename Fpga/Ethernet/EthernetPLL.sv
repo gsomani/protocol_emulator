@@ -17,7 +17,7 @@ module EthernetPLL #(
 ) (
     input  logic clk27,          // board oscillator
     input  logic rstN,           // reset of the 27 MHz domain
-    output logic clk120,         // the PHY clock, PHY_MHZ (the name stays: Fpga/PioLoadTop.sdc and the benches use it)
+    output logic clk120,         // the PHY clock, PHY_MHZ (the name stays: Fpga/ChipFpgaTop.sdc and the benches use it)
     output logic rst120N         // low until the PLL has locked and rstN is high, synchronised to clk120
 );
     logic lock;

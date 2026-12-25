@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PioSwd import JTAG_TO_SWD, packet, parity
-from SwdCapture import (
+from SwdCapture import (captureComplete,
     bitsFromWords,
     decode,
     rowsFromCsv,
@@ -194,6 +194,13 @@ class SwdCaptureTest(unittest.TestCase):
         stream = selectSequence() + readTransaction(0x0, 0x0BC12477)
         decoded = bitsFromWords(words(stream))[:len(stream)]
         self.assertEqual(decoded, stream)
+
+
+class CompleteTest(unittest.TestCase):
+    def testAnOldEndDoesNotCompleteANewCapture(self):
+        old = "SwdCapture: end\nSwdCapture: begin\n"
+        self.assertFalse(captureComplete(old))
+        self.assertTrue(captureComplete(old + "SwdCapture: end\n"))
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ LINE = re.compile(r"SwdTarget: clocks=(\d+) resets=(\d+) badRequests=(\d+) tsels
 FIELDS = ("clocks", "resets", "badRequests", "tsels", "selected", "requests", "waits", "oks", "dataParityErrors",
           "ctrlStat", "select", "lastWriteData")
 HEX_FIELDS = ("ctrlStat", "select", "lastWriteData")
-DEFAULT_CLK_DIV = 4                     # SWCLK about 0.75 MHz; the simulation runs the master at this divider too
+DEFAULT_CLK_DIV = 4                     # SWCLK about 0.83 MHz; the simulation runs the master at this divider too
 TARGET_ID = 0x01002927
 DPIDR = 0x0BC12477
 
@@ -89,7 +89,7 @@ def runScript(link, phases):
 
 
 def main():
-    args = counterCheckParser("SWD test against the Pico as a debug port", "Swd.pio", DEFAULT_CLK_DIV, "SWCLK about 0.75 MHz").parse_args()
+    args = counterCheckParser("SWD test against the Pico as a debug port", "Swd.pio", DEFAULT_CLK_DIV, "SWCLK about 0.83 MHz").parse_args()
     phases = scriptPhases(TARGET_ID)
     return runCounterCheck(args, "Swd.pio", LOAD_ARGS, "SwdTargetPio", parsePicoLine,
                            lambda link, before: runScript(link, phases),

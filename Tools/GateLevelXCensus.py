@@ -51,6 +51,11 @@ with open(vcdPath) as f:
             break
         # scopes for escaped names carry a backslash: strip when matching
 print(f"flop Q signals found in the waveform: {len(idOf)}")
+notFound = sorted(set(flops) - set(idOf.values()))
+if notFound:
+    print(f"NOT checked, no Q in the waveform: {len(notFound)}")
+    for inst in notFound:
+        print("   ", inst, flops[inst][1])
 
 # second pass: value changes
 known = set(); last = {}; firstKnownAt = {}

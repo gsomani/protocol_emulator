@@ -2,9 +2,10 @@
 //!
 //! The RP2350 has a dedicated USB controller, so this works on a Pico 2 W too and
 //! needs no debug probe. Call [`startUsbLog`] once, then use [`usbPrintln!`]
-//! anywhere. Output is buffered in a small pipe; if nobody has the port open the
-//! text is dropped (the buffer is cleared when a terminal connects), and output
-//! never blocks the caller.
+//! anywhere. Output is buffered in a small pipe and never blocks the caller; text
+//! that does not fit is dropped. The pipe is cleared when USB is configured, not
+//! when a terminal opens the port, so a terminal opened later may first see up to
+//! about 1 KB of old lines.
 //!
 //! Open it with `python3 -m serial.tools.miniterm /dev/ttyACM0 115200` (the baud
 //! rate is ignored by USB CDC).
@@ -68,7 +69,7 @@ async fn usbWriterTask(mut sender: Sender<'static, UsbDriver>) -> ! {
     let mut packet = [0u8; PACKET_SIZE];
     loop {
         sender.wait_connection().await;
-        LOG_PIPE.clear(); // do not replay text produced while nobody was listening
+        LOG_PIPE.clear(); // do not replay text produced before the host configured the port
         loop {
             let count = LOG_PIPE.read(&mut packet).await;
             if sender.write_packet(&packet[..count]).await.is_err() {

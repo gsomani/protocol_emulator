@@ -1,11 +1,12 @@
 ; 10BASE-T receive MAC for the board's PHY (src/Ethernet/EthernetRX.sv, MIIRXAlign.sv): reads the MII receive signals
-; at every rise of RX_CLK and pushes them to the host. Engine 1, so it runs beside the transmitter (EthMacTX on engine 0).
+; at every rise of RX_CLK and pushes them to the host. Used by the RMII demo (PioLoadTopRMII: 27 MHz, 115200 baud,
+; 512-word FIFOs); the chip uses EthMacRXFcs.pio. Engine 1, so it runs beside the transmitter (EthMacTX on engine 0).
 ;
 ; The PHY's RX_CLK rises once per nibble of a frame (the preamble and SFD are not passed on), with RXD = the nibble and
 ; RX_DV = 1, and once more at the end with RX_DV = 0. Each rise gives a sample of 5 bits: RXD in bits 0-3, RX_DV in
 ; bit 4 (the pins in that order). Six samples make a word, shifted in from the top (shift right), so a full word has
 ; them in bits 31:2, the first at bits 6:2. The end sample is the last of its frame and its word is pushed at once, with
-; the samples it has in its top bits and zeros below. So for the host (Tools/PioEthernet.py, RxDecoder):
+; the samples it has in its top bits and zeros below. So for the host (Tools/PioEthernet.py no longer decodes these):
 ;   bit 31 set   six nibbles of the frame (RX_DV of the last sample is 1)
 ;   bit 31 clear the frame's last word: the end sample in bits 31:27, then down from bits 26:22 the frame's last
 ;                nibbles while their RX_DV bit is set (zeros, which have it clear, fill the rest)

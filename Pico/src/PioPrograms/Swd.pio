@@ -17,8 +17,8 @@
 ;
 ; Timing: a bit takes 9 PIO cycles; the target samples SWDIO on the rising edge of
 ; SWCLK (data is set while the clock goes low), and the host samples at the end of the
-; low phase, just before the rising edge, as CMSIS-DAP does. With --clkDiv 2 at 27 MHz
-; SWCLK is 1.5 MHz. SWCLK is left high between primitives and stays still while the
+; low phase, just before the rising edge, as CMSIS-DAP does. With --clkDiv 2 at 30 MHz
+; SWCLK is 1.67 MHz. SWCLK is left high between primitives and stays still while the
 ; program waits for the host.
 
 .program swd

@@ -1,8 +1,8 @@
 ; 10BASE-T transmit MAC for the board's PHY (src/Ethernet/EthernetTX.sv): drives the MII transmit signals TXD and
 ; TX_EN in step with TX_CLK. Engine 0 only (the top level takes TXD and TX_EN from engine 0's pins).
 ;
-; The host link (115200 baud) is about a hundred times slower than the line, so a frame is sent only once it is all
-; in the TX FIFO (512 words): the host pushes the frame, then sets IRQ flag 0 with an IRQ frame (type 03, see
+; The host link is slower than the line (3 Mbaud against 10 Mbit/s), so a frame is sent only once it is all in the
+; TX FIFO (64 words on the chip, 512 in the RMII demo): the host pushes the frame, then sets IRQ flag 0 with an IRQ frame (type 03, see
 ; docs/Site/HostLink.md). Tools/PioEthernet.py builds the words:
 ;   header: the number of nibbles - 1
 ;   then the line bytes (preamble 55 x 7, SFD D5, the frame, the FCS), four to a word, little endian: the low nibble
@@ -12,10 +12,10 @@
 ; Pins: TXD[3:0] = pins 8-11 (OUT, 4 pins), TX_EN = pin 12 (side-set), TX_CLK = pin 13 (IN base). Directions 8-12 out,
 ; all low at the start (PioLoad.py --pinsDirInit 0x1F00 --pinsOutInit 0). Shift right, autopull at 32.
 ;
-; Timing (clkDiv 1, 27 MHz): the PHY takes TXD and TX_EN 47 of its 48 clocks (about 390 ns) after TX_CLK rises.
+; Timing (clkDiv 1, 30 MHz; 27 MHz in the RMII demo): the PHY takes TXD and TX_EN about 390 ns after TX_CLK rises.
 ; Here the rise is seen after the input synchroniser (two clocks, plus up to one for the phase), the `out` comes on the
-; next clock, and the top level's flop and the PHY's two flops add about 60 ns: about 250 ns in all, the nibble and
-; TX_EN are well settled when the PHY takes them. A nibble period is 10.8 engine clocks and the loop is four
+; next clock, and the top level's flop and the PHY's two flops add about 60 ns: about 250 ns in all (at 27 MHz), the nibble and
+; TX_EN are well settled when the PHY takes them. A nibble period is 12 engine clocks (10.8 at 27 MHz) and the loop is four
 ; instructions, two of them waits on TX_CLK, so it never falls behind.
 ;
 ; The header is pulled within a few clocks of the first data frame's arrival, and the go comes only after the last

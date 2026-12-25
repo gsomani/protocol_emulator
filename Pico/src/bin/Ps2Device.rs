@@ -123,9 +123,12 @@ impl<'d> Keyboard<'d> {
         Keyboard { clk, data, queue: [0; QUEUE_LEN], head: 0, tail: 0, ledNext: false, firstOfReply: false }
     }
 
+    /// Queues a byte; it is dropped when the queue is full.
     fn push(&mut self, byte: u8) {
-        self.queue[self.tail % QUEUE_LEN] = byte;
-        self.tail += 1;
+        if self.tail - self.head < QUEUE_LEN {
+            self.queue[self.tail % QUEUE_LEN] = byte;
+            self.tail += 1;
+        }
     }
 
     fn queueEmpty(&self) -> bool {
@@ -185,6 +188,10 @@ impl<'d> Keyboard<'d> {
 
     fn reply(&mut self, byte: u8, bad: bool) {
         self.firstOfReply = true;
+        self.head = self.tail; // a new byte from the host drops what was still to be sent
+        if byte == 0xFF && !bad {
+            self.ledNext = false; // reset: no LED mask is expected any more
+        }
         if bad {
             self.push(0xFE);
         } else if self.ledNext {

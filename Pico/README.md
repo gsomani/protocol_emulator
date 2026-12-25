@@ -122,6 +122,6 @@ python3 -m serial.tools.miniterm /dev/ttyACM0 115200
 
 A summary line appears once a second, for example
 `PioUartVsHwUart: PASS rounds=412 pass=412 fail=0 (timeout=0 mismatch=0 uartError=0)`.
-The first 20 failures are also printed individually. Text produced while no
-terminal is connected is dropped. `make flash` reboots the Pico into BOOTSEL through this port
+The first 20 failures are also printed individually. Output is buffered in
+about 1 KB, so a terminal opened late may first show old lines. `make flash` reboots the Pico into BOOTSEL through this port
 (1200 baud), so the next binary loads without the button.

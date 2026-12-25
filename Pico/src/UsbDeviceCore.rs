@@ -476,6 +476,7 @@ impl Device {
                     self.address = address;
                 }
                 if let Some(config) = self.newConfig.take() {
+                    self.toggle = false; // the endpoint starts again at DATA0
                     self.config = config;
                 }
                 self.stage = Stage::None;
@@ -632,6 +633,19 @@ mod tests {
         let next = d.handle(&tokenPacket(PID_IN, 5, 1)).unwrap();
         assert_eq!(next.pid, PID_DATA1);
         assert_eq!(&next.payload[..2], &[1, 0xFE]);
+    }
+
+    #[test]
+    fn setConfigurationRestartsTheReportsAtData0() {
+        let mut d = Device::new();
+        d.address = 5;
+        d.config = 1;
+        d.handle(&tokenPacket(PID_IN, 5, 1)).unwrap();
+        d.handle(&handshake(PID_ACK)); // the next report would be DATA1
+        setup(&mut d, [0, 9, 1, 0, 0, 0, 0, 0]);
+        d.handle(&tokenPacket(PID_IN, 5, 0)).unwrap();
+        d.handle(&handshake(PID_ACK));
+        assert_eq!(d.handle(&tokenPacket(PID_IN, 5, 1)).unwrap().pid, PID_DATA0);
     }
 
     #[test]

@@ -16,9 +16,8 @@ import argparse
 import random
 import re
 import sys
-import time
 
-from PicoSupport import PicoSerial
+from PicoSupport import ReportLog
 from PioFrame import DEFAULT_DATA_WORDS, LINK_BAUD
 from PioLink import Link, LinkError
 from PioSpi import transfer
@@ -67,24 +66,6 @@ def checkMosi(sent, countBefore, countAfter, last):
     return problems
 
 
-class PicoLog(PicoSerial):
-    """Reads the Pico's report lines from its USB serial port."""
-
-    def latest(self, atLeast=0, timeout=3.0):
-        """The newest report with at least `atLeast` bytes received, or None after `timeout`."""
-        deadline = time.monotonic() + timeout
-        best = None
-        while time.monotonic() < deadline:
-            self.readMore()
-            for line in self.text.splitlines():
-                parsed = parsePicoLine(line)
-                if parsed and parsed[0] >= atLeast and (best is None or parsed[0] >= best[0]):
-                    best = parsed
-            if best is not None and best[0] >= atLeast:
-                return best
-        return best
-
-
 def main():
     parser = argparse.ArgumentParser(description="SPI test against the Pico as a slave")
     parser.add_argument("--port", required=True, help="FPGA serial port, e.g. /dev/ttyUSB1")
@@ -94,7 +75,7 @@ def main():
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
 
-    log = PicoLog(args.pico)
+    log = ReportLog(args.pico, parsePicoLine)
     try:
         before = log.latest()
         if before is None:
@@ -106,7 +87,7 @@ def main():
                 miso = transfer(link, sent, "left")
         except LinkError as error:
             sys.exit(f"error: {error}")
-        after = log.latest(atLeast=before[0] + len(sent))
+        after = log.latest()
     finally:
         log.close()
 

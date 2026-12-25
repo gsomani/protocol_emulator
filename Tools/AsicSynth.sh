@@ -123,8 +123,8 @@ printf '{"commit": "%s", "dirty": %s}\n' "$(git rev-parse HEAD)" "$(git diff --q
 echo "netlist: $gdsDir/tt_submission/$DESIGN.v (from $netlist)"
 # the area of the final mapped netlist: reports/stat.rpt (the log's last "Chip area"); the log's first one, also in post_dff.rpt, is an
 # early estimate, about 2.5 times too small. The SRAM macros are not in it ("Area ... is unknown"): see their .lib files.
-area=$(grep -h "Chip area for" "$work/$synthDir/reports/stat.rpt" 2> /dev/null | tail -1)
-[ -n "$area" ] || area=$(grep -h "Chip area for" "$work/$synthDir"/*.log 2> /dev/null | tail -1)
+area=$(grep -h "Chip area for" "$work/$synthDir/reports/stat.rpt" 2> /dev/null | tail -1 || true)
+[ -n "$area" ] || area=$(grep -h "Chip area for" "$work/$synthDir"/*.log 2> /dev/null | tail -1 || true)
 [ -n "$area" ] && echo "standard cells, the SRAM macros not included: ${area#"${area%%[! ]*}"}"
 true
 if [ "$lastDir" != "$synthDir" ]; then

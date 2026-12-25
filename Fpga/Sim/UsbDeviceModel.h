@@ -254,7 +254,7 @@ private:
             if (awaitLength < 8 || ctrlOffset >= ctrlData.size()) ctrlStage = STATUS_OUT;
         } else if (kind == 2) {
             if (applyAddress) address = newAddress;
-            if (applyConfig) config = newConfig;
+            if (applyConfig) { config = newConfig; toggle = 0; }    // the endpoint starts again at DATA0
             ctrlStage = NONE;
         } else if (kind == 3) {
             toggle ^= 1;

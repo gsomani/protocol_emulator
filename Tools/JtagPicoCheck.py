@@ -3,7 +3,7 @@
 
   JtagPicoCheck.py --port /dev/ttyUSB1 --pico /dev/ttyACM0 --load
 
-The FPGA runs Jtag.pio (--load loads it first, with a divider of 8, TCK 0.375 MHz;
+The FPGA runs Jtag.pio (--load loads it first, with a divider of 8, TCK 0.42 MHz;
 see docs/Site/HardwareTests.md#hwT9). The test runs the same script as the simulation testbench
 (PioJtag.py scriptPhases): reset, IDCODE, an instruction scan, USER register writes read back one scan
 later, BYPASS, a second reset and IDCODE again. It checks every scan result, then compares the Pico's
@@ -21,7 +21,7 @@ from PioLink import LinkError
 LINE = re.compile(r"JtagTap: clocks=(\d+) resets=(\d+) irScans=(\d+) drScans=(\d+) irBits=(\d+) drBits=(\d+) "
                   r"lastIr=([0-9a-f]+) user=([0-9a-f]{8}) lastUserWrite=([0-9a-f]{8})")
 FIELDS = ("clocks", "resets", "irScans", "drScans", "irBits", "drBits", "lastIr", "user", "lastUserWrite")
-DEFAULT_CLK_DIV = 8                     # TCK about 0.375 MHz; the emulator passed down to 2 (1.5 MHz), see docs/Site/HardwareTests.md#hwT9
+DEFAULT_CLK_DIV = 8                     # TCK about 0.42 MHz; the emulator passed down to 2 (1.5 MHz on the 27 MHz build), see docs/Site/HardwareTests.md#hwT9
 
 
 REGISTERS = ("lastIr", "user", "lastUserWrite")        # register values (hex), compared as they are; the rest are counts
@@ -64,7 +64,7 @@ def runScript(link, phases, userBefore=0):
 
 
 def main():
-    args = counterCheckParser("JTAG test against the Pico as a JTAG device", "Jtag.pio", DEFAULT_CLK_DIV, "TCK about 0.375 MHz").parse_args()
+    args = counterCheckParser("JTAG test against the Pico as a JTAG device", "Jtag.pio", DEFAULT_CLK_DIV, "TCK about 0.42 MHz").parse_args()
     phases = scriptPhases()
     return runCounterCheck(args, "Jtag.pio", LOAD_ARGS, "JtagTapPio", parsePicoLine,
                            lambda link, before: runScript(link, phases, before["user"]),

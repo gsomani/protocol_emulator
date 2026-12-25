@@ -1,8 +1,9 @@
 // Tang Primer 20K Dock top level with the Dock's own Ethernet PHY (RTL8201F, RMII, jack J9) instead of ours: the two
-// PIO engines of PioLoadTop, programmed over the BL702 USB-serial port, with the same MII on the engine pins, so the
-// MACs (EthMacTX.pio, EthMacRX.pio) and Tools/PioEthernet.py work as they are, at 10 Mb/s:
+// PIO engines of PioLoadCore, programmed over the BL702 USB-serial port, with the same MII on the engine pins, so the
+// MACs (EthMacTX.pio, EthMacRX.pio) run at 10 Mb/s. The link is 115200 baud (PIO_BAUD=115200 for the tools), and
+// Tools/PioEthernet.py sends through it but no longer decodes what EthMacRX.pio receives:
 //   pins 8-11 = TXD[3:0], pin 12 = TX_EN (engine 0's outputs), pin 13 = TX_CLK,
-//   pins 14-17 = RXD[3:0], pin 18 = RX_DV, pin 19 = RX_CLK, pin 20 = CRS (see PioLoadTop and MIIRXAlign).
+//   pins 14-17 = RXD[3:0], pin 18 = RX_DV, pin 19 = RX_CLK, pin 20 = CRS (see MIIRXAlign).
 // RMIITX and RMIIRX turn that MII into the PHY's RMII on its 50 MHz REF_CLK; MDIOSetup resets the PHY and makes it
 // advertise 10BASE-T only (half and full duplex). The PHY sends link pulses, autonegotiates and drives the line; its
 // LEDs on J9 show the link and activity. Our own PHY (PMOD J6) is not in this build.
@@ -13,13 +14,13 @@
 //   TX_EN trigger enable, pin 5 at the rise of arm the CRS_DV one (outputs of engine 1, which drives pins 0-7 only).
 //   Tools/EthRecorder.py runs it.
 // LEDs (lit = on): led2 = a program is running, led3 = last load/frame was rejected (until the next good load), led4 =
-// the PHY (instead of PioLoadTop's UART error): off = not found over MDIO (or still in reset), blinking = set up, no
-// link, on = link up; led5 = serial activity. Key 2 restarts everything (and resets the PHY). PIO pins 0..4 are PMOD J5 pins 5..9, as in PioLoadTop.
+// the PHY (instead of the UART error): off = not found over MDIO (or still in reset), blinking = set up, no
+// link, on = link up; led5 = serial activity. Key 2 restarts everything (and resets the PHY). PIO pins 0..4 are PMOD J5 pins 5..9.
 `default_nettype none
 
 module PioLoadTopRMII #(
     parameter int LED_STRETCH_BITS = 22,       // activity LED hold time, 2^22 clocks = 155 ms
-    parameter int BLINK_BIT        = 23,       // led3 blinks with 2^(BLINK_BIT+1) clocks (0.6 s)
+    parameter int BLINK_BIT        = 23,       // led4 blinks with 2^(BLINK_BIT+1) clocks (0.6 s)
     parameter int PHY_RESET_CLOCKS = 540_000,  // MDIOSetup's times (27 MHz clocks): 20 ms of reset,
     parameter int PHY_START_CLOCKS = 5_400_000,//   200 ms before the first MDIO frame,
     parameter int PHY_POLL_CLOCKS  = 1_350_000,//   the link read every 50 ms
@@ -103,7 +104,7 @@ module PioLoadTopRMII #(
         pins.pinsIn[REC_MORE_PIN]         = recMore;
     end
 
-    // MII TXD and TX_EN from engine 0's pins, as in PioLoadTop: only while the engine runs and the direction is set,
+    // MII TXD and TX_EN from engine 0's pins: only while the engine runs and the direction is set,
     // from flops (they cross into the REF_CLK domain)
     logic       enableTX;
     logic [3:0] dataTX;

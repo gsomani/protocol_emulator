@@ -1499,6 +1499,9 @@ def main():
     args = sys.argv[1:]
     checkOnly = "--check" in args
     wanted = [a for a in args if not a.startswith("--")]
+    unknown = [name for name in wanted if name not in figureList]
+    if unknown:
+        sys.exit(f"no such figure: {', '.join(unknown)} (the figures: {', '.join(figureList)})")
     traces = {}
     for name, (trace, build) in figureList.items():
         if wanted and name not in wanted:

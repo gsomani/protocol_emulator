@@ -1,6 +1,6 @@
 ; USB low-speed host, receive side (engine 1): the other half of UsbHostNrzi.pio (engine 0). It has no command word: it does the same for every answer.
 ; It waits for IRQ flag 0, which the transmitter sets when it has sent a packet that wants an answer and released the bus (the two engines share the
-; IRQ flags, PioLoadCore), then listens for the K that starts the device's SYNC (D+ going high). The window it waits for is fixed, about 273 us
+; IRQ flags, PioLoadCore), then listens for the K that starts the device's SYNC (D+ going high). The window it waits for is fixed, about 282 us
 ; (128 rounds of 32 polls of 2 cycles at 30 MHz; the Pico's slow device answers 51 to 66 us after the EOP, a real one within about 6 us); on a time-out it pushes one word of all ones (16 symbols of 11, which a device cannot send). Otherwise it samples both
 ; pins every 20 cycles from the middle of that first bit and pushes 8 words of 16 symbols each (first symbol in bits 1:0), which is 128 symbols: the longest
 ; low-speed packet, a data packet of 8 bytes with all its stuffed zeros, is 111. The rest of the last word is idle J. Raw symbols, as in UsbHost.pio: the

@@ -29,7 +29,7 @@ from PioSwd import (ABORT_CLEAR_ERRORS, ARM_DESIGNER, CTRLSTAT_POWERUP, DP_CTRLS
 IR_ABORT, IR_DPACC, IR_IDCODE, IR_BYPASS = 0x8, 0xA, 0xE, 0xF
 IR_CAPTURE = 0b0001
 ACK_OK, ACK_WAIT = 0b010, 0b001            # the JTAG-DP's OK/FAULT and WAIT codes
-DEFAULT_CLK_DIV = 8                       # TCK about 0.375 MHz: IDCODE read correctly from 128 down to 8 on jumper wires, not at 4
+DEFAULT_CLK_DIV = 8                       # TCK about 0.42 MHz; IDCODE read correctly from 128 down to 8 on jumper wires, not at 4 (27 MHz build)
 
 
 class DpError(Exception):
@@ -143,7 +143,7 @@ def main():
     parser.add_argument("--baud", type=int, default=LINK_BAUD)
     parser.add_argument("--load", action="store_true", help="load Jtag.pio into the FPGA first")
     parser.add_argument("--clkDiv", type=int, default=DEFAULT_CLK_DIV,
-                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.375 MHz; 64 gives about 47 kHz, for poor wiring)")
+                        help=f"clock divider for --load (default {DEFAULT_CLK_DIV}: TCK about 0.42 MHz; 64 gives about 52 kHz, for poor wiring)")
     args = parser.parse_args()
     if args.load:
         loadProgram("Jtag.pio", args.port, withClkDiv(LOAD_ARGS, args.clkDiv), baud=args.baud)

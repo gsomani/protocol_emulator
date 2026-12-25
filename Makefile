@@ -207,14 +207,14 @@ swdLoadArgs := --clkDiv 2 --inBase 1 --outBase 1 --outCount 1 --setBase 1 --setC
                --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x1
 $(eval $(call loadFrame,Swd,$(swdLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2 3 4 5 6 7 8 9 10 11 12,Swd_$(i).hex) Swd_rx.txt,Tools/PioSwd.py,python3 Tools/PioSwd.py script --dry-run $$(frameDir)/Swd_))
-# the SWD program with a divider of 4 (SWCLK 0.75 MHz): what the Pico PIO target is tested with in simulation (PioSwdTargetPioTb)
+# the SWD program with a divider of 4 (SWCLK 0.83 MHz): what the Pico PIO target is tested with in simulation (PioSwdTargetPioTb)
 $(eval $(call loadFrameAs,SwdSlowLoad,Swd,$(subst --clkDiv 2,--clkDiv 4,$(swdLoadArgs))))
 # JTAG: the load frame (settings in Tools/PioJtag.py) and the script the testbench replays (Jtag_<n>.hex, Jtag_rx.txt, Jtag_prims.txt, Jtag_scan.txt)
 jtagLoadArgs := --clkDiv 2 --inBase 3 --outBase 1 --outCount 2 --sideBase 0 \
                 --inShift right --outShift right --pinsOutInit 0x1 --pinsDirInit 0x7
 $(eval $(call loadFrame,Jtag,$(jtagLoadArgs)))
 $(eval $(call scriptFrames,$(foreach i,0 1 2 3 4 5 6 7 8,Jtag_$(i).hex) Jtag_rx.txt Jtag_prims.txt Jtag_scan.txt,Tools/PioJtag.py,python3 Tools/PioJtag.py script --dry-run $$(frameDir)/Jtag_))
-# the same program with a divider of 8 (TCK 0.375 MHz): what the Pico PIO emulator is tested with (PioJtagTapPioTb)
+# the same program with a divider of 8 (TCK 0.42 MHz): what the Pico PIO emulator is tested with (PioJtagTapPioTb)
 $(eval $(call loadFrameAs,JtagSlowLoad,Jtag,$(subst --clkDiv 2,--clkDiv 8,$(jtagLoadArgs))))
 # UART through the loadable engine: the receiver and the transmitter load frames (settings in Tools/PioUart.py) and the bytes the testbench sends
 uartRxLoadArgs := --clkDiv $(uartClkDiv) --inBase 0 --jmpPin 0 --inShift right --pinsDirInit 0x0

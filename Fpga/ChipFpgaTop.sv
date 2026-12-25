@@ -9,7 +9,7 @@
 //   uio[4:0]      PIO pins 0-4                    J5 pins 5-9 (uio[7:5]: not wired)
 //   uo[1..4]      running, rejected, UART error, activity    led2..led5
 //   uo[5], uo[6]  10BASE-T TD+, TD-               J6 pins 7, 8 (through a series resistor each)
-//   ui[1], ui[2]  10BASE-T RD+, RD-               J6 pins 6, 5 (as in PioLoadTop)
+//   ui[1], ui[2]  10BASE-T RD+, RD-               J6 pins 6, 5
 //   ui[7]         PHY enable strap                high
 //
 // What stays different from the chip: the memories (flops here, IHP macros there), the PLL on the clock path, the FPGA's cells and

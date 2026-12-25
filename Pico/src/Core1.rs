@@ -85,6 +85,8 @@ pub struct StepTimes {
     pub max: u32,
     pub sum: u32,
     pub count: u32,
+    /// The steps in `sum`: the average stops moving when the sum is full.
+    pub summed: u32,
 }
 
 impl StepTimes {
@@ -93,7 +95,10 @@ impl StepTimes {
         if took > self.max {
             self.max = took;
         }
-        self.sum = self.sum.wrapping_add(took);
+        if let Some(sum) = self.sum.checked_add(took) {
+            self.sum = sum;
+            self.summed += 1;
+        }
         self.count = self.count.wrapping_add(1);
     }
 }
@@ -103,11 +108,12 @@ pub struct PublishedSteps {
     max: AtomicU32,
     sum: AtomicU32,
     count: AtomicU32,
+    summed: AtomicU32,
 }
 
 impl PublishedSteps {
     pub const fn new() -> Self {
-        Self { max: AtomicU32::new(0), sum: AtomicU32::new(0), count: AtomicU32::new(0) }
+        Self { max: AtomicU32::new(0), sum: AtomicU32::new(0), count: AtomicU32::new(0), summed: AtomicU32::new(0) }
     }
 
     #[inline(always)]
@@ -115,12 +121,14 @@ impl PublishedSteps {
         self.max.store(steps.max, Ordering::Relaxed);
         self.sum.store(steps.sum, Ordering::Relaxed);
         self.count.store(steps.count, Ordering::Relaxed);
+        self.summed.store(steps.summed, Ordering::Relaxed);
     }
 
     /// (largest, average, count) of the steps published.
     pub fn load(&self) -> (u32, u32, u32) {
         let count = self.count.load(Ordering::Relaxed);
         let sum = self.sum.load(Ordering::Relaxed);
-        (self.max.load(Ordering::Relaxed), if count > 0 { sum / count } else { 0 }, count)
+        let summed = self.summed.load(Ordering::Relaxed);
+        (self.max.load(Ordering::Relaxed), if summed > 0 { sum / summed } else { 0 }, count)
     }
 }

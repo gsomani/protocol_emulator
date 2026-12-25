@@ -69,7 +69,7 @@ def buildParser():
     crc.add_argument("--crcXorOut", type=intArg, default=0, help="what `mov x, crc` reads is the register XOR this")
     crc.add_argument("--crcResidue", type=intArg, default=0, help="the register after good data and its CRC: the status `CRC good` (--statusSel 2)")
     crc.add_argument("--crcReflected", action="store_true", help="shift right (LSB-first CRCs such as USB and CRC-32)")
-    crc.add_argument("--crcFeed", default="", help="which shifts feed the CRC: in, out, or in,out")
+    crc.add_argument("--crcFeed", default="", choices=("", "in", "out", "in,out", "out,in"), help="which shifts feed the CRC: in, out, or in,out")
     return parser
 
 

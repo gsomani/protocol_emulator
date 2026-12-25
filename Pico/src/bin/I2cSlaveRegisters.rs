@@ -80,7 +80,7 @@ async fn answerRead(
 }
 
 /// Serves transactions forever. It is never cancelled: dropping a respond_to_read can stall the bus.
-async fn serve(i2c: &mut I2cSlave<'_, Async>, led: &mut StatusLed<'_>) -> ! {
+async fn serve(i2c: &mut I2cSlave<'_, Async>) -> ! {
     let mut registers = [0u8; REGISTER_COUNT];
     for (index, value) in registers.iter_mut().enumerate() {
         *value = (index as u8).wrapping_mul(7).wrapping_add(3);
@@ -112,7 +112,20 @@ async fn serve(i2c: &mut I2cSlave<'_, Async>, led: &mut StatusLed<'_>) -> ! {
             ERRORS.fetch_add(1, Ordering::Relaxed);
             defmt::warn!("i2c error: {}", error);
         }
-        led.update(outcome.is_ok());
+    }
+}
+
+/// Shows the outcome on the LED. A task of its own, so that the failure blink goes on while the bus is quiet.
+#[embassy_executor::task]
+async fn ledTask(mut led: StatusLed<'static>) -> ! {
+    let mut ticker = Ticker::every(Duration::from_millis(50));
+    loop {
+        ticker.next().await;
+        let errors = ERRORS.load(Ordering::Relaxed);
+        // off until the first transaction
+        if errors + WRITES.load(Ordering::Relaxed) + READS.load(Ordering::Relaxed) > 0 {
+            led.update(errors == 0);
+        }
     }
 }
 
@@ -138,7 +151,7 @@ async fn reportTask() -> ! {
 async fn main(spawner: Spawner) {
     let peripherals = embassy_rp::init(Default::default());
     startUsbLog(&spawner, peripherals.USB);
-    let mut led = StatusLed::new(peripherals.PIN_25);
+    let led = StatusLed::new(peripherals.PIN_25);
 
     let mut config = Config::default();
     config.addr = SLAVE_ADDRESS;
@@ -147,5 +160,6 @@ async fn main(spawner: Spawner) {
 
     usbPrintln!("I2cSlaveRegisters: address {:#04x}, SDA GP26, SCL GP27", SLAVE_ADDRESS);
     spawner.spawn(reportTask().unwrap());
-    serve(&mut i2c, &mut led).await
+    spawner.spawn(ledTask(led).unwrap());
+    serve(&mut i2c).await
 }

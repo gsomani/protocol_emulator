@@ -264,13 +264,19 @@ def verdict(counts):
     return "see the acknowledges above"
 
 
+def captureComplete(text):
+    """True when the last capture that began in `text` has also ended."""
+    begin = text.rfind("SwdCapture: begin")
+    return begin >= 0 and text.find("SwdCapture: end", begin) >= 0
+
+
 def readPico(portName, timeout):
     port = openPicoPort(portName)
     text, deadline = "", time.monotonic() + timeout
     try:
         while time.monotonic() < deadline:
             text += port.read(2048).decode(errors="replace")
-            if "SwdCapture: end" in text and "SwdCapture: begin" in text:
+            if captureComplete(text):
                 return text
     finally:
         port.close()
@@ -294,6 +300,8 @@ def main():
     if args.csv or args.vcd:
         rows = rowsFromCsv(args.csv) if args.csv else rowsFromVcd(args.vcd)
         clk, dio = args.clk, args.dio
+        if (clk is None) != (dio is None):
+            sys.exit("give both --clk and --dio, or neither")
         if clk is None or dio is None:
             ranked = scanChannels(rows)
             width = min((len(v) for _, v in rows), default=0)

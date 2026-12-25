@@ -288,8 +288,11 @@ def record(link, trigger, timeout, sendPayload=None):
     as 32-bit words."""
     sendWithResend(link, triggerFrame(trigger), "the trigger word", 2.0, READ_ENGINE)
     if sendPayload is not None:
-        from PioEthernet import ethernetFrame, sendFrame     # pylint: disable=import-outside-toplevel
-        sendFrame(link, ethernetFrame(sendPayload))
+        from PioEthernet import EthernetError, ethernetFrame, sendFrame     # pylint: disable=import-outside-toplevel
+        try:
+            sendFrame(link, ethernetFrame(sendPayload))
+        except EthernetError as error:
+            raise RecordingError(str(error)) from error
     first = link.readWords(2, timeout, READ_ENGINE)
     count = int.from_bytes(b"".join(w.to_bytes(4, "little") for w in first)[2:4], "little")
     return first + link.readWords(streamWords32(count) - 2, 10.0, READ_ENGINE)
