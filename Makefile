@@ -447,7 +447,14 @@ top_PioAsicTb        := PioAsicDut
 src_PioAsicTb        := Fpga/Sim/PioAsicTb.cpp Fpga/Sim/PioAsicDut.sv $(asicTopSv) $(wildcard src/Ethernet/*.sv) $(pioEngineSv) $(sramTbSrc)
 vlx_PioAsicTb        := -DFUNCTIONAL -CFLAGS -DUART_BAUD=$(asicBaud)                # the SRAM macro model without the timing checks
 # The same testbenches again with the chip's memories in SRAM macros: protocol programs through the one-clock-late read
-$(foreach t,$(linkTbs),$(eval top_$(t:Tb=SramTb) := $(top_$(t)))$(eval src_$(t:Tb=SramTb) := $(src_$(t)) $(sramTbSrc))$(eval vlx_$(t:Tb=SramTb) := $(vlx_$(t)) $(chipSramVars))$(eval dep_$(t:Tb=SramTb) := $(dep_$(t))))
+# sramTb(Tb): <Name>SramTb is <Name>Tb with the SRAM macros' models and settings
+define sramTb
+top_$(1:Tb=SramTb) := $$(top_$(1))
+src_$(1:Tb=SramTb) := $$(src_$(1)) $$(sramTbSrc)
+vlx_$(1:Tb=SramTb) := $$(vlx_$(1)) $$(chipSramVars)
+dep_$(1:Tb=SramTb) := $$(dep_$(1))
+endef
+$(foreach t,$(linkTbs),$(eval $(call sramTb,$(t))))
 top_EthernetTXTb     := EthernetTX
 src_EthernetTXTb     := Fpga/Sim/EthernetTXTb.cpp $(addprefix src/Ethernet/,ManchesterTX.sv NLPGen.sv TXDriver.sv EthernetTX.sv)
 top_EthernetRXTb     := EthernetRX
@@ -459,14 +466,18 @@ phy60WindowEarly    ?= 3
 phy60AcquireError   ?= 2
 phy60Fraction       ?= 64
 phy60LoopDivide     ?= 16
+# what both 60 MHz builds give the receiver
+phy60Vars            = -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) \
+                       -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) \
+                       -GHIGH_CLOCKS=10 -GMIN_PERIOD=20
 top_EthernetRX60Tb   := EthernetRX
 src_EthernetRX60Tb   := $(src_EthernetRXTb)
-vlx_EthernetRX60Tb   := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -CFLAGS -DCLK_MHZ=60
+vlx_EthernetRX60Tb   := $(phy60Vars) -CFLAGS -DCLK_MHZ=60
 .PHONY: phy60Sim
 # the same recordings of real lines as EthernetRecordingTb, into the 60 MHz receiver, and the 60 MHz transmitter's frames compared with them
 top_EthernetRecording60Tb := EthernetRecordingDut
 src_EthernetRecording60Tb  = $(src_EthernetRecordingTb)
-vlx_EthernetRecording60Tb := -GHALF_SAMPLES=1 -GCLOCKS_PER_BIT=6 -GWINDOW=$(phy60Window) -GWINDOW_EARLY=$(phy60WindowEarly) -GACQUIRE_ERROR=$(phy60AcquireError) -GFRACTION=$(phy60Fraction) -GLOOP_DIVIDE=$(phy60LoopDivide) -GHIGH_CLOCKS=10 -GMIN_PERIOD=20 -GPHY_MHZ=60 -CFLAGS -DPHY_MHZ=60
+vlx_EthernetRecording60Tb := $(phy60Vars) -GPHY_MHZ=60 -CFLAGS -DPHY_MHZ=60
 phy60Sim: $(simDir)/EthernetRX60Tb/VEthernetRX60Tb $(simDir)/EthernetRecording60Tb/VEthernetRecording60Tb $(buildDir)/EthernetRecording/Manifest.txt $(loaderFrames)
 	$(simDir)/EthernetRX60Tb/VEthernetRX60Tb +sweep
 	mkdir -p $(buildDir)/EthernetRecording60
@@ -490,9 +501,11 @@ vlx_PioAsicEthernetTb := -DFUNCTIONAL -CFLAGS -DUART_BAUD=$(asicBaud) -CFLAGS -D
 # the engine tests: PioBlockDut with 19 blocks (the Slot enum of PioEngineTb.cpp: SM_ID 1 for FE = 7 and SHARE1 = 10,
 # FIFOs of 16 words for the CRC blocks 11 to 15, and for JOIN = 18 a TX FIFO of 16 words and an RX FIFO of 4, as the
 # chip's 64 and 16); the testbench writes the programs (Build/<Name>.hex and .json)
+# The values have one hex digit per block, block 0 on the right, in groups of four blocks: FIFO depth 2**digit
+# (SM_IDS has 2 bits per block).
 engineSlotsSmIds  := 64'h104000
-engineSlotsFifos  := 128'h22222222222224224444422222222222
-engineSlotsRxFifos := 128'h22222222222222224444422222222222
+engineSlotsFifos  := 128'h2222_2222_2222_2422_4444_4222_2222_2222
+engineSlotsRxFifos := 128'h2222_2222_2222_2222_4444_4222_2222_2222
 top_PioEngineTb      := PioBlockDut
 src_PioEngineTb      := Fpga/Sim/PioEngineTb.cpp Fpga/Sim/PioBlockDut.sv $(pioEngineSv)
 vlx_PioEngineTb      := -GN_BLOCKS=19 -GSM_IDS="$(engineSlotsSmIds)" -GFIFO_LOG2="$(engineSlotsFifos)" -GRX_FIFO_LOG2="$(engineSlotsRxFifos)"
