@@ -34,6 +34,27 @@ The tests use **real UARTs as the far end** (the Dock's BL702 bridge, the RP2350
 
 **Re-run on 2026-12-10** with the bitstream synthesised from the SystemVerilog by yosys-slang (`read_slang`, [Build flow](BuildFlow.md#makefiles)) instead of from the sv2v output, loaded into SRAM: T1, T4 to T7, T9 (the Pico as a TAP) and T10 to T15 passed, each with the results given under the test. T2 (the Pico alone), T3 (needs a scope) and T8 (needs a real debug port) were not run again. The check scripts were those after the refactoring of `Tools/PicoSupport.py` (`runCounterCheck`) and `Tools/PioLink.py` (`exchangeGroups`).
 
+## How a hardware test is done {#hwMethod}
+
+Every test on this page follows the same steps. Not every early test did all of them; each test says what it ran.
+
+| Step | What is done | Why |
+|---|---|---|
+| 1. Simulate first | The same program and host tool run in a testbench against a model of the far end | A board failure then points at wiring, timing or electrical behaviour, not at logic |
+| 2. Choose a far end we did not design | A Pico 2, a real debug port, a PHY and router, a logic analyser | A design tested against itself can agree with its own mistake |
+| 3. Fix the setup | One bitstream (the chip's own top) and one shared wiring; each test loads only its program | Fewer things change between tests |
+| 4. Check the idle state | Lines read as the protocol expects before the first transfer | A floating or miswired line looks like a protocol bug |
+| 5. Run a script with one pass line | It sends known or random data and checks what comes back | No judging of output by eye |
+| 6. Check both ends | The far end's own counters must move by exactly what was sent | Catches lost, repeated or extra traffic that the data alone hides |
+| 7. Prove it can fail | Move a wire, corrupt a frame or an FCS, address an absent device | A test that cannot fail shows nothing |
+| 8. Repeat and push | Repeated runs, all counted; raise the speed until it fails | Gives the margin, not just one pass |
+| 9. Measure timing where it matters | Bit times and waveforms on a logic analyser | The two ends can agree and still be off the standard rate |
+| 10. Record | Date, build, result, and what was not run or not explained | So a later result can be compared |
+
+**When a test fails,** narrow it before changing the design: loop one end back on itself, hold a line at a known level,
+decode a capture at the far end of the wire. Then fix the cause and, where possible, add a simulation or unit test that
+pins it. In the [smoke set](#hwSmoke), a step that needs a second try is a finding, not a pass.
+
 ## Setup {#hwSetup}
 
 * **Build everything first:** `make sim`, `make` (the bitstream `Build/ChipFpgaTop.fs`), then `make picoBuild BIN=<name>` per test.

@@ -46,4 +46,4 @@ Kept as a 27 MHz demo by decision; low priority as a group.
 - **Not tried on a board:** today's tool and Pico fixes. T5 (I2C) and T11 (USB) would exercise the main ones.
 - **Timing margin:** the 30 MHz core clock has 11.7 % at the slow corner (`33b45cb`), the tightest figure.
 - **Warnings left:** max slew, capacitance and fanout; LibreLane does not fail on them (decided 2026-12-20 not to chase).
-- **Board tests not planned:** T8 against a real debug port, and the others listed in `docs/Writeup.md` section 8.
+- **Board tests not planned:** T8 against a real debug port, and the others listed in `docs/Writeup.md` section 11.
