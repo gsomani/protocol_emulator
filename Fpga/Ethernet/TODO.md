@@ -50,7 +50,7 @@ The notes below are for anyone who picks the MagJack test up later.
 - **Parts:** SmartElex RJ45 MagJack breakout (HR911105A; Robocraze, ₹149). Resistors: series resistors for TD
   (47 Ω each was the plan), 100 Ω across RD+/RD−, a divider for the receive centre-tap bias, and a 100 nF bypass on it.
 - **HR911105A pins:** P1 TD+, P2 TD−, P4 TX centre tap, P3 RD+, P6 RD−, P5 RX centre tap, P8 chassis GND;
-  green LED 9→10, yellow 12→11. Datasheet: ~/Videos/Datasheet.pdf.
+  green LED 9→10, yellow 12→11. Datasheet: `docs/Datasheets/HR911105A.pdf`.
 - **Receive bias:** with `PairInput`, bias the RX centre tap (P5) near the input threshold, **about 1.4 V** (not
   1.2 V as first planned for the LVDS buffer), so each wire's ±1.25 V swing crosses both input thresholds.
 - **Transmit centre tap (P4):** still to decide (decouple to ground, or bias); check against the driver (two LVCMOS33
@@ -108,7 +108,7 @@ connector); the same balls are in the comments of `TangPrimer20KDock.cst`. Every
   line levels, long cables, autonegotiation; our own PHY stays the goal and the only way on the ASIC. Routed (nextpnr): REF_CLK domain 248 MHz (PASS at 50),
   core 42.5 MHz (PASS at 27); 64 % of the LUTs.
 - **Tap pins under J9** (for recording the RTL8201F's line, both directions, on FPGA inputs as a reference): the
-  HR911105A's pins 1–8 are on the chip side of its transformer. From its footprint (datasheet page 3, mirrored for the
+  HR911105A's pins 1–8 are on the chip side of its transformer. From its footprint (`docs/Datasheets/HR911105A.pdf` page 3, mirrored for the
   underside) and a photo of the Dock's underside (`~/Pictures/Camera/ethernet_new.jpeg`), with the board edge
   ("ETHERNET" label) at the bottom: upper row (away from the edge) left to right **8 6 4 2**, lower row (next to the
   edge) **7 5 3 1**; LED pins by the edge, **12 11** bottom left, **10 9** bottom right.

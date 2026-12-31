@@ -604,7 +604,7 @@ In simulation `PioCrcHwTb` replays the same script through the same link (`pytho
 
 ## Ethernet tests {#hwEthernet}
 
-T16 and T17 use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with the `PioLoadTopRMII` bitstream, and a router as the far end; T19 uses [ours](TopLevel.md#ethernetPhy) (the chip's own top, `ChipFpgaTop`). Two things learned on the way: load the bitstream with the Dock plugged straight into the laptop (through a hub the JTAG load broke off with `usb bulk write failed`, and the Dock had to be replugged; the loads that worked used a slower JTAG clock, `openFPGALoader -b tangprimer20k --freq 2000000 Build/PioLoadTopRMII.fs`, rather than `make rmiiTopProg`'s default), and a laptop's wired port plugged straight into J9 did not link, while the router did.
+T16 and T17 use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with the `PioLoadTopRMII` bitstream, and a router as the far end; T19 and T20 use [ours](TopLevel.md#ethernetPhy) (the chip's own top, `ChipFpgaTop`). Two things learned on the way: load the bitstream with the Dock plugged straight into the laptop (through a hub the JTAG load broke off with `usb bulk write failed`, and the Dock had to be replugged; the loads that worked used a slower JTAG clock, `openFPGALoader -b tangprimer20k --freq 2000000 Build/PioLoadTopRMII.fs`, rather than `make rmiiTopProg`'s default), and a laptop's wired port plugged straight into J9 did not link, while the router did.
 
 ### T16: 10BASE-T frames through the Dock's PHY {#hwT16}
 
@@ -655,6 +655,56 @@ Both are outputs and inputs of the same bank, so plain jumpers will do; a series
 **Result, 2026-12-17, the PHY at 60 MHz** (`PioLoadTop` with `PHY_CLOCK_MHZ=60`, the rPLL at 27 × 20 / 9, built by `make phy60Top`, a target that is gone; nextpnr: the PHY clock 112 MHz, PASS at 60, the core 44 MHz, PASS at 27): loopback 100 of 100 and, in a second run during the capture, 200 of 200 frames back unchanged. On `probeRX` four bursts of 60.8, 90.4, 120.0 and 268.0 µs (930 to 4,048 edges, the line high between them): the same lengths as at 120 MHz (60.6 µs for 68 bytes, 29.6 µs more for every 37 bytes). As at 120 MHz, both halves run on one clock and the wires are short, so a partner's clock offset and a cable's levels are not tested; the simulation covers the first (`make phy60Sim`). Two JTAG loads failed with `usb bulk write failed` and `unable to open ftdi device: -6` while the Saleae analyser was re-enumerating on the same bus; with it unplugged and the Dock replugged straight into the laptop, the load worked first time (the analyser was plugged back in after the load, which is safe).
 
 **Result, 2026-12-12, the PHY at 120 MHz** (`PioLoadTop`, the first run of this test): transmit: three frames, each a 57.8–57.9 µs burst with 1033 edges on each pad; 124 link pulses on TD+ only, 2–3 samples (24 MS/s) wide, 16.0014 ms apart, the first 16.001 ms after each frame. Loopback: 10, 100 and 10 frames of 68 to 327 bytes came back unchanged; on B14 each frame was a burst of its length (60.6 µs for 68 bytes, 29.6 µs more for every 37 bytes), and the line held 1 between frames, as `PairInput` keeps its last value while the pair is idle. Both halves ran on the one 120 MHz clock and the wires are short, so this does not test a partner's clock offset or a cable's levels: `EthernetRecordingTb` covers the first in simulation, a link to a laptop (through a MagJack) would cover the second; it is not planned (`Fpga/Ethernet/TODO.md`).
+
+### T20: a live link through a MagJack breakout {#hwT20}
+
+**Not run yet.** It checks [our PHY](TopLevel.md#ethernetPhy) against a real network card: the line levels through a transformer, the link pulses and live reception, none of which [T19](#hwT19)'s loopback covers. The parts are a SmartElex RJ45 MagJack breakout (HR911105A), two 47 Ω resistors, 100 Ω, 2.7 kΩ, 2 kΩ (or two of 1 kΩ) and a 100 nF capacitor. It uses the `ChipFpgaTop` bitstream.
+
+```
+ Dock, PMOD J6                                      Breakout (HR911105A)       Cable
+
+                      47 Ω
+ pin 7 (B13) TD+ ────[████]──────────────────────── P1 ──┐
+                                                         )║(  ──────────── RJ45 1
+                                            (open)  P4 ──┤║
+                      47 Ω                               )║(  ──────────── RJ45 2
+ pin 8 (A14) TD− ────[████]──────────────────────── P2 ──┘
+
+ pin 6 (C12) RD+ ◄─────────────────┬─────────────── P3 ──┐
+                                   │                     )║(  ──────────── RJ45 3
+                                [100 Ω]         ┌── P5 ──┤║
+                                   │            │        )║(  ──────────── RJ45 6
+ pin 5 (B12) RD− ◄─────────────────┴────────────│── P6 ──┘
+                                                │
+ 3V3 ────[2.7 kΩ]────┬──────────────────────────┘
+                     │
+                     ├────[2 kΩ]────┐
+                     │              │
+                     └────┤├────────┤
+                         100 nF     │
+ pin 3 or 4 (GND) ──────────────────┴─── GND
+```
+
+* **Transmit:** the two pins drive opposite levels while a frame or a link pulse is sent, and are both low when idle. The 47 Ω resistors are a planned value: with about 25 Ω assumed in each pin, the swing at the cable is about 1.35 V, below 802.3's 2.2 to 2.8 V, so use a short cable.
+* **Receive:** 100 Ω across P3 and P6 matches the cable, so the signal is not reflected. [PairInput](TopLevel.md#pairInput) reads each wire with an ordinary input, so each must cross the input threshold by itself.
+* **Bias:** the transformer blocks DC, so the divider on the centre tap P5 sets where RD+ and RD− rest: 3.3 V × 2 / 4.7 = 1.40 V. The 100 nF holds it steady.
+* **Chassis ground:** P8 to J6 pin 3 or 4, as the HR911105A datasheet asks (it returns the jack's cable-side 75 Ω terminations through 1000 pF). The cable's wires stay isolated from the Dock by the transformers.
+* **Left open:** P4 (the transmit centre tap, not yet settled), P7, SH and the LED pins.
+
+1. Unpowered, with a multimeter: P1 to P2 and P3 to P6 each read nearly 0 Ω, which confirms that the breakout's labels are the jack's transformer pins.
+2. Wire as above, P8 to ground included, with short wires and each pair close together. Keep the RGB LCD off J7, which shares these nets.
+3. FPGA: `make`, then `openFPGALoader -b tangprimer20k --freq 2000000 Build/ChipFpgaTop.fs`.
+4. Cable from the breakout to the laptop's Ethernet port, and hold the port at 10 Mb/s with autonegotiation on (auto-MDIX, which swaps the pairs, usually needs it): `sudo ethtool -s <interface> advertise 0x003`. `ethtool <interface>` should report a link at 10 Mb/s.
+5. `python3 Tools/PioEthernet.py load --port /dev/ttyUSB1` (the system Python, without the oss-cad-suite environment sourced).
+6. Send: `sudo tcpdump -i <interface> -e -XX ether proto 0x88b5` in a second terminal, then `python3 Tools/PioEthernet.py send 48656c6c6f --count 3 --port /dev/ttyUSB1`. Expected: three broadcasts from `02:00:00:00:00:01`, payload `Hello`.
+7. Receive: `python3 Tools/PioEthernet.py receive 3 --port /dev/ttyUSB1`, and meanwhile `ping -6 ff02::1%<interface>` on the laptop to make traffic. Expected: three frames, each `FCS good`. A frame longer than 252 bytes arrives cut.
+8. Afterwards, let the port advertise its other speeds again (for a gigabit port, `sudo ethtool -s <interface> advertise 0x03f`).
+
+If it fails:
+
+* **No link:** try a router or a switch instead of the laptop (on [T16](#hwT16)'s bitstream the Dock's own PHY did not link to the laptop's port either).
+* **Link, but `tcpdump` shows nothing:** check the polarity of P1 and P2; then try 10 Ω in place of the 47 Ω.
+* **Sending works, receiving does not:** measure P5 (1.4 V), and check the polarity of P3 and P6.
 
 ## Regression smoke set {#hwSmoke}
 
@@ -758,5 +808,6 @@ The first four tests ran on 2026-11-26 with a Tang Primer 20K Dock, a Pico 2 W, 
 | T16 | 10BASE-T through the Dock's PHY | 2026-12-11 | PASS: frames received with a good FCS, a frame sent seen by tcpdump |
 | T17 | Recording the line | 2026-12-12 | Done: 9 recordings, both pairs (the reference data in `Fpga/Ethernet/Recordings`) |
 | T19 | Our own PHY at 60 MHz, looped back | 2026-12-12 (at 120 MHz), 2026-12-17, 2026-12-19, 2026-12-20 | PASS: at 120 MHz 120 of 120 frames back unchanged and the frames on the pads at the right length; at 60 MHz 100 of 100 and 200 of 200 frames back unchanged, the received line's bursts as at 120 MHz. On `ChipFpgaTop` (the chip's own top): 100 of 100, twice, with frames of 26 to 47 bytes (what the 16-word receive FIFO takes; the line was not captured, there is no `probeRX` any more); on 2026-12-20 with the FIFOs joined (`EthMacRXFcs`): 100 of 100 frames of 26 to 244 bytes, the chip's FCS check good for each and bad for 4 of 4 frames with a broken FCS |
+| T20 | A live link through a MagJack breakout | | Not run |
 
 Notes: T2 as originally specified (a USB-serial adapter) was not run; its adapter-free variant tests the same claim, that real UART silicon decodes the PIO transmitter's frames and the PIO receiver decodes real UART frames, but both ends share one chip and clock, so it does not test a different baud clock. The Pico tests send printable ASCII only. No test has used a real SPI or I2C device other than the Pico, and SCK, SCL and SDA have not been captured with a logic analyser.
