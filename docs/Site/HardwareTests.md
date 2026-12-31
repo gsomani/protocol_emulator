@@ -629,6 +629,11 @@ T16 and T17 use the Dock's own Ethernet PHY (the RTL8201F on the jack J9) with t
 | RX+ | 3 (edge row, second from the right) | 6 | C12 |
 | RX− | 6 (back row, second from the left) | 5 | B12 |
 
+<figure class="diagram">
+<include src="docs/Site/Diagrams/DockJackPinout.svg"></include>
+<figcaption>The solder pins of J9 seen from under the Dock. The jack's outline is from the <a href="https://github.com/gsomani/protocol_emulator/blob/cmos5l/docs/Datasheets/HR911105A.pdf">HR911105A datasheet</a> (page 2); the lettering and the board edge are fitted from a photo of the underside, so they are approximate.</figcaption>
+</figure>
+
 The four J9 pins sit at about 1.6 V with the link up, within the inputs' 0–3.3 V, so no bias is needed; a series resistor of about 1 kΩ on each wire is advisable (the recordings so far were made without, with the wires held on the pins). J9 pins 4 and 5 also read about 1.6 V but carry no signal: they are the centre taps. No ground wire is needed: J9 and J6 are on the same board. A tap that is not connected reads a steady 1, which costs the recording nothing.
 
 1. FPGA: `make rmiiTopProg`; cable to a router; `python3 Tools/PioEthernet.py load tx --port /dev/ttyUSB1`. As in T16, this top runs at 115200 baud: run `export PIO_BAUD=115200` first, for this step and the ones below.
